@@ -1,0 +1,195 @@
+package execute
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"runtime/internal/launch"
+)
+
+// node20BinDir holds Node 20 in the runtime image. The default `node` on PATH
+// is Node 22, so nodejs20 bots must be pointed at this directory explicitly.
+const node20BinDir = "/opt/node20/bin"
+
+// BuildBotCommand creates an exec.Cmd for the given runtime and entrypoint.
+// For Python and Node.js, uses wrapper scripts that handle signal management,
+// config parsing, and result writing.
+func BuildBotCommand(runtime, entrypoint, workDir string) *exec.Cmd {
+	var cmd *exec.Cmd
+
+	switch runtime {
+	case "python3.11":
+		// Use the Python wrapper script which handles:
+		// - Signal management (SIGTERM/SIGINT)
+		// - Config parsing from BOT_CONFIG env var
+		// - Result file writing
+		// - Python path setup
+		// The wrapper reads SCRIPT_PATH env var for the actual entrypoint
+		cmd = exec.Command("python3", "/app/wrappers/python_bot.py")
+	case "nodejs20":
+		// Use the Node.js wrapper script which handles:
+		// - AbortController for cancellation
+		// - Signal handling
+		// - Config parsing
+		// - Result file writing
+		// The wrapper reads SCRIPT_PATH env var for the actual entrypoint
+		cmd = exec.Command(filepath.Join(node20BinDir, "node"), "/app/wrappers/node_bot.js")
+	case "nodejs22":
+		cmd = exec.Command("node", "/app/wrappers/node_bot.js")
+	case "dotnet8":
+		// For .NET, entrypoint is either a .dll or project path
+		if filepath.Ext(entrypoint) == ".dll" {
+			cmd = exec.Command("dotnet", entrypoint)
+		} else {
+			cmd = exec.Command("dotnet", "run", "--project", entrypoint)
+		}
+	case "rust-stable", "gcc13", "cpp-gcc13":
+		// Compiled binaries - make sure it's executable
+		binPath := filepath.Join(workDir, entrypoint)
+		cmd = exec.Command(binPath)
+	case "ghc96":
+		// Haskell compiled binary
+		binPath := filepath.Join(workDir, entrypoint)
+		cmd = exec.Command(binPath)
+	case "scala3":
+		// Scala runs as JAR with Java
+		// Support jar:MainClass syntax for specifying alternate main class
+		if idx := strings.LastIndex(entrypoint, ":"); idx > 0 && !strings.HasPrefix(entrypoint[idx:], ":\\") {
+			// Has main class override (e.g., "app.jar:com.example.Main")
+			jarPath := entrypoint[:idx]
+			mainClass := entrypoint[idx+1:]
+			cmd = exec.Command("java", "-cp", jarPath, mainClass)
+		} else {
+			cmd = exec.Command("java", "-jar", entrypoint)
+		}
+	default:
+		// Default: try to run as executable
+		cmd = exec.Command(entrypoint)
+	}
+
+	cmd.Dir = workDir
+	return cmd
+}
+
+// BuildQueryCommand creates an exec.Cmd for query execution.
+// Queries run directly without wrappers - the SDK handles everything.
+func BuildQueryCommand(runtime, entrypoint, workDir string) *exec.Cmd {
+	var cmd *exec.Cmd
+
+	switch runtime {
+	case "python3.11":
+		// Run query script directly - it uses the SDK's query.run()
+		cmd = exec.Command("python3", entrypoint)
+	case "nodejs20":
+		// Run query script directly
+		cmd = exec.Command(filepath.Join(node20BinDir, "node"), entrypoint)
+	case "nodejs22":
+		cmd = exec.Command("node", entrypoint)
+	case "dotnet8":
+		// For .NET, entrypoint is either a .dll or project path
+		if filepath.Ext(entrypoint) == ".dll" {
+			cmd = exec.Command("dotnet", entrypoint)
+		} else {
+			cmd = exec.Command("dotnet", "run", "--project", entrypoint)
+		}
+	case "rust-stable", "gcc13", "cpp-gcc13", "ghc96":
+		// Compiled binaries
+		binPath := filepath.Join(workDir, entrypoint)
+		cmd = exec.Command(binPath)
+	case "scala3":
+		// Scala runs as JAR with Java
+		// Support jar:MainClass syntax for specifying alternate main class
+		if idx := strings.LastIndex(entrypoint, ":"); idx > 0 && !strings.HasPrefix(entrypoint[idx:], ":\\") {
+			// Has main class override (e.g., "app.jar:com.example.Main")
+			jarPath := entrypoint[:idx]
+			mainClass := entrypoint[idx+1:]
+			cmd = exec.Command("java", "-cp", jarPath, mainClass)
+		} else {
+			cmd = exec.Command("java", "-jar", entrypoint)
+		}
+	default:
+		// Default: try to run as executable
+		cmd = exec.Command(entrypoint)
+	}
+
+	cmd.Dir = workDir
+	return cmd
+}
+
+// BuildBotEnv creates the environment for bot execution.
+func BuildBotEnv(cfg *launch.Settings) []string {
+	env := os.Environ()
+
+	codeMountDir := strings.TrimPrefix(cfg.CodePath, "/")
+	env = append(env,
+		"BOT_ID="+cfg.BotID,
+		"BOT_CONFIG="+cfg.BotConfig,
+		"STATE_DIR="+cfg.StateDir,
+		"CODE_MOUNT_DIR="+codeMountDir,
+		"SCRIPT_PATH="+cfg.Entrypoint, // Used by Python/Node.js wrappers
+		"ENTRYPOINT_TYPE=bot",         // Used by Node.js wrapper
+	)
+
+	if cfg.Runtime == "python3.11" {
+		pythonPath := strings.Join([]string{filepath.Join(cfg.CodePath, "vendor"), cfg.CodePath}, string(os.PathListSeparator))
+		if existing := os.Getenv("PYTHONPATH"); existing != "" {
+			pythonPath = pythonPath + string(os.PathListSeparator) + existing
+		}
+		env = append(env, "PYTHONPATH="+pythonPath)
+	}
+
+	// A nodejs20 bot that spawns `node` itself must not pick up the image's default Node 22.
+	if cfg.Runtime == "nodejs20" {
+		env = append(env, "PATH="+node20BinDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+
+	// Add query-specific env vars if applicable
+	if cfg.QueryPath != "" {
+		env = append(env, "QUERY_PATH="+cfg.QueryPath)
+		if cfg.QueryParams != "" {
+			env = append(env, "QUERY_PARAMS="+cfg.QueryParams)
+		}
+	}
+
+	if cfg.BotType != "" {
+		env = append(env, "BOT_TYPE="+cfg.BotType)
+	}
+
+	return env
+}
+
+// EnsureExecutable sets execute permissions on binary files for compiled runtimes.
+// ZIP files often don't preserve Unix execute permissions, so we need to set them manually.
+func EnsureExecutable(cfg *launch.Settings) error {
+	// Only needed for compiled runtimes
+	compiledRuntimes := map[string]bool{
+		"gcc13":       true,
+		"cpp-gcc13":   true,
+		"rust-stable": true,
+		"ghc96":       true,
+	}
+
+	if !compiledRuntimes[cfg.Runtime] {
+		return nil
+	}
+
+	// Make the main entrypoint executable
+	entrypointPath := filepath.Join(cfg.CodePath, cfg.Entrypoint)
+	if err := os.Chmod(entrypointPath, 0755); err != nil {
+		return fmt.Errorf("failed to chmod entrypoint %s: %w", entrypointPath, err)
+	}
+
+	// Also make query entrypoint executable if present
+	if cfg.QueryEntrypoint != "" {
+		queryPath := filepath.Join(cfg.CodePath, cfg.QueryEntrypoint)
+		if err := os.Chmod(queryPath, 0755); err != nil {
+			// Query entrypoint may not exist, log but don't fail
+			return nil
+		}
+	}
+
+	return nil
+}

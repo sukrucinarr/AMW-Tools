@@ -1,0 +1,184 @@
+import Ajv from "ajv";
+import addFormats from "ajv-formats";
+import { CUSTOM_BOT_NAME, CUSTOM_BOT_NAME_RULE } from "./custom-bot-name";
+import { CustomBotConfig, SUPPORTED_RUNTIMES } from "./custom-bot.types";
+
+const ajv = new Ajv();
+const schemaAjv = new Ajv({ strict: true, strictSchema: false });
+addFormats(schemaAjv);
+
+const customBotConfigSchema = {
+  type: "object",
+  required: [
+    "name",
+    "version",
+    "entrypoints",
+    "schema",
+    "readme",
+    "type",
+    "runtime",
+  ],
+  properties: {
+    name: {
+      type: "string",
+      pattern: `^${CUSTOM_BOT_NAME}$`,
+      minLength: 3,
+      maxLength: 50,
+    },
+    description: {
+      type: "string",
+      maxLength: 500,
+    },
+    version: {
+      type: "string",
+      pattern: "^\\d+\\.\\d+\\.\\d+$",
+    },
+    runtime: {
+      type: "string",
+      enum: [...SUPPORTED_RUNTIMES],
+    },
+    author: {
+      type: "string",
+      maxLength: 100,
+    },
+    type: {
+      type: "string",
+      enum: ["scheduled", "realtime", "event"],
+      default: "scheduled",
+    },
+    entrypoints: {
+      type: "object",
+      required: ["bot"],
+      properties: {
+        bot: {
+          type: "string",
+          // Allow various file extensions and paths for compiled languages
+        },
+        query: {
+          type: "string",
+          // Optional query entrypoint for bot queries
+        },
+      },
+      additionalProperties: false,
+    },
+    schema: {
+      type: "object",
+      required: ["bot"],
+      properties: {
+        bot: {
+          type: "object",
+        },
+      },
+      additionalProperties: false,
+    },
+    readme: {
+      type: "string",
+      minLength: 50,
+      maxLength: 10000,
+    },
+    metadata: {
+      type: "object",
+      properties: {
+        categories: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 10,
+        },
+        instruments: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 20,
+        },
+        exchanges: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 20,
+        },
+        tags: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 20,
+        },
+      },
+      additionalProperties: true, // Allow additional metadata fields
+    },
+  },
+  additionalProperties: false,
+  allOf: [
+    {
+      if: {
+        properties: { type: { const: "scheduled" } },
+        required: ["type"],
+      },
+      then: {
+        properties: {
+          runtime: {
+            enum: [...SUPPORTED_RUNTIMES],
+          },
+        },
+      },
+    },
+  ],
+};
+
+export const validateCustomBotConfig = ajv.compile(customBotConfigSchema);
+
+export function validateCustomBotConfigPayload(
+  config: Partial<CustomBotConfig>,
+): {
+  valid: boolean;
+  errors?: string[];
+} {
+  const valid = validateCustomBotConfig(config);
+  if (!valid) {
+    return {
+      valid: false,
+      errors:
+        validateCustomBotConfig.errors?.map((err) =>
+          err.instancePath === "/name" && err.keyword === "pattern"
+            ? `/name ${CUSTOM_BOT_NAME_RULE}`
+            : `${err.instancePath} ${err.message}`,
+        ) || [],
+    };
+  }
+
+  if (config.schema.bot) {
+    const schemaValidationResult = validateSchema(config.schema.bot);
+    if (!schemaValidationResult.valid) {
+      return {
+        valid: false,
+        errors: schemaValidationResult.errors,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+// Validates the actual custom bots schemas using a separate AJV instance
+const validateSchema = (
+  schema: object,
+): { valid: boolean; errors?: string[] } => {
+  try {
+    schemaAjv.compile(schema);
+    return { valid: true };
+  } catch (error: unknown) {
+    return {
+      valid: false,
+      errors: [error instanceof Error ? error.message : String(error)],
+    };
+  }
+};
+
+// Keep the old validation function name for compatibility but update it
+export function validateCustomBotPayload(payload: Record<string, unknown>): {
+  valid: boolean;
+  errors?: string[];
+} {
+  // For backward compatibility, if payload has config property, validate that
+  if (payload && payload.config) {
+    return validateCustomBotConfigPayload(payload.config);
+  }
+  // Otherwise validate the payload directly as config
+  return validateCustomBotConfigPayload(payload);
+}

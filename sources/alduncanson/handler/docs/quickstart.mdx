@@ -1,0 +1,164 @@
+---
+title: "Quickstart"
+description: "Install Handler, connect to an A2A server, send your first message, and save a server configuration."
+---
+
+# Get started with Handler
+
+## Install Handler
+
+Install Handler from the [PyPI package](https://pypi.org/project/a2a-handler/) as a `uv` tool:
+
+```bash
+uv tool install a2a-handler
+```
+
+If you prefer not to install it globally, you can invoke Handler without installing:
+
+```bash
+uvx --from a2a-handler handler --help
+```
+
+## 1. Start with the TUI
+
+Open the interactive terminal UI:
+
+```bash
+handler tui
+```
+
+The TUI is the easiest place to browse cards, inspect tasks, and manage auth for
+an A2A server interactively.
+
+## 2. Try the CLI
+
+Point Handler at any A2A server you can reach. The examples below use
+`http://localhost:8000` — substitute your own agent's URL.
+
+Inspect the A2A server's agent card:
+
+```bash
+handler card get --url http://localhost:8000
+```
+
+Send your first message:
+
+```bash
+handler message send --url http://localhost:8000 --text "hello"
+```
+
+Stream the reply instead of waiting for it, and attach a file while you are
+at it:
+
+```bash
+handler message stream --url http://localhost:8000 --text "Review this" --file ./report.pdf
+```
+
+See what tasks the agent holds:
+
+```bash
+handler task list --url http://localhost:8000
+```
+
+## 3. Configure an A2A server
+
+Handler can store A2A server definitions as configuration for repeated
+connections: the server URL, where the configuration lives, and any auth
+settings needed for Handler to connect as an A2A client.
+
+Save a global server configuration:
+
+```bash
+handler server add demo --url http://localhost:8000
+```
+
+Store the server configuration with the current repository instead of your global config:
+
+```bash
+handler server add demo --url http://localhost:8000 --repository
+```
+
+That creates or updates `.handler/servers.toml` at the root of the repository.
+Global definitions live in your user configuration directory; see
+[Servers](./guides/servers) for the path on each platform.
+
+## 4. Inspect configured servers
+
+List every configured server Handler can find:
+
+```bash
+handler server list
+```
+
+Show the resolved details for one server:
+
+```bash
+handler server show demo
+```
+
+Validate configured servers and their auth references:
+
+```bash
+handler server validate
+```
+
+## 5. Keep the conversation going
+
+Once you have a live task or saved conversation, the CLI can continue from the
+same context.
+
+Start or resume a conversation with the configured server:
+
+```bash
+handler message send --server demo --text "Hello"
+```
+
+Continue from Handler's saved session state:
+
+```bash
+handler message send --server demo --text "Follow up" --continue
+```
+
+Inspect the saved session IDs:
+
+```bash
+handler session show --server demo
+```
+
+See [Messages, tasks, and sessions](./guides/messages-tasks) for the full flow.
+
+## Bridge Handler into MCP clients
+
+If you want Amp, Pi, or another agent harness to use Handler's A2A tools, add
+Handler to that tool's MCP server configuration. Most MCP clients launch the
+server for you with this command:
+
+```bash
+handler mcp
+```
+
+See [MCP server](./guides/mcp) for transport options and client setup.
+
+## Open the docs from your terminal
+
+Open the hosted Handler docs in your browser:
+
+```bash
+handler docs
+```
+
+## Keep learning
+
+Ready to go deeper? Choose the path that matches what you want to do next.
+
+<Columns cols={2}>
+  <Card title="Read the guides" icon="book-open" href="/guides/tui" cta="Explore workflows" arrow>
+    Learn Handler's TUI, CLI messaging, server configuration, authentication, MCP,
+    and enterprise A2A workflows.
+  </Card>
+
+  <Card title="Open the CLI reference" icon="terminal" href="/reference/cli" cta="View commands" arrow>
+    Look up Handler commands, flags, output modes, and machine-readable schema
+    helpers for automation.
+  </Card>
+</Columns>

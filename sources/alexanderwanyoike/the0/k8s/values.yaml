@@ -1,0 +1,333 @@
+# Default values for the0
+# This configuration works out-of-the-box with minikube using local images
+
+# Global settings
+global:
+  # Image pull policy for local development (use cached images)
+  imagePullPolicy: Never
+  # For production with GHCR images, use: Always
+
+  # Storage class for persistent volumes (leave empty for default)
+  storageClass: ""
+
+  # Provide an existing Secret name to skip auto-generation of the chart Secret.
+  # The Secret must contain these keys:
+  #   postgresql-password, mongodb-root-password, minio-access-key, minio-secret-key,
+  #   database-url, mongo-url, jwt-secret
+  # Works with Sealed Secrets, External Secrets Operator, etc.
+  existingSecret: ""
+
+# Infrastructure Services
+# Set enabled: false to use external services in production
+
+postgresql:
+  enabled: true
+  image: postgres:15-alpine
+  port: 5432
+  database: the0_oss
+  username: the0
+  password: the0_password
+  sslmode: disable
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  external:
+    host: ""
+    port: 5432
+    database: the0_oss
+    username: ""
+    password: ""
+    sslmode: require
+    connectionString: ""  # overrides individual fields if set
+
+mongodb:
+  enabled: true
+  image: mongo:7-jammy
+  port: 27017
+  rootUsername: root
+  rootPassword: the0_mongo_password
+  database: bot_runner
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  external:
+    host: ""
+    port: 27017
+    username: ""
+    password: ""
+    database: bot_runner
+    authSource: admin
+    options: ""
+    connectionString: ""  # overrides individual fields if set
+
+nats:
+  enabled: true
+  image: nats:2.10-alpine
+  port: 4222
+  monitoringPort: 8222
+  persistence:
+    enabled: true
+    size: 5Gi
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 50m
+    limits:
+      memory: 256Mi
+      cpu: 200m
+  external:
+    host: ""
+    port: 4222
+    url: ""  # overrides host:port if set
+
+minio:
+  enabled: true
+  image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+  port: 9000
+  consolePort: 9001
+  accessKey: the0admin
+  secretKey: the0password
+  persistence:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+  external:
+    endpoint: ""
+    port: 443
+    useSSL: true
+    accessKey: ""
+    secretKey: ""
+    region: ""
+
+# Application Services
+
+the0Api:
+  enabled: true
+  replicas: 1
+  # Local image (default)
+  image:
+    repository: the0-api
+    # tag defaults to Chart appVersion; override for local dev:
+    # tag: latest
+  # GHCR image (uncomment for production)
+  # image:
+  #   repository: ghcr.io/alexanderwanyoike/the0/api
+  port: 3000
+  env:
+    # Application configuration
+    DATABASE_TYPE: "postgres"
+    MINIO_EXTERNAL_ENDPOINT: "minio.the0.local:30002"
+    STORAGE_PATH: "/app/uploads/custom-bots"
+    # CUSTOM_BOTS_BUCKET: the code bucket for the api and the controller,
+    # overriding botController.minio.bucket.
+    LOG_BUCKET: "bot-logs"
+    # Maximum ZIP bytes per upload (2 GiB). Larger uploads receive HTTP 413.
+    CUSTOM_BOT_UPLOAD_MAX_BYTES: "2147483648"
+    BACKTEST_BUCKET: "backtests"
+    NODE_ENV: "development"
+    PORT: "3000"
+    FRONTEND_URL: "http://the0.local:30001"
+    # Signs login tokens. The chart has no default and does not render without
+    # it, unless global.existingSecret is set. A new value ends all active
+    # logins.
+    JWT_SECRET: ""
+    JWT_EXPIRES_IN: "7d"
+    # Required root admin email. Set THE0_ADMIN_PASSWORD through extraEnv with
+    # a Secret reference; the API fails startup when either value is missing.
+    # THE0_ADMIN_EMAIL: "admin@example.com"
+    # RUNTIME_QUERY_URL defaults to this release's bot-controller Service.
+    # Swagger UI at /docs and the OpenAPI spec at /docs-json. Off for chart
+    # installs, since the api may be reachable from outside; set "true" to
+    # serve them.
+    SWAGGER_ENABLED: "false"
+    # Database pool lifecycle (prevents stale connections)
+    DB_POOL_MAX: "10"
+    DB_POOL_IDLE_TIMEOUT: "20"
+    DB_POOL_CONNECT_TIMEOUT: "10"
+    DB_POOL_MAX_LIFETIME: "1800"
+    DB_AUTO_SELECT_FAMILY: "true"
+  # Full Kubernetes EnvVar entries. Use this for secretKeyRef/configMapKeyRef.
+  extraEnv: []
+  # Example:
+  # - name: THE0_ADMIN_PASSWORD
+  #   valueFrom:
+  #     secretKeyRef:
+  #       name: the0-root-admin
+  #       key: password
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 200m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+
+the0Frontend:
+  enabled: true
+  replicas: 1
+  # Local image (default)
+  image:
+    repository: the0-frontend
+    # tag defaults to Chart appVersion; override for local dev:
+    # tag: latest
+  # GHCR image (uncomment for production)
+  # image:
+  #   repository: ghcr.io/alexanderwanyoike/the0/frontend
+  port: 3000
+  env:
+    # Frontend configuration (using NodePort URLs)
+    # Note: NEXT_PUBLIC_API_URL and NEXT_PUBLIC_DOCS_URL are set via build args in Makefile
+    # Note: BOT_API_URL is dynamically constructed in the template
+    NEXT_PUBLIC_APP_NAME: "the0"
+    NEXT_PUBLIC_APP_VERSION: "1.0.0"
+    NEXT_BASE_URL: "http://the0.local:30001"
+    NODE_ENV: "development"
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+
+the0Docs:
+  enabled: true
+  replicas: 1
+  # Local image (default)
+  image:
+    repository: the0-docs
+    # tag defaults to Chart appVersion; override for local dev:
+    # tag: latest
+  # GHCR image (uncomment for production)
+  # image:
+  #   repository: ghcr.io/alexanderwanyoike/the0/docs
+  port: 8080  # DHI nginx serves on unprivileged port 8080
+  env:
+    # Documentation configuration
+    NEXT_PUBLIC_APP_NAME: "the0"
+    NEXT_PUBLIC_APP_VERSION: "1.0.0"
+    NODE_ENV: "development"
+  resources:
+    requests:
+      memory: 128Mi
+      cpu: 50m
+    limits:
+      memory: 256Mi
+      cpu: 200m
+
+# Kubernetes-Native Bot Controller
+# Manages bot Pods and CronJobs directly - no Docker-in-Docker needed
+botController:
+  enabled: true
+  replicas: 1
+  image:
+    repository: runtime
+    # tag defaults to Chart appVersion; override for local dev:
+    # tag: latest
+  # runtimeImage defaults to repository:appVersion; override for local dev:
+  # runtimeImage: "runtime:latest"
+  # Image pull policy for runtime image (Never for local minikube, Always for production)
+  runtimeImagePullPolicy: "Never"
+  # How often to reconcile state with MongoDB
+  reconcileInterval: "30s"
+  # Environment variables for the controller
+  # Each entry supports standard K8s env syntax: value, valueFrom, secretKeyRef, etc.
+  # For production, use secretKeyRef to reference Sealed Secrets
+  # Additional environment variables (supports standard K8s env syntax)
+  # For production, use secretKeyRef to reference Sealed Secrets:
+  # env:
+  #   - name: MONGO_URI
+  #     valueFrom:
+  #       secretKeyRef:
+  #         name: the0-secrets
+  #         key: MONGO_URI
+  env: []
+  # MinIO configuration for bot code storage. The api uploads code to the same
+  # bucket; the0Api.env.CUSTOM_BOTS_BUCKET overrides it for both.
+  minio:
+    bucket: "custom-bots"
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 512Mi
+      cpu: 500m
+
+# Service configuration
+service:
+  type: ClusterIP
+  # For production clusters, use ingress for external access
+
+# External services configuration (NodePort with fixed ports)
+externalServices:
+  # Enable NodePort services for external access
+  # Uses fixed ports for predictable .local domain mapping
+  enabled: true
+  nodePort:
+    frontend: 30001  # the0.local:30001
+    api: 30000       # api.the0.local:30000
+    minio: 30002     # minio.the0.local:30002
+    docs: 30004      # docs.the0.local:30004
+
+# Minikube configuration  
+minikube:
+  # Enable minikube-specific optimizations
+  enabled: true
+
+# Ingress configuration (disabled - using NodePort instead)
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: the0.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: frontend
+    - host: api.the0.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: api
+    - host: docs.the0.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: docs
+  tls: []
+  #  - secretName: the0-tls
+  #    hosts:
+  #      - the0.example.com
+  #      - api.the0.example.com
+  #      - docs.the0.example.com
+
+# Garbage Collector - cleans up orphaned bot artifacts from MinIO
+gc:
+  enabled: true
+  schedule: "*/5 * * * *"  # Every 5 minutes
+  image:
+    repository: ghcr.io/alexanderwanyoike/the0/runtime
+    tag: ""  # Defaults to Chart.AppVersion
+    pullPolicy: IfNotPresent

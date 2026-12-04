@@ -1,0 +1,379 @@
+package docker
+
+import (
+	"fmt"
+	"runtime/internal/launch"
+	"runtime/internal/model"
+	"strings"
+	"testing"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/strslice"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestNewContainerBuilder(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11")
+
+	cfg, hostCfg := builder.Build()
+
+	// Verify defaults
+	assert.Equal(t, "python:3.11", cfg.Image)
+	assert.Equal(t, "1000:1000", cfg.User)
+	assert.Equal(t, "SIGTERM", cfg.StopSignal)
+	assert.Equal(t, "/tmp", cfg.WorkingDir)
+	assert.NotNil(t, cfg.Labels)
+	assert.Contains(t, cfg.Env, "PYTHONDONTWRITEBYTECODE=1")
+	assert.Contains(t, cfg.Env, "PYTHONUNBUFFERED=1",
+		"python stdout must be unbuffered so metric() lines reach the log pipe immediately")
+	assert.Equal(t, container.NetworkMode("bridge"), hostCfg.NetworkMode)
+	assert.True(t, hostCfg.ReadonlyRootfs)
+	assert.Contains(t, hostCfg.CapDrop, "ALL")
+	assert.Contains(t, hostCfg.SecurityOpt, "no-new-privileges:true")
+	assert.Contains(t, hostCfg.Tmpfs, "/bot")
+	assert.Contains(t, hostCfg.Tmpfs, "/state")
+	assert.Contains(t, hostCfg.Tmpfs, "/var/the0")
+}
+
+func TestContainerBuilder_WithNetwork(t *testing.T) {
+	tests := []struct {
+		name            string
+		networkName     string
+		expectedNetwork container.NetworkMode
+	}{
+		{
+			name:            "custom network",
+			networkName:     "the0-network",
+			expectedNetwork: "the0-network",
+		},
+		{
+			name:            "empty network keeps default",
+			networkName:     "",
+			expectedNetwork: "bridge",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builder := NewContainerBuilder("python:3.11").
+				WithNetwork(tt.networkName)
+
+			_, hostCfg := builder.Build()
+
+			assert.Equal(t, tt.expectedNetwork, hostCfg.NetworkMode)
+		})
+	}
+}
+
+func TestContainerBuilder_WithCommand(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithCommand("/bin/bash", "/app/entrypoint.sh")
+
+	cfg, _ := builder.Build()
+
+	assert.Len(t, cfg.Cmd, 2)
+	assert.Equal(t, "/bin/bash", cfg.Cmd[0])
+	assert.Equal(t, "/app/entrypoint.sh", cfg.Cmd[1])
+}
+
+func TestContainerBuilder_WithBinds(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithBinds("/host/path:/container/path:ro").
+		WithBinds("/host/path2:/container/path2")
+
+	_, hostCfg := builder.Build()
+
+	assert.Len(t, hostCfg.Binds, 2)
+	assert.Contains(t, hostCfg.Binds, "/host/path:/container/path:ro")
+	assert.Contains(t, hostCfg.Binds, "/host/path2:/container/path2")
+}
+
+func TestContainerBuilder_WithEnv(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithEnv("KEY1=value1", "KEY2=value2").
+		WithEnv("KEY3=value3")
+
+	cfg, _ := builder.Build()
+
+	// Should have default PYTHONDONTWRITEBYTECODE=1 + PYTHONUNBUFFERED=1 + 3 new vars
+	assert.Len(t, cfg.Env, 5)
+	assert.Contains(t, cfg.Env, "KEY1=value1")
+	assert.Contains(t, cfg.Env, "KEY2=value2")
+	assert.Contains(t, cfg.Env, "KEY3=value3")
+}
+
+func TestContainerBuilder_WithResources(t *testing.T) {
+	memoryLimit := int64(512 * 1024 * 1024) // 512 MB
+	cpuShares := int64(1024)
+
+	builder := NewContainerBuilder("python:3.11").
+		WithResources(memoryLimit, cpuShares)
+
+	_, hostCfg := builder.Build()
+
+	assert.Equal(t, memoryLimit, hostCfg.Resources.Memory)
+	assert.Equal(t, cpuShares, hostCfg.Resources.CPUShares)
+}
+
+func TestContainerBuilder_WithAutoRemove(t *testing.T) {
+	tests := []struct {
+		name       string
+		autoRemove bool
+	}{
+		{"auto remove enabled", true},
+		{"auto remove disabled", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builder := NewContainerBuilder("python:3.11").
+				WithAutoRemove(tt.autoRemove)
+
+			_, hostCfg := builder.Build()
+
+			assert.Equal(t, tt.autoRemove, hostCfg.AutoRemove)
+		})
+	}
+}
+
+func TestContainerBuilder_WithExecutable(t *testing.T) {
+	executable := model.Executable{
+		ID:         "bot-123",
+		Entrypoint: "bot",
+		EntrypointFiles: map[string]string{
+			"bot": "main.py",
+		},
+		Config: map[string]interface{}{
+			"symbol":    "BTC/USD",
+			"threshold": 100,
+		},
+	}
+
+	builder := NewContainerBuilder("python:3.11").
+		WithExecutable(executable)
+
+	cfg, _ := builder.Build()
+
+	// runtime execute, not the container, gives the bot its ID and config.
+	for _, env := range cfg.Env {
+		name, _, _ := strings.Cut(env, "=")
+		assert.NotContains(t, []string{"ID", "CONFIG", "ENTRYPOINT_TYPE", "CODE_MOUNT_DIR"}, name)
+	}
+
+	// Verify labels
+	assert.Equal(t, "bot-123", cfg.Labels["runtime.id"])
+	assert.Equal(t, "main.py", cfg.Labels["runtime.entrypoint"])
+	assert.Equal(t, "true", cfg.Labels["runtime.managed"])
+}
+
+func TestContainerBuilder_WithExecutable_TypesTheContainerByHowLongItRuns(t *testing.T) {
+	cases := []struct {
+		name       string
+		executable model.Executable
+		want       string
+	}{
+		{"realtime bot", model.Executable{ID: "rt", Entrypoint: "bot", IsLongRunning: true}, "realtime"},
+		{"scheduled bot", model.Executable{ID: "sched", Entrypoint: "bot"}, "scheduled"},
+		{"query", model.Executable{ID: "query", Entrypoint: "query", QueryPath: "/status"}, "scheduled"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg, _ := NewContainerBuilder("python:3.11").WithExecutable(c.executable).Build()
+
+			assert.Equal(t, c.want, cfg.Labels["runtime.type"])
+		})
+	}
+}
+
+func TestContainerBuilder_WithLaunch(t *testing.T) {
+	settings := launch.Settings{
+		Mode:       launch.Run,
+		BotID:      "bot-1",
+		Runtime:    "python3.11",
+		Entrypoint: "main.py",
+		BotType:    "realtime",
+		Storage:    launch.Storage{Endpoint: "minio:9000", AccessKey: "admin", SecretKey: "secret"},
+	}
+
+	cfg, _ := NewContainerBuilder("python:3.11").WithLaunch(settings).Build()
+
+	assert.Equal(t, strslice.StrSlice(settings.Command()), cfg.Cmd)
+	for _, variable := range settings.Env() {
+		assert.Contains(t, cfg.Env, variable.Name+"="+variable.Value)
+	}
+}
+
+func TestContainerConfig_SendsAnEmptyBotConfigWhenTheConfigCannotBeMarshaled(t *testing.T) {
+	type unmarshalable struct {
+		Fn func()
+	}
+	executable := model.Executable{
+		ID:              "bot-123",
+		Runtime:         "python3.11",
+		Entrypoint:      "bot",
+		EntrypointFiles: map[string]string{"bot": "main.py"},
+		Config:          map[string]interface{}{"unmarshalable": unmarshalable{Fn: func() {}}},
+	}
+
+	cfg, _ := ContainerConfig(NewMockConfig(), executable, "the0/runtime:latest")
+
+	assert.Contains(t, cfg.Env, "BOT_CONFIG={}")
+}
+
+func TestContainerBuilder_WithDevRuntime(t *testing.T) {
+	tests := []struct {
+		name         string
+		hostPath     string
+		expectBind   bool
+		expectedBind string
+	}{
+		{
+			name:         "with host path",
+			hostPath:     "/home/user/runtime",
+			expectBind:   true,
+			expectedBind: "/home/user/runtime:/app/runtime:ro",
+		},
+		{
+			name:       "empty host path",
+			hostPath:   "",
+			expectBind: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builder := NewContainerBuilder("python:3.11").
+				WithDevRuntime(tt.hostPath)
+
+			_, hostCfg := builder.Build()
+
+			if tt.expectBind {
+				assert.Contains(t, hostCfg.Binds, tt.expectedBind)
+			} else {
+				assert.Empty(t, hostCfg.Binds)
+			}
+		})
+	}
+}
+
+func TestContainerBuilder_WithExtraHosts(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithExtraHosts("host.docker.internal:host-gateway").
+		WithExtraHosts("custom.local:192.168.1.100", "another.local:192.168.1.101")
+
+	_, hostCfg := builder.Build()
+
+	assert.Len(t, hostCfg.ExtraHosts, 3)
+	assert.Contains(t, hostCfg.ExtraHosts, "host.docker.internal:host-gateway")
+	assert.Contains(t, hostCfg.ExtraHosts, "custom.local:192.168.1.100")
+	assert.Contains(t, hostCfg.ExtraHosts, "another.local:192.168.1.101")
+}
+
+func TestContainerBuilder_ChainedCalls(t *testing.T) {
+	// Test that all methods can be chained together
+	builder := NewContainerBuilder("python:3.11").
+		WithLaunch(launch.Settings{
+			Mode:           launch.Query,
+			BotID:          "bot-1",
+			QueryPath:      "/query",
+			QueryResultKey: "bot-1/123/result.json",
+			Storage:        launch.Storage{Endpoint: "minio:9000", QueryResultsBucket: "query-results"},
+		}).
+		WithNetwork("the0-network").
+		WithCommand("/bin/bash", "/app/start.sh").
+		WithBinds("/host:/container:ro").
+		WithEnv("KEY1=value1", "KEY2=value2").
+		WithResources(1024*1024*1024, 2048).
+		WithAutoRemove(true).
+		WithExtraHosts("host.docker.internal:host-gateway")
+
+	cfg, hostCfg := builder.Build()
+
+	// Verify config
+	assert.Equal(t, "python:3.11", cfg.Image)
+	assert.Len(t, cfg.Cmd, 2)
+	assert.Equal(t, "/bin/bash", cfg.Cmd[0])
+	assert.Equal(t, "/app/start.sh", cfg.Cmd[1])
+	assert.Contains(t, cfg.Env, "KEY1=value1")
+	assert.Contains(t, cfg.Env, "MINIO_ENDPOINT=minio:9000")
+	assert.Contains(t, cfg.Env, "MINIO_QUERY_RESULTS_BUCKET=query-results")
+	assert.Contains(t, cfg.Env, "BOT_ID=bot-1")
+	assert.Contains(t, cfg.Env, "QUERY_RESULT_KEY=bot-1/123/result.json")
+
+	// Verify host config
+	assert.Equal(t, container.NetworkMode("the0-network"), hostCfg.NetworkMode)
+	assert.Contains(t, hostCfg.Binds, "/host:/container:ro")
+	assert.Equal(t, int64(1024*1024*1024), hostCfg.Resources.Memory)
+	assert.Equal(t, int64(2048), hostCfg.Resources.CPUShares)
+	assert.True(t, hostCfg.AutoRemove)
+	assert.Contains(t, hostCfg.ExtraHosts, "host.docker.internal:host-gateway")
+}
+
+func TestContainerBuilder_Build(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithEnv("TEST=value")
+
+	cfg, hostCfg := builder.Build()
+
+	// Verify we get both config objects
+	assert.NotNil(t, cfg)
+	assert.NotNil(t, hostCfg)
+
+	// Verify they contain expected data
+	assert.Equal(t, "python:3.11", cfg.Image)
+	assert.Equal(t, container.NetworkMode("bridge"), hostCfg.NetworkMode)
+}
+
+func TestContainerBuilder_MultipleBuilds(t *testing.T) {
+	builder := NewContainerBuilder("python:3.11").
+		WithEnv("INITIAL=value")
+
+	// First build
+	cfg1, hostCfg1 := builder.Build()
+	assert.Contains(t, cfg1.Env, "INITIAL=value")
+
+	// Add more config
+	builder.WithEnv("ADDED=value2")
+
+	// Second build should include both
+	cfg2, hostCfg2 := builder.Build()
+	assert.Contains(t, cfg2.Env, "INITIAL=value")
+	assert.Contains(t, cfg2.Env, "ADDED=value2")
+
+	// Verify they're the same underlying objects (not copies)
+	assert.Same(t, cfg1, cfg2)
+	assert.Same(t, hostCfg1, hostCfg2)
+}
+
+// Benchmark tests for performance-sensitive builder operations
+func BenchmarkContainerBuilder_WithEnv(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		builder := NewContainerBuilder("python:3.11")
+		for j := 0; j < 100; j++ {
+			builder.WithEnv(fmt.Sprintf("VAR%d=value%d", j, j))
+		}
+		builder.Build()
+	}
+}
+
+func BenchmarkContainerBuilder_FullChain(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		NewContainerBuilder("python:3.11").
+			WithNetwork("the0-network").
+			WithCommand("/bin/bash", "/app/start.sh").
+			WithBinds("/host:/container").
+			WithEnv("KEY=value").
+			WithResources(1024*1024*512, 1024).
+			WithAutoRemove(true).
+			WithLaunch(launch.Settings{
+				Mode:       launch.Run,
+				BotID:      "bot-1",
+				CodeFile:   "code.zip",
+				Runtime:    "python3.11",
+				Entrypoint: "main.py",
+				BotConfig:  "{}",
+				Storage:    launch.Storage{Endpoint: "minio:9000", AccessKey: "admin", SecretKey: "secret"},
+			}).
+			Build()
+	}
+}

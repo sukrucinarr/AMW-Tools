@@ -1,0 +1,221 @@
+server:
+  logLevel: "debug"
+  cache:
+      type: "redis"
+      address:
+        - "localhost:6379"
+      maxCacheItemSizeMB: 50
+      clientConfig:
+
+  listens:
+    - ":8084"
+    - "unix:/tmp/mort.sock"
+  monitoring: "prometheus"
+  plugins:
+    webp: ~
+    compress:
+      gzip:
+        types:
+          - text/plain
+          - text/css
+          - application/json
+          - application/javascript
+          - text/xml
+          - application/xml
+          - application/xml+rss
+          - text/javascript
+          - text/html;
+        level: 4
+      brotli:
+        types:
+          - text/plain
+          - text/css
+          - application/json
+          - application/javascript
+          - text/xml
+          - application/xml
+          - application/xml+rss
+          - text/javascript
+          - text/html;
+        level: 4
+
+
+headers:
+  - statusCodes: [200]
+    values:
+      "cache-control": "max-age=84000, public"
+  - statusCodes: [404, 400]
+    values:
+      "cache-control": "max-age=60, public"
+  - statusCodes: [500, 503]
+    values:
+      "cache-control": "max-age=10, public"
+
+buckets:
+    media:
+        keys:
+          - accessKey: "acc"
+            secretAccessKey: "sec"
+        transform:
+            path: "\\/(?P<presetName>[a-z0-9_]+)\\/(?P<parent>.*)"
+            kind: "presets"
+            parentBucket: "media"
+            resultKey: "hash"
+            presets:
+                small:
+                    quality: 75
+                    filters:
+                        thumbnail:
+                            width: 150
+                blur:
+                    quality: 80
+                    filters:
+                        thumbnail:
+                          width: 700
+                        blur:
+                          sigma: 5.1
+                webp:
+                    quality: 100
+                    format: webp
+                    filters:
+                        thumbnail:
+                          width: 1000
+                watermark:
+                    quality: 100
+                    filters:
+                        thumbnail:
+                            width: 1300
+                        watermark:
+                            image: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Imgur_logo.svg/150px-Imgur_logo.svg.png"
+                            position: "center-center"
+                            opacity: 0.5
+        storages:
+            basic:
+                kind: "http"
+                url: "https://i.imgur.com/<item>"
+                headers:
+                  "x--key": "sec"
+            transform:
+                kind: "noop"
+                rootPath: "/tmp/mort"
+                pathPrefix: "transforms"
+
+    query:
+        keys:
+          - accessKey: "acc"
+            secretAccessKey: "sec"
+        transform:
+            kind: "query"
+            resultKey: "hash"
+        storages:
+            basic:
+                kind: "http"
+                url: "https://i.imgur.com/<item>"
+                headers:
+                  "x--key": "sec"
+            transform:
+                kind: "local-meta"
+                rootPath: "/tmp/mort/"
+                pathPrefix: "transforms"
+    tengo:
+        keys:
+          - accessKey: "acc"
+            secretAccessKey: "sec"
+        transform:
+            kind: "tengo"
+            tengoPath: 'parse.tengo'
+            presets:
+                small:
+                    quality: 75
+                    filters:
+                        thumbnail:
+                            width: 150
+                blur:
+                    quality: 80
+                    filters:
+                        thumbnail:
+                          width: 700
+                        blur:
+                          sigma: 5.1
+                webp:
+                    quality: 100
+                    format: webp
+                    filters:
+                        thumbnail:
+                          width: 1000
+                watermark:
+                    quality: 100
+                    filters:
+                        thumbnail:
+                            width: 1300
+                        watermark:
+                            image: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Imgur_logo.svg/150px-Imgur_logo.svg.png"
+                            position: "center-center"
+                            opacity: 0.5
+        storages:
+            basic:
+                kind: "http"
+                url: "https://i.imgur.com/<item>"
+                headers:
+                  "x--key": "sec"
+            transform:
+                kind: "local-meta"
+                rootPath: "/tmp/mort/"
+                pathPrefix: "transforms"
+    local:
+        keys:
+          - accessKey: "acc"
+            secretAccessKey: "sec"
+        storages:
+            basic:
+                kind: "local-meta"
+                rootPath: "/tmp/mort/"
+    preset-tengo:
+        keys:
+          - accessKey: "acc"
+            secretAccessKey: "sec"
+        transform:
+            kind: "tengo"
+            path: "\\/(?P<presetName>[a-z0-9_]+)\\/(?P<parent>.*)"
+            tengoPath: 'preset.tengo'
+            parentBucket: "preset-tengo"
+            presets:
+                small:
+                    quality: 75
+                    filters:
+                        thumbnail:
+                            width: 150
+                blur:
+                    quality: 80
+                    filters:
+                        thumbnail:
+                          width: 700
+                        blur:
+                          sigma: 5.1
+                webp:
+                    quality: 100
+                    format: webp
+                    filters:
+                        thumbnail:
+                          width: 1000
+                watermark:
+                    quality: 100
+                    filters:
+                        blur:
+                          sigma: 5.1
+                        thumbnail:
+                            width: 1300
+                        watermark:
+                            image: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Imgur_logo.svg/150px-Imgur_logo.svg.png"
+                            position: "center-center"
+                            opacity: 0.1
+        storages:
+            basic:
+                kind: "http"
+                url: "https://i.imgur.com/<item>"
+                headers:
+                  "x--key": "sec"
+            transform:
+                kind: "local-meta"
+                rootPath: "/tmp/mort/"
+                pathPrefix: "transforms"

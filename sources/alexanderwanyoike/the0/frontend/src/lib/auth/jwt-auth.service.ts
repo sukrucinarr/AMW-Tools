@@ -1,0 +1,199 @@
+import {
+  AuthUser,
+  LoginCredentials,
+  AuthResponse,
+  AuthApiResponse,
+  Result,
+} from "./types";
+
+export class JwtAuthService {
+  private readonly TOKEN_KEY = "auth-token";
+
+  /**
+   * Login with email and password
+   */
+  async login(credentials: LoginCredentials): Promise<Result<AuthResponse>> {
+    try {
+      const response = await fetch(`/api/auth/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(credentials),
+      });
+
+      // The proxy's own wording is about "the API", which means nothing on
+      // a login form, and a gateway in front of it may not answer JSON.
+      if (response.status === 502 || response.status === 504) {
+        return { success: false, error: "Authentication service unavailable" };
+      }
+
+      const data: AuthApiResponse<AuthResponse> = await response.json();
+
+      if (!response.ok) {
+        return {
+          success: false,
+          error: data.message || "Login failed",
+        };
+      }
+
+      if (data.success && data.data) {
+        // Store token in localStorage
+        this.setToken(data.data.token);
+
+        return {
+          success: true,
+          data: data.data,
+        };
+      }
+
+      return {
+        success: false,
+        error: "Invalid response format",
+      };
+    } catch (error) {
+      console.error("Login error:", error);
+      return {
+        success: false,
+        error: "Login failed. Please try again.",
+      };
+    }
+  }
+
+  /**
+   * Validate JWT token
+   */
+  async validateToken(token: string): Promise<Result<AuthUser>> {
+    try {
+      const response = await fetch(`/api/auth/validate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ token }),
+      });
+
+      const data: AuthApiResponse<AuthUser> = await response.json();
+
+      if (!response.ok) {
+        return {
+          success: false,
+          error: data.message || "Token validation failed",
+        };
+      }
+
+      if (data.success && data.data) {
+        return {
+          success: true,
+          data: data.data,
+        };
+      }
+
+      return {
+        success: false,
+        error: "Invalid response format",
+      };
+    } catch (error) {
+      console.error("Token validation error:", error);
+      return {
+        success: false,
+        error: "Token validation failed",
+      };
+    }
+  }
+
+  /**
+   * Get current user from token
+   */
+  async getCurrentUser(): Promise<Result<AuthUser>> {
+    const token = this.getToken();
+
+    if (!token) {
+      return {
+        success: false,
+        error: "No authentication token found",
+      };
+    }
+
+    try {
+      const response = await fetch(`/api/auth/me`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data: AuthApiResponse<AuthUser> = await response.json();
+
+      if (!response.ok) {
+        // If token is invalid, remove it
+        if (response.status === 401) {
+          this.removeToken();
+        }
+
+        return {
+          success: false,
+          error: data.message || "Failed to get current user",
+        };
+      }
+
+      if (data.success && data.data) {
+        return {
+          success: true,
+          data: data.data,
+        };
+      }
+
+      return {
+        success: false,
+        error: "Invalid response format",
+      };
+    } catch (error) {
+      console.error("Get current user error:", error);
+      return {
+        success: false,
+        error: "Failed to get current user",
+      };
+    }
+  }
+
+  /**
+   * Logout user
+   */
+  logout(): void {
+    this.removeToken();
+  }
+
+  /**
+   * Get stored token
+   */
+  getToken(): string | null {
+    if (typeof window === "undefined") return null;
+    return localStorage.getItem(this.TOKEN_KEY);
+  }
+
+  /**
+   * Check if user is authenticated
+   */
+  isAuthenticated(): boolean {
+    return this.getToken() !== null;
+  }
+
+  /**
+   * Store token in localStorage
+   */
+  private setToken(token: string): void {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(this.TOKEN_KEY, token);
+    }
+  }
+
+  /**
+   * Remove token from localStorage
+   */
+  private removeToken(): void {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem(this.TOKEN_KEY);
+    }
+  }
+}
