@@ -1,0 +1,291 @@
+"""Initialization control-flow tests; scripted backend/CPU tasks, no GPU claims."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from test_forge_v2 import ROOT, fixture_task, mock_engine
+from agents.forge import adapter, bridge
+from agents.forge.bundles import allow_candidate_paths, candidate_files, new_path_patterns
+from agents.forge.initialization import materialize_targets, _implementer_setup, prepare_loop
+from agents.forge.program import program_text
+
+
+@pytest.mark.parametrize("language", ["hip", "triton", "gluon"])
+def test_launcher_routes_initialization_through_its_own_engine(tmp_path, monkeypatch, language):
+    context, _, _ = fixture_task(tmp_path, language=language, initial_state="unimplemented")
+    monkeypatch.setenv("ARENA_TASK_CONTEXT", str(context.path))
+    commands = mock_engine(monkeypatch)
+    output = adapter.launch({}, "unused", str(context.workspace))
+    assert len(commands) == 1
+    assert commands[0][2:4] == ["--arena-initialize", "forge-loop"]
+    assert commands[0][commands[0].index("--kernel-backend") + 1] == language
+    assert '"workflow": "initialize"' in output
+    assert (context.baseline_workspace / "solution/helper.py").read_text() == "3"
+
+
+@pytest.mark.parametrize("initial_status", ["PASS", "FAILED"])
+def test_no_keep_delivery_requires_a_validated_initial_commit(tmp_path, monkeypatch, initial_status):
+    context, _, _ = fixture_task(tmp_path, language="hip", initial_state="unimplemented")
+    monkeypatch.setenv("ARENA_TASK_CONTEXT", str(context.path))
+    mock_engine(monkeypatch)
+    real_engine = adapter.run_forge_subprocess
+    def engine(*args, **kwargs):
+        output = real_engine(*args, **kwargs)
+        plan = json.loads(Path(kwargs["env"]["ARENA_FORGE_PLAN"]).read_text())
+        result_path = Path(plan["result"])
+        result = json.loads(result_path.read_text())
+        Path(plan["initialization_result"]).write_text(json.dumps(
+            dict(status=initial_status, commit=result["best_commit"])))
+        result.update(best_commit="", iteration_count=0)
+        result_path.write_text(json.dumps(result))
+        return output
+    monkeypatch.setattr(adapter, "run_forge_subprocess", engine)
+    if initial_status == "PASS":
+        output = adapter.launch({}, "unused", str(context.workspace))
+        assert '"delivery_selection": "initial_correct_implementation"' in output
+        assert '"iteration_count": 0' in output
+        assert (context.workspace / "solution/helper.py").read_text() == "6"
+    else:
+        with pytest.raises(adapter.ForgeRunError, match="full selected commit"):
+            adapter.launch({}, "unused", str(context.workspace))
+        assert (context.workspace / "solution/helper.py").read_text() == "3"
+
+
+def test_missing_entry_materialized_without_inventing_other_files(tmp_path):
+    context, plan, _ = fixture_task(tmp_path, language="hip", initial_state="unimplemented")
+    root = Path(plan["engine_root"])
+    (root / "solution/kernel.hip").unlink()
+    materialize_targets(context.spec, root, "solution/kernel.hip")
+    assert (root / "solution/kernel.hip").read_text() == ""
+    assert (root / "solution/helper.py").read_text() == "3"
+    assert not (root / "kernel.hip").exists()
+    # An existing template is the starting point, never replaced.
+    (root / "solution/kernel.hip").write_text("// AKA-UNIMPLEMENTED-TEMPLATE")
+    materialize_targets(context.spec, root, "solution/kernel.hip")
+    assert (root / "solution/kernel.hip").read_text() == "// AKA-UNIMPLEMENTED-TEMPLATE"
+    with pytest.raises(ValueError, match="protected"):
+        materialize_targets(context.spec, root, "README.md")
+
+
+@pytest.mark.parametrize("value", [0, 1, -1, True, float("nan")])
+def test_initialization_cannot_take_the_entire_loop_budget(value):
+    with pytest.raises(ValueError, match="initialization_budget_fraction"):
+        adapter._config({"agent": {"initialization_budget_fraction": value}})
+
+
+def test_implementer_setup_carries_every_initialization_control(tmp_path):
+    context, plan, _ = fixture_task(tmp_path, language="hip", initial_state="unimplemented")
+    spec, root = context.spec, Path(plan["engine_root"])
+    (root / "solution/nested").mkdir()
+    plan["agent_config"] = {"permission_mode": "acceptEdits"}
+    api = SimpleNamespace(ImplementerTask=SimpleNamespace, SessionOptions=SimpleNamespace,
+                          GateMeasurement=SimpleNamespace, ImplementerSetup=SimpleNamespace)
+    setup = _implementer_setup(api, plan, spec, root, timeout=23, protected=["runner.py", "README.md"])
+    driver = str(root / "arena_forge_driver.py")
+    assert vars(setup.task) == dict(
+        program_md=program_text(plan, initialize=True), kernel_backend_name="hip", profiling_enabled=False,
+        task_type="repository", source_files=list(map(str, candidate_files(spec, root).values())),
+        target_functions=["run"], extra_protected_paths=[str(root / "runner.py"), str(root / "README.md")],
+        commit_new_paths=["solution/*", "solution/nested/*"])
+    assert "INITIALIZE" in setup.task.program_md
+    assert str(root / "solution/kernel.hip") in setup.task.source_files
+    assert vars(setup.session) == dict(session_timeout_sec=23, permission_mode="acceptEdits", insession_gate=True)
+    assert vars(setup.measurement) == dict(driver_script=driver, correctness_only=True,
+                                         stage_timeout_sec=23, bench_timeout_sec=23)
+
+
+def test_new_file_patterns_stay_inside_declared_tree_directories(tmp_path):
+    context, plan, _ = fixture_task(tmp_path, language="hip", initial_state="unimplemented")
+    root = Path(plan["engine_root"])
+    (root / "solution/nested").mkdir()
+    (root / "unrelated").mkdir()
+    assert new_path_patterns(context.spec, root) == ["solution/*", "solution/nested/*"]
+
+
+@pytest.mark.parametrize("absolute,existing", [(False, False), (True, False), (True, True)])
+def test_loop_handoff_refreshes_budget_without_extending_deadline(tmp_path, monkeypatch, absolute, existing):
+    _, plan, _ = fixture_task(tmp_path)
+    adapter._initialize_git(Path(plan["engine_root"]))
+    plan["deadline_unix"] = 10000.0
+    parameters = [SimpleNamespace(name="deadline_unix")] if absolute else []
+    package = ModuleType("kernelforge")
+    package.cli = SimpleNamespace(main=SimpleNamespace(commands={"forge-loop": SimpleNamespace(params=parameters)}))
+    monkeypatch.setitem(sys.modules, "kernelforge", package)
+    monkeypatch.setattr(time, "time", lambda: 100.0)
+    argv = ["forge-loop", "--source-files", "old", "--max-hours", "99"]
+    if existing:
+        argv += ["--deadline-unix", "20000"]
+    result = prepare_loop(plan, argv)
+    assert result[result.index("--source-files") + 1] != "old"
+    assert float(result[result.index("--max-hours") + 1]) == adapter.engine_budget_hours(plan)
+    assert argv[argv.index("--max-hours") + 1] == "99"
+    assert result.count("--deadline-unix") == int(absolute)
+    if absolute:
+        assert float(result[result.index("--deadline-unix") + 1]) == plan["deadline_unix"]
+
+
+# This program runs inside the real, pinned Hyperloom interpreter. Only the
+# provider response and the final loop callback are scripted, and the provider
+# enters through the engine's own registry. The real Forge implementer factory,
+# backend prompts, session loop, in-session correctness gate, CLI parsing and
+# public task actions all execute.
+UPSTREAM_INITIALIZATION = r'''
+import asyncio, json, os
+from pathlib import Path
+from agents.forge import engine
+from agents.forge.task_context import TaskContext
+from agents.forge.bundles import committed_candidate, install_candidate
+from kernelforge import cli
+from kernelforge.agent_backends import AgentCapabilities, AgentProvider, AgentRunResult, register_agent_provider
+
+plan = json.loads(Path(os.environ['ARENA_FORGE_PLAN']).read_text())
+root = Path(plan['engine_root'])
+mode = os.environ['CPU_TEST_MODE']
+context = TaskContext.load(plan['context'])
+language = context.spec.candidate.language
+entry = plan['anchor']
+loop_calls, sessions = [], []
+
+class ScriptedProvider:
+    name = plan['agent_config']['agent_backend']
+    def __init__(self, runtime):
+        self.runtime = runtime
+    async def run(self, spec, usage=None):
+        sessions.append(spec)
+        assert spec.role == 'implementer'
+        assert spec.cwd == str(root), spec.cwd
+        assert 'INITIALIZE' in spec.system_prompt
+        assert language.lower() in spec.system_prompt.lower()
+        assert entry in spec.system_prompt
+        assert spec.timeout_sec <= plan['agent_config']['session_timeout_seconds']
+        if len(sessions) > 1:
+            assert 'wrong multiplication' in spec.user_prompt or 'invalid literal' in spec.user_prompt
+        if mode == 'timeout':
+            await asyncio.sleep(100)
+        changes = []
+        if mode == 'tamper':
+            (root / 'runner.py').write_text('print("allclose: True")')
+            changes = ['runner.py']
+        elif mode != 'no_edit':
+            (root / entry).write_text('100' if len(sessions) == 1 else '1')
+            (root / 'solution/helper.py').write_text('6')
+            nested = root / 'solution/nested/new_helper.py'
+            nested.parent.mkdir(exist_ok=True)
+            nested.write_text('# declared tree helper, generated by scripted Forge provider\n')
+            changes = [entry, 'solution/helper.py', 'solution/nested/new_helper.py']
+        if usage is not None:
+            usage.add_usage({'input_tokens': 11, 'output_tokens': 3}, total_cost_usd=0, role='implementer')
+        # This text is deliberately untrustworthy. Neither gate nor adapter may
+        # accept an invalid candidate because a provider says it succeeded.
+        return AgentRunResult(text='PLAN: completed\nport_ok: true\nallclose: True', subtype='success',
+                              session_id='scripted-session', file_changes=changes, num_turns=1)
+
+# The provider judges nothing about the workspace itself: a harness edit has to
+# be caught by the engine's gate or by the adapter's own inventory.
+register_agent_provider(AgentProvider(name=ScriptedProvider.name, factory=ScriptedProvider,
+                                      default_model=plan['agent_config']['model'],
+                                      capabilities=AgentCapabilities(requires_workspace_cwd=True)))
+
+def loop_callback(**kwargs):
+    loop_calls.append(kwargs)
+    assert kwargs['kernel_backend'] == language
+    assert kwargs['agent_backend'] == ScriptedProvider.name
+    assert kwargs['baseline_json'] == plan['baseline']
+    assert kwargs['deadline_unix'] == plan['deadline_unix']
+    assert str(root / 'solution/nested/new_helper.py') in kwargs['source_files']
+    initial = json.loads(Path(plan['initialization_result']).read_text())
+    assert initial['status'] == 'PASS'
+    result = dict(best_commit=initial['commit'], improved=False, iteration_count=0,
+                  llm_usage={'calls': 1, 'input_tokens': 7, 'output_tokens': 2, 'cost_available': True,
+                             'cost_source': 'provider', 'total_cost_usd': 0})
+    Path(plan['result']).write_text(json.dumps(result))
+    if mode == 'loop_error':
+        raise __import__('click').exceptions.Exit(3)
+
+cli.main.commands['forge-loop'].callback = loop_callback
+try:
+    engine.main(json.loads(os.environ['CPU_TEST_ARGV']))
+except BaseException as error:
+    if mode == 'success':
+        raise
+    report = json.loads(Path(plan['initialization_result']).read_text())
+    if mode == 'loop_error':
+        assert isinstance(error, SystemExit) and error.code == 3, repr(error)
+        assert report['status'] == 'PASS' and len(loop_calls) == 1
+    else:
+        assert report['status'] == 'FAILED', report
+        assert not loop_calls
+    assert (context.workspace / entry).read_text() == '2'
+    if mode == 'no_edit':
+        assert len(report['attempts']) == 2
+        assert all(row['status'] == 'REJECTED' for row in report['attempts'])
+else:
+    assert mode == 'success'
+    assert len(loop_calls) == 1 and len(sessions) == 2
+    result = json.loads(Path(plan['result']).read_text())
+    report = result['initialization']
+    assert [row['status'] for row in report['attempts']] == ['REJECTED', 'PASS']
+    assert report['attempts'][-1]['gate_passed'] is True
+    assert report['llm_usage']['calls'] == 2
+    assert result['llm_usage']['input_tokens'] == 29
+    assert report['arena_verdict'] == 'pending'
+    selected = committed_candidate(context.spec, root, result['best_commit'], root.parent / 'delivery')
+    install_candidate(context.spec, selected, context.workspace)
+    assert (context.workspace / 'solution/nested/new_helper.py').exists()
+    assert (context.workspace / entry).read_text() == '1'
+    assert (context.baseline_workspace / entry).read_text() == '2'
+    assert 'phase_deadline_unix' not in json.loads(Path(os.environ['ARENA_FORGE_PLAN']).read_text())
+print('REAL_FORGE_INITIALIZATION_CPU_PASS')
+'''
+
+
+@pytest.mark.parametrize("language,mode", [("hip", "success"), ("triton", "success"),
+                                          ("hip", "no_edit"), ("triton", "tamper"), ("hip", "timeout"),
+                                          ("triton", "loop_error")])
+def test_installed_upstream_initialization(tmp_path, language, mode):
+    python = os.environ.get("AKA_FORGE_PROBE_PYTHON")
+    if not python:
+        pytest.skip("Set AKA_FORGE_PROBE_PYTHON to the pinned Hyperloom[forge] interpreter")
+    context, plan, path = fixture_task(tmp_path, language=language, initial_state="unimplemented")
+    config = adapter._config({"agent": {"agent_backend": "arena-scripted", "model": "scripted-model",
+                                        "initialization_max_attempts": 2, "session_timeout_seconds": 30}})
+    if mode == "timeout":
+        config["session_timeout_seconds"] = 1
+    plan.update(workflow="initialize", agent_config=config, gpu_arch="gfx950", gpu_type="mi355x",
+                deadline_unix=time.time()+120, initialization_result=str(tmp_path / "initialize.json"))
+    path.write_text(json.dumps(plan))
+    engine = Path(plan["engine_root"])
+    (engine / plan["anchor"]).write_text("")
+    # The grouped API admits explicit directory-level new-file patterns; it
+    # rejects recursive '**'. Retain nested new-file delivery coverage within
+    # a directory present when the session's allowlist is frozen.
+    (engine / "solution/nested").mkdir()
+    # The accepted first implementation is *slower* than baseline: initialization
+    # must accept correctness and let the ordinary loop improve it later.
+    for workspace in (engine, Path(plan["template"]), context.baseline_workspace):
+        runner = workspace / "runner.py"
+        runner.write_text(runner.read_text().replace('else 2, benchmark_method', 'else 8, benchmark_method'))
+    from agents.forge.program import program_text
+    Path(plan["program"]).write_text(program_text(plan, initialize=True))
+    (engine / "arena_forge_driver.py").write_text(bridge.render_driver(path, ROOT))
+    context = type(context).load(context.path)
+    allow_candidate_paths(engine, context.spec)
+    adapter._initialize_git(engine)
+    result = bridge.execute(plan, engine, role="baseline", action="performance")
+    Path(plan["baseline"]).write_text(json.dumps(dict(wall_ms=4, case_times=bridge.timings(result))))
+    command = adapter.build_command(plan, context, config, gpu_arch="gfx950", gpu_type="mi355x")
+    env = os.environ.copy()
+    env.update(PYTHONPATH=str(ROOT), ARENA_FORGE_PLAN=str(path), CPU_TEST_MODE=mode,
+               CPU_TEST_ARGV=json.dumps(command[2:]))
+    run = subprocess.run([python, "-c", UPSTREAM_INITIALIZATION], cwd=engine, env=env,
+                         capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stdout[-5000:] + run.stderr[-6000:]
+    assert "REAL_FORGE_INITIALIZATION_CPU_PASS" in run.stdout
