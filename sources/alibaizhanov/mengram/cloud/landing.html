@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18039078844"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-18039078844');</script>
+    <!-- Privacy-friendly analytics by Plausible -->
+    <script async src="https://plausible.io/js/pa-0hhr-Yt01J5NdtKDFK9iN.js"></script>
+    <script>window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()</script>
+    <title>Mengram — AI Memory That Learns Your Workflows</title>
+    <meta name="description" content="AI memory that learns how you work — facts, events, and workflows that improve from failures. One memory across Claude Code, Cursor, Codex, and ChatGPT. Free tier, $5/mo.">
+    <meta name="keywords" content="Claude Managed Agents memory, Managed Agents MCP, Claude Code memory, Claude Code hooks, Claude Code auto-save, Claude Code persistent memory, Claude Code plugin, Claude Code marketplace plugin, claude plugin install mengram, claude-plugins-community, AI memory API, LLM memory, Mem0 alternative, MCP memory server, Claude Desktop memory, episodic memory, procedural memory, cognitive profile, knowledge graph, AI agents, auto-recall, claude-mem alternative, AI agent memory, Claude Code plugins, MCP server Claude, Cursor memory, Windsurf memory, RAG alternative, AI memory open source, Vapi memory, voice agent memory, Vapi cross-call memory, Retell memory, Pipecat memory, voice AI memory">
+    <meta name="google-site-verification" content="AgH6oyB88LhyyfEqVQn9XnT1mPiFpgCX5GFVJMC5yEs">
+    <meta name="author" content="Ali Baizhanov">
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+    <link rel="canonical" href="https://mengram.io">
+    <meta property="og:locale" content="en_US">
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://mengram.io">
+    <meta property="og:title" content="Mengram — AI Memory That Learns Your Workflows. One memory across Claude Code, Cursor, Codex">
+    <meta property="og:description" content="Your agent redoes the same work from scratch every session. Mengram remembers your projects and your workflows — how you deploy, debug, and ship — refined from successes and failures. Free tier, $5/mo.">
+    <meta property="og:site_name" content="Mengram">
+    <meta property="og:image" content="https://opengraph.githubassets.com/1/alibaizhanov/mengram">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="600">
+    <meta property="og:image:alt" content="Mengram — AI Memory API with semantic, episodic, and procedural memory">
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="@mengram_io">
+    <meta name="twitter:creator" content="@alibaizhanov">
+    <meta name="twitter:title" content="Mengram — Your AI Finally Knows Who You Are. Persistent memory for Claude, ChatGPT, Cursor">
+    <meta name="twitter:description" content="AI memory that learns your workflows — refined from successes and failures. One memory across Claude Code, Cursor, Codex. Free tier, $5/mo.">
+    <meta name="twitter:image" content="https://opengraph.githubassets.com/1/alibaizhanov/mengram">
+    <meta name="twitter:image:alt" content="Mengram — AI Memory API with semantic, episodic, and procedural memory">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c3aed'/%3E%3Cg transform='translate(0 -1.6) scale(0.32)'%3E%3Cpath d='M22 65 V44 C22 36 36 36 40 44 V65 M40 44 C44 36 58 36 58 44 V54 C58 63 70 64 73 54' fill='none' stroke='%23ffffff' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='75' cy='51' r='8' fill='%23ffffff'/%3E%3Ccircle cx='75' cy='51' r='3' fill='%237c3aed'/%3E%3C/g%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #F4F4F1;
+            --surface: #FAFAF8;
+            --card: #FFFFFF;
+            --line: #E2E1DB;
+            --line-2: #D3D1C9;
+            --ink: #16141B;
+            --ink-2: #57545E;
+            --ink-3: #8B8892;
+            --accent: #5B32C8;
+            --accent-soft: #EDE8FB;
+            --ok: #2F7A4B;
+            --ok-soft: #E3F1E7;
+            --bad: #B4432F;
+            --bad-soft: #F8E5E0;
+            --warn: #9A6A12;
+            --warn-soft: #F7EED9;
+            --btn: #1B1724;
+            --serif: "Newsreader", Georgia, "Times New Roman", serif;
+            --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+            --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+            --wrap: 1120px;
+        }
+        *, *::before, *::after { box-sizing: border-box; }
+        html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+        body {
+            margin: 0; background: var(--bg); color: var(--ink);
+            font-family: var(--sans); font-size: 16px; line-height: 1.55; letter-spacing: -0.01em;
+            -webkit-font-smoothing: antialiased; overflow-x: hidden;
+        }
+        a { color: inherit; }
+        code, pre, kbd { font-family: var(--mono); }
+        .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+        .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+        /* ---------- type ---------- */
+        h1, h2, h3 { font-family: var(--serif); font-weight: 400; margin: 0; color: var(--ink); }
+        h1 { font-size: clamp(44px, 7vw, 80px); line-height: 1.02; letter-spacing: -0.03em; }
+        h2 { font-size: clamp(34px, 4.6vw, 52px); line-height: 1.05; letter-spacing: -0.025em; }
+        h3 { font-size: 22px; line-height: 1.2; letter-spacing: -0.015em; }
+        .lede { font-size: 19px; line-height: 1.5; color: var(--ink-2); margin: 14px 0 0; max-width: 560px; }
+        .muted { color: var(--ink-2); }
+        .accent { color: var(--accent); }
+        .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
+
+        /* ---------- buttons ---------- */
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            height: 40px; padding: 0 16px; border-radius: 4px; border: 1px solid transparent;
+            font: 500 14px/1 var(--sans); letter-spacing: -0.01em; text-decoration: none; cursor: pointer;
+            transition: background .15s, border-color .15s, color .15s, transform .15s;
+        }
+        .btn:active { transform: translateY(1px); }
+        .btn-dark { background: var(--btn); color: #F6F5F2; }
+        .btn-dark:hover { background: #2C2638; }
+        .btn-line { background: var(--card); color: var(--ink); border-color: var(--line-2); }
+        .btn-line:hover { border-color: var(--ink-3); }
+        .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+        .btn:focus-visible, a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        /* ---------- nav ---------- */
+        .nav { position: sticky; top: 0; z-index: 40; background: rgba(244,244,241,.82); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid transparent; transition: border-color .2s; }
+        .nav.scrolled { border-bottom-color: var(--line); }
+        .nav-in { display: flex; align-items: center; justify-content: space-between; height: 60px; gap: 16px; }
+        .logo { display: inline-flex; align-items: center; gap: 8px; font: 600 16px/1 var(--sans); letter-spacing: -0.02em; text-decoration: none; }
+        .logo svg { display: block; }
+        .nav-links { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+        .nav-links a { padding: 6px 11px; border-radius: 4px; font-size: 13.5px; color: var(--ink-2); text-decoration: none; }
+        .nav-links a:hover { color: var(--ink); background: var(--bg); }
+        .nav-right { display: flex; align-items: center; gap: 10px; }
+        .nav-right .signin { font-size: 13.5px; text-decoration: none; color: var(--ink-2); padding: 6px 8px; }
+        .nav-right .signin:hover { color: var(--ink); }
+        .menu-btn { display: none; width: 40px; height: 40px; border: 1px solid var(--line); background: var(--card); border-radius: 4px; cursor: pointer; align-items: center; justify-content: center; }
+        .mobile-menu { display: none; }
+
+        /* ---------- hero ---------- */
+        .hero { position: relative; min-height: min(86vh, 820px); display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; padding: 72px 0 96px; }
+        .netbg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: #D9D7D0; }
+        .netbg line { stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+        .netbg circle { fill: var(--bg); stroke: currentColor; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+        .netbg circle.hub { fill: currentColor; }
+        .netbg .hot line { stroke: #C9BCEF; }
+        .netbg .hot circle { stroke: #A891E6; }
+        .netbg .hot circle.hub { fill: #A891E6; }
+        .netbg .halo { fill: var(--accent-soft); stroke: none; opacity: .7; }
+        .hero-in { position: relative; width: 100%; max-width: 940px; min-width: 0; padding: 0 24px; }
+        .hero .lede { margin: 22px auto 0; max-width: 540px; font-size: 18px; }
+        .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; margin-top: 30px; }
+        .cmd {
+            display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 12px;
+            background: var(--card); border: 1px solid var(--line-2); border-radius: 4px;
+            font: 13px/1 var(--mono); color: var(--ink); max-width: 100%;
+        }
+        .cmd .dollar { color: var(--ok); }
+        .cmd code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; text-align: left; }
+        .copy { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); font: 500 12px/1 var(--sans); color: var(--ink-2); cursor: pointer; flex-shrink: 0; }
+        .copy:hover { color: var(--ink); border-color: var(--line-2); }
+        .copy.done { color: var(--ok); border-color: #BFD9C7; }
+        .works-with { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 26px; font-size: 12.5px; color: var(--ink-3); flex-wrap: wrap; }
+        .works-with .icons { display: flex; gap: 12px; align-items: center; }
+        .works-with svg { width: 16px; height: 16px; fill: var(--ink-2); display: block; }
+
+        /* ---------- facts strip ---------- */
+        .facts { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); overflow: hidden; }
+        .fact { padding: 20px 18px; border-left: 1px solid var(--line); text-decoration: none; display: flex; flex-direction: column; gap: 4px; transition: background .15s; }
+        .fact:first-child { border-left: 0; }
+        a.fact:hover { background: var(--card); }
+        .fact b { font: 500 15px/1.2 var(--sans); letter-spacing: -0.015em; }
+        .fact span { font-size: 12.5px; color: var(--ink-3); }
+        .facts-label { text-align: center; font-size: 12.5px; color: var(--ink-3); margin: 0 0 14px; }
+
+        /* ---------- sections ---------- */
+        section { scroll-margin-top: 72px; }
+        .sec { padding: 120px 0 0; }
+        .sec-head { max-width: 640px; margin-bottom: 40px; }
+        .sec-head .lede { font-size: 17px; }
+
+        /* ---------- before / after ---------- */
+        .ba2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+        .ba-label { display: flex; align-items: center; gap: 8px; font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin: 0 0 12px 2px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .dot-bad { background: var(--bad); }
+        .dot-mem { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .win-mem { border-color: #D6CCF3; box-shadow: 0 1px 0 rgba(22,20,27,.03), 0 16px 36px -18px rgba(91,50,200,.28); }
+        .ba-note { margin: 14px 2px 0; font-size: 14.5px; color: var(--ink-2); max-width: 440px; }
+        .win { background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 rgba(22,20,27,.03), 0 12px 32px -18px rgba(22,20,27,.18); overflow: hidden; }
+        .win-bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+        .win-bar i { width: 10px; height: 10px; border-radius: 50%; background: #E6E4DE; display: block; }
+        .win-bar .t { flex: 1; text-align: center; font-size: 12.5px; color: var(--ink-2); margin-right: 46px; }
+        .win-body { padding: 18px 18px 20px; font: 13px/1.6 var(--mono); min-height: 248px; }
+        .ln { opacity: 0; transform: translateY(4px); transition: opacity .35s, transform .35s; white-space: pre-wrap; word-break: break-word; }
+        .ln.on { opacity: 1; transform: none; }
+        .ln + .ln { margin-top: 6px; }
+        .ln.user { text-align: right; }
+        .ln.user span { display: inline-block; background: var(--accent-soft); color: var(--ink); padding: 6px 11px; border-radius: 14px; font-family: var(--sans); font-size: 13.5px; text-align: left; }
+        .ln.dim { color: var(--ink-3); }
+        .ln.bad { color: var(--bad); }
+        .ln.ok { color: var(--ok); }
+        .ln.mem { color: var(--accent); }
+        .ln .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; margin-right: 6px; vertical-align: 1px; }
+        .tag.t-bad { background: var(--bad-soft); color: var(--bad); }
+        .tag.t-ok { background: var(--ok-soft); color: var(--ok); }
+        .tag.t-mem { background: var(--accent-soft); color: var(--accent); }
+        .tag.t-warn { background: var(--warn-soft); color: var(--warn); }
+        .center-cta { display: flex; justify-content: center; margin-top: 36px; }
+
+        /* ---------- proof: mengram try ---------- */
+        .proof { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+        .proof-top { display: grid; grid-template-columns: 1fr 1fr; }
+        .proof-cell { padding: 32px; }
+        .proof-cell + .proof-cell { border-left: 1px solid var(--line); }
+        .big { font-family: var(--serif); font-size: clamp(56px, 7vw, 84px); line-height: 1; letter-spacing: -0.04em; color: var(--accent); }
+        .big small { font-family: var(--sans); font-size: 18px; letter-spacing: 0; color: var(--ink); margin-left: 4px; }
+        .proof-cell p { margin: 8px 0 0; color: var(--ink-2); font-size: 14.5px; }
+        .proof-out { border-top: 1px solid var(--line); padding: 24px 32px; background: var(--card); }
+        .proof-out pre { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ink); overflow-x: auto; }
+        .proof-out pre .c { color: var(--ink-3); }
+        .proof-out pre .a { color: var(--accent); }
+        .proof-foot { border-top: 1px solid var(--line); padding: 18px 32px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+        .proof-foot p { margin: 0; font-size: 13px; color: var(--ink-3); flex: 1; min-width: 240px; }
+
+        /* ---------- feature grid ---------- */
+        .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+        .feat { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+        .feat-vis { height: 196px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: center; padding: 18px; background: var(--bg); position: relative; }
+        .feat-txt { padding: 20px 20px 22px; }
+        .feat-txt h3 { font-size: 21px; }
+        .feat-txt p { margin: 8px 0 0; font-size: 14px; color: var(--ink-2); }
+        .mini { background: var(--card); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 22px -16px rgba(22,20,27,.25); width: 100%; max-width: 268px; font-size: 12.5px; }
+        .mini-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border-bottom: 1px solid var(--line); font-weight: 500; }
+        .mini-row { display: flex; align-items: center; gap: 8px; padding: 6px 11px; color: var(--ink-2); font-family: var(--mono); font-size: 11.5px; }
+        .mini-row + .mini-row { border-top: 1px dashed var(--line); }
+        .n { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; flex-shrink: 0; }
+        .n.ok { background: var(--ok-soft); color: var(--ok); }
+        .n.bad { background: var(--bad-soft); color: var(--bad); }
+        .pill { font: 500 10.5px/1 var(--mono); padding: 4px 6px; border-radius: 3px; white-space: nowrap; }
+        .pill.ok { background: var(--ok-soft); color: var(--ok); }
+        .pill.warn { background: var(--warn-soft); color: var(--warn); }
+        .pill.mem { background: var(--accent-soft); color: var(--accent); }
+        .pill.plain { background: var(--bg); color: var(--ink-2); border: 1px solid var(--line); }
+        .bar { height: 4px; border-radius: 2px; background: var(--bad-soft); overflow: hidden; margin: 0 11px 10px; }
+        .bar i { display: block; height: 100%; width: 92%; background: var(--ok); }
+        .gate-q { padding: 10px 11px; font-size: 12.5px; color: var(--ink); line-height: 1.45; }
+        .gate-a { display: flex; gap: 6px; padding: 0 11px 11px; }
+        .gate-a span { flex: 1; text-align: center; padding: 6px 0; border-radius: 4px; border: 1px solid var(--line); font-size: 12px; }
+        .gate-a span.y { background: var(--btn); color: #fff; border-color: var(--btn); }
+        .tree { font: 12px/1.75 var(--mono); color: var(--ink-2); padding: 10px 12px; }
+        .tree b { color: var(--ink); font-weight: 500; }
+        .tree .d { color: var(--ink-3); }
+        .hub { width: 100%; height: 100%; }
+        .hub .wire { fill: none; stroke: var(--line-2); stroke-width: 1.2; }
+        .hub .wire.live { stroke: var(--accent); stroke-dasharray: 3 5; animation: flow 1.6s linear infinite; }
+        @keyframes flow { to { stroke-dashoffset: -16; } }
+        .hub .chip rect { fill: var(--card); stroke: var(--line); }
+        .hub .chip text { font: 500 11px var(--sans); fill: var(--ink-2); }
+        .hub .core rect { fill: var(--btn); }
+        .hub .core text { font: 600 11px var(--sans); fill: #fff; }
+        .md { font: 11.5px/1.65 var(--mono); color: var(--ink-2); padding: 10px 12px; white-space: pre; overflow: hidden; }
+        .md .k { color: var(--accent); }
+        .md .h { color: var(--ink); font-weight: 500; }
+
+        /* ---------- audience ---------- */
+        .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .aud { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+        .aud-vis { height: 250px; border-bottom: 1px solid var(--line); background: var(--bg); }
+        .aud-txt { padding: 22px 24px 24px; }
+        .aud-txt p { margin: 6px 0 0; font-size: 14.5px; color: var(--ink-2); }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+        .chips span { font-size: 12.5px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink-2); }
+        .chips span b { color: var(--ink); font-weight: 500; }
+        .aud-txt .more { display: inline-block; margin-top: 16px; font-size: 13.5px; font-weight: 500; text-decoration: none; color: var(--accent); }
+        .aud-txt .more:hover { text-decoration: underline; }
+
+        /* ---------- install ---------- */
+        .inst { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+        .inst-tab { appearance: none; border: 0; border-left: 1px solid var(--line); background: transparent; padding: 22px 16px 18px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; font: 500 14px/1.2 var(--sans); color: var(--ink-2); transition: background .15s, color .15s; position: relative; }
+        .inst-tab:first-child { border-left: 0; }
+        .inst-tab svg { width: 22px; height: 22px; fill: currentColor; }
+        .inst-tab small { font-weight: 400; font-size: 12px; color: var(--ink-3); }
+        .inst-tab:hover { background: var(--card); color: var(--ink); }
+        .inst-tab[aria-selected="true"] { background: var(--card); color: var(--ink); }
+        .inst-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink); }
+        .inst-panel { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--card); padding: 26px 28px 28px; }
+        .inst-panel[hidden] { display: none; }
+        .inst-panel p { margin: 0 0 14px; color: var(--ink-2); font-size: 14.5px; max-width: 680px; }
+        .inst-panel p.fine { margin: 14px 0 0; font-size: 13px; color: var(--ink-3); }
+        .inst-panel p.fine a, .inst-panel p a { color: var(--ink); }
+        .code { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+        .code pre { margin: 0; padding: 14px 92px 14px 16px; font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--ink); }
+        .code .copy { position: absolute; top: 9px; right: 9px; }
+
+        /* ---------- ownership ---------- */
+        .own { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; grid-template-columns: 1fr 1.3fr; overflow: hidden; }
+        .own-l { padding: 40px 36px; display: flex; flex-direction: column; justify-content: center; }
+        .own-l p { margin: 14px 0 0; color: var(--ink-2); font-size: 15px; }
+        .own-r { border-left: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; }
+        .own-i { padding: 26px 24px; border-top: 1px solid var(--line); }
+        .own-i:nth-child(-n+2) { border-top: 0; }
+        .own-i:nth-child(even) { border-left: 1px solid var(--line); }
+        .own-i b { display: block; font: 500 15px/1.3 var(--sans); }
+        .own-i span { display: block; margin-top: 6px; font-size: 13.5px; color: var(--ink-2); }
+        .own-i code { font-size: 12px; background: var(--bg); border: 1px solid var(--line); padding: 1px 5px; border-radius: 3px; }
+
+        /* ---------- signup band ---------- */
+        .band { margin-top: 120px; background: var(--btn); color: #EEECF3; border-radius: 10px; position: relative; overflow: hidden; display: grid; grid-template-columns: 1.1fr 1fr; gap: 32px; padding: 56px 48px; }
+        .band .netbg { color: rgba(255,255,255,.10); }
+        .band .netbg circle { fill: var(--btn); }
+        .band .netbg circle.hub { fill: rgba(255,255,255,.18); }
+        .band .netbg .hot line { stroke: rgba(168,145,230,.35); }
+        .band .netbg .hot circle { stroke: rgba(168,145,230,.6); }
+        .band .netbg .halo { fill: rgba(168,145,230,.10); }
+        .band > :not(.netbg) { position: relative; }
+        .band h2 { color: #fff; }
+        .band .lede { color: #B9B4C6; font-size: 17px; }
+        .band-form { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 22px; align-self: center; }
+        .gh { width: 100%; height: 44px; background: #fff; color: var(--ink); border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 8px; font: 500 14px/1 var(--sans); text-decoration: none; }
+        .gh:hover { background: #ECEAF2; }
+        .or { display: flex; align-items: center; gap: 10px; margin: 16px 0; font-size: 12px; color: #8E889C; }
+        .or::before, .or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,.12); }
+        .signup-form { display: flex; gap: 8px; }
+        .signup-input { flex: 1; min-width: 0; height: 44px; border-radius: 4px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.25); color: #fff; padding: 0 12px; font: 14px var(--sans); }
+        .signup-input::placeholder { color: #7F7990; }
+        .signup-btn { height: 44px; padding: 0 16px; border-radius: 4px; border: 0; background: #fff; color: var(--ink); font: 500 14px var(--sans); cursor: pointer; white-space: nowrap; }
+        .signup-btn:disabled { opacity: .6; cursor: default; }
+        .signup-note { margin: 12px 0 0; font-size: 12.5px; color: #8E889C; }
+        .signup-note strong { color: #fff; }
+        .signup-result { display: none; margin-top: 12px; font-size: 14px; }
+        .signup-result.show { display: block; }
+        .signup-result.error { color: #F2A595; }
+        .signup-result.success { color: #fff; }
+        .signup-result p { color: #B9B4C6 !important; }
+        .api-key-display { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding: 8px 8px 8px 12px; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.14); border-radius: 4px; }
+        .api-key-display span { flex: 1; font: 12.5px var(--mono); word-break: break-all; color: #fff; }
+        .api-key-display button { height: 28px; padding: 0 10px; border: 0; border-radius: 3px; background: #fff; color: var(--ink); font: 500 12px var(--sans); cursor: pointer; }
+        .redirect-spinner { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .band-points { margin: 24px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; color: #CFCBD9; }
+        .band-points li::before { content: "→ "; color: #8E889C; }
+        .band { --green: #7FD19B; }
+
+        /* ---------- footer ---------- */
+        footer { margin-top: 80px; border-top: 1px solid var(--line); padding: 40px 0 48px; }
+        .foot { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 28px; }
+        .foot h4 { margin: 0 0 12px; font: 500 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+        .foot a { display: block; font-size: 14px; color: var(--ink-2); text-decoration: none; padding: 3px 0; }
+        .foot a:hover { color: var(--ink); }
+        .foot p { margin: 12px 0 0; font-size: 13.5px; color: var(--ink-3); max-width: 280px; }
+
+        /* ---------- reveal ---------- */
+        .rv { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
+        .rv.in { opacity: 1; transform: none; }
+        @media (prefers-reduced-motion: reduce) {
+            .rv, .ln { opacity: 1 !important; transform: none !important; transition: none !important; }
+            .hub .wire.live { animation: none; }
+            html { scroll-behavior: auto; }
+        }
+
+        /* ---------- responsive ---------- */
+        @media (max-width: 960px) {
+            .facts { grid-template-columns: repeat(3, 1fr); }
+            .fact:nth-child(4) { border-left: 0; }
+            .fact:nth-child(n+4) { border-top: 1px solid var(--line); }
+            .grid3 { grid-template-columns: 1fr 1fr; }
+            .ba2 { grid-template-columns: 1fr; gap: 32px; }
+            .own { grid-template-columns: 1fr; }
+            .own-r { border-left: 0; border-top: 1px solid var(--line); }
+            .band { grid-template-columns: 1fr; padding: 44px 32px; }
+            .foot { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 820px) {
+            .nav-links, .nav-right .signin { display: none; }
+            .menu-btn { display: inline-flex; }
+            .mobile-menu.open { display: block; border-top: 1px solid var(--line); padding: 8px 24px 16px; }
+            .mobile-menu a { display: block; padding: 10px 0; text-decoration: none; color: var(--ink-2); border-bottom: 1px solid var(--line); font-size: 15px; }
+            .inst { grid-template-columns: 1fr 1fr; }
+            .inst-tab:nth-child(3) { border-left: 0; }
+            .inst-tab:nth-child(n+3) { border-top: 1px solid var(--line); }
+            .proof-top { grid-template-columns: 1fr; }
+            .proof-cell + .proof-cell { border-left: 0; border-top: 1px solid var(--line); }
+        }
+        @media (max-width: 640px) {
+            .wrap { padding: 0 16px; }
+            .hero { min-height: 0; padding: 72px 0 80px; }
+            .hero-in { padding: 0 16px; }
+            .hero .lede { font-size: 16.5px; }
+            .hero-cta { flex-direction: column; align-items: stretch; }
+            .hero-cta .btn { width: 100%; }
+            .cmd { width: 100%; justify-content: space-between; }
+            .facts { grid-template-columns: 1fr 1fr; }
+            .fact { border-left: 0 !important; border-top: 1px solid var(--line); }
+            .fact:nth-child(-n+2) { border-top: 0; }
+            .fact:nth-child(even) { border-left: 1px solid var(--line) !important; }
+            .fact:last-child { grid-column: 1 / -1; border-left: 0 !important; }
+            .sec { padding-top: 88px; }
+            .grid3, .grid2 { grid-template-columns: 1fr; }
+            .own-r { grid-template-columns: 1fr; }
+            .own-i { border-left: 0 !important; border-top: 1px solid var(--line) !important; }
+            .own-i:first-child { border-top: 0 !important; }
+            .own-l { padding: 28px 22px; }
+            .proof-cell, .proof-out, .proof-foot { padding-left: 20px; padding-right: 20px; }
+            .inst-panel { padding: 20px 16px; }
+            .code pre { padding-right: 16px; padding-top: 44px; }
+            .band { margin-top: 88px; padding: 36px 20px; border-radius: 8px; }
+            .signup-form { flex-direction: column; }
+            .signup-input { flex: none; }
+            .foot { grid-template-columns: 1fr 1fr; }
+            .foot > div:first-child { grid-column: 1 / -1; }
+            .win-body { min-height: 0; }
+        }
+    </style>
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "SoftwareApplication",
+                "name": "Mengram",
+                "applicationCategory": "DeveloperApplication",
+                "operatingSystem": "Any",
+                "description": "AI memory for Claude Code and AI agents. Auto-save conversations, auto-recall context, cognitive profile. 3 memory types: semantic, episodic, procedural. MCP server with 29 tools. Free open-source Mem0 alternative.",
+                "url": "https://mengram.io",
+                "offers": [
+                    { "@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Free" },
+                    { "@type": "Offer", "price": "5", "priceCurrency": "USD", "name": "Starter" },
+                    { "@type": "Offer", "price": "19", "priceCurrency": "USD", "name": "Pro" },
+                    { "@type": "Offer", "price": "59", "priceCurrency": "USD", "name": "Growth" },
+                    { "@type": "Offer", "price": "99", "priceCurrency": "USD", "name": "Business" },
+                    { "@type": "Offer", "price": "0", "priceCurrency": "USD", "name": "Enterprise", "description": "Custom pricing — contact us" }
+                ],
+                "featureList": "Interactive Playground, Agent Memory, Claude Code Auto-Save Hooks, Claude Code Auto-Recall, Cognitive Profile, Semantic Memory, Episodic Memory, Procedural Memory, Memory Agents, Knowledge Graph, MCP Server (29 tools), LangChain Integration, CrewAI Drop-in Memory, OpenClaw Plugin, n8n Workflow, Python SDK, JavaScript SDK, REST API",
+                "softwareVersion": "2.19.0",
+                "author": { "@type": "Person", "name": "Ali Baizhanov" },
+                "license": "https://opensource.org/licenses/Apache-2.0",
+                "codeRepository": "https://github.com/alibaizhanov/mengram"
+            },
+            {
+                "@type": "Organization",
+                "name": "Mengram",
+                "url": "https://mengram.io",
+                "sameAs": [
+                    "https://github.com/alibaizhanov/mengram",
+                    "https://pypi.org/project/mengram-ai/",
+                    "https://www.npmjs.com/package/mengram-ai"
+                ]
+            },
+            {
+                "@type": "WebSite",
+                "name": "Mengram",
+                "url": "https://mengram.io"
+            },
+            {
+                "@type": "FAQPage",
+                "mainEntity": [
+                    {
+                        "@type": "Question",
+                        "name": "What is AI memory?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "AI memory is persistent storage that lets large language models (LLMs) and AI agents remember information across conversations. Unlike context windows that reset each session, AI memory stores facts (semantic), events (episodic), and learned workflows (procedural) for long-term personalization."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "How does Mengram's AI memory work?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Mengram automatically extracts 3 types of memory from conversations: semantic memory (facts and preferences), episodic memory (events and decisions), and procedural memory (workflows and processes). One API call returns a Cognitive Profile — a ready-to-use system prompt that makes any AI deeply personalized."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "Is Mengram a free alternative to Mem0?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Yes. Mengram offers a free tier with 40 memory adds and 200 searches per month. Unlike Mem0, Mengram includes episodic memory, procedural memory that evolves from failures, and Cognitive Profile — all at no cost. Paid plans start at $5/month. It is also fully open-source under the Apache 2.0 license."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "How do I add memory to Claude Code?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Run 'pip install mengram-ai' then 'mengram setup'. This creates your account, saves your API key, and installs 3 Claude Code hooks: auto-save (saves conversations after responses), auto-recall (searches memory on every prompt), and session context (loads your cognitive profile on start). Zero manual effort — Claude just remembers."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "What is the difference between Mengram and claude-mem?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "claude-mem only saves conversations. Mengram provides a full memory loop: auto-save, auto-recall (searches past sessions on every prompt and injects context), and cognitive profile loading on session start. Mengram also stores 3 memory types (semantic, episodic, procedural), works across MCP, LangChain, CrewAI, and any tool — not just Claude Code."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "How do I add memory to my AI agent?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Mengram provides drop-in memory for AI agents. For CrewAI: pass memory=MengramMemory(api_key='om-...') to any Crew — agents get recall and remember tools automatically. For LangChain: use MengramRetriever as a retriever in any LCEL chain. For OpenClaw: install the openclaw-mengram plugin for auto-recall before every turn and auto-capture after. For any framework: use the REST API — POST /v1/add to save, POST /v1/search to recall. All agents get semantic facts, episodic events, and procedural workflows that improve over time."
+                        }
+                    },
+                    {
+                        "@type": "Question",
+                        "name": "What frameworks does Mengram integrate with?",
+                        "acceptedAnswer": {
+                            "@type": "Answer",
+                            "text": "Mengram integrates with 8 frameworks: Claude Managed Agents (29 MCP tools via streamable HTTP), CrewAI (drop-in MengramMemory backend), LangChain (retriever + chat message history), OpenClaw (plugin with 12 tools and auto-recall/capture hooks), Claude Code (auto-save and auto-recall hooks), n8n (ready-to-import workflow), MCP server (29 tools for Claude Desktop, Cursor, Windsurf), and a REST API that works with any language or framework."
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    </script>
+</head>
+<body>
+    <header class="nav" id="nav">
+        <div class="wrap nav-in">
+            <a class="logo" href="/" aria-label="Mengram home">
+                <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 65 V44 C22 36 36 36 40 44 V65 M40 44 C44 36 58 36 58 44 V54 C58 63 70 64 73 54" fill="none" stroke="#16141B" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="75" cy="51" r="8" fill="#5B32C8"/><circle cx="75" cy="51" r="3" fill="#fff"/></svg>
+                Mengram
+            </a>
+            <nav class="nav-links" aria-label="Main">
+                <a href="#product">Product</a>
+                <a href="#proof">Proof</a>
+                <a href="#install">Setup</a>
+                <a href="#own">Open source</a>
+                <a href="/pricing">Pricing</a>
+                <a href="https://docs.mengram.io">Docs</a>
+                <a href="/blog">Blog</a>
+            </nav>
+            <div class="nav-right">
+                <a class="signin" href="/dashboard">Sign in</a>
+                <a class="btn btn-dark btn-sm" href="#signup">Start free</a>
+                <button class="menu-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+                </button>
+            </div>
+        </div>
+        <div class="mobile-menu" id="mobile-menu">
+            <a href="#product">Product</a>
+            <a href="#proof">Proof</a>
+            <a href="#install">Setup</a>
+            <a href="#own">Open source</a>
+            <a href="/pricing">Pricing</a>
+            <a href="https://docs.mengram.io">Docs</a>
+            <a href="/blog">Blog</a>
+            <a href="/dashboard">Sign in</a>
+        </div>
+    </header>
+
+    <main>
+        <!-- Hero -->
+        <section class="hero">
+            <svg class="netbg" data-net="hero" aria-hidden="true"></svg>
+            <div class="hero-in">
+                <h1 class="rv">Your agent remembers<br>how you work.</h1>
+                <p class="lede rv">Mengram gives Claude Code, Cursor, Codex and ChatGPT one shared memory: your projects, what happened, and the workflows it learned from every success and failure. Next session starts where the last one ended.</p>
+                <div class="hero-cta rv">
+                    <a class="btn btn-dark" href="#signup">Start free</a>
+                    <div class="cmd">
+                        <span class="dollar">$</span>
+                        <code>pip install mengram-ai &amp;&amp; mengram try</code>
+                        <button class="copy" data-copy="pip install mengram-ai &amp;&amp; mengram try" aria-label="Copy install command">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy
+                        </button>
+                    </div>
+                </div>
+                <div class="works-with rv">
+                    <span>Works with</span>
+                    <span class="icons">
+                        <span title="Claude"><svg viewBox="0 0 24 24"><path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg></span>
+                        <span title="Cursor"><svg viewBox="0 0 24 24"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg></span>
+                        <span title="ChatGPT / Codex"><svg viewBox="0 0 24 24"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg></span>
+                        <span title="Windsurf"><svg viewBox="0 0 24 24"><path d="M23.55 5.067c-1.2038-.002-2.1806.973-2.1806 2.1765v4.8676c0 .972-.8035 1.7594-1.7597 1.7594-.568 0-1.1352-.286-1.4718-.7659l-4.9713-7.1003c-.4125-.5896-1.0837-.941-1.8103-.941-1.1334 0-2.1533.9635-2.1533 2.153v4.8957c0 .972-.7969 1.7594-1.7596 1.7594-.57 0-1.1363-.286-1.4728-.7658L.4076 5.1598C.2822 4.9798 0 5.0688 0 5.2882v4.2452c0 .2147.0656.4228.1884.599l5.4748 7.8183c.3234.462.8006.8052 1.3509.9298 1.3771.313 2.6446-.747 2.6446-2.0977v-4.893c0-.972.7875-1.7593 1.7596-1.7593h.003a1.798 1.798 0 0 1 1.4718.7658l4.9723 7.0994c.4135.5905 1.05.941 1.8093.941 1.1587 0 2.1515-.9645 2.1515-2.153v-4.8948c0-.972.7875-1.7594 1.7596-1.7594h.194a.22.22 0 0 0 .2204-.2202v-4.622a.22.22 0 0 0-.2203-.2203Z"/></svg></span>
+                        <span title="LangChain"><svg viewBox="0 0 24 24"><path d="M6.0988 5.9175C2.7359 5.9175 0 8.6462 0 12s2.736 6.0825 6.0988 6.0825h11.8024C21.2641 18.0825 24 15.3538 24 12s-2.736-6.0825-6.0988-6.0825Zm12.2857 10.2335a4.18 4.18 0 0 1-2.9507-1.2161 4.135 4.135 0 0 1-1.2162-2.9349c0-1.1052.432-2.1445 1.2162-2.9349a4.18 4.18 0 0 1 2.9507-1.2161 4.18 4.18 0 0 1 2.9507 1.2161A4.135 4.135 0 0 1 22.335 12a4.135 4.135 0 0 1-1.2161 2.935 4.18 4.18 0 0 1-2.9344 1.216z"/></svg></span>
+                        <span title="CrewAI"><svg viewBox="0 0 24 24"><path d="M12.482.18C7.161 1.319 1.478 9.069 1.426 15.372c-.051 5.527 3.1 8.68 8.68 8.627 6.716-.05 14.259-6.87 12.09-10.9-.672-1.292-1.396-1.344-2.687-.207-1.602 1.395-1.654.31-.207-2.893 1.757-3.98 1.705-5.322-.31-7.544C17.03.388 14.962-.388 12.482.181Zm5.322 2.068c2.273 2.015 2.376 4.236.465 8.42-1.395 3.1-2.17 3.515-3.824 1.86-1.24-1.24-1.343-3.46-.258-6.044 1.137-2.635.982-3.1-.568-1.653-3.72 3.358-6.458 9.765-5.424 12.503.464 1.189.825 1.395 2.737 1.395 2.79 0 6.303-1.705 7.957-3.926 1.756-2.274 2.79-2.274 2.79-.052 0 3.875-6.459 8.627-11.625 8.627-6.251 0-9.351-4.752-7.491-11.47.878-2.995 4.443-7.904 7.077-9.66 3.255-2.17 5.684-2.17 8.164 0z"/></svg></span>
+                    </span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Facts strip (real, checkable) -->
+        <div class="wrap rv">
+            <p class="facts-label">Open, and checkable</p>
+            <div class="facts">
+                <a class="fact" href="https://github.com/alibaizhanov/mengram"><b>Open source</b><span>Apache-2.0 · <span id="gh-stars-wrap">GitHub</span></span></a>
+                <a class="fact" href="https://registry.modelcontextprotocol.io"><b>MCP Registry</b><span>Official listing</span></a>
+                <a class="fact" href="https://pypi.org/project/mengram-ai/"><b>Python + JS SDK</b><span>mengram-ai on PyPI &amp; npm</span></a>
+                <a class="fact" href="https://docs.mengram.io/local-mode"><b>Local mode</b><span>Runs without our cloud</span></a>
+                <a class="fact" href="/pricing"><b>Free tier</b><span>No card · from $5/mo</span></a>
+            </div>
+        </div>
+
+        <!-- Before / after -->
+        <section class="sec" id="product">
+            <div class="wrap">
+                <div class="sec-head rv">
+                    <h2>Tuesday you fixed it.<br><span class="muted">Thursday it did it again.</span></h2>
+                    <p class="lede">Same task, new session. The only difference is what the agent remembers before it touches anything.</p>
+                </div>
+                <div class="ba2">
+                    <div class="ba-col rv">
+                        <div class="ba-label"><span class="dot dot-bad"></span>Without memory</div>
+                    <div class="win" data-play>
+                        <div class="win-bar"><i></i><i></i><i></i><span class="t">deploy · new session</span></div>
+                        <div class="win-body">
+                            <div class="ln user"><span>ship the billing fix to prod</span></div>
+                            <div class="ln dim">Which stack is this project on, and how do you usually deploy?</div>
+                            <div class="ln user"><span>Railway. Same as last time.</span></div>
+                            <div class="ln">$ git push origin main</div>
+                            <div class="ln bad"><span class="tag t-bad">failed</span>relation "invoices.paddle_id" does not exist</div>
+                            <div class="ln dim">Looks like migrations didn't run. Want me to look into it?</div>
+                        </div>
+                    </div>
+                        <p class="ba-note">Asks for the stack again, pushes, and hits the migration error you already solved.</p>
+                    </div>
+                    <div class="ba-col rv">
+                        <div class="ba-label"><span class="dot dot-mem"></span>With Mengram</div>
+                    <div class="win win-mem" data-play>
+                        <div class="win-bar"><i></i><i></i><i></i><span class="t">deploy · new session</span></div>
+                        <div class="win-body">
+                            <div class="ln user"><span>ship the billing fix to prod</span></div>
+                            <div class="ln mem"><span class="tag t-mem">memory</span>billing-api · FastAPI + Postgres on Railway</div>
+                            <div class="ln mem"><span class="tag t-mem">workflow</span>deploy-to-railway v3 · 11 ok / 1 failed</div>
+                            <div class="ln mem"><span class="tag t-warn">learned</span>run migrations before push (failed on 12 Sep)</div>
+                            <div class="ln">$ alembic upgrade head &amp;&amp; git push origin main</div>
+                            <div class="ln ok"><span class="tag t-ok">ok</span>deployed · outcome saved to the workflow</div>
+                        </div>
+                    </div>
+                        <p class="ba-note">Recalls the project, the workflow that works and the step that broke last time, then runs it right.</p>
+                    </div>
+                </div>
+                <div class="center-cta rv"><a class="btn btn-dark" href="#signup">Start free</a></div>
+            </div>
+        </section>
+
+        <!-- Proof on your own data -->
+        <section class="sec" id="proof">
+            <div class="wrap">
+                <div class="sec-head rv">
+                    <h2>See it on your own history first.</h2>
+                    <p class="lede">One command reads the Claude Code sessions already on your disk and shows what memory would know. No account, no key, nothing uploaded.</p>
+                </div>
+                <div class="proof rv">
+                    <div class="proof-top">
+                        <div class="proof-cell">
+                            <div class="big">0<small>signups</small></div>
+                            <p>Runs locally against <code>~/.claude</code>. You see the result before you give us an email.</p>
+                        </div>
+                        <div class="proof-cell">
+                            <div class="big">1<small>command</small></div>
+                            <p>Projects, stack and repeated workflows, with counts from your real sessions.</p>
+                        </div>
+                    </div>
+                    <div class="proof-out">
+<pre><span class="c">$ mengram try</span>
+Scanned 23 sessions across 4 projects (2026-07-31 → 2026-09-11).
+
+If this were memory, your AI would already know:
+
+  Projects:   mengram (17), po-pilot (4), infra (1)
+  Your stack: railway, python, postgres, stripe, bun
+  Workflow patterns detected:
+    <span class="a">⚙</span> debug from logs            (seen in 16 sessions)
+    <span class="a">⚙</span> migrate → verify schema    (seen in 12 sessions)
+    <span class="a">⚙</span> branch → PR → merge        (seen in 6 sessions)
+    <span class="a">⚙</span> test → fix → re-test       (seen in 4 sessions)
+
+Right now, every new session starts from zero and relearns all of this.</pre>
+                    </div>
+                    <div class="proof-foot">
+                        <p>Real output from the author's own history. If <code>mengram</code> is not found after install, add your user bin to PATH: <code>export PATH="$(python3 -m site --user-base)/bin:$PATH"</code></p>
+                        <button class="btn btn-line btn-sm copy-btn-lg" data-copy="pip install mengram-ai &amp;&amp; mengram try">Copy command</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section class="sec" id="features">
+            <div class="wrap">
+                <div class="sec-head rv">
+                    <h2>It remembers what worked.</h2>
+                    <p class="lede">Facts are table stakes. Mengram also keeps what happened and how you work, and lets that track record change what the agent does next.</p>
+                </div>
+                <div class="grid3">
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <div class="mini">
+                                <div class="mini-h">deploy-to-railway <span class="pill ok">v3 · 11/12</span></div>
+                                <div class="mini-row"><span class="n ok">✓</span>alembic upgrade head</div>
+                                <div class="mini-row"><span class="n ok">✓</span>git push origin main</div>
+                                <div class="mini-row"><span class="n ok">✓</span>railway logs --since 5m</div>
+                                <div class="bar"><i></i></div>
+                            </div>
+                        </div>
+                        <div class="feat-txt"><h3>Workflows that learn.</h3><p>Each run records which step worked. A failure revises the procedure into a new version; repeated successes create one.</p></div>
+                    </div>
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <div class="mini">
+                                <div class="mini-h">Policy gate <span class="pill warn">58% reliable</span></div>
+                                <div class="gate-q"><code>kubectl apply -f prod/</code> matches a workflow that failed 5 of its last 12 runs. Run it anyway?</div>
+                                <div class="gate-a"><span>Show steps</span><span class="y">Ask me</span></div>
+                            </div>
+                        </div>
+                        <div class="feat-txt"><h3>Stops a known mistake.</h3><p>Before a deploy, migrate or push that matches a shaky workflow, the hook asks you first. Proven workflows stay silent.</p></div>
+                    </div>
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <svg class="hub" viewBox="0 0 280 160" aria-hidden="true">
+                                <path class="wire live" d="M58 34 C 100 34, 110 80, 140 80"/>
+                                <path class="wire" d="M58 80 L 140 80"/>
+                                <path class="wire live" d="M58 126 C 100 126, 110 80, 140 80"/>
+                                <path class="wire" d="M222 34 C 180 34, 170 80, 140 80"/>
+                                <path class="wire live" d="M222 126 C 180 126, 170 80, 140 80"/>
+                                <g class="chip"><rect x="8" y="22" width="62" height="24" rx="4"/><text x="39" y="38" text-anchor="middle">Claude</text></g>
+                                <g class="chip"><rect x="8" y="68" width="62" height="24" rx="4"/><text x="39" y="84" text-anchor="middle">Cursor</text></g>
+                                <g class="chip"><rect x="8" y="114" width="62" height="24" rx="4"/><text x="39" y="130" text-anchor="middle">Codex</text></g>
+                                <g class="chip"><rect x="210" y="22" width="62" height="24" rx="4"/><text x="241" y="38" text-anchor="middle">ChatGPT</text></g>
+                                <g class="chip"><rect x="210" y="114" width="62" height="24" rx="4"/><text x="241" y="130" text-anchor="middle">Your app</text></g>
+                                <g class="core"><rect x="104" y="66" width="72" height="28" rx="4"/><text x="140" y="84" text-anchor="middle">Mengram</text></g>
+                            </svg>
+                        </div>
+                        <div class="feat-txt"><h3>One memory, every tool.</h3><p>Teach Claude something on Monday; Cursor knows it on Tuesday. One graph behind MCP, the CLI hooks and the API.</p></div>
+                    </div>
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <div class="mini">
+                                <div class="mini-h">Survives the reset <span class="pill mem">SessionStart</span></div>
+                                <div class="mini-row"><span class="pill plain">/clear</span>context restored</div>
+                                <div class="mini-row"><span class="pill plain">compact</span>context restored</div>
+                                <div class="mini-row"><span class="pill plain">new laptop</span>context restored</div>
+                            </div>
+                        </div>
+                        <div class="feat-txt"><h3>Survives /clear and compaction.</h3><p>Hooks re-inject your profile and recent work on start and recall on each prompt. You stop re-explaining the project.</p></div>
+                    </div>
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <div class="mini">
+                                <div class="mini-h">Import, no cold start <span class="pill ok">day one</span></div>
+                                <div class="mini-row"><span class="n ok">✓</span>Claude Code sessions</div>
+                                <div class="mini-row"><span class="n ok">✓</span>ChatGPT export</div>
+                                <div class="mini-row"><span class="n ok">✓</span>Obsidian vault</div>
+                            </div>
+                        </div>
+                        <div class="feat-txt"><h3>Useful from minute one.</h3><p><code>mengram import claude-code</code> feeds in the history you already have, so memory knows your projects before your first new session.</p></div>
+                    </div>
+                    <div class="feat rv">
+                        <div class="feat-vis">
+                            <div class="mini">
+                                <div class="mini-h">Ask, with sources <span class="pill mem">/v1/ask</span></div>
+                                <div class="gate-q">Why did we move rate limits to Redis?</div>
+                                <div class="mini-row" style="font-family:var(--sans);font-size:12px;">In-memory counters reset on every deploy; agreed in the 3 Oct review.</div>
+                                <div class="mini-row"><span class="pill plain">episode · 3 Oct</span><span class="pill plain">Redis</span></div>
+                            </div>
+                        </div>
+                        <div class="feat-txt"><h3>Answers, not search results.</h3><p>Ask a question and get a synthesized answer with the facts and events it came from. 23 languages, cross-lingual.</p></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Audience -->
+        <section class="sec" id="who">
+            <div class="wrap">
+                <div class="sec-head rv">
+                    <h2>For your tools, or for the agents you build.</h2>
+                    <p class="lede">Same memory engine. Use it yourself across your AI tools, or give every end user of your product their own.</p>
+                </div>
+                <div class="grid2">
+                    <div class="aud rv">
+                        <svg class="aud-vis" data-hub="solo" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+                        <div class="aud-txt">
+                            <h3>On your own</h3>
+                            <p>Claude, Claude Code, Cursor and Codex share one memory of you and your projects.</p>
+                            <div class="chips"><span>Free <b>40 adds · 200 searches</b></span><span>Starter <b>$5/mo</b></span><span>Pro <b>$19/mo</b></span></div>
+                            <a class="more" href="#install">Set it up →</a>
+                        </div>
+                    </div>
+                    <div class="aud rv">
+                        <svg class="aud-vis" data-hub="product" viewBox="0 0 400 250" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+                        <div class="aud-txt">
+                            <h3>In your product</h3>
+                            <p>Pass a <code>user_id</code> and each user gets isolated facts, events, workflows and profile. REST, MCP, webhooks.</p>
+                            <div class="chips"><span>Python <b>mengram-ai</b></span><span>JS <b>mengram-ai</b></span><span>LangChain · CrewAI</span></div>
+                            <a class="more" href="/for-agents">API quickstart →</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Install -->
+        <section class="sec" id="install">
+            <div class="wrap">
+                <div class="sec-head rv">
+                    <h2>Plug it into the tools you have.</h2>
+                    <p class="lede">Keep your agent. Add memory to it in a minute — pick where you use AI today.</p>
+                </div>
+                <div class="inst rv" role="tablist" aria-label="Install options">
+                    <button class="inst-tab" role="tab" id="tab-claude" aria-controls="panel-claude" aria-selected="true">
+                        <svg viewBox="0 0 24 24"><path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg>
+                        Claude <small>claude.ai &amp; Desktop</small>
+                    </button>
+                    <button class="inst-tab" role="tab" id="tab-code" aria-controls="panel-code" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v10h14V7H5zm2 2.5 3 2.5-3 2.5-1-1.2L7.6 12 6 10.7 7 9.5zM11 14h5v1.5h-5V14z"/></svg>
+                        Claude Code <small>plugin</small>
+                    </button>
+                    <button class="inst-tab" role="tab" id="tab-agent" aria-controls="panel-agent" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg>
+                        Cursor · Codex <small>one prompt</small>
+                    </button>
+                    <button class="inst-tab" role="tab" id="tab-api" aria-controls="panel-api" aria-selected="false" tabindex="-1">
+                        <svg viewBox="0 0 24 24"><path d="M8.5 7 3.5 12l5 5 1.4-1.4L6.3 12l3.6-3.6L8.5 7zm7 0-1.4 1.4 3.6 3.6-3.6 3.6 1.4 1.4 5-5-5-5z"/></svg>
+                        API &amp; SDK <small>Python · JS</small>
+                    </button>
+
+                    <div class="inst-panel" role="tabpanel" id="panel-claude" aria-labelledby="tab-claude">
+                        <p>No terminal, no key. In Claude open <strong>Settings → Connectors → Add custom connector</strong>, paste this URL (leave the OAuth fields empty) and sign in with an email code. Works on claude.ai, Desktop and Cowork, on every plan.</p>
+                        <div class="code"><pre>https://mengram.io/mcp/connector</pre><button class="copy" data-copy-pre>Copy</button></div>
+                        <p class="fine">The email step creates your free account. <a href="https://docs.mengram.io/claude-connector">Full guide →</a></p>
+                    </div>
+                    <div class="inst-panel" role="tabpanel" id="panel-code" aria-labelledby="tab-code" hidden>
+                        <p>Hooks restore context on every start and after compaction, recall on each prompt, save after each turn, and put the policy gate in front of risky commands.</p>
+                        <div class="code"><pre>mkdir -p ~/.mengram && echo '{"api_key": "om-your-key-here"}' > ~/.mengram/config.json
+claude plugin marketplace add alibaizhanov/mengram
+claude plugin install mengram@mengram</pre><button class="copy" data-copy-pre>Copy</button></div>
+                        <p class="fine"><a href="#signup">Get a free key</a> first. Skip the cold start with <code>pip install mengram-ai &amp;&amp; mengram import claude-code</code>. <a href="https://github.com/alibaizhanov/mengram/tree/main/integrations/claude-code-plugin">Plugin source →</a></p>
+                    </div>
+                    <div class="inst-panel" role="tabpanel" id="panel-agent" aria-labelledby="tab-agent" hidden>
+                        <p>For Cursor, Codex, Windsurf or Claude Desktop: paste this prompt. The agent reads our install guide, installs the SDK, wires up the MCP server and checks the round trip.</p>
+                        <div class="code"><pre>Install Mengram for me. Fetch the canonical install guide
+at https://mengram.io/agent-install.txt and follow it
+precisely. My email is YOUR_EMAIL_HERE.</pre><button class="copy" data-copy-pre>Copy</button></div>
+                        <p class="fine">Needs an agent with shell, file-edit and web-fetch tools. Prefer manual? <a href="/agent-install.txt">Plain-text guide</a> · <a href="https://docs.mengram.io">SDK docs</a></p>
+                    </div>
+                    <div class="inst-panel" role="tabpanel" id="panel-api" aria-labelledby="tab-api" hidden>
+                        <p>Server-side extraction from raw conversations. Scope everything with <code>user_id</code>.</p>
+                        <div class="code"><pre>from mengram import Mengram
+
+m = Mengram(api_key="om-...")
+m.add([{"role": "user", "content": "Deploys go to Railway; run migrations first."}], user_id="u42")
+m.search("how do we deploy?", user_id="u42")</pre><button class="copy" data-copy-pre>Copy</button></div>
+                        <p class="fine"><code>pip install mengram-ai</code> · <code>npm i mengram-ai</code> · LangChain, CrewAI, n8n and OpenClaw integrations in the <a href="https://docs.mengram.io">docs</a>.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Ownership -->
+        <section class="sec" id="own">
+            <div class="wrap">
+                <div class="own rv">
+                    <div class="own-l">
+                        <h2>Your memory stays yours.</h2>
+                        <p>Memory holds the most sensitive context you have. So the code is open, the format is open, and you can run it without us.</p>
+                    </div>
+                    <div class="own-r">
+                        <div class="own-i"><b>Open source</b><span>Apache-2.0. Read every line that touches your data.</span></div>
+                        <div class="own-i"><b>Local mode</b><span>A folder of Markdown on your machine. No cloud, no key. <code>MENGRAM_MEMORY_DIR</code></span></div>
+                        <div class="own-i"><b>Open format</b><span>memfmt: plain files that git diffs and Obsidian opens.</span></div>
+                        <div class="own-i"><b>Export or delete</b><span>Take everything with <code>mengram export</code>, or wipe it from the dashboard.</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Signup -->
+        <div class="wrap">
+            <section class="band" id="signup">
+                <svg class="netbg" data-net="band" aria-hidden="true"></svg>
+                <div>
+                    <h2>Stop re-explaining your project.</h2>
+                    <p class="lede">Free account in 30 seconds. No card.</p>
+                    <ul class="band-points">
+                        <li>40 memory adds and 200 searches a month, free</li>
+                        <li>Works with the connector, the plugin, the CLI and the API</li>
+                        <li>Paid plans from $5/month when you need more</li>
+                    </ul>
+                </div>
+                <div class="band-form">
+                    <a href="/auth/github" data-keep-source="1" class="gh">
+                        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+                        Continue with GitHub
+                    </a>
+                    <div class="or">or with email</div>
+                    <div class="signup-form" id="step-email">
+                        <label class="visually-hidden" for="email-input">Email</label>
+                        <input type="email" class="signup-input" id="email-input" placeholder="you@company.com" autocomplete="email">
+                        <!-- Honeypot — invisible field, real users leave empty, bots fill it and get silently rejected -->
+                        <input type="text" name="website" id="website-honeypot" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none">
+                        <button class="signup-btn" id="signup-btn" onclick="sendCode()">Get Key</button>
+                    </div>
+                    <div class="signup-form" id="step-code" style="display:none">
+                        <label class="visually-hidden" for="code-input">Verification code</label>
+                        <input type="text" class="signup-input" id="code-input" placeholder="6-digit code" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                        <button class="signup-btn" id="verify-btn" onclick="verifyCode()">Verify</button>
+                    </div>
+                    <div class="signup-result" id="signup-result" aria-live="polite"></div>
+                    <p class="signup-note" id="signup-note">We'll send a verification code to confirm your email.</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer>
+        <div class="wrap foot">
+            <div>
+                <a class="logo" href="/" style="display:inline-flex;padding:0;color:var(--ink);">
+                    <svg width="20" height="20" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 65 V44 C22 36 36 36 40 44 V65 M40 44 C44 36 58 36 58 44 V54 C58 63 70 64 73 54" fill="none" stroke="#16141B" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="75" cy="51" r="8" fill="#5B32C8"/><circle cx="75" cy="51" r="3" fill="#fff"/></svg>
+                    Mengram
+                </a>
+                <p>Memory that learns how you work. v{{VERSION}}</p>
+            </div>
+            <div>
+                <h4>Product</h4>
+                <a href="/pricing">Pricing</a>
+                <a href="/dashboard">Dashboard</a>
+                <a href="/for-agents">For agent builders</a>
+                <a href="/integrations/vapi">Voice agents</a>
+            </div>
+            <div>
+                <h4>Developers</h4>
+                <a href="https://docs.mengram.io">Docs</a>
+                <a href="https://github.com/alibaizhanov/mengram">GitHub</a>
+                <a href="https://pypi.org/project/mengram-ai/">PyPI</a>
+                <a href="/blog">Blog</a>
+            </div>
+            <div>
+                <h4>Compare &amp; legal</h4>
+                <a href="/vs/mem0">vs Mem0</a>
+                <a href="/vs/zep">vs Zep</a>
+                <a href="/vs/letta">vs Letta</a>
+                <a href="/terms">Terms</a>
+                <a href="/privacy">Privacy</a>
+                <a href="/refund">Refund</a>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // Same-origin so self-hosted instances hit their own API (#36).
+        const API_URL = window.location.origin;
+
+        // Anchors from the old landing are still linked from API 429 responses
+        // (upgrade_url = /#pricing), blog posts and older pages. Send them somewhere real.
+        (function () {
+            var moved = { '#how': '#product', '#playground': '#proof', '#agents': '#who', '#before-after': '#product', '#try-first': '#proof', '#claude-connector': '#install', '#claude-code-plugin': '#install', '#one-prompt': '#install' };
+            function route(onLoad) {
+                var h = window.location.hash;
+                if (h === '#pricing') { window.location.replace('/pricing'); return; }
+                if (!moved[h]) return;
+                history.replaceState(null, '', moved[h]);
+                var go = function () { var el = document.querySelector(moved[h]); if (el) el.scrollIntoView(); };
+                if (onLoad && document.readyState !== 'complete') window.addEventListener('load', go); else go();
+            }
+            route(true);
+            window.addEventListener('hashchange', function () { route(false); });
+        })();
+
+        function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+        function _copyToClipboard(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(text).catch(function () { _legacyCopy(text); });
+            }
+            _legacyCopy(text);
+            return Promise.resolve();
+        }
+        function _legacyCopy(text) {
+            var ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+        function flashCopied(btn) {
+            if (btn._label === undefined) btn._label = btn.innerHTML;
+            btn.classList.add('done');
+            btn.textContent = 'Copied';
+            clearTimeout(btn._t);
+            btn._t = setTimeout(function () { btn.innerHTML = btn._label; btn.classList.remove('done'); }, 1600);
+        }
+        document.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-copy],[data-copy-pre]');
+            if (!b) return;
+            var text = b.hasAttribute('data-copy') ? b.getAttribute('data-copy') : b.parentElement.querySelector('pre').textContent;
+            _copyToClipboard(text);
+            flashCopied(b);
+        });
+
+        // ---- Nav: border on scroll, mobile menu ----
+        (function () {
+            var nav = document.getElementById('nav');
+            var onScroll = function () { nav.classList.toggle('scrolled', window.scrollY > 8); };
+            window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+            var btn = document.getElementById('menu-btn'), menu = document.getElementById('mobile-menu');
+            btn.addEventListener('click', function () {
+                var open = menu.classList.toggle('open');
+                btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            menu.querySelectorAll('a').forEach(function (a) {
+                a.addEventListener('click', function () { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); });
+            });
+        })();
+
+        // ---- Install tabs (ARIA tabs, arrow keys) ----
+        (function () {
+            var tabs = Array.prototype.slice.call(document.querySelectorAll('.inst-tab'));
+            function select(tab) {
+                tabs.forEach(function (t) {
+                    var on = t === tab;
+                    t.setAttribute('aria-selected', on ? 'true' : 'false');
+                    t.tabIndex = on ? 0 : -1;
+                    document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+                });
+            }
+            tabs.forEach(function (t, i) {
+                t.addEventListener('click', function () { select(t); });
+                t.addEventListener('keydown', function (e) {
+                    var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                    if (!d) return;
+                    e.preventDefault();
+                    var n = tabs[(i + d + tabs.length) % tabs.length]; select(n); n.focus();
+                });
+            });
+        })();
+
+        // ---- Reveal on scroll + window playback ----
+        (function () {
+            var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var els = document.querySelectorAll('.rv');
+            var wins = document.querySelectorAll('[data-play]');
+            function play(win) {
+                var lines = win.querySelectorAll('.ln');
+                lines.forEach(function (ln, i) { setTimeout(function () { ln.classList.add('on'); }, reduce ? 0 : 250 + i * 520); });
+            }
+            if (reduce || !('IntersectionObserver' in window)) {
+                els.forEach(function (el) { el.classList.add('in'); });
+                wins.forEach(play);
+                return;
+            }
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (en) {
+                    if (!en.isIntersecting) return;
+                    en.target.classList.add('in');
+                    if (en.target.hasAttribute('data-play')) play(en.target);
+                    else en.target.querySelectorAll('[data-play]').forEach(play);
+                    io.unobserve(en.target);
+                });
+            }, { threshold: 0.18, rootMargin: '0px 0px -40px 0px' });
+            els.forEach(function (el) { io.observe(el); });
+        })();
+
+        // ---- Memory-graph background: entities + relations, sparse where the text sits ----
+        (function () {
+            function rng(seed) { return function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+            function draw(svg, seed, W, H, n, clear, hotCount) {
+                var r = rng(seed), pts = [], tries = 0;
+                svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+                svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+                while (pts.length < n && tries++ < n * 40) {
+                    var x = r() * W, y = r() * H;
+                    var dx = (x - clear[0] * W) / (clear[2] * W), dy = (y - clear[1] * H) / (clear[3] * H);
+                    if (dx * dx + dy * dy < 1) continue;                       // keep the copy area clean
+                    var ok = true;
+                    for (var i = 0; i < pts.length; i++) { var ex = pts[i].x - x, ey = pts[i].y - y; if (ex * ex + ey * ey < 70 * 70) { ok = false; break; } }
+                    if (ok) pts.push({ x: x, y: y, hub: r() < 0.16 });
+                }
+                // relations: each entity links to its two nearest neighbours (deduplicated)
+                var edges = {}, list = [];
+                pts.forEach(function (p, i) {
+                    var near = pts.map(function (q, j) { return { j: j, d: (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) }; })
+                        .filter(function (o) { return o.j !== i; }).sort(function (a, b) { return a.d - b.d; }).slice(0, 2);
+                    near.forEach(function (o) { var k = Math.min(i, o.j) + '-' + Math.max(i, o.j); if (!edges[k]) { edges[k] = 1; list.push([i, o.j]); } });
+                });
+                // one "recalled" path lights up: a short chain from a random hub
+                var hot = {}, hotNodes = {}, start = pts.findIndex(function (p) { return p.hub; });
+                if (start < 0) start = 0;
+                var cur = start; hotNodes[cur] = 1;
+                for (var h = 0; h < hotCount; h++) {
+                    var nxt = list.filter(function (e) { return (e[0] === cur || e[1] === cur); })
+                        .map(function (e) { return e[0] === cur ? e[1] : e[0]; }).filter(function (j) { return !hotNodes[j]; })[0];
+                    if (nxt === undefined) break;
+                    hot[Math.min(cur, nxt) + '-' + Math.max(cur, nxt)] = 1; hotNodes[nxt] = 1; cur = nxt;
+                }
+                var cold = '', warm = '';
+                list.forEach(function (e) {
+                    var a = pts[e[0]], b = pts[e[1]], s = '<line x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) + '" x2="' + b.x.toFixed(1) + '" y2="' + b.y.toFixed(1) + '"/>';
+                    if (hot[Math.min(e[0], e[1]) + '-' + Math.max(e[0], e[1])]) warm += s; else cold += s;
+                });
+                pts.forEach(function (p, i) {
+                    var c = '<circle ' + (p.hub ? 'class="hub" ' : '') + 'cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + (p.hub ? 4.5 : 3.2) + '"/>';
+                    if (hotNodes[i]) warm += (i === start ? '<circle class="halo" cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="16"/>' : '') + c; else cold += c;
+                });
+                svg.innerHTML = '<g>' + cold + '</g><g class="hot">' + warm + '</g>';
+            }
+            var hero = document.querySelector('[data-net="hero"]');
+            if (hero) draw(hero, 11, 1600, 900, 120, [0.5, 0.46, 0.34, 0.36], 5);
+            var band = document.querySelector('[data-net="band"]');
+            if (band) draw(band, 23, 1200, 520, 46, [0.3, 0.5, 0.36, 0.7], 4);
+        })();
+
+        // ---- Audience diagrams ----
+        (function () {
+            var NS = 'http://www.w3.org/2000/svg';
+            function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+            function chip(svg, x, y, label, dark) {
+                var g = el('g', {}, svg);
+                var w = Math.max(56, label.length * 7 + 22);
+                el('rect', { x: x - w / 2, y: y - 14, width: w, height: 28, rx: 5, fill: dark ? '#1B1724' : '#fff', stroke: dark ? '#1B1724' : '#E2E1DB' }, g);
+                var t = el('text', { x: x, y: y + 4, 'text-anchor': 'middle', 'font-family': 'Geist, system-ui, sans-serif', 'font-size': 12, 'font-weight': dark ? 600 : 500, fill: dark ? '#fff' : '#57545E' }, g);
+                t.textContent = label;
+            }
+            function wire(svg, x1, y1, x2, y2, live) {
+                var mx = (x1 + x2) / 2;
+                el('path', { d: 'M' + x1 + ' ' + y1 + ' C ' + mx + ' ' + y1 + ', ' + mx + ' ' + y2 + ', ' + x2 + ' ' + y2, fill: 'none', stroke: live ? '#5B32C8' : '#D3D1C9', 'stroke-width': 1.2, 'stroke-dasharray': live ? '3 5' : '', class: live ? 'wire live' : 'wire' }, svg);
+            }
+            var solo = document.querySelector('[data-hub="solo"]');
+            if (solo) {
+                solo.classList.add('hub');
+                var L = [['Claude', 50], ['Claude Code', 100], ['Cursor', 150], ['Codex', 200]];
+                L.forEach(function (s, i) { wire(solo, 112, s[1] + 0, 200, 125, i % 2 === 0); });
+                wire(solo, 288, 125, 330, 125, true);
+                L.forEach(function (s) { chip(solo, 70, s[1], s[0]); });
+                chip(solo, 244, 125, 'Mengram', true);
+                chip(solo, 356, 125, 'You');
+            }
+            var prod = document.querySelector('[data-hub="product"]');
+            if (prod) {
+                prod.classList.add('hub');
+                var U = [['user_id: u1', 50], ['user_id: u2', 100], ['user_id: u3', 150], ['user_id: u4', 200]];
+                wire(prod, 82, 125, 150, 125, true);
+                U.forEach(function (u, i) { wire(prod, 238, 125, 290, u[1], i % 2 === 1); });
+                chip(prod, 50, 125, 'Your app');
+                chip(prod, 194, 125, 'Mengram', true);
+                U.forEach(function (u) { chip(prod, 338, u[1], u[0]); });
+            }
+        })();
+
+        // ---- GitHub stars ----
+        (function () {
+            fetch('https://api.github.com/repos/alibaizhanov/mengram')
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (d && typeof d.stargazers_count === 'number') {
+                        var el = document.getElementById('gh-stars-wrap');
+                        if (el) el.textContent = '★ ' + d.stargazers_count + ' on GitHub';
+                    }
+                })
+                .catch(function () {});
+        })();
+
+        // ---- Signup attribution ----
+        // Where this visit came from, kept for the session: signup is two steps
+        // and a reload between them would otherwise lose the tag.
+        function signupSource() {
+            try {
+                const p = new URLSearchParams(window.location.search);
+                const fresh = p.get("ref") || p.get("utm_source") || "";
+                if (fresh) sessionStorage.setItem("mengram_src", fresh);
+                return sessionStorage.getItem("mengram_src") || "";
+            } catch (e) {
+                return "";
+            }
+        }
+        // GitHub sign-in leaves the page, so the tag rides along in the URL.
+        document.addEventListener("DOMContentLoaded", function () {
+            const src = signupSource();
+            if (!src) return;
+            document.querySelectorAll('a[data-keep-source]').forEach(function (a) {
+                const sep = a.getAttribute("href").includes("?") ? "&" : "?";
+                a.setAttribute("href", a.getAttribute("href") + sep + "ref=" + encodeURIComponent(src));
+            });
+        });
+
+        let _signupEmail = '';
+
+        async function sendCode() {
+            const email = document.getElementById("email-input").value.trim();
+            const btn = document.getElementById("signup-btn");
+            const result = document.getElementById("signup-result");
+
+            if (!email || !email.includes("@")) {
+                result.className = "signup-result show error";
+                result.innerHTML = "Enter a valid email address.";
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = "Sending...";
+
+            try {
+                const website = (document.getElementById("website-honeypot") || {}).value || "";
+                const resp = await fetch(`${API_URL}/v1/signup`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, website, source: signupSource() }),
+                });
+                const data = await resp.json();
+
+                if (resp.ok) {
+                    if (data.api_key) {
+                        // Email verification disabled (self-hosted) — key returned directly
+                        document.getElementById("step-email").style.display = "none";
+                        document.getElementById("signup-note").style.display = "none";
+                        result.className = "signup-result show success";
+                        localStorage.setItem('mengram_key', data.api_key);
+                        result.innerHTML = `
+                            <strong style="color: var(--green);">Account created!</strong>
+                            <p style="margin-top:8px; font-size:14px;">
+                                Your API key (save it — won't be shown again):
+                            </p>
+                            <div class="api-key-display">
+                                <span id="api-key-text">${esc(data.api_key)}</span>
+                                <button onclick="copyKey(event)">Copy</button>
+                            </div>`;
+                    } else {
+                        _signupEmail = email;
+                        document.getElementById("step-email").style.display = "none";
+                        document.getElementById("step-code").style.display = "flex";
+                        document.getElementById("signup-note").innerHTML = `Code sent to <strong>${esc(email)}</strong>. Check your inbox.`;
+                        result.className = "signup-result";
+                        result.innerHTML = "";
+                        document.getElementById("code-input").focus();
+                    }
+                } else {
+                    result.className = "signup-result show error";
+                    result.innerHTML = esc(data.detail || "Something went wrong. Try again.");
+                }
+            } catch (err) {
+                result.className = "signup-result show error";
+                result.innerHTML = "Network error. Try again in a few seconds.";
+            }
+
+            btn.disabled = false;
+            btn.textContent = "Get Key";
+        }
+
+        async function verifyCode() {
+            const code = document.getElementById("code-input").value.trim();
+            const btn = document.getElementById("verify-btn");
+            const result = document.getElementById("signup-result");
+
+            if (!code || code.length < 6) {
+                result.className = "signup-result show error";
+                result.innerHTML = "Enter the 6-digit code from your email.";
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = "Verifying...";
+
+            try {
+                const resp = await fetch(`${API_URL}/v1/verify`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email: _signupEmail, code, source: signupSource() }),
+                });
+                const data = await resp.json();
+
+                if (resp.ok) {
+                    document.getElementById("step-code").style.display = "none";
+                    document.getElementById("signup-note").style.display = "none";
+                    result.className = "signup-result show success";
+                    localStorage.setItem('mengram_key', data.api_key);
+                    result.innerHTML = `
+                        <strong style="color: var(--green);">✓ Account created!</strong>
+                        <p style="margin-top:8px; font-size:14px;">
+                            Your API key (save it — won't be shown again):
+                        </p>
+                        <div class="api-key-display">
+                            <span id="api-key-text">${esc(data.api_key)}</span>
+                            <button onclick="copyKey(event)">Copy</button>
+                        </div>
+                        <p style="margin-top:18px; font-size:13px; display:flex; align-items:center; gap:8px;">
+                            <span class="redirect-spinner"></span>
+                            Opening your dashboard…
+                        </p>
+                    `;
+                    // Paid-plan intent goes to billing with the plan; free users get the welcome flag.
+                    const wp = sessionStorage.getItem('wanted_plan');
+                    let redirectUrl = '/dashboard?welcome=1';
+                    if (wp && wp !== 'free') {
+                        redirectUrl = '/dashboard?welcome=1&tab=billing&plan=' + encodeURIComponent(wp);
+                        sessionStorage.removeItem('wanted_plan');
+                    }
+                    setTimeout(() => { window.location.href = redirectUrl; }, 1800);
+                } else {
+                    result.className = "signup-result show error";
+                    result.innerHTML = esc(data.detail || "Invalid code. Try again.");
+                }
+            } catch (err) {
+                result.className = "signup-result show error";
+                result.innerHTML = "Network error. Try again in a few seconds.";
+            }
+
+            btn.disabled = false;
+            btn.textContent = "Verify";
+        }
+
+        function copyKey(e) {
+            const key = document.getElementById("api-key-text").textContent;
+            _copyToClipboard(key);
+            const btn = e.target;
+            btn.textContent = "Copied!";
+            setTimeout(() => btn.textContent = "Copy", 2000);
+        }
+
+        document.getElementById("email-input").addEventListener("keydown", e => { if (e.key === "Enter") sendCode(); });
+        document.getElementById("code-input").addEventListener("keydown", e => { if (e.key === "Enter") verifyCode(); });
+    </script>
+</body>
+</html>

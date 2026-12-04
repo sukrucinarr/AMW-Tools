@@ -1,0 +1,141 @@
+kind: walker
+control_dt_s: 0.02
+decimation: 4
+episode_steps: 1250
+action_scale_rad: 0.25
+action_clip: 100.0
+gains:
+  hip_pitch: [100.0, 2.0, 88.0]
+  hip_roll: [100.0, 2.0, 139.0]
+  hip_yaw: [100.0, 2.0, 88.0]
+  knee: [150.0, 4.0, 139.0]
+  ankle: [40.0, 2.0, 25.0]
+  waist_yaw: [200.0, 5.0, 88.0]
+  waist_roll: [40.0, 5.0, 25.0]
+  waist_pitch: [40.0, 5.0, 25.0]
+starts: {joint_noise_rad: 0.03}
+planner:
+  blend_m: [0.3, 0.7]
+  far_gain: 0.8
+  far_vmax: 0.6
+  turn_gain: 1.5
+  far_wmax: 0.8
+  near_gain: 1.5
+  near_vx_max: 0.4
+  near_vy_max: 0.3
+  near_vmax: 0.4
+  near_wmax: 0.6
+rewards:
+  pos_soft: [1.0, 0.5]
+  pos_tight: [1.0, 0.1]
+  pos_fine: [1.5, 0.02]
+  head_soft: [1.0, 0.5]
+  head_tight: [0.5, 0.2]
+  head_fine: [1.0, 0.03]
+  heading_gate_m: 0.5
+  feet_place: [1.0, 0.03]
+  feet_gate_m: 0.2
+  arrive_zone: [0.1, 0.15]
+  stand_feet: 0.5
+  stand_still: [0.5, 0.1, 0.3]
+  stand_pose: [0.5, 1.0]
+  track_lin: [1.0, 0.25]
+  track_ang: [0.5, 0.25]
+  gait_command_threshold: 0.1
+  alive: 0.15
+  lin_vel_z: -2.0
+  ang_vel_xy: -0.05
+  joint_vel: -0.001
+  joint_acc: -2.5e-07
+  action_rate: -0.05
+  dof_pos_limits: -5.0
+  energy: -2.0e-05
+  dev_waist: -1.0
+  dev_hip_roll: -1.0
+  dev_hip_yaw: -0.5
+  flat_orientation: -5.0
+  base_height: [-10.0, 0.7784213187345725]
+  gait: [0.5, 0.8, 0.55]
+  feet_slide: -0.2
+  feet_clearance: [1.0, 0.05, 2.0, 0.1]
+  undesired_contacts: [-1.0, 1.0]
+  termination: -5.0
+  keepout: [-5.0, 0.2]
+  overspeed: [-4.0, 1.2]
+termination: {min_root_height_m: 0.55, min_upright: 0.65, danger_force_n: 100.0, fixture_m: 0.002, nonfoot_support_n: 10.0}
+dr:
+  friction: [0.3, 1.0]
+  friction_buckets: 64
+  torso_added_mass_kg: [-1.0, 3.0]
+  gain_scale: [0.9, 1.1]
+  push_interval_s: [4.0, 6.0]
+  push_dv_mps: 0.5
+  obs_noise: {lin_vel: 0.1, ang_vel: 0.2, gravity: 0.05, joint_pos: 0.01, joint_vel: 1.5, goal: 0.005}
+obs: {history: 5, ang_vel_scale: 0.2, joint_vel_scale: 0.05, goal_clip_m: 2.5, critic_route_clip_m: 8.0, critic_clearance_clip_m: 2.5}
+table:
+  center: [1.43, 0.0]
+  yaw: 0.0
+  length: 1.4
+  width: 0.63
+  rail_width: 0.06
+  rail_height: 0.033
+  surface_z: 0.7
+  pocket_half: 0.05
+  thickness: 0.08
+  ball_radius: 0.028575
+  leg_inset: [0.3, 0.25]
+  leg_size: 0.1
+  tray_margin: 0.05
+  tray_z: 0.12
+  tray_thickness: 0.03
+nav:
+  clearance_m: 0.5
+  approach_m: 0.5
+  approach_step_m: 0.05
+  approach_max_m: 1.0
+  final_clearance_m: 0.2
+  direct_m: 0.8
+  direct_ahead_m: 0.25
+  arc_points: 8
+  p_end_side: 0.4
+  spot_end_margin_m: 0.02
+  spot_depth_m: [0.15, 0.5]
+  spot_pocket_m: 0.08
+  ball_b_x_m: [1.04, 1.22]
+  ball_b_y_m: [-0.35, -0.14]
+  yaw_offset_deg: 45.0
+  station_clearance_m: [0.25, 1.1]
+  corner_m: 0.25
+  close_m: 0.45
+  station_tries: 2000
+  p_hold: 0.1
+  p_near: 0.15
+  p_far: 0.2
+  p_ring: 0.55
+  hold_radius_m: 0.03
+  hold_yaw_deg: 3.0
+  near_r_m: [0.03, 0.5]
+  near_yaw_deg: 30.0
+  far_r_m: [0.5, 2.0]
+  far_yaw_deg: 90.0
+  max_ahead_m: 0.25
+  max_abs_side_m: 1.6
+  start_clearance_m: 0.35
+  ring_clearance_m: [0.6, 2.0]
+  ds_m: 0.05
+  k_max: 256
+  lookahead_m: 0.8
+  window: 20
+ppo:
+  num_steps_per_env: 24
+  policy:
+    class_name: ActorCritic
+    init_noise_std: 1.0
+    actor_hidden_dims: [512, 256, 128]
+    critic_hidden_dims: [512, 256, 128]
+    activation: elu
+  algorithm: {class_name: PPO, value_loss_coef: 1.0, use_clipped_value_loss: true, clip_param: 0.2, entropy_coef: 0.01, num_learning_epochs: 5,
+    num_mini_batches: 4, learning_rate: 0.0003, schedule: adaptive, gamma: 0.99, lam: 0.95, desired_kl: 0.01, max_grad_norm: 1.0}
+run: {num_envs: 4096, seed: 20261026, max_iterations: 2500, chunk: 50, probe_interval: 250, probe_seed: 1901, env_spacing_m: 10.0,
+  critic_warmup_iterations: 50, critic_warmup_lr: 0.001}
+init: {stage: walker_goal, critic_pad: 2}

@@ -1,0 +1,75 @@
+num_games: 128
+seed: 8101
+start_stream: 2
+striker:
+  config: striker.yaml
+  checkpoint: checkpoints/striker.pt
+  elevation: {line_clear_m: 0.0155, line_step_deg: 0.25}
+walker: {config: walker_nav_margin.yaml, checkpoint: checkpoints/walker_nav_margin.pt}
+planner:
+  params:
+    rail_height_m: 0.033
+    ws_bx_m: [1.04, 1.22]
+    ws_by_m: [-0.35, -0.14]
+    ws_psi_deg: 8.0
+    speeds_mps: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
+    pinch_mps: 0.2
+    direct_max_mps: 0.5
+    bank: false
+    legal: true
+    cue_travel_gain:
+    - [0.5, 1.0]
+    - [0.6, 1.14]
+    - [0.7, 1.24]
+    - [0.8, 1.48]
+    min_cue_travel_m: 0.02
+    repos_cushion_run_m: 0.08
+    repos_leave_m: 0.06
+    leave_cushion_m: 0.04
+    defer_p: 0.4
+    defer_max: 2
+    defer_spot_min: 0.0
+    nudge_arrive_mps: 0.1
+    push_gap_m: 0.02
+    push_options: 4
+    leave_ball_follow: 1
+    fallback_max_mps: 0.5
+  decide: {c_min: 0.3, sigma_az_deg: 0.6, p_edge: 0.09}
+waist_gains:
+  walker:
+    stiffness: [40.0, 40.0]
+    effort: [25.0, 25.0]
+  striker:
+    stiffness: [200.0, 200.0]
+    effort: [50.0, 50.0]
+arrival: {d_m: 0.02, heading_deg: 2.0, speed_mps: 0.05, yaw_rate_rad_s: 0.1, loose_d_m: 0.05, loose_heading_deg: 5.0}
+handover_dwell_s: 1.0
+walk_max_s: 25.0
+strike_max_s: 12.0
+settle_max_s: 20.0
+max_game_s: 480.0
+max_replans: 3
+max_shots: 40
+lost_cue_m: 0.02
+balls:
+  drop_m: 0.03
+  tray_margin_m: 0.02
+  rest_mps: 0.01
+  rest_s: 0.5
+  rolling_slip_frac: 0.05
+  rolling_z_tol_m: 0.003
+  colors:
+    1: [1.0, 0.8, 0.02]
+    2: [0.03, 0.15, 0.9]
+    3: [0.9, 0.05, 0.05]
+    4: [0.4, 0.08, 0.6]
+    5: [1.0, 0.35, 0.03]
+    6: [0.04, 0.5, 0.12]
+    7: [0.5, 0.04, 0.04]
+    8: [0.02, 0.02, 0.02]
+striker_check_chunk: 4096
+striker_ball_tol_m: 0.002
+record:
+  envs: [0, 1, 2, 3, 4, 5, 6, 7]
+  every_steps: 2
+progress_every_steps: 2500

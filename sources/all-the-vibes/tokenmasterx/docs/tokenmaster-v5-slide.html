@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TokenMaster on Copilot CLI</title>
+  <style>
+    :root {
+      --bg: #07090e;
+      --card: rgba(17, 23, 36, 0.85);
+      --border: rgba(255, 255, 255, 0.09);
+      --cyan: #00f2fe;
+      --green: #10b981;
+      --purple: #8b5cf6;
+      --red: #f43f5e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: radial-gradient(circle at 15% 15%, rgba(0, 242, 254, 0.12), transparent 40%),
+                  radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.12), transparent 40%),
+                  var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .slide {
+      width: 100%;
+      max-width: 1280px;
+      background: rgba(11, 15, 25, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 36px 44px;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.65), 0 0 40px rgba(0, 242, 254, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #34d399;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    h1 span {
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 16px;
+      margin-top: 6px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+    }
+    .stat-label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .stat-value {
+      font-size: 42px;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      margin: 6px 0 4px;
+      color: #fff;
+    }
+    .stat-value.accent {
+      color: var(--green);
+    }
+    .stat-value.cyan {
+      color: var(--cyan);
+    }
+    .stat-sub {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .middle-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1.15fr;
+      gap: 20px;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--cyan);
+      margin-bottom: 16px;
+    }
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .step {
+      display: flex;
+      gap: 14px;
+      align-items: flex-start;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--cyan), var(--green));
+      color: #050811;
+      font-weight: 900;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-body strong {
+      display: block;
+      font-size: 15px;
+      color: #fff;
+      margin-bottom: 2px;
+    }
+    .step-body p {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .chart-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .chart-row {
+      display: grid;
+      grid-template-columns: 64px 1fr 118px;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .turn-label {
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .bars {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .bar-base {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(244, 63, 94, 0.65);
+    }
+    .bar-v5 {
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+    }
+    .delta-pill {
+      text-align: right;
+      font-weight: 700;
+      font-size: 12px;
+      color: #34d399;
+    }
+    .delta-pill.neutral {
+      color: var(--muted);
+    }
+    .legend {
+      display: flex;
+      gap: 18px;
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .pills {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .stat-value.red { color: var(--red); }
+    .stat-value { font-size: clamp(26px, 3vw, 42px); }
+    .chart-row.arm { grid-template-columns: 1fr auto; row-gap: 4px; }
+    .chart-row.arm .turn-label { grid-row: 1; grid-column: 1; }
+    .chart-row.arm .delta-pill { grid-row: 1; grid-column: 2; }
+    .chart-row.arm .bars { grid-row: 2; grid-column: 1 / -1; }
+    .bar-muted { height: 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.55); }
+    .legend.note { display: block; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="slide">
+    <div class="header">
+      <div>
+        <div class="badge">&#9679; Copilot CLI 1.0.78-3 &middot; gpt-6-astra and claude-opus-5.5 &middot; Django 5.2 &middot; 45 tasks per model &middot; 270 sessions &middot; exploratory</div>
+        <h1>On Copilot CLI, TokenMaster used about half the raw tokens. <span>Every task used fewer.</span></h1>
+        <p class="subtitle">Raw tokens: input plus output, as GitHub's API reported them. Cost: GitHub's prices; GitHub's own per-call charges match. Test: Copilot CLI 1.0.78-3 (the WinGet launcher's bundled build; labeled 1.0.98 until October 23) in bring-your-own-model mode through a relay to GitHub's API, reasoning effort low, 1 run per task and version, all versions at the same time with sessions back to back. Exploratory, not pre-registered; one task type ("who calls X?").</p>
+      </div>
+    </div>
+
+    <div class="hero-grid">
+      <div class="stat-card">
+        <div class="stat-label">Raw tokens &middot; gpt-6-astra &middot; vs. stock</div>
+        <div class="stat-value accent">&minus;53.4%</div>
+        <div class="stat-sub">95% CI &minus;57.1% to &minus;49.1% &middot; 45 of 45 tasks lower</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Raw tokens &middot; claude-opus-5.5 &middot; vs. stock</div>
+        <div class="stat-value accent">&minus;51.6%</div>
+        <div class="stat-sub">95% CI &minus;55.7% to &minus;47.2% &middot; 45 of 45 tasks lower</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Cost &middot; gpt-6-astra &middot; every session cold</div>
+        <div class="stat-value cyan">&minus;49.5%</div>
+        <div class="stat-sub">As run, back to back: &minus;79.9% ($11.55 &rarr; $2.33). claude-opus-5.5: &minus;46.0% cold, &minus;60.8% as run.</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Correct answers &middot; both models</div>
+        <div class="stat-value">88/90</div>
+        <div class="stat-sub">Stock 90/90 &middot; both misses were model errors</div>
+      </div>
+    </div>
+
+    <div class="middle-grid">
+      <div class="panel">
+        <div class="panel-title">Why it is cheaper</div>
+        <div class="steps">
+          <div class="step">
+            <div class="step-num">1</div>
+            <div class="step-body">
+              <strong>A smaller fixed prompt on every call</strong>
+              <p>Copilot CLI re-sends its system prompt and tool definitions on every call. Removing 11 built-in tools that no session used in the October 18 runs cut the first call by about half.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-num">2</div>
+            <div class="step-body">
+              <strong>Graph navigation saves calls</strong>
+              <p>graphify's call graph answers "who calls X" in one compact result. On top of the lean tool set, it cut a further 15.4% (gpt-6-astra) and 9.8% (claude-opus-5.5) of raw tokens.</p>
+            </div>
+          </div>
+          <div class="step">
+            <div class="step-num">3</div>
+            <div class="step-body">
+              <strong>One system prompt for every session in a folder</strong>
+              <p>In bring-your-own-model mode, the bridge keeps the prompt prefix identical for sessions in the same working folder. With sessions back to back, 44 of 45 gpt-6-astra sessions started from the cache; stock: 0 of 45. This saves cost only while the cache lasts (6.5 to 31 minutes in one probe).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Raw tokens per version (45 tasks)</div>
+        <div class="chart-rows">
+          <div class="chart-row arm">
+            <div class="turn-label">gpt-6-astra &middot; stock</div>
+            <div class="bars"><div class="bar-base" style="width: 100%"></div></div>
+            <div class="delta-pill neutral">2.42M</div>
+          </div>
+          <div class="chart-row arm">
+            <div class="turn-label">gpt-6-astra &middot; TokenMaster without graphify</div>
+            <div class="bars"><div class="bar-muted" style="width: 55.1%"></div></div>
+            <div class="delta-pill">1.33M &middot; &minus;44.9%</div>
+          </div>
+          <div class="chart-row arm">
+            <div class="turn-label">gpt-6-astra &middot; full TokenMaster</div>
+            <div class="bars"><div class="bar-v5" style="width: 46.6%"></div></div>
+            <div class="delta-pill">1.13M &middot; &minus;53.4%</div>
+          </div>
+          <div class="chart-row arm">
+            <div class="turn-label">claude-opus-5.5 &middot; stock</div>
+            <div class="bars"><div class="bar-base" style="width: 100%"></div></div>
+            <div class="delta-pill neutral">3.46M</div>
+          </div>
+          <div class="chart-row arm">
+            <div class="turn-label">claude-opus-5.5 &middot; TokenMaster without graphify</div>
+            <div class="bars"><div class="bar-muted" style="width: 53.7%"></div></div>
+            <div class="delta-pill">1.86M &middot; &minus;46.3%</div>
+          </div>
+          <div class="chart-row arm">
+            <div class="turn-label">claude-opus-5.5 &middot; full TokenMaster</div>
+            <div class="bars"><div class="bar-v5" style="width: 48.4%"></div></div>
+            <div class="delta-pill">1.67M &middot; &minus;51.6%</div>
+          </div>
+        </div>
+        <div class="legend note">Bars are scaled per model. On this repository (27 tasks), full TokenMaster used 44.8% and 53.5% fewer raw tokens. Not yet measured: Copilot CLI's default GitHub routing, a pre-registered study, and work that needs subagents or skills.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div>Evidence: <code>evidence/django-scale-20261022/</code> &middot; Details: <code>token-master-plugin/docs/COPILOT_CLI_RESULTS.md</code></div>
+      <div class="pills">
+        <span class="pill">&#10003; Copilot CLI itself, not a replica</span>
+        <span class="pill">&#10003; GitHub's own bill matches</span>
+        <span class="pill">Exploratory, not pre-registered</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

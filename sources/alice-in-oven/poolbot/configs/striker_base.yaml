@@ -1,0 +1,169 @@
+kind: striker
+control_dt_s: 0.02
+decimation: 4
+episode_steps_max: 600
+table:
+  center: [1.43, 0.0]
+  yaw: 0.0
+  length: 1.4
+  width: 0.63
+  rail_width: 0.06
+  rail_height: 0.033
+  surface_z: 0.7
+  pocket_half: 0.05
+  thickness: 0.08
+  ball_radius: 0.028575
+  leg_inset: [0.3, 0.25]
+  leg_size: 0.1
+  tray_margin: 0.05
+  tray_z: 0.12
+  tray_thickness: 0.03
+ball:
+  mass_kg: 0.17
+  angular_damping: 0.02
+  static_friction: 0.035
+  dynamic_friction: 0.02
+  restitution: 0.92
+  color: [0.95, 0.95, 0.95]
+physics: {bounce_threshold_mps: 0.08, cue_restitution: 0.48}
+chain_gains:
+  stiffness: [200.0, 200.0, 200.0, 40.0, 40.0, 40.0, 40.0]
+  damping: [5.0, 5.0, 5.0, 10.0, 10.0, 10.0, 10.0]
+  effort: [88.0, 50.0, 50.0, 25.0, 25.0, 25.0, 25.0]
+  armature: 0.01
+  walker_stiffness: [200.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+leg_gains:
+  hip_pitch: [100.0, 2.0, 88.0]
+  hip_roll: [100.0, 2.0, 139.0]
+  hip_yaw: [100.0, 2.0, 88.0]
+  knee: [150.0, 4.0, 139.0]
+  ankle: [40.0, 2.0, 25.0]
+legs: {config: walker_nav.yaml, checkpoint: checkpoints/walker_nav.pt}
+start_states: {train: checkpoints/start_states_train.pt, probe: checkpoints/start_states_eval.pt}
+timeline: {hold_s: 0.2, approach_s: 1.2, lower_s: 0.6, aim_s: 0.4, backswing_s: 0.5, pause_s: 0.2, forward_accel_s: 0.45,
+  follow_decel_s: 0.25, min_backswing_m: 0.02, address_m: 0.04, hover_lift_m: 0.05, follow_hold_s: 0.3, lift_s: 0.3, retreat_s: 0.4,
+  return_s: 1.0, still_s: 0.8}
+ik:
+  weights: [10.0, 10.0, 10.0, 1.0, 1.0, 1.0, 1.0]
+  lam: 1.0e-05
+  axis_weight: 1.0
+  null_gain: 0.1
+  step: 0.15
+  margin: 0.03
+  hover_iters: 80
+  key_iters: 30
+  polish_iters: 3
+  rehover_iters: 20
+  track_iters: 2
+  velocity_lam: 1.0e-06
+feasibility: {tip_err_m: 0.0002, axis_err_deg: 0.05, path_samples: 12, path_clear_m: 0.01, line_rail_clear_m: 0.015, line_cloth_clear_m: 0.012,
+  pre_contact_ball_clear_m: 0.01, qd_contact_max: 4.0}
+self_collision:
+  clear_m: 0.02
+  cylinders:
+  - link: torso_link
+    radius: 0.08
+    length: 0.35
+    xyz: [0.0, 0.0, 0.1]
+    rpy: [0.0, 0.0, 0.0]
+  - link: right_shoulder_roll_link
+    radius: 0.03
+    length: 0.03
+    xyz: [-0.004, -0.006, -0.053]
+    rpy: [0.0, 0.0, 0.0]
+  - link: right_shoulder_yaw_link
+    radius: 0.03
+    length: 0.1
+    xyz: [0.0, 0.0, -0.05]
+    rpy: [0.0, 0.0, 0.0]
+elevation: {margin_m: 0.02, extra_deg: 1.0, min_deg: 4.0, max_deg: 25.0}
+feedforward: {torque_fraction_max: 0.6, qdd_max: 20.0, gravity_sigma: 1.0, gravity_slope: 1.029, inertia: true}
+launch_over_tip: 1.8
+launch_monitor: {contact_n: 0.1, push_substeps: 8, disturbed_m: 0.002, count_onsets_steps: 10}
+curriculum:
+  levels:
+  - bx_m: [1.08, 1.18]
+    by_m: [-0.3, -0.2]
+    psi_deg: 3.0
+    v_mps: [0.25, 0.45]
+  - bx_m: [1.04, 1.22]
+    by_m: [-0.35, -0.14]
+    psi_deg: 6.0
+    v_mps: [0.2, 0.6]
+  - bx_m: [1.0, 1.26]
+    by_m: [-0.38, -0.11]
+    psi_deg: 10.0
+    v_mps: [0.2, 0.8]
+  promote_success: 0.5
+  window: 2048
+  current_fraction: 0.75
+candidates:
+  per_row: {train: 6, probe: 2}
+  probe_level: 2
+  chunk: 4096
+residual: {legs: true, chain_scale_rad: 0.05, legs_scale_rad: 0.05, action_clip: 4.0}
+obs: {history: 3, ang_vel_scale: 0.2, joint_vel_scale: 0.05, tip_scale: 30.0, axis_scale: 30.0, ball_scale: 5.0}
+rewards:
+  track_tip:
+    weights: [1.0, 1.0]
+    sigma_m: [0.01, 0.003]
+  track_axis:
+    weights: [0.25, 0.5, 0.5]
+    sigma_deg: [3.0, 1.0, 0.3]
+  track_joint: {weight: 0.5, sigma_rad: 0.05}
+  launch:
+    az_weights: [3.0, 6.0, 6.0]
+    az_sigma_deg: [3.0, 1.0, 0.25]
+    speed_weights: [2.0, 3.0, 3.0]
+    speed_sigma_mps: [0.15, 0.05, 0.02]
+    face_mm: 9.0
+    edge_factor: 0.3
+    invalid: -3.0
+  disturbed: -5.0
+  miss: -5.0
+  miss_after_s: 0.3
+  cue_contact: {force_n: 1.0, weight: -2.0}
+  feet_slip: -1.0
+  feet_air: -2.0
+  pelvis_drift: -1.0
+  pelvis_ang: -0.5
+  still_posture: {weight: 1.0, sigma_rad: 0.05}
+  still_residual: -1.0
+  exit: {weight: 3.0, joint_rad: 0.05, joint_speed_rad_s: 0.2, tip_above_rail_m: 0.02, feet_slip_m: 0.02, pelvis_drift_m: 0.03,
+    pelvis_speed_mps: 0.05}
+  action_rate: -0.1
+  action_l2: -0.05
+  torque: -1.0
+  torque_free_fraction: 0.9
+  termination: -10.0
+  park_after_s: 1.0
+termination: {min_root_height_m: 0.55, min_upright: 0.65, danger_force_n: 100.0, fixture_m: 0.002, nonfoot_support_n: 10.0}
+dr:
+  friction: [0.3, 1.0]
+  friction_buckets: 64
+  torso_added_mass_kg: [-1.0, 3.0]
+  obs_noise: {lin_vel: 0.1, ang_vel: 0.2, gravity: 0.05, joint_pos: 0.01, joint_vel: 1.5, tip_m: 0.002}
+  gain_scale: [0.9, 1.1]
+ppo:
+  num_steps_per_env: 24
+  policy:
+    class_name: ActorCritic
+    init_noise_std: 0.3
+    actor_hidden_dims: [512, 256, 128]
+    critic_hidden_dims: [512, 256, 128]
+    activation: elu
+  algorithm: {class_name: PPO, value_loss_coef: 1.0, use_clipped_value_loss: true, clip_param: 0.2, entropy_coef: 0.002, num_learning_epochs: 5,
+    num_mini_batches: 4, learning_rate: 0.0003, schedule: adaptive, gamma: 0.995, lam: 0.95, desired_kl: 0.01, max_grad_norm: 1.0}
+  zero_actor_output: true
+run:
+  num_envs: 4096
+  seed: 20261030
+  max_iterations: 3000
+  chunk: 25
+  probe_interval: 100
+  probe_seed: 5151
+  env_spacing_m: 10.0
+  critic_warmup_iterations: 25
+  critic_warmup_lr: 0.001
+  desync_s: 4.0
+  probe_speed_bins: [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8001]

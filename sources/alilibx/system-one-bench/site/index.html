@@ -1,0 +1,1221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System One Bench v2.0: private decision model benchmark</title>
+<link rel="canonical" href="https://systemonebench.dev/">
+<meta name="description" content="System One Bench v2.0: accuracy, probabilistic skill, selective escalation, robustness, latency and cost on 1,315 sealed private cases under zero data retention.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="System One Bench">
+<meta property="og:title" content="System One Bench v2.0: every decision model, measured on sealed data">
+<meta property="og:description" content="18 models across 17 sealed private suites (3,360 decisions), ZDR enforced, paired bootstrap rank ranges.">
+<meta property="og:url" content="https://systemonebench.dev/">
+<meta property="og:image" content="https://systemonebench.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="System One Bench v2.0: private decision model benchmark">
+<meta name="twitter:description" content="18 models across 17 sealed private suites under zero data retention.">
+<meta name="twitter:image" content="https://systemonebench.dev/og.png">
+<!-- Page views only, with PostHog's cookieless mode: no cookies, no browser storage, IP addresses dropped. -->
+<script async src="https://us-assets.i.posthog.com/static/array.js" onload="posthog.init('phc_yCVgdaCDPPpPV77usF3Ar7FmwDY23xfCJaDN7hHSQprt', {api_host: 'https://us.i.posthog.com', cookieless_mode: 'always', person_profiles: 'identified_only', autocapture: false, disable_session_recording: true, capture_pageleave: true})"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --wash: #f6f6f4;
+  --ink: #161616;
+  --ink-2: #55575c;
+  --muted: #84868b;
+  --rule: #e5e5e2;
+  --rule-2: #c8c8c4;
+  --bar: #2a2a2a;
+  --hl: #ffe45e;
+  --hl-ink: #161616;
+  --fail: #b3261a;
+  --up: #0b6e4f;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac;
+  --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647; --s9: #9a9da3; --s10: #4a5568;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --serif: "IBM Plex Serif", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131313;
+  --wash: #1b1b1b;
+  --ink: #ecebe8;
+  --ink-2: #aaa9a5;
+  --muted: #7f7e7a;
+  --rule: #2a2a2a;
+  --rule-2: #424242;
+  --bar: #d9d7d2;
+  --hl: #f0d43a;
+  --hl-ink: #131313;
+  --fail: #ff7b6b;
+  --up: #34d399;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b;
+  --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --s9: #77797e; --s10: #b4bcc8;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 68px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.55 var(--sans); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+a { color: inherit; text-decoration-color: var(--rule-2); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: currentColor; }
+button { font: inherit; color: inherit; }
+code, pre { font-family: var(--mono); }
+code { font-size: 0.88em; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+mark { background: var(--hl); color: var(--hl-ink); padding: 0 1px; }
+h1, h2, h3, h4, p { margin: 0; }
+
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+
+/* ---------- Navigation ---------- */
+.nav { position: sticky; top: 0; z-index: 40; background: var(--bg); border-bottom: 1px solid var(--rule); }
+.nav-in { max-width: 1160px; margin: 0 auto; padding: 0 24px; height: 52px; display: flex; align-items: center; gap: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; text-decoration: none; white-space: nowrap; }
+.nav-links { display: flex; gap: 18px; font-size: 14px; }
+.nav-links a { color: var(--ink-2); text-decoration: none; padding: 15px 0; white-space: nowrap; }
+.nav-links a:hover { color: var(--ink); }
+.nav-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.search { position: relative; display: flex; align-items: center; }
+.search input {
+  width: 200px; height: 32px; font: 14px var(--sans); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--rule-2); border-radius: 2px; padding: 0 30px 0 10px;
+}
+.search input:focus { outline: none; border-color: var(--ink); }
+.search input::placeholder { color: var(--muted); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd { position: absolute; right: 8px; font: 12px var(--mono); color: var(--muted); border: 1px solid var(--rule); border-radius: 2px; padding: 0 5px; pointer-events: none; }
+.search input:focus + kbd, .search input:not(:placeholder-shown) + kbd { display: none; }
+.nav-right > a { font-size: 14px; color: var(--ink-2); text-decoration: none; }
+.nav-right > a:hover { color: var(--ink); }
+.theme { display: inline-grid; place-items: center; width: 32px; height: 32px; background: none; border: 1px solid var(--rule-2); border-radius: 2px; cursor: pointer; color: var(--ink-2); }
+.theme:hover { color: var(--ink); border-color: var(--ink); }
+
+/* ---------- Opening ---------- */
+.open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 56px; align-items: end; padding: 52px 0 40px; }
+h1 { font: 400 clamp(32px, 4.2vw, 50px)/1.07 var(--serif); letter-spacing: -0.02em; text-wrap: balance; }
+.lede { color: var(--ink-2); font-size: 17px; line-height: 1.5; margin-top: 16px; max-width: 35em; }
+.post-link { display: inline-block; margin-top: 14px; font-size: 14px; font-weight: 500; }
+.facts { margin: 24px 0 0; display: grid; grid-template-columns: max-content 1fr; font-size: 14px; border-top: 1px solid var(--rule); max-width: 31em; }
+.facts dt, .facts dd { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.facts dt { color: var(--muted); padding-right: 28px; }
+.facts dd code { font-size: 13px; }
+
+.reel { margin: 0; }
+.reel video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #fff; border: 1px solid var(--rule-2); }
+:root[data-theme="dark"] .reel video { filter: invert(0.926) hue-rotate(180deg); border-color: #bdbdbd; }
+.reel-bar { height: 2px; background: var(--rule); margin-top: -1px; position: relative; }
+.reel-bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); }
+.reel-ctl { display: flex; align-items: baseline; gap: 18px; margin-top: 8px; font-size: 13px; color: var(--ink-2); }
+.reel-ctl button { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--ink-2); border-bottom: 1px solid transparent; }
+.reel-ctl button:hover { color: var(--ink); }
+.reel-ctl button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.reel-ctl button span { color: var(--muted); margin-right: 5px; }
+#v-toggle { margin-right: auto; min-width: 3.2em; text-align: left; color: var(--ink); }
+
+/* ---------- Leaders ---------- */
+.leaders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); }
+.leaders a { display: block; text-decoration: none; padding: 16px 20px 18px; border-left: 1px solid var(--rule); min-width: 0; }
+.leaders a:first-child { border-left: 0; padding-left: 0; }
+.leaders a:hover .who span { text-decoration: underline; text-underline-offset: 3px; }
+.leaders .k { font-size: 13px; color: var(--muted); }
+.leaders .v { font: 500 34px/1.15 var(--sans); letter-spacing: -0.02em; margin-top: 6px; }
+.leaders .v small { font: 400 13px var(--sans); color: var(--muted); letter-spacing: 0; margin-left: 6px; white-space: nowrap; }
+.leaders .who { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-top: 8px; min-width: 0; }
+.leaders .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaders .ctx { font-size: 13px; color: var(--ink-2); margin-top: 3px; }
+
+/* ---------- Maker logos ---------- */
+.logo { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px var(--rule); }
+.logo img { width: 14px; height: 14px; object-fit: contain; display: block; }
+.logo.mono { background: var(--wash); color: var(--ink-2); font: 500 9px/1 var(--cond); letter-spacing: 0.02em; }
+.logo.sm { width: 16px; height: 16px; border-radius: 2px; }
+.logo.sm img { width: 11px; height: 11px; }
+.logo.sm.mono { font-size: 7.5px; }
+
+/* ---------- Sections ---------- */
+section { padding-top: 72px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 20px; }
+h2 { font: 400 28px/1.15 var(--serif); letter-spacing: -0.015em; }
+.note { color: var(--ink-2); margin-top: 6px; max-width: 66ch; }
+.fine { color: var(--muted); font-size: 13px; margin-top: 14px; max-width: 82ch; }
+h3 { font: 600 15px/1.3 var(--sans); }
+h3 a { text-decoration: none; }
+h3 a:hover { text-decoration: underline; }
+.sub { color: var(--muted); font-size: 13px; margin: 2px 0 14px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px; }
+.pair > div { min-width: 0; }
+.block { margin-top: 44px; }
+.na { color: var(--muted); }
+.up { color: var(--up); font-weight: 500; }
+.dn { color: var(--fail); font-weight: 500; }
+
+.seg { display: inline-flex; border: 1px solid var(--rule-2); border-radius: 2px; flex-wrap: wrap; }
+.seg button { font-size: 13px; color: var(--ink-2); background: none; border: 0; border-left: 1px solid var(--rule-2); padding: 5px 12px; cursor: pointer; white-space: nowrap; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+/* ---------- Filters ---------- */
+.filters { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 24px; margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: none; border: 1px solid var(--rule); border-radius: 2px; padding: 3px 9px 3px 4px; cursor: pointer; color: var(--ink-2); }
+.chips button:hover { border-color: var(--rule-2); color: var(--ink); }
+.chips button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); background: var(--wash); }
+.status { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.status button, .link { background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; font: inherit; }
+.pill { position: fixed; z-index: 45; left: 50%; transform: translateX(-50%); bottom: 18px; display: flex; align-items: center; gap: 14px; background: var(--ink); color: var(--bg); border-radius: 2px; padding: 7px 8px 7px 14px; font-size: 13px; }
+.pill[hidden] { display: none; }
+.pill button { background: none; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); color: inherit; border-radius: 2px; padding: 2px 9px; cursor: pointer; }
+
+/* ---------- Tables ---------- */
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th { font: 500 13px/1.3 var(--sans); color: var(--ink-2); text-align: right; padding: 10px 11px 8px; white-space: nowrap; vertical-align: bottom; border-bottom: 1px solid var(--ink); }
+td { padding: 9px 11px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; vertical-align: middle; font-size: 14px; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+th small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+
+#board th:nth-child(2), #board td:nth-child(2) { text-align: left; }
+#board th button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+#board th button:hover, #board th[aria-sort] button { color: var(--ink); }
+#board th button::after { content: " ↕"; color: var(--rule-2); }
+#board th[aria-sort="descending"] button::after { content: " ↓"; color: var(--ink); }
+#board th[aria-sort="ascending"] button::after { content: " ↑"; color: var(--ink); }
+#board .rank { width: 46px; color: var(--muted); font-size: 13px; padding-right: 0; }
+#board tr.row { cursor: pointer; }
+#board tr.row:hover td { background: var(--wash); }
+.model { display: flex; align-items: center; gap: 10px; min-width: 230px; }
+.model b { font-weight: 500; display: block; }
+.model small { color: var(--muted); font-size: 13px; display: block; }
+.model .fail, .fail { color: var(--fail); }
+.more { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; display: flex; align-items: center; gap: 10px; width: 100%; }
+.more::after { content: "+"; color: var(--muted); font: 400 16px/1 var(--mono); margin-left: auto; padding-left: 10px; }
+.more[aria-expanded="true"]::after { content: "−"; color: var(--ink); }
+.idx { display: inline-flex; align-items: center; gap: 8px; }
+.idx i { display: block; width: 42px; height: 3px; background: var(--rule); position: relative; }
+.idx i::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--bar); }
+.top { font-weight: 600; }
+.tag { display: inline-block; font: 400 11.5px/1.5 var(--sans); color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 2px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+.tag.flag { background: var(--hl); color: var(--hl-ink); border-color: var(--hl); }
+.dim td, .dim .model b { color: var(--muted); }
+tr.group td { border-bottom: 1px solid var(--ink); padding: 24px 0 8px; font-size: 13px; font-weight: 500; color: var(--ink-2); text-align: left; }
+tr.empty td { text-align: left; color: var(--muted); white-space: normal; padding: 18px 0; }
+tr.detail td { padding: 0; text-align: left; white-space: normal; background: var(--wash); border-bottom: 1px solid var(--rule-2); }
+.drawer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 0.9fr); }
+.drawer > div { padding: 18px 20px 20px; border-left: 1px solid var(--rule); min-width: 0; }
+.drawer > div:first-child { border-left: 0; }
+.drawer h4 { font: 500 13px var(--sans); color: var(--muted); margin-bottom: 8px; }
+.drawer dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; font-size: 13px; }
+.drawer dt { color: var(--muted); }
+.drawer dd { margin: 0; overflow-wrap: anywhere; }
+.drawer ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 28px; font-size: 13px; }
+.drawer .one ul { columns: 1; }
+.drawer li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--rule); padding: 3px 0; break-inside: avoid; }
+.drawer li b { font-weight: 400; }
+.drawer li.best b { font-weight: 600; }
+.drawer li em { font-style: normal; color: var(--muted); margin-left: 8px; display: inline-block; min-width: 3.4em; text-align: right; }
+.drawer p { font-size: 13px; color: var(--ink-2); margin-top: 10px; }
+.board-foot { display: flex; justify-content: space-between; gap: 8px 24px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+/* ---------- Charts ---------- */
+svg.chart { display: block; width: 100%; overflow: visible; font-family: var(--sans); }
+svg.chart text { font-variant-numeric: tabular-nums; }
+svg.chart .nm { font-family: var(--cond); }
+svg.chart .hit { fill: transparent; }
+svg.chart g:hover > .hit, svg.chart g:focus-visible > .hit { fill: var(--wash); }
+svg.chart g:focus { outline: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-2); list-style: none; margin: 0 0 18px; padding: 0; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; display: inline-block; }
+.tip { position: absolute; z-index: 60; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 2px; padding: 7px 10px; font-size: 13px; line-height: 1.4; max-width: 280px; }
+.tip[hidden] { display: none; }
+.tip b { display: block; font-weight: 600; }
+.tip span { display: block; opacity: 0.78; }
+
+/* Dataset strips */
+.grp { font: 500 13px var(--sans); color: var(--ink-2); padding: 22px 0 6px; border-bottom: 1px solid var(--ink); display: grid; grid-template-columns: 290px minmax(0, 1fr) 170px; gap: 0 20px; align-items: end; }
+.grp:first-child { padding-top: 0; }
+.grp .ax { position: relative; height: 14px; font-size: 12px; color: var(--muted); }
+.grp .ax span { position: absolute; bottom: 0; transform: translateX(-50%); }
+.grp .ax span:first-child { transform: none; }
+.grp .ax span:last-child { transform: translateX(-100%); }
+.grp > :last-child { text-align: right; font-weight: 400; color: var(--muted); }
+.strip { display: grid; grid-template-columns: 290px minmax(0, 1fr) 170px; gap: 0 20px; align-items: center; border-bottom: 1px solid var(--rule); }
+.strip .nm { padding: 7px 0; min-width: 0; }
+.strip .nm b { font-weight: 500; }
+.strip .nm small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip svg { display: block; width: 100%; height: 34px; cursor: crosshair; }
+.strip .best { text-align: right; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .best b { font-size: 14px; font-weight: 600; color: var(--ink); margin-right: 6px; }
+
+details.matrix { margin-top: 18px; }
+summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+summary:hover { color: var(--ink); }
+#matrix, #v1-archive-table { margin-top: 10px; }
+#matrix th { font-family: var(--cond); font-size: 12px; padding: 6px 6px; }
+#matrix td { font-size: 12.5px; padding: 5px 6px; color: var(--ink-2); }
+#matrix td:first-child, #matrix th:first-child { color: var(--ink); position: sticky; left: 0; background: var(--bg); }
+#matrix td.win { font-weight: 600; color: var(--ink); }
+
+/* ---------- v1 vs v2 Comparison ---------- */
+#diff-struct td { white-space: normal; text-align: left; vertical-align: top; }
+#diff-struct th { text-align: left; }
+#diff-struct td:first-child { font-weight: 500; width: 170px; color: var(--ink); }
+#diff-struct td:nth-child(2) { color: var(--ink-2); }
+
+/* ---------- Vault ---------- */
+.vault { display: grid; grid-template-columns: minmax(0, 1fr) 210px minmax(0, 1fr); align-items: stretch; margin-bottom: 44px; }
+.vault .box { border: 1px solid var(--ink); padding: 16px 18px 12px; min-width: 0; }
+.vault .sealed { background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--rule) 7px 8px); }
+.vault .sealed ul { background: var(--bg); }
+.vault h3 small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+.vault ul { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; }
+.vault li { display: grid; grid-template-columns: 11.5em 1fr; gap: 12px; padding: 5px 0; border-top: 1px solid var(--rule); color: var(--ink-2); }
+.vault .sealed li { padding-left: 8px; padding-right: 8px; }
+.vault li code { color: var(--ink); font-size: 12.5px; }
+.vault .gate { display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+.vault .wire { position: relative; text-align: center; font-size: 12.5px; color: var(--ink-2); padding: 0 10px; }
+.vault .wire::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; border-top: 1px solid var(--ink); }
+.vault .wire b { position: relative; display: inline-block; background: var(--bg); padding: 0 8px; font: 500 12.5px var(--mono); color: var(--ink); }
+.vault .wire span { display: block; margin-top: 2px; }
+
+#suites td { white-space: normal; padding-top: 7px; padding-bottom: 7px; vertical-align: baseline; }
+#suites th:nth-child(2), #suites td:nth-child(2) { text-align: left; }
+#suites td:first-child { width: 230px; padding-right: 20px; }
+#suites td:nth-child(2) { color: var(--ink-2); font-size: 13px; }
+#suites td:nth-child(3), #suites td:nth-child(4) { white-space: nowrap; }
+#suites td b { font-weight: 500; }
+#suites td code { font-size: 12.5px; color: var(--ink-2); }
+#suites tfoot td { border-bottom: 0; border-top: 1px solid var(--ink); font-weight: 600; }
+#suites tr.trk td { border-bottom: 1px solid var(--rule-2); padding-top: 20px; font-size: 13px; font-weight: 500; color: var(--ink); width: auto; }
+#suites tr.trk td:last-child, #suites tfoot td:last-child { text-align: right; color: var(--ink); }
+
+.inspect { display: grid; grid-template-columns: 240px minmax(0, 1fr); border: 1px solid var(--rule-2); }
+.inspect-list { display: flex; flex-direction: column; border-right: 1px solid var(--rule-2); max-height: 420px; overflow-y: auto; }
+.inspect-list button { text-align: left; padding: 7px 12px; border: 0; border-bottom: 1px solid var(--rule); background: none; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.inspect-list button:hover { color: var(--ink); }
+.inspect-list button code { display: block; color: var(--muted); font-size: 12px; }
+.inspect-list button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.inspect-list button[aria-pressed="true"] code { color: inherit; opacity: 0.7; }
+.inspect pre { margin: 0; padding: 14px 16px; overflow: auto; font-size: 12.5px; line-height: 1.6; max-height: 420px; background: var(--wash); }
+
+/* ---------- Method & Footer ---------- */
+.method { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 48px; }
+.method ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
+.method li { padding: 9px 0; border-bottom: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; }
+.method li b { color: var(--ink); font-weight: 500; }
+pre.cli { margin: 0; border: 1px solid var(--rule-2); background: var(--wash); padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.65; }
+pre.cli i { font-style: normal; color: var(--muted); }
+
+footer { border-top: 1px solid var(--ink); margin-top: 88px; padding: 18px 0 48px; color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 22px; }
+footer a { color: var(--ink-2); text-decoration: none; }
+footer a:hover { color: var(--ink); text-decoration: underline; }
+footer span:last-child { margin-left: auto; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1040px) {
+  .nav-links { display: none; }
+  .open { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-top: 40px; }
+  .reel { max-width: 560px; }
+  .leaders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .leaders a:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .leaders a:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .vault { grid-template-columns: minmax(0, 1fr); }
+  .vault .gate { flex-direction: row; gap: 0; padding: 14px 0; }
+  .vault .wire { flex: 1; }
+  .vault .wire::before { display: none; }
+  .method, .pair { grid-template-columns: minmax(0, 1fr); }
+  .drawer { grid-template-columns: minmax(0, 1fr); }
+  .drawer > div { border-left: 0; border-top: 1px solid var(--rule); }
+  .drawer > div:first-child { border-top: 0; }
+}
+@media (max-width: 760px) {
+  .grp, .strip { grid-template-columns: minmax(0, 1fr) auto; }
+  .grp .ax, .strip svg { grid-column: 1 / -1; grid-row: 2; }
+  .grp > :last-child { grid-column: 2; grid-row: 1; }
+  .strip .best { grid-column: 2; grid-row: 1; max-width: 46vw; }
+  .strip .nm { padding-bottom: 0; }
+  .inspect { grid-template-columns: minmax(0, 1fr); }
+  .inspect-list { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--rule-2); overflow-x: auto; max-height: none; }
+  .inspect-list button { flex: none; border-bottom: 0; border-right: 1px solid var(--rule); }
+}
+@media (max-width: 620px) {
+  .wrap, .nav-in { padding: 0 16px; }
+  .nav-in { gap: 12px; }
+  .search input { width: 132px; }
+  .nav-right > a { display: none; }
+  section { padding-top: 56px; }
+  .leaders .v { font-size: 28px; }
+  .leaders a { padding: 14px 14px 16px; }
+  .drawer ul { columns: 1; }
+  .reel-ctl { gap: 14px; }
+  .reel-ctl button span { display: none; }
+  .leaders .v small { display: block; margin: 2px 0 0; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; }
+  .filters { display: block; }
+  .status { margin-top: 8px; }
+  .vault li { grid-template-columns: 1fr; gap: 0; }
+  .vault .gate { flex-direction: column; gap: 10px; }
+  footer span:last-child { margin-left: 0; }
+  #board thead { display: none; }
+  #board tr.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  #board tr.row td { border: 0; padding: 0; text-align: left; white-space: normal; }
+  #board tr.row:hover td { background: none; }
+  #board td.rank { display: none; }
+  #board tr.row td:nth-child(2) { grid-column: 1 / -1; }
+  #board td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
+  #board .idx i { display: none; }
+  #board tr.group, #board tr.detail, #board tr.empty { display: block; }
+  #board tr.group td, #board tr.detail td, #board tr.empty td { display: block; }
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="./" aria-label="System One Bench home">
+      <svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="7" width="24" height="12" rx="6" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="10" width="13" height="6" rx="3" fill="currentColor"/></svg>
+      System One Bench
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#leaderboard">Leaderboard</a>
+      <a href="#index">Indexes</a>
+      <a href="#tradeoffs">Trade-offs</a>
+      <a href="#datasets">Suites</a>
+      <a href="#v1-vs-v2">v1 vs v2</a>
+      <a href="#v2-private">Vault</a>
+      <a href="blog/">Blog</a>
+      <a href="benchmarks/">v1 Archive</a>
+    </nav>
+    <div class="nav-right">
+      <label class="search">
+        <input id="q" type="search" placeholder="Search models" autocomplete="off" spellcheck="false" aria-label="Search models or makers">
+        <kbd>/</kbd>
+      </label>
+      <a href="https://github.com/alilibx/system-one-bench">GitHub</a>
+      <button class="theme" id="theme" type="button" aria-label="Switch between light and dark">
+        <svg width="15" height="15" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 1.8a7.2 7.2 0 0 1 0 14.4z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="pill" id="filter-pill" role="status" hidden><span id="filter-pill-text"></span><button type="button" data-clear>Clear</button></div>
+
+<main class="wrap">
+  <div class="open">
+    <div>
+      <h1 id="headline">Every decision model, measured on sealed data.</h1>
+      <p class="lede">System One Bench v2.0 evaluates 16 decision models and 2 plain chat baselines on 1,315 private cases (3,360 decisions) under zero data retention. Failed calls count as wrong.</p>
+      <a class="post-link" href="blog/v2-private/">Read the v2.0 launch post: why we sealed the vault and what changed →</a>
+      <dl class="facts" id="facts" aria-live="polite"><dt>Status</dt><dd>Loading v2.0 results</dd></dl>
+    </div>
+    <figure class="reel">
+      <video id="hero-video" src="media/system-one-v2.mp4" poster="media/system-one-v2-poster.png" autoplay muted loop playsinline preload="metadata" aria-label="System One Bench v2 Private overview"></video>
+      <div class="reel-bar"><i id="reel-fill"></i></div>
+      <figcaption class="reel-ctl">
+        <button type="button" id="v-toggle" aria-label="Pause or play">Pause</button>
+        <button type="button" data-seek="0" aria-pressed="true"><span>01</span>Private</button>
+        <button type="button" data-seek="4" aria-pressed="false"><span>02</span>Vault</button>
+        <button type="button" data-seek="8" aria-pressed="false"><span>03</span>Calibration</button>
+        <button type="button" data-seek="12" aria-pressed="false"><span>04</span>Tracks</button>
+      </figcaption>
+    </figure>
+  </div>
+
+  <div class="leaders" id="leaders" aria-label="v2.0 Private leaders"></div>
+
+  <section id="leaderboard">
+    <div class="head">
+      <div>
+        <h2>v2.0 Private Leaderboard</h2>
+        <p class="note">Rank ranges come from 5,000 cluster-paired bootstrap resamples (95% CI). Open any row for all 17 suite scores, ZDR audit metadata, and v1 comparison.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Leaderboard view" id="board-lens">
+        <button type="button" data-lens="core" aria-pressed="true">Indexes &amp; escalation</button>
+        <button type="button" data-lens="rob" aria-pressed="false">Robustness &amp; coherence</button>
+      </div>
+    </div>
+    <div class="filters">
+      <div class="chips" id="maker-chips" role="group" aria-label="Filter by maker"></div>
+      <p class="status" id="filter-status" aria-live="polite"></p>
+    </div>
+    <div class="scroll"><table id="board"><thead></thead><tbody></tbody></table></div>
+    <div class="board-foot"><span id="board-meta"></span><span id="board-lock"></span></div>
+    <p class="fine">Failed calls score 0 on accuracy and 0 on soft accuracy. Baseten (Mammoth 1, Elephant 1) rejected <code>role: "tool"</code> messages in <code>multiturn_state</code> (HTTP 422), and Google Gemini Decision 1 rejected question keys over 64 characters (HTTP 400). Chat baselines ran on identical cases via JSON-mode chat completions under ZDR.</p>
+  </section>
+
+  <section id="index">
+    <div class="head">
+      <div>
+        <h2>Track Indexes</h2>
+        <p class="note">Equal-weighted mean across each track's suites, or Probabilistic Skill (<code>100 × (1 − NLL / NLL_uniform)</code>). Plain chat baselines are included for direct comparison.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Track index" id="index-tabs">
+        <button type="button" data-set="core_acc" aria-pressed="true">Core (6)</button>
+        <button type="button" data-set="agentic_acc" aria-pressed="false">Agentic (4)</button>
+        <button type="button" data-set="arabic_acc" aria-pressed="false">Arabic (2)</button>
+        <button type="button" data-set="multilingual_acc" aria-pressed="false">Multilingual (3)</button>
+        <button type="button" data-set="core_prob_skill" aria-pressed="false">Prob skill</button>
+      </div>
+    </div>
+    <div id="chart-index"></div>
+  </section>
+
+  <section id="tradeoffs">
+    <div class="head">
+      <div>
+        <h2>Accuracy against speed and cost</h2>
+        <p class="note">Every model timed from one machine on a 40-call sequential <code>c=1</code> probe after 5 warmups. The dashed line is the Pareto frontier.</p>
+      </div>
+    </div>
+    <div class="pair">
+      <div><h3>Core Index vs. sequential latency</h3><p class="sub">v2.0 Core Index against median <code>c=1</code> round trip (ms). Chat baselines sit 6×–8× slower.</p><div id="chart-vs-latency"></div></div>
+      <div><h3>Core Index vs. cost per 1,000 calls</h3><p class="sub">v2.0 Core Index against USD per 1,000 calls. Chat baselines cost 15×–70× more.</p><div id="chart-vs-cost"></div></div>
+    </div>
+  </section>
+
+  <section id="calibration">
+    <div class="head">
+      <div>
+        <h2>Calibration, coherence and speed</h2>
+        <p class="note">Probabilities drive selective routing (auto-handling 80% of calls, escalating the uncertain 20%) and reveal batch-drift and probability-law failures invisible to accuracy.</p>
+      </div>
+    </div>
+    <div class="pair">
+      <div><h3>Probabilistic skill (NLL skill)</h3><p class="sub">Higher is better; 0 equals uniform guessing; negative is worse than uniform.</p><div id="chart-skill"></div></div>
+      <div><h3>Calibration error (ECE)</h3><p class="sub">Top-label ECE across all 3,360 decisions. Lower is better.</p><div id="chart-ece"></div></div>
+      <div><h3>Batch-question flip rate</h3><p class="sub">Share of answers that flip when packed into a 16-question batch vs. asked alone. Lower is better.</p><div id="chart-batch"></div></div>
+      <div><h3>Sequential latency, p50 and p95</h3><p class="sub">Milliseconds per call (<code>c=1</code> probe). Tick marks 95th percentile. Lower is better.</p><div id="chart-latency"></div></div>
+    </div>
+  </section>
+
+  <section id="datasets">
+    <div class="head">
+      <div>
+        <h2>All 17 sealed suites</h2>
+        <p class="note">One tick per model, coloured by maker. Hover or focus a strip to inspect individual models.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Suite metric" id="metric-tabs">
+        <button type="button" data-metric="acc" aria-pressed="true">Accuracy</button>
+        <button type="button" data-metric="ece" aria-pressed="false">Calibration error</button>
+      </div>
+    </div>
+    <ul class="legend" id="legend"></ul>
+    <div id="strips"></div>
+    <details class="matrix"><summary>Show all 17 suites as a table</summary><div class="scroll"><table id="matrix"></table></div></details>
+  </section>
+
+  <section id="v1-vs-v2">
+    <div class="head">
+      <div>
+        <h2>v1 Public vs. v2.0 Private</h2>
+        <p class="note">What changed when we replaced 16 public Hugging Face datasets with 17 sealed private suites—and how the 14 models run on both boards moved.</p>
+      </div>
+      <a class="link" href="blog/v2-private/">Full analysis in the launch post →</a>
+    </div>
+
+    <div class="scroll">
+      <table id="diff-struct">
+        <thead><tr><th>Dimension</th><th>v1 Public (archived, Oct–Nov 2026)</th><th>v2.0 Private (live, Dec 2026)</th></tr></thead>
+        <tbody>
+          <tr><td>Data source</td><td>16 public Hugging Face test splits (SST-2, AG News, Banking77, XNLI, MASSIVE, MIRACL, etc.)</td><td>17 sealed private suites authored via multi-family ZDR drafting + blind cross-family verification (78.1% pre-filter consensus)</td></tr>
+          <tr><td>Contamination</td><td>13 scores flagged unusually high; transparent open-weight models carried <code>in-domain</code> tags while closed APIs could not be audited</td><td>Private vault (<code>alilibx/s1bench-private</code>) + ZDR enforced (<code>data_collection: "deny"</code>, zero <code>:free</code> tiers) + 204-case quarterly <code>canary</code> holdout</td></tr>
+          <tr><td>Scoring</td><td>100% hard argmax headline index; failed calls accidentally received argmax=0 credit; pooled cross-suite macro-F1</td><td>Strict <code>ok</code> masking (failed calls always 0), per-suite macro-F1, NLL Skill, Acc @ 80% coverage, AURC, ordinal RPS</td></tr>
+          <tr><td>Statistics</td><td>Independent-sample z-tests (19 of 22 datasets tied for 1st)</td><td>5,000-resample cluster-paired bootstrap CIs, exact/chi2 McNemar, Arena-style Rank Ranges</td></tr>
+          <tr><td>New probes</td><td>Single-turn classification + 1 multi-question suite</td><td>MCP tool-call gating &amp; poisoning, agent trace judge, S1→S2 cascade routing, PR security diffs, option-order flips, contrast pairs, negation/conjunction laws, 1-vs-16 batch drift, Arabic dialects + Arabizi</td></tr>
+          <tr><td>Baselines &amp; latency</td><td>No plain chat baselines; 8 newer API models had <code>null</code> latency</td><td>2 JSON-mode chat baselines (<code>GPT-4o mini</code>, <code>GPT-4.1 mini</code>) + uniform single-host <code>c=1</code> and <code>c=8</code> latency for all 18 runs</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="block">
+      <h3>Rank shifts across the 14 shared models</h3>
+      <p class="sub">Ranks compared strictly within the 14 decision models evaluated on both v1 Public (16 HF suites) and v2.0 Private (Core Index). Positive shift = moved up on private data.</p>
+      <div class="scroll"><table id="diff-ranks"><thead></thead><tbody></tbody></table></div>
+    </div>
+
+    <details class="matrix">
+      <summary>Open archived v1 Public board (44 runs, 16 public text suites + 6 public image suites)</summary>
+      <p class="fine" style="margin-top:8px">v1 remains frozen as a historical reference until v2.1 Private Vision ships. Browse <a href="benchmarks/">all 22 v1 benchmark leaderboards</a>, <a href="results.json">results.json</a>, or <a href="results_vision.json">results_vision.json</a>.</p>
+      <div class="scroll"><table id="v1-archive-table"><thead></thead><tbody></tbody></table></div>
+    </details>
+  </section>
+
+  <section id="v2-private">
+    <div class="head">
+      <div><h2>Open Spec, Private Vault</h2><p class="note">Every rule, metric, scorer line, pre-run SHA-256 commitment and 19 public dev samples are open. Only the sealed evaluation cases, canary holdout and raw predictions stay private. <a href="https://github.com/alilibx/system-one-bench/blob/main/docs/v2/architecture.md">Architecture spec</a>.</p></div>
+    </div>
+    <div class="vault">
+      <div class="box">
+        <h3>Open <small>alilibx/system-one-bench</small></h3>
+        <ul>
+          <li><code>v2/schema.py</code><span>24-suite spec and cross-split leak checks</span></li>
+          <li><code>v2/scorer.py</code><span>Bug-free metrics, paired bootstrap engine</span></li>
+          <li><code>v2/dev_samples/</code><span>19 public dev cases, same rubric</span></li>
+          <li><code>v2/data.lock.json</code><span>Pre-run SHA-256 of every sealed suite</span></li>
+          <li><code>v2/significance.json</code><span>Paired CIs, McNemar, rank ranges</span></li>
+        </ul>
+      </div>
+      <div class="gate">
+        <div class="wire"><b>sha256</b><span>Locked publicly before any model runs</span></div>
+        <div class="wire"><b>zdr guard</b><span>Blocks <code>:free</code>, injects <code>data_collection: "deny"</code>, requires non-training attestation</span></div>
+      </div>
+      <div class="box sealed">
+        <h3>Sealed <small>alilibx/s1bench-private</small></h3>
+        <ul>
+          <li><code>splits/eval/</code><span id="v2-eval-n">1,315 sealed eval cases (v2.0)</span></li>
+          <li><code>splits/canary/</code><span>204 held-out cases for quarterly leak checks</span></li>
+          <li><code>annotations/</code><span>Blind cross-family verification logs</span></li>
+          <li><code>runs/eval/</code><span>Raw per-case predictions &amp; c=1 probes</span></li>
+          <li><code>images/</code><span>Private vision &amp; omnimodal track (v2.1)</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <h3 id="suites-title">Full v2 suite specification</h3><p class="sub">17 text/agentic/robustness/multilingual suites live in v2.0; 7 vision &amp; omnimodal suites scheduled for v2.1.</p>
+    <div class="scroll"><table id="suites"></table></div>
+
+    <div class="block">
+      <h3>Public dev sample inspector</h3>
+      <p class="sub" id="v2-dev-sub">19 cases with the vault's exact schema and rubric. Never scored on the board.</p>
+      <div class="inspect">
+        <div class="inspect-list" id="v2-dev-list"></div>
+        <pre id="v2-dev-code">Loading v2_dev.json</pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="method">
+    <div class="head"><div><h2>Method</h2></div></div>
+    <div class="method">
+      <ul>
+        <li><b>Identical requests.</b> Every model receives byte-identical <code>state</code> and <code>questions</code> bodies from the locked vault.</li>
+        <li><b>Strict failure scoring.</b> Failed, refused or malformed calls score <code>0</code> on accuracy and <code>0</code> on soft accuracy, never default argmax credit.</li>
+        <li><b>Probabilistic skill &amp; escalation.</b> <code>Prob skill = 100 × (1 − NLL / NLL_uniform)</code> normalizes log-loss across cardinalities; <code>Acc @ 80%</code> measures auto-routing the top 80% confident decisions.</li>
+        <li><b>Robustness probes.</b> Option-order derangements measure flip rate; minimal-edit pairs require getting both sides right; negation &amp; conjunction triples check probability axioms; 16-question batches detect context pollution.</li>
+        <li><b>Paired statistics.</b> 5,000 cluster-paired bootstrap resamples over shared case IDs yield honest 95% Rank Ranges without leaking a single private case.</li>
+        <li><b>Zero data retention.</b> <code>v2/runner.py</code> refuses <code>:free</code> models on private splits and enforces <code>provider.data_collection: "deny"</code> or verified paid non-training endpoints.</li>
+      </ul>
+      <pre class="cli"><i># Validate and verify the public dev samples</i>
+python3 -m v2.vault validate --vault v2/dev_samples
+python3 -m v2.vault verify --vault v2/dev_samples --lock v2/dev_samples/dev.lock.json
+
+<i># Run a model against the sealed vault (ZDR enforced)</i>
+OPENROUTER_API_KEY=&lt;key&gt; python3 -m v2.runner \
+  --vault ../s1bench-private --split eval --lock v2/data.lock.json \
+  --provider openrouter --model liquid/d1-ultra --name d1_ultra
+
+<i># Score and compute 5,000-resample paired significance</i>
+python3 -m v2.scorer --vault ../s1bench-private --split eval \
+  --lock v2/data.lock.json --runs ../s1bench-private/runs/eval/* \
+  --out v2/results_v2.json --sig-out v2/significance.json</pre>
+    </div>
+  </section>
+
+  <footer>
+    <span id="foot-updated"></span>
+    <a href="blog/">Blog</a>
+    <a href="blog/v2-private/">v2.0 Launch Post</a>
+    <a href="results_v2.json">results_v2.json</a>
+    <a href="significance.json">significance.json</a>
+    <a href="data.lock.json">data.lock.json</a>
+    <a href="v2_dev.json">v2_dev.json</a>
+    <a href="results.json">v1 results.json</a>
+    <a href="benchmarks/">v1 Archive</a>
+    <a href="https://github.com/alilibx/system-one-bench/releases">Releases</a>
+    <a href="https://github.com/alilibx/system-one-bench">GitHub</a>
+    <a href="https://www.linkedin.com/company/system-one-bench/">LinkedIn</a>
+    <span>Results CC BY 4.0, code Apache-2.0. Cookieless page views only.</span>
+  </footer>
+</main>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" })[n % 10] || "th");
+
+// v2.0 model metadata registry (maps cleanly to maker logos, chart colors, and v1 keys for cross-version comparison)
+const V2_META = {
+  d1_ultra: { label: "d1-ultra", short: "d1-ultra", maker: "Liquid AI", series: 6, access: "OpenRouter ZDR", v1: "d1_ultra" },
+  d1_2_ultra: { label: "d1.2-ultra", short: "d1.2-ultra", maker: "Liquid AI", series: 6, access: "OpenRouter ZDR", v1: null },
+  d1_3_ultra: { label: "d1.3-ultra", short: "d1.3-ultra", maker: "Liquid AI", series: 6, access: "OpenRouter ZDR", v1: null },
+  glide: { label: "GLiDE", short: "GLiDE", maker: "Fastino", series: 9, access: "Fastino API (ZDR)", v1: "glide" },
+  drex_max: { label: "Drex Max", short: "Drex Max", maker: "Nace AI", series: 9, access: "OpenRouter ZDR", v1: "drex_max" },
+  drex_v2: { label: "Drex v2.0", short: "Drex v2.0", maker: "Nace AI", series: 9, access: "OpenRouter ZDR", v1: "drex_v2" },
+  msft_d1: { label: "Microsoft-Decision-1", short: "Microsoft D1", maker: "Microsoft", series: 10, access: "OpenRouter ZDR", v1: "msft_d1" },
+  gemini_decision1: { label: "Gemini Decision 1", short: "Gemini D1", maker: "Google", series: 7, access: "OpenRouter ZDR", v1: "gemini_decision1" },
+  span02: { label: "Span-02", short: "Span-02", maker: "Respan", series: 3, access: "OpenRouter ZDR", v1: "span02" },
+  pplx_v12: { label: "Decider V1.2", short: "Decider V1.2", maker: "Perplexity", series: 4, access: "OpenRouter ZDR", v1: "pplx_v12" },
+  pplx_flash_v12: { label: "Decider Flash V1.2", short: "Decider Flash", maker: "Perplexity", series: 4, access: "OpenRouter ZDR", v1: "pplx_flash_v12" },
+  jev_114: { label: "Jev 1.14", short: "Jev 1.14", maker: "TypeSafe", series: 1, access: "OpenRouter ZDR", v1: "or_jev_114" },
+  clef: { label: "Clef", short: "Clef", maker: "Cloudflare", series: 5, access: "OpenRouter ZDR", v1: "clef" },
+  luna: { label: "GPT-6 Luna Decisions", short: "Luna", maker: "OpenAI", series: 2, access: "OpenRouter ZDR", v1: "luna" },
+  mammoth1: { label: "Mammoth 1", short: "Mammoth 1", maker: "Baseten", series: 8, access: "OpenRouter ZDR", v1: "mammoth1", note: "Rejected 58/80 multiturn_state cases (HTTP 422 on role:'tool' messages)." },
+  elephant1: { label: "Elephant 1", short: "Elephant 1", maker: "Baseten", series: 8, access: "OpenRouter ZDR", v1: "elephant1", note: "Rejected 58/80 multiturn_state cases (HTTP 422 on role:'tool' messages)." },
+  baseline_gpt4o_mini: { label: "GPT-4o mini", short: "GPT-4o mini", maker: "OpenAI", series: 2, access: "Chat JSON baseline (ZDR)", baseline: true, v1: null },
+  baseline_gpt41_mini: { label: "GPT-4.1 mini", short: "GPT-4.1 mini", maker: "OpenAI", series: 2, access: "Chat JSON baseline (ZDR)", baseline: true, v1: null },
+};
+
+const SUITE_GROUPS = [
+  ["Core Text (6)", ["agent_state", "guardrails_adv", "multiturn_state", "long_context", "tool_routing", "calibration_ambiguity"]],
+  ["Agentic Control (4)", ["mcp_action_gate", "agent_trace_eval", "model_cascade_routing", "code_pr_gate"]],
+  ["Robustness & Coherence (4)", ["robustness_order", "robustness_contrast", "metamorphic_coherence", "batch_drift"]],
+  ["Arabic & Multilingual (3)", ["ar_dialects", "ar_agent_policy", "multilingual_core"]],
+];
+
+let V2 = null, SIG = null, V2DEV = null, R1 = null, M1 = null, PAGES = {};
+let boardLens = "core", indexMetric = "core_acc", stripMetric = "acc";
+let query = "", makers = new Set(), sortBy = "core", sortDir = "desc";
+const expanded = new Set();
+
+// ---------- Reel ----------
+const vid = $("hero-video");
+if (vid) {
+  const toggle = $("v-toggle"), fill = $("reel-fill"), chapters = [...document.querySelectorAll(".reel-ctl button[data-seek]")];
+  const sync = () => { toggle.textContent = vid.paused ? "Play" : "Pause"; };
+  toggle.onclick = () => { vid.paused ? vid.play() : vid.pause(); sync(); };
+  chapters.forEach(b => b.onclick = () => { vid.currentTime = Number(b.dataset.seek); vid.play(); sync(); });
+  vid.addEventListener("play", sync);
+  vid.addEventListener("pause", sync);
+  vid.addEventListener("timeupdate", () => {
+    const d = vid.duration || 16;
+    fill.style.width = Math.min(100, (vid.currentTime / d) * 100) + "%";
+    const i = Math.min(3, Math.floor(vid.currentTime / 4));
+    chapters.forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+  });
+}
+
+// ---------- Theme ----------
+$("theme").onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch (e) {}
+};
+
+// ---------- Tooltip ----------
+const tip = $("tip");
+function showTip(e, html) {
+  tip.innerHTML = html; tip.hidden = false;
+  const x = Math.min(e.pageX + 14, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 10);
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = (e.pageY + 14) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+document.addEventListener("keydown", e => { if (e.key === "Escape") hideTip(); });
+function wireTips(root) {
+  root.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mousemove", e => showTip(e, el.dataset.tip));
+    el.addEventListener("mouseleave", hideTip);
+    el.addEventListener("focus", () => { const b = el.getBoundingClientRect(); showTip({ pageX: window.scrollX + b.right, pageY: window.scrollY + b.top }, el.dataset.tip); });
+    el.addEventListener("blur", hideTip);
+  });
+}
+
+// ---------- Load data ----------
+Promise.all([
+  fetch("results_v2.json").then(r => r.json()),
+  fetch("significance.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("v2_dev.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("results.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("meta.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("pages.json").then(r => r.ok ? r.json() : {}).catch(() => ({})),
+]).then(([v2, sig, dev, r1, m1, pages]) => {
+  V2 = v2; SIG = sig; V2DEV = dev; R1 = r1; M1 = m1; PAGES = pages;
+  init();
+}).catch(err => {
+  console.error(err);
+  $("facts").innerHTML = "<dt>Error</dt><dd>Serve over HTTP to load results_v2.json</dd>";
+});
+
+// ---------- Helpers ----------
+const meta = k => V2_META[k] || { label: k, short: k, maker: "Other", series: 9, access: "API" };
+const color = k => `var(--s${meta(k).series}, var(--muted))`;
+const allKeys = () => Object.keys(V2).sort((a, b) => (V2[b].indexes?.core_acc ?? -1) - (V2[a].indexes?.core_acc ?? -1));
+const decKeys = () => allKeys().filter(k => !meta(k).baseline);
+const initials = m => { const w = m.split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
+const logo = (k, size = "") => {
+  const mk = meta(k).maker;
+  return M1?.logos?.[mk]
+    ? `<span class="logo ${size}" title="${esc(mk)}"><img src="${esc(M1.logos[mk])}" alt="" loading="lazy"></span>`
+    : `<span class="logo mono ${size}" title="${esc(mk)}" aria-hidden="true">${esc(initials(mk))}</span>`;
+};
+const f1 = v => v == null ? "—" : (Math.floor(Number(v) * 10 + 0.5000001) / 10).toFixed(1);
+const fp = v => v == null ? "—" : (100 * v).toFixed(1) + "%";
+const fm = v => v == null ? "—" : Math.round(v) + " ms";
+const fc = v => v == null ? "—" : "$" + Number(v).toFixed(3);
+
+// ---------- Search & Filter ----------
+const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
+const hay = k => { const m = meta(k); return [m.label, m.maker, m.short, m.access, k].join(" ").toLowerCase(); };
+const shown = k => (!makers.size || makers.has(meta(k).maker)) && words().every(w => hay(k).includes(w));
+const filtering = () => makers.size > 0 || words().length > 0;
+const highlight = t => {
+  const ws = words().map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return ws.length ? esc(t).replace(new RegExp(`(${ws.join("|")})`, "gi"), "<mark>$1</mark>") : esc(t);
+};
+function readUrl() {
+  const p = new URLSearchParams(location.search);
+  query = p.get("q") || "";
+  makers = new Set((p.get("maker") || "").split(",").filter(Boolean));
+  $("q").value = query;
+}
+function writeUrl() {
+  const p = new URLSearchParams();
+  if (query.trim()) p.set("q", query.trim());
+  if (makers.size) p.set("maker", [...makers].join(","));
+  const s = p.toString();
+  history.replaceState(null, "", (s ? "?" + s : location.pathname) + location.hash);
+}
+function clearFilters() { query = ""; makers.clear(); $("q").value = ""; applyFilter(); }
+function applyFilter() {
+  writeUrl();
+  document.querySelectorAll("#maker-chips button").forEach(b => b.setAttribute("aria-pressed", String(makers.has(b.dataset.maker))));
+  const all = allKeys(), n = all.filter(shown).length;
+  $("filter-status").innerHTML = filtering()
+    ? `Showing ${n} of ${all.length} runs. <button type="button" data-clear>Clear</button>`
+    : `${all.length} runs (16 decision models + 2 chat baselines).`;
+  $("filter-pill").hidden = !filtering();
+  $("filter-pill-text").textContent = `${n} of ${all.length} runs shown`;
+  renderBoard(); drawCharts(); renderStrips(); renderMatrix();
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-clear]")) clearFilters(); });
+let qt;
+$("q").addEventListener("input", e => { query = e.target.value; clearTimeout(qt); qt = setTimeout(() => V2 && applyFilter(), 120); });
+$("q").addEventListener("keydown", e => {
+  if (e.key === "Escape") { clearFilters(); e.target.blur(); }
+  if (e.key === "Enter") $("leaderboard").scrollIntoView({ behavior: "smooth" });
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
+});
+
+// ---------- Init ----------
+function init() {
+  readUrl();
+  const ks = allKeys(), ds = decKeys();
+  const top = ds[0], sha = V2[top]?.audit?.vault_sha256 || "";
+  const nDec = V2[top]?.all?.n || 3360;
+  $("headline").textContent = `${meta(top).maker} ${meta(top).label} leads System One Bench v2.0.`;
+  $("facts").innerHTML = `
+    <dt>Sealed vault</dt><dd>1,315 eval cases · ${nDec.toLocaleString("en")} decisions · 17 suites</dd>
+    <dt>Evaluated</dt><dd>${ds.length} decision models + ${ks.length - ds.length} chat baselines · ZDR enforced</dd>
+    <dt>Vault lock</dt><dd><code title="${esc(sha)}">sha256 ${esc(sha.slice(0, 12))}</code> · 204 canary holdout</dd>
+    <dt>Updated</dt><dd>4 December 2026</dd>`;
+  $("foot-updated").textContent = "Updated 4 December 2026 · v2.0 Private";
+  $("board-lock").innerHTML = sha ? `eval lock <code>sha256:${esc(sha.slice(0, 12))}</code>` : "";
+
+  renderLeaders();
+  renderChips();
+  renderLegend();
+  renderV1vsV2();
+  renderV2Vault();
+  applyFilter();
+}
+
+function renderLeaders() {
+  const ds = decKeys();
+  const topCore = ds[0];
+  const bestEce = ds.slice().sort((a, b) => V2[a].all.ece - V2[b].all.ece)[0];
+  const fastest = ds.filter(k => V2[k].latency_c1_ms?.p50).sort((a, b) => V2[a].latency_c1_ms.p50 - V2[b].latency_c1_ms.p50)[0];
+  const cheapest = ds.filter(k => V2[k].cost?.usd_per_1k_calls != null).sort((a, b) => V2[a].cost.usd_per_1k_calls - V2[b].cost.usd_per_1k_calls)[0];
+  const chatBase = V2.baseline_gpt4o_mini;
+  const sigTop = SIG?.models?.[topCore];
+  const tile = (href, k, lbl, val, unit, ctx) => `<a href="${href}"><div class="k">${lbl}</div>
+    <div class="v">${val}${unit ? `<small>${unit}</small>` : ""}</div>
+    <div class="who">${logo(k)}<span>${esc(meta(k).label)}</span></div>
+    <div class="ctx">${ctx}</div></a>`;
+  $("leaders").innerHTML = [
+    tile("#leaderboard", topCore, "Core Index · v2.0 Private", f1(V2[topCore].indexes.core_acc), "/ 100",
+      `Rank ${sigTop ? `${sigTop.rank_min}–${sigTop.rank_max}` : "1"} (95% CI) · +${(V2[topCore].indexes.core_acc - (chatBase?.indexes.core_acc || 0)).toFixed(1)} vs chat baseline`),
+    tile("#calibration", bestEce, "Best Calibration · ECE", fp(V2[bestEce].all.ece), "ECE",
+      `0.0% option-order flips · Acc @ 80% cov ${f1(V2[bestEce].indexes.core_acc_at_80cov)}%`),
+    tile("#tradeoffs", fastest, "Fastest · p50 (c=1)", Math.round(V2[fastest].latency_c1_ms.p50), "ms",
+      `${(chatBase.latency_c1_ms.p50 / V2[fastest].latency_c1_ms.p50).toFixed(1)}× faster than GPT-4o mini chat JSON`),
+    tile("#tradeoffs", cheapest, "Lowest Cost · / 1k calls", fc(V2[cheapest].cost.usd_per_1k_calls), "/ 1k",
+      `${Math.round(chatBase.cost.usd_per_1k_calls / V2[cheapest].cost.usd_per_1k_calls)}× cheaper than GPT-4o mini chat JSON`),
+  ].join("");
+}
+
+function renderChips() {
+  const ks = allKeys();
+  const ms = [...new Set(ks.map(k => meta(k).maker))];
+  $("maker-chips").innerHTML = ms.map(mk => {
+    const k = ks.find(x => meta(x).maker === mk);
+    return `<button type="button" data-maker="${esc(mk)}" aria-pressed="false">${logo(k, "sm")}${esc(mk)}</button>`;
+  }).join("");
+  $("maker-chips").querySelectorAll("button").forEach(b => b.onclick = () => {
+    makers.has(b.dataset.maker) ? makers.delete(b.dataset.maker) : makers.add(b.dataset.maker);
+    applyFilter();
+  });
+}
+
+function renderLegend() {
+  const seen = new Map();
+  decKeys().forEach(k => { const m = meta(k); if (!seen.has(m.maker)) seen.set(m.maker, color(k)); });
+  $("legend").innerHTML = [...seen.entries()].map(([mk, c]) => `<li><i style="background:${c}"></i>${esc(mk)}</li>`).join("");
+}
+
+// ---------- Leaderboard ----------
+const COLS_BY_LENS = {
+  core: [
+    { id: "core", label: "Core", hint: "6 suites", get: k => V2[k].indexes.core_acc, better: "high" },
+    { id: "skill", label: "Prob skill", hint: "NLL ↑", get: k => V2[k].indexes.core_prob_skill, better: "high" },
+    { id: "cov80", label: "Acc @ 80%", hint: "escalation", get: k => V2[k].indexes.core_acc_at_80cov, better: "high" },
+    { id: "agentic", label: "Agentic", hint: "4 suites", get: k => V2[k].indexes.agentic_acc, better: "high" },
+    { id: "arabic", label: "Arabic", hint: "2 suites", get: k => V2[k].indexes.arabic_acc, better: "high" },
+    { id: "multi", label: "Multi", hint: "3 suites", get: k => V2[k].indexes.multilingual_acc, better: "high" },
+    { id: "ece", label: "ECE", hint: "lower ↓", get: k => 100 * V2[k].all.ece, better: "low" },
+    { id: "lat", label: "p50 (c=1)", hint: "ms ↓", get: k => V2[k].latency_c1_ms?.p50 ?? null, better: "low" },
+    { id: "cost", label: "Cost", hint: "/ 1k ↓", get: k => V2[k].cost?.usd_per_1k_calls ?? null, better: "low" },
+  ],
+  rob: [
+    { id: "core", label: "Core", hint: "6 suites", get: k => V2[k].indexes.core_acc, better: "high" },
+    { id: "ord", label: "Option flip", hint: "lower ↓", get: k => 100 * (V2[k]["suite:robustness_order"]?.flip_rate ?? 0), better: "low" },
+    { id: "contr", label: "Contrast", hint: "paired ↑", get: k => 100 * (V2[k]["suite:robustness_contrast"]?.contrast_acc ?? 0), better: "high" },
+    { id: "neg", label: "Neg err", hint: "|p+p¬-1| ↓", get: k => V2[k]["suite:metamorphic_coherence"]?.negation_symmetry_err ?? null, better: "low" },
+    { id: "conj", label: "Conj viol", hint: "lower ↓", get: k => 100 * (V2[k]["suite:metamorphic_coherence"]?.conjunction_violation_rate ?? 0), better: "low" },
+    { id: "batch", label: "Batch flip", hint: "1 vs 16 ↓", get: k => 100 * (V2[k]["suite:batch_drift"]?.batch_flip_rate ?? 0), better: "low" },
+    { id: "comp", label: "Completion", hint: "ok calls", get: k => 100 * V2[k].all.completion_rate, better: "high" },
+  ],
+};
+
+function renderBoard() {
+  const cols = COLS_BY_LENS[boardLens];
+  if (!cols.some(c => c.id === sortBy)) { sortBy = cols[0].id; sortDir = cols[0].better === "high" ? "desc" : "asc"; }
+  const col = cols.find(c => c.id === sortBy);
+  const cmp = (a, b) => {
+    const va = col.get(a), vb = col.get(b);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return sortDir === "desc" ? vb - va : va - vb;
+  };
+  $("board").querySelector("thead").innerHTML = `<tr><th scope="col" class="rank">Rank<small>95% CI</small></th><th scope="col">Model</th>${
+    cols.map(c => `<th scope="col"${c.id === sortBy ? ` aria-sort="${sortDir === "desc" ? "descending" : "ascending"}"` : ""}><button type="button" data-sort="${c.id}">${c.label}</button><small>${c.hint}</small></th>`).join("")
+  }</tr>`;
+  $("board").querySelectorAll("[data-sort]").forEach(b => b.onclick = () => {
+    const c = cols.find(x => x.id === b.dataset.sort);
+    if (sortBy === c.id) sortDir = sortDir === "desc" ? "asc" : "desc";
+    else { sortBy = c.id; sortDir = c.better === "high" ? "desc" : "asc"; }
+    renderBoard();
+  });
+
+  const vis = allKeys().filter(shown);
+  const dec = vis.filter(k => !meta(k).baseline).sort(cmp);
+  const bas = vis.filter(k => meta(k).baseline).sort(cmp);
+  $("board-meta").textContent = `${vis.length} models shown · ${boardLens === "core" ? "Indexes & escalation" : "Robustness & coherence"}`;
+
+  const topCore = decKeys()[0];
+  const bar = (v, isTop) => `<span class="idx${isTop ? " top" : ""}">${f1(v)}<i style="--w:${Math.max(0, Math.min(100, v)).toFixed(1)}%"></i></span>`;
+  const cell = (lbl, html) => `<td data-label="${lbl}">${html}</td>`;
+
+  const row = k => {
+    const r = V2[k], m = meta(k), sig = SIG?.models?.[k], open = expanded.has(k);
+    const rk = sig ? (sig.rank_min === sig.rank_max ? String(sig.rank_min) : `${sig.rank_min}–${sig.rank_max}`) : "—";
+    const fails = r.all.failed ? `<span class="fail">${r.all.failed} failed</span>` : "";
+    const cells = boardLens === "core"
+      ? [
+          cell("Core", bar(r.indexes.core_acc, k === topCore)),
+          cell("Prob skill", f1(r.indexes.core_prob_skill)),
+          cell("Acc @ 80%", f1(r.indexes.core_acc_at_80cov) + "%"),
+          cell("Agentic", f1(r.indexes.agentic_acc)),
+          cell("Arabic", f1(r.indexes.arabic_acc)),
+          cell("Multi", f1(r.indexes.multilingual_acc)),
+          cell("ECE", fp(r.all.ece)),
+          cell("p50 (c=1)", fm(r.latency_c1_ms?.p50)),
+          cell("Cost / 1k", fc(r.cost?.usd_per_1k_calls)),
+        ].join("")
+      : [
+          cell("Core", bar(r.indexes.core_acc, k === topCore)),
+          cell("Option flip", fp(r["suite:robustness_order"]?.flip_rate)),
+          cell("Contrast", fp(r["suite:robustness_contrast"]?.contrast_acc)),
+          cell("Neg err", r["suite:metamorphic_coherence"]?.negation_symmetry_err != null ? r["suite:metamorphic_coherence"].negation_symmetry_err.toFixed(3) : "—"),
+          cell("Conj viol", fp(r["suite:metamorphic_coherence"]?.conjunction_violation_rate)),
+          cell("Batch flip", fp(r["suite:batch_drift"]?.batch_flip_rate)),
+          cell("Completion", fp(r.all.completion_rate)),
+        ].join("");
+    return `<tr class="row${m.baseline ? " dim" : ""}" data-k="${esc(k)}">
+      <td class="rank">${rk}</td>
+      <td><div class="model"><button type="button" class="more" aria-expanded="${open}">${logo(k)}<span><b>${highlight(m.label)}${m.baseline ? '<span class="tag">chat baseline</span>' : ""}</b><small>${highlight(m.maker)} · ${esc(m.access)}${fails ? " · " + fails : ""}</small></span></button></div></td>
+      ${cells}
+    </tr>` + (open ? `<tr class="detail"><td colspan="${cols.length + 2}">${drawerHtml(k)}</td></tr>` : "");
+  };
+
+  const body = dec.map(row).join("") +
+    (bas.length ? `<tr class="group"><td colspan="${cols.length + 2}">Plain chat LLM baselines (JSON-mode chat completions on identical sealed cases)</td></tr>` + bas.map(row).join("") : "");
+  $("board").querySelector("tbody").innerHTML = body || `<tr class="empty"><td colspan="${cols.length + 2}">No models match the filter. <button type="button" class="link" data-clear>Clear</button></td></tr>`;
+  $("board").querySelectorAll("tr.row").forEach(tr => tr.onclick = e => {
+    if (e.target.closest("a")) return;
+    const k = tr.dataset.k;
+    expanded.has(k) ? expanded.delete(k) : expanded.add(k);
+    renderBoard();
+  });
+}
+
+function drawerHtml(k) {
+  const r = V2[k], m = meta(k), sig = SIG?.models?.[k], ds = decKeys();
+  const suites = SUITE_GROUPS.flatMap(g => g[1]);
+  const sRows = suites.filter(s => r["suite:" + s]).map(s => {
+    const a = r["suite:" + s].acc;
+    const vals = ds.map(x => V2[x]["suite:" + s]?.acc).filter(v => v != null);
+    const rk = 1 + vals.filter(v => v > a).length;
+    const label = V2DEV?.suites?.[s]?.label || s;
+    return `<li class="${a === Math.max(...vals) ? "best" : ""}"><span>${esc(label)}</span><span><b>${(100 * a).toFixed(1)}</b><em>${ordinal(rk)}/${vals.length}</em></span></li>`;
+  }).join("");
+  const ro = r["suite:robustness_order"] || {}, rc = r["suite:robustness_contrast"] || {}, mc = r["suite:metamorphic_coherence"] || {}, bd = r["suite:batch_drift"] || {};
+  const v1Link = m.v1 && PAGES[m.v1] ? `<p><a href="${esc(PAGES[m.v1])}">View v1 Public archive page →</a></p>` : "";
+  return `<div class="drawer">
+    <div><h4>Run &amp; ZDR audit</h4><dl>
+      <dt>Model ID</dt><dd><code>${esc(r.audit?.model || k)}</code></dd>
+      <dt>ZDR mode</dt><dd><code>${esc(r.audit?.zdr_mode || "verified")}</code></dd>
+      <dt>Core 95% CI</dt><dd>${sig ? `${sig.core_acc_ci95[0]}–${sig.core_acc_ci95[1]} (rank ${sig.rank_min}–${sig.rank_max})` : "—"}</dd>
+      <dt>NLL / Brier</dt><dd>${r.all.nll.toFixed(3)} / ${r.all.brier.toFixed(3)} (AUROC ${r.all.conf_auroc?.toFixed(3) ?? "—"})</dd>
+      <dt>Latency c=1</dt><dd>p50 ${fm(r.latency_c1_ms?.p50)} · p95 ${fm(r.latency_c1_ms?.p95)}</dd>
+      <dt>Latency c=8</dt><dd>p50 ${fm(r.latency_c8_ms?.p50)} · p95 ${fm(r.latency_c8_ms?.p95)}</dd>
+      <dt>Run cost</dt><dd>${r.cost?.usd != null ? "$" + r.cost.usd.toFixed(3) : "—"} (${r.cost?.input_tokens?.toLocaleString("en") || 0} input tok)</dd>
+    </dl>${m.note ? `<p class="fail">${esc(m.note)}</p>` : ""}${v1Link}</div>
+    <div><h4>All 17 sealed suites (accuracy &amp; rank among decision models)</h4><ul>${sRows}</ul></div>
+    <div class="one"><h4>Robustness &amp; coherence</h4><ul>
+      <li><span>Option-order flip</span><b>${fp(ro.flip_rate)}</b></li>
+      <li><span>Option-order JSD</span><b>${ro.order_jsd != null ? ro.order_jsd.toFixed(4) : "—"}</b></li>
+      <li><span>Paired contrast acc</span><b>${fp(rc.contrast_acc)}</b></li>
+      <li><span>Negation err</span><b>${mc.negation_symmetry_err != null ? mc.negation_symmetry_err.toFixed(3) : "—"}</b></li>
+      <li><span>Conjunction viol</span><b>${fp(mc.conjunction_violation_rate)}</b></li>
+      <li><span>Batch flip (1 vs 16)</span><b>${fp(bd.batch_flip_rate)}</b></li>
+      <li><span>Completion rate</span><b>${fp(r.all.completion_rate)}</b></li>
+    </ul></div>
+  </div>`;
+}
+
+// ---------- Charts (editorial neutral-ink bars + Pareto scatters) ----------
+function hbars(el, items, { fmt, max, lower = false, minZero = true }) {
+  if (!items.length) { el.innerHTML = '<p class="na">No matching models.</p>'; return; }
+  items = items.slice().sort((a, b) => lower ? a.v - b.v : b.v - a.v);
+  const w = Math.max(el.clientWidth, 260), rowH = 24, gap = 4, nameW = 148, valW = 64;
+  const h = items.length * (rowH + gap) + 4, x0 = nameW, x1 = w - valW;
+  const lo = minZero ? 0 : Math.min(0, ...items.map(d => d.v));
+  const hi = max ?? Math.max(...items.map(d => Math.max(d.v, d.w ?? 0))) * 1.08;
+  const span = Math.max(1e-6, hi - lo);
+  const X = v => x0 + (x1 - x0) * Math.max(0, Math.min(1, (v - lo) / span));
+  const xz = X(0);
+  let s = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img">`;
+  if (lo < 0) s += `<line x1="${xz}" x2="${xz}" y1="0" y2="${h}" stroke="var(--rule-2)"/>`;
+  items.forEach((d, i) => {
+    const m = meta(d.k), y = i * (rowH + gap);
+    const xStart = Math.min(xz, X(d.v)), bw = Math.max(1.5, Math.abs(X(d.v) - xz));
+    const tipHtml = `<b>${esc(m.label)}</b><span>${esc(m.maker)} · ${esc(m.access)}</span><span>${fmt(d.v)}${d.w != null ? ` (p95 ${fmt(d.w)})` : ""}</span>`;
+    s += `<g tabindex="0" data-tip="${esc(tipHtml)}">
+      <rect class="hit" x="0" y="${y}" width="${w}" height="${rowH}"/>
+      <rect x="${nameW - 18}" y="${y + 8}" width="8" height="8" fill="${color(d.k)}"/>
+      <text class="nm" x="${nameW - 24}" y="${y + 16}" text-anchor="end" font-size="13" fill="${m.baseline ? "var(--muted)" : "var(--ink)"}">${esc(m.short)}</text>
+      <rect x="${xStart}" y="${y + 7}" width="${bw}" height="10" fill="${m.baseline ? "var(--muted)" : "var(--bar)"}"/>
+      ${d.w != null ? `<line x1="${X(d.v)}" x2="${X(d.w)}" y1="${y + 12}" y2="${y + 12}" stroke="var(--muted)" stroke-width="1.2"/><line x1="${X(d.w)}" x2="${X(d.w)}" y1="${y + 7}" y2="${y + 17}" stroke="var(--muted)" stroke-width="1.5"/>` : ""}
+      <text x="${w}" y="${y + 16}" text-anchor="end" font-size="13" font-weight="${i === 0 ? "600" : "400"}" fill="var(--ink)">${fmt(d.v)}</text>
+    </g>`;
+  });
+  el.innerHTML = s + "</svg>";
+  wireTips(el);
+}
+
+function scatter(el, pts, { xFmt, xLabel }) {
+  if (pts.length < 2) { el.innerHTML = '<p class="na">Need at least two models.</p>'; return; }
+  const w = Math.max(el.clientWidth, 260), h = 280, L = 40, R = 20, T = 14, B = 40;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const xHi = Math.max(...xs) * 1.1, yLo = Math.max(50, Math.floor((Math.min(...ys) - 5) / 10) * 10), yHi = 100;
+  const X = v => L + (w - L - R) * v / xHi, Y = v => T + (h - T - B) * (1 - (v - yLo) / (yHi - yLo));
+  let best = -Infinity;
+  const front = pts.slice().sort((a, b) => a.x - b.x).filter(p => p.y > best && (best = p.y, true));
+  const frontSet = new Set(front.map(p => p.k));
+  const top3 = new Set(pts.slice().sort((a, b) => b.y - a.y).slice(0, 3).map(p => p.k));
+
+  let s = `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img">`;
+  for (let t = yLo; t <= yHi; t += 10) {
+    s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)"/><text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11.5" fill="var(--muted)">${t}</text>`;
+  }
+  for (let i = 0; i <= 4; i++) {
+    const xv = (xHi * i) / 4;
+    s += `<text x="${X(xv)}" y="${h - B + 16}" text-anchor="middle" font-size="11.5" fill="var(--muted)">${xFmt(xv)}</text>`;
+  }
+  s += `<line x1="${L}" x2="${w - R}" y1="${h - B}" y2="${h - B}" stroke="var(--ink)"/><line x1="${L}" x2="${L}" y1="${T}" y2="${h - B}" stroke="var(--rule-2)"/>`;
+  s += `<text x="${(L + w - R) / 2}" y="${h - 4}" text-anchor="middle" font-size="12" fill="var(--muted)">${xLabel}</text>`;
+  if (front.length > 1) s += `<polyline points="${front.map(p => `${X(p.x)},${Y(p.y)}`).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="1" stroke-dasharray="4 3"/>`;
+  pts.forEach(p => {
+    const m = meta(p.k), cx = X(p.x), cy = Y(p.y);
+    const labelIt = frontSet.has(p.k) || top3.has(p.k) || m.baseline;
+    const tipHtml = `<b>${esc(m.label)}</b><span>Core ${p.y.toFixed(1)} · ${xFmt(p.x)}</span>`;
+    s += `<g tabindex="0" data-tip="${esc(tipHtml)}"><circle cx="${cx}" cy="${cy}" r="11" fill="transparent"/>
+      <circle cx="${cx}" cy="${cy}" r="${m.baseline ? 4.5 : 5}" fill="${m.baseline ? "none" : color(p.k)}" stroke="${m.baseline ? "var(--ink)" : "var(--bg)"}" stroke-width="1.5"/>
+      ${labelIt ? `<text class="nm" x="${cx + (cx > w - 110 ? -8 : 8)}" y="${cy + 4}" text-anchor="${cx > w - 110 ? "end" : "start"}" font-size="12" fill="${m.baseline ? "var(--muted)" : "var(--ink)"}">${esc(m.short)}</text>` : ""}</g>`;
+  });
+  el.innerHTML = s + "</svg>";
+  wireTips(el);
+}
+
+function drawCharts() {
+  const vis = allKeys().filter(shown);
+  hbars($("chart-index"), vis.filter(k => V2[k].indexes?.[indexMetric] != null).map(k => ({ k, v: V2[k].indexes[indexMetric] })), {
+    fmt: f1, max: 100, minZero: indexMetric !== "core_prob_skill",
+  });
+  scatter($("chart-vs-latency"), vis.filter(k => V2[k].latency_c1_ms?.p50).map(k => ({ k, x: V2[k].latency_c1_ms.p50, y: V2[k].indexes.core_acc })),
+    { xFmt: v => Math.round(v) + " ms", xLabel: "Median sequential latency (c=1)" });
+  scatter($("chart-vs-cost"), vis.filter(k => V2[k].cost?.usd_per_1k_calls != null).map(k => ({ k, x: V2[k].cost.usd_per_1k_calls, y: V2[k].indexes.core_acc })),
+    { xFmt: v => "$" + v.toFixed(2), xLabel: "USD per 1,000 calls" });
+
+  hbars($("chart-skill"), vis.map(k => ({ k, v: V2[k].indexes.core_prob_skill })), { fmt: f1, max: 100, minZero: false });
+  hbars($("chart-ece"), vis.map(k => ({ k, v: 100 * V2[k].all.ece })), { fmt: v => v.toFixed(1) + "%", lower: true });
+  hbars($("chart-batch"), vis.map(k => ({ k, v: 100 * (V2[k]["suite:batch_drift"]?.batch_flip_rate ?? 0) })), { fmt: v => v.toFixed(1) + "%", lower: true });
+  hbars($("chart-latency"), vis.filter(k => V2[k].latency_c1_ms?.p50).map(k => ({ k, v: V2[k].latency_c1_ms.p50, w: V2[k].latency_c1_ms.p95 })), { fmt: v => Math.round(v) + " ms", lower: true });
+}
+
+// ---------- Strips & Matrix (17 v2 suites) ----------
+function renderStrips() {
+  const vis = allKeys().filter(shown);
+  const isAcc = stripMetric === "acc";
+  const maxVal = isAcc ? 100 : 25;
+  const ticks = isAcc ? [0, 25, 50, 75, 100] : [0, 5, 10, 15, 20, 25];
+  let html = "";
+  for (const [gName, ss] of SUITE_GROUPS) {
+    html += `<div class="grp"><span>${esc(gName)}</span><div class="ax">${ticks.map(t => `<span style="left:${(t / maxVal) * 100}%">${t}${isAcc ? "" : "%"}</span>`).join("")}</div><span>Best</span></div>`;
+    for (const s of ss) {
+      const pts = vis.filter(k => V2[k]["suite:" + s]).map(k => ({ k, v: 100 * V2[k]["suite:" + s][stripMetric] }));
+      if (!pts.length) continue;
+      const best = pts.slice().sort((a, b) => isAcc ? b.v - a.v : a.v - b.v)[0];
+      const sm = V2DEV?.suites?.[s] || { label: s, description: "" };
+      const nQ = V2[pts[0].k]["suite:" + s].n;
+      const svgTicks = pts.map(p => {
+        const x = Math.max(1, Math.min(99, (p.v / maxVal) * 100));
+        const m = meta(p.k);
+        const tipHtml = `<b>${esc(m.label)}</b><span>${esc(sm.label)}: ${p.v.toFixed(1)}${isAcc ? "%" : "% ECE"}</span>`;
+        return `<g tabindex="0" data-tip="${esc(tipHtml)}"><rect x="${(x - 1.2).toFixed(2)}%" y="2" width="2.4%" height="30" fill="transparent"/>
+          <line x1="${x.toFixed(2)}%" x2="${x.toFixed(2)}%" y1="${m.baseline ? 12 : 6}" y2="${m.baseline ? 22 : 28}" stroke="${m.baseline ? "var(--muted)" : color(p.k)}" stroke-width="${p.k === best.k ? 2.6 : 1.7}"/></g>`;
+      }).join("");
+      html += `<div class="strip">
+        <div class="nm"><b>${esc(sm.label)}</b><small>n=${nQ} · ${esc(sm.description)}</small></div>
+        <svg viewBox="0 0 1000 34" preserveAspectRatio="none">${ticks.map(t => `<line x1="${(t / maxVal) * 100}%" x2="${(t / maxVal) * 100}%" y1="0" y2="34" stroke="var(--rule)"/>`).join("")}${svgTicks}</svg>
+        <div class="best"><b>${best.v.toFixed(1)}${isAcc ? "" : "%"}</b>${esc(meta(best.k).short)}</div>
+      </div>`;
+    }
+  }
+  $("strips").innerHTML = html;
+  wireTips($("strips"));
+}
+
+function renderMatrix() {
+  const vis = allKeys().filter(shown), suites = SUITE_GROUPS.flatMap(g => g[1]);
+  const isAcc = stripMetric === "acc";
+  $("matrix").innerHTML = `<thead><tr><th>Suite</th>${vis.map(k => `<th>${esc(meta(k).short)}</th>`).join("")}</tr></thead><tbody>` +
+    suites.map(s => {
+      const vs = vis.map(k => V2[k]["suite:" + s]?.[stripMetric]).filter(v => v != null);
+      const win = isAcc ? Math.max(...vs) : Math.min(...vs);
+      const lbl = V2DEV?.suites?.[s]?.label || s;
+      return `<tr><td>${esc(lbl)}</td>${vis.map(k => {
+        const v = V2[k]["suite:" + s]?.[stripMetric];
+        return v == null ? '<td class="na">—</td>' : `<td class="${v === win ? "win" : ""}">${(100 * v).toFixed(1)}${isAcc ? "" : "%"}</td>`;
+      }).join("")}</tr>`;
+    }).join("") + "</tbody>";
+}
+
+// ---------- v1 vs v2 Comparison & v1 Archive ----------
+function renderV1vsV2() {
+  if (!R1 || !M1) return;
+  const s1 = Object.keys(M1.suites);
+  const v1Idx = k => s1.some(s => R1[k]?.["suite:" + s]?.acc == null) ? null : 100 * s1.reduce((a, s) => a + R1[k]["suite:" + s].acc, 0) / s1.length;
+  const shared = decKeys().filter(k => meta(k).v1 && R1[meta(k).v1]);
+  const v1SharedOrder = shared.slice().sort((a, b) => v1Idx(meta(b).v1) - v1Idx(meta(a).v1));
+
+  $("diff-ranks").querySelector("thead").innerHTML = `<tr><th>Model</th><th>v1 Public<small>16 HF suites</small></th><th>v1 Shared<small>of ${shared.length}</small></th><th>v2.0 Private<small>Core Index</small></th><th>v2 Shared<small>of ${shared.length}</small></th><th>Rank shift</th><th>v1 ECE</th><th>v2 ECE</th><th>v2 Batch flip</th></tr>`;
+  $("diff-ranks").querySelector("tbody").innerHTML = shared.map((k, i) => {
+    const k1 = meta(k).v1, sc1 = v1Idx(k1), r1 = v1SharedOrder.indexOf(k) + 1, r2 = i + 1, shift = r1 - r2;
+    const sc2 = V2[k].indexes.core_acc;
+    const shHtml = shift > 0 ? `<span class="up">+${shift}</span>` : shift < 0 ? `<span class="dn">${shift}</span>` : '<span class="na">0</span>';
+    return `<tr>
+      <td><div class="model" style="min-width:190px">${logo(k, "sm")}<span><b>${esc(meta(k).label)}</b> <small class="na" style="display:inline">${esc(meta(k).maker)}</small></span></div></td>
+      <td>${f1(sc1)}</td><td class="na">#${r1}</td><td><b>${f1(sc2)}</b></td><td>#${r2}</td><td>${shHtml}</td>
+      <td>${fp(R1[k1].all.ece)}</td><td>${fp(V2[k].all.ece)}</td><td>${fp(V2[k]["suite:batch_drift"]?.flip_rate ?? V2[k]["suite:batch_drift"]?.batch_flip_rate)}</td>
+    </tr>`;
+  }).join("");
+
+  // Archived v1 top table inside collapsible details
+  const v1Ranked = Object.keys(M1.models).filter(k => R1[k] && M1.models[k].chart !== false && v1Idx(k) != null).sort((a, b) => v1Idx(b) - v1Idx(a));
+  $("v1-archive-table").querySelector("thead").innerHTML = `<tr><th>#</th><th>Model (v1 Public Archive)</th><th>v1 Index</th><th>ECE</th><th>NLL</th><th>Run date</th></tr>`;
+  $("v1-archive-table").querySelector("tbody").innerHTML = v1Ranked.map((k, i) => {
+    const m = M1.models[k], href = PAGES[k];
+    return `<tr><td class="na">${i + 1}</td><td>${href ? `<a href="${esc(href)}">${esc(m.label)}</a>` : esc(m.label)} <small class="na">${esc(m.maker)}</small></td><td>${f1(v1Idx(k))}</td><td>${fp(R1[k].all.ece)}</td><td>${R1[k].all.nll.toFixed(3)}</td><td class="na">${esc(m.run)}</td></tr>`;
+  }).join("");
+}
+
+// ---------- Vault Spec & Dev Inspector ----------
+const V2_TRACKS = [
+  ["Core text & agentic (live in v2.0)", ["core", "agentic"]],
+  ["Robustness & coherence (live in v2.0)", ["robustness"]],
+  ["Multilingual & Arabic (live in v2.0)", ["multilingual"]],
+  ["Vision & grounding (scheduled v2.1)", ["vision", "vision_box"]],
+  ["Omnimodal, optional (scheduled v2.1)", ["omnimodal"]],
+];
+function renderV2Vault() {
+  if (!V2DEV) return;
+  const all = Object.values(V2DEV.suites), total = all.reduce((a, s) => a + s.target_eval_n, 0);
+  const groups = V2_TRACKS.map(([name, keys]) => ({ name, rows: all.filter(s => keys.includes(s.track)) })).filter(g => g.rows.length);
+  $("suites-title").textContent = `${all.length} private suites across ${groups.length} tracks`;
+  $("suites").innerHTML = `<thead><tr><th>Suite</th><th>What it tests</th><th>Language</th><th>Questions</th><th>Target eval</th></tr></thead><tbody>` +
+    groups.map(g => `<tr class="trk"><td colspan="4">${esc(g.name)}, ${g.rows.length} suites</td><td>${g.rows.reduce((a, o) => a + o.target_eval_n, 0).toLocaleString("en")}</td></tr>` +
+      g.rows.map(s => `<tr><td><b>${esc(s.label)}</b></td><td>${esc(s.description)}</td><td>${esc(s.lang)}</td><td><code>${esc(s.qtypes.join(" "))}</code></td><td>${s.target_eval_n.toLocaleString("en")}</td></tr>`).join("")).join("") +
+    `</tbody><tfoot><tr><td colspan="4">Full v2 target bank</td><td>${total.toLocaleString("en")}</td></tr></tfoot>`;
+
+  const samples = V2DEV.samples || [];
+  $("v2-dev-sub").innerHTML = `${samples.length} public dev cases with the vault's exact schema and rubric. <code>dev.lock.json</code> <code title="${esc(V2DEV.dev_lock_sha256)}">sha256 ${esc(V2DEV.dev_lock_sha256.slice(0, 16))}</code>`;
+  const show = idx => {
+    $("v2-dev-list").querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === idx)));
+    $("v2-dev-code").textContent = JSON.stringify(samples[idx], null, 2);
+    $("v2-dev-code").scrollTop = 0;
+  };
+  $("v2-dev-list").innerHTML = samples.map((c, i) => `<button type="button" aria-pressed="${i === 0}">${esc(V2DEV.suites[c.suite]?.label || c.suite)}<code>${esc(c.id)}</code></button>`).join("");
+  $("v2-dev-list").querySelectorAll("button").forEach((b, i) => b.onclick = () => show(i));
+  if (samples.length) show(0);
+}
+
+// ---------- Controls ----------
+function seg(id, onPick) {
+  $(id).querySelectorAll("button").forEach(b => b.onclick = () => {
+    $(id).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    onPick(b);
+  });
+}
+seg("board-lens", b => { boardLens = b.dataset.lens; renderBoard(); });
+seg("index-tabs", b => { indexMetric = b.dataset.set; drawCharts(); });
+seg("metric-tabs", b => { stripMetric = b.dataset.metric; renderStrips(); renderMatrix(); });
+let rz, lastW = window.innerWidth;
+window.addEventListener("resize", () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; clearTimeout(rz); rz = setTimeout(() => V2 && drawCharts(), 140); });
+</script>
+</body>
+</html>

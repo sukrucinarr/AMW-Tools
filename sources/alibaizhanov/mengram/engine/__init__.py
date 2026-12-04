@@ -1,0 +1,1 @@
+"""Mengram Engine — core components."""

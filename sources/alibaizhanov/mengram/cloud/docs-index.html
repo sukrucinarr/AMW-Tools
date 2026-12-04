@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18039078844"></script>
+    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','AW-18039078844');</script>
+    <!-- Privacy-friendly analytics by Plausible -->
+    <script async src="https://plausible.io/js/pa-0hhr-Yt01J5NdtKDFK9iN.js"></script>
+    <script>window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};plausible.init()</script>
+    <title>Documentation — Mengram</title>
+    <meta name="description" content="Mengram developer documentation. Learn how to add human-like memory to your AI with semantic, episodic, and procedural memory types.">
+    <meta name="keywords" content="mengram, documentation, api, sdk, ai memory, semantic memory, episodic memory, procedural memory">
+    <meta name="author" content="Ali Baizhanov">
+    <meta name="robots" content="index, follow">
+    <link rel="canonical" href="https://mengram.io/docs">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://mengram.io/docs">
+    <meta property="og:title" content="Documentation — Mengram">
+    <meta property="og:description" content="Developer docs for Mengram — human-like memory for AI.">
+    <meta property="og:site_name" content="Mengram">
+    <meta property="og:image" content="https://opengraph.githubassets.com/1/alibaizhanov/mengram">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c3aed'/%3E%3Cg transform='translate(0 -1.6) scale(0.32)'%3E%3Cpath d='M22 65 V44 C22 36 36 36 40 44 V65 M40 44 C44 36 58 36 58 44 V54 C58 63 70 64 73 54' fill='none' stroke='%23ffffff' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='75' cy='51' r='8' fill='%23ffffff'/%3E%3Ccircle cx='75' cy='51' r='3' fill='%237c3aed'/%3E%3C/g%3E%3C/svg%3E">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Sora:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #F6F5FB;
+            --bg-card: #FFFFFF;
+            --bg-elevated: #F0EDF8;
+            --border: #E7E3F2;
+            --border-hover: #D6CCEC;
+            --text: #171320;
+            --text-2: #6B6580;
+            --text-3: #9A93AC;
+            --accent: #7C3AED;
+            --accent-dim: rgba(168, 85, 247, 0.12);
+            --accent-glow: rgba(168, 85, 247, 0.25);
+            --green: #059669;
+            --green-dim: rgba(52, 211, 153, 0.1);
+            --blue: #2563EB;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Sora', sans-serif;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.025'/%3E%3C/svg%3E");
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        .glow-orb {
+            position: fixed;
+            width: 600px; height: 600px;
+            border-radius: 50%;
+            filter: blur(120px);
+            opacity: 0.07;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .glow-orb.purple { background: #a855f7; top: -200px; right: -100px; }
+        .glow-orb.blue { background: #3b82f6; bottom: -200px; left: -100px; }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 24px;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Nav */
+        nav {
+            padding: 20px 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .logo {
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--text);
+            text-decoration: none;
+        }
+        .nav-links { display: flex; gap: 28px; align-items: center; }
+        .nav-links a {
+            color: var(--text-2);
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 400;
+            transition: color 0.2s;
+        }
+        .nav-links a:hover { color: var(--text); }
+        .nav-links a.active { color: var(--accent); }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.2s;
+            cursor: pointer;
+            border: none;
+            font-family: 'Sora', sans-serif;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 0 20px var(--accent-dim);
+        }
+        .btn-primary:hover {
+            background: #9333ea;
+            transform: translateY(-1px);
+            box-shadow: 0 0 30px var(--accent-glow);
+        }
+        .btn-ghost {
+            background: var(--accent-dim);
+            color: var(--accent);
+            border: 1px solid rgba(168, 85, 247, 0.2);
+        }
+        .btn-ghost:hover {
+            background: rgba(168, 85, 247, 0.18);
+            border-color: rgba(168, 85, 247, 0.4);
+        }
+
+        /* Hero */
+        .hero {
+            text-align: center;
+            padding: 60px 0 50px;
+        }
+        .hero h1 {
+            font-size: clamp(32px, 5vw, 48px);
+            font-weight: 800;
+            letter-spacing: -1.5px;
+            line-height: 1.1;
+            margin-bottom: 16px;
+            background: linear-gradient(135deg, #fff 0%, #c4b5fd 50%, #a855f7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .hero p {
+            font-size: 17px;
+            color: var(--text-2);
+            max-width: 560px;
+            margin: 0 auto 32px;
+            line-height: 1.6;
+        }
+
+        /* Quick install */
+        .install-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 12px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 14px 24px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 14px;
+            color: var(--text-2);
+            margin-bottom: 48px;
+        }
+        .install-box span { color: var(--accent); }
+
+        /* Card grid */
+        .section-title {
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            color: var(--text-3);
+            margin-bottom: 16px;
+        }
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 16px;
+            margin-bottom: 48px;
+        }
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px;
+            text-decoration: none;
+            transition: all 0.2s;
+            display: block;
+        }
+        .card:hover {
+            border-color: var(--border-hover);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+        }
+        .card-icon {
+            font-size: 24px;
+            margin-bottom: 12px;
+        }
+        .card h3 {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--text);
+            margin-bottom: 6px;
+        }
+        .card p {
+            font-size: 13px;
+            color: var(--text-3);
+            line-height: 1.5;
+        }
+
+        /* Footer */
+        footer {
+            padding: 40px 0;
+            text-align: center;
+            color: var(--text-3);
+            font-size: 13px;
+            border-top: 1px solid var(--border);
+        }
+        footer a {
+            color: var(--text-3);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+        footer a:hover { color: var(--text-2); }
+
+        @media (max-width: 640px) {
+            .nav-links { gap: 16px; }
+            .nav-links .hide-mobile { display: none; }
+            .cards { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="glow-orb purple"></div>
+    <div class="glow-orb blue"></div>
+
+    <div class="container">
+
+        <nav>
+            <a class="logo" href="/">
+                <svg width="24" height="24" viewBox="0 0 100 100" style="vertical-align:middle;"><defs><linearGradient id="nav-eg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#c084fc"/><stop offset="100%" stop-color="#7c3aed"/></linearGradient></defs><path d="M22 65 V44 C22 36 36 36 40 44 V65 M40 44 C44 36 58 36 58 44 V54 C58 63 70 64 73 54" fill="none" stroke="url(#nav-eg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><circle cx="75" cy="51" r="8" fill="#a855f7"/><circle cx="75" cy="51" r="3" fill="#fff"/></svg> Mengram
+            </a>
+            <div class="nav-links">
+                <a href="/" class="hide-mobile">Home</a>
+                <a href="/docs" class="active">Docs</a>
+                <a href="/dashboard">Console</a>
+                <a href="https://github.com/alibaizhanov/mengram" class="hide-mobile">GitHub</a>
+                <a href="/#signup" class="btn btn-ghost" style="padding:8px 18px; font-size:13px;">Get API Key</a>
+            </div>
+        </nav>
+
+        <section class="hero">
+            <h1>Documentation</h1>
+            <p>Add human-like memory to any AI. Three memory types — semantic, episodic, and procedural — with a single API.</p>
+            <div class="install-box">
+                <span>$</span> pip install mengram-ai
+            </div>
+        </section>
+
+        <h4 class="section-title">Getting Started</h4>
+        <div class="cards">
+            <a href="/docs/quickstart" class="card">
+                <div class="card-icon">&#9889;</div>
+                <h3>Quickstart</h3>
+                <p>Get your API key and add your first memory in under 2 minutes.</p>
+            </a>
+            <a href="/docs/memory-types" class="card">
+                <div class="card-icon">&#129504;</div>
+                <h3>Memory Types</h3>
+                <p>Understand semantic, episodic, and procedural memory — and when to use each.</p>
+            </a>
+            <a href="/docs/cognitive-profile" class="card">
+                <div class="card-icon">&#128100;</div>
+                <h3>Cognitive Profile</h3>
+                <p>Generate a ready-to-use system prompt that captures who a user is.</p>
+            </a>
+        </div>
+
+        <h4 class="section-title">SDKs</h4>
+        <div class="cards">
+            <a href="/docs/python-sdk" class="card">
+                <div class="card-icon">&#128013;</div>
+                <h3>Python SDK</h3>
+                <p>Full-featured Python client with zero external dependencies.</p>
+            </a>
+            <a href="/docs/async-client" class="card">
+                <div class="card-icon">&#9889;</div>
+                <h3>Async Client</h3>
+                <p>Non-blocking Python client built on httpx for async/await workflows.</p>
+            </a>
+            <a href="/docs/javascript-sdk" class="card">
+                <div class="card-icon">&#127760;</div>
+                <h3>JavaScript SDK</h3>
+                <p>Node.js and browser SDK with TypeScript types included.</p>
+            </a>
+        </div>
+
+        <h4 class="section-title">Integrations</h4>
+        <div class="cards">
+            <a href="/docs/langchain" class="card">
+                <div class="card-icon">&#128279;</div>
+                <h3>LangChain</h3>
+                <p>MengramRetriever for LangChain RAG pipelines and chains.</p>
+            </a>
+            <a href="/docs/crewai" class="card">
+                <div class="card-icon">&#129302;</div>
+                <h3>CrewAI</h3>
+                <p>Persistent memory tools for CrewAI agents with procedural learning.</p>
+            </a>
+            <a href="/docs/mcp" class="card">
+                <div class="card-icon">&#128268;</div>
+                <h3>MCP Server</h3>
+                <p>Model Context Protocol server for Claude Desktop, Cursor, and more.</p>
+            </a>
+            <a href="/docs/n8n" class="card">
+                <div class="card-icon">&#9881;</div>
+                <h3>n8n</h3>
+                <p>Ready-to-import workflow that adds persistent memory to any n8n AI agent.</p>
+            </a>
+        </div>
+
+        <h4 class="section-title">Reference</h4>
+        <div class="cards">
+            <a href="/docs/api-reference" class="card">
+                <div class="card-icon">&#128214;</div>
+                <h3>API Reference</h3>
+                <p>Complete REST API documentation with all endpoints, parameters, and responses.</p>
+            </a>
+            <a href="/docs/search-filters" class="card">
+                <div class="card-icon">&#128269;</div>
+                <h3>Search &amp; Filters</h3>
+                <p>Semantic search, metadata filters, graph traversal, and unified search.</p>
+            </a>
+            <a href="/docs/webhooks" class="card">
+                <div class="card-icon">&#128232;</div>
+                <h3>Webhooks</h3>
+                <p>Real-time notifications when memories are created, updated, or deleted.</p>
+            </a>
+        </div>
+
+        <footer>
+            <p>
+                Mengram &mdash; human-like memory for AI
+                &nbsp;&middot;&nbsp; <a href="/">Home</a>
+                &nbsp;&middot;&nbsp; <a href="/docs">Docs</a>
+                &nbsp;&middot;&nbsp; <a href="/blog">Blog</a>
+                &nbsp;&middot;&nbsp; <a href="https://github.com/alibaizhanov/mengram">GitHub</a>
+                &nbsp;&middot;&nbsp; <a href="/terms">Terms</a>
+                &nbsp;&middot;&nbsp; <a href="/privacy">Privacy</a>
+            </p>
+        </footer>
+
+    </div>
+</body>
+</html>
