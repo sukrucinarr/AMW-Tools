@@ -1,0 +1,127 @@
+title: "Docker does that?! - Hands-on"
+description: "Five Docker capabilities, one product-catalog app: Gordon, Testcontainers, Scout, Hardened Images, Sandboxes."
+
+# Catalog card - shown on the landing page (this repo has more than one entry).
+# labs.json is GENERATED from this block; never edit labs.json by hand.
+catalog:
+  title: "Docker does that?! - Hands-on Lab"
+  description: "Containerize the Product Catalog app the modern way - an AI assistant, real test dependencies, image policy, hardened bases, and a sandboxed agent."
+  icon: labs
+  tags: ["docker", "gordon", "testcontainers", "scout", "hardened-images", "sandboxes"]
+  estimatedMinutes: 30
+  # Deck is order 1; this lab follows it.
+  order: 2
+
+# Command behaviour lives in simulator.yaml (relative to this file).
+simulator: simulator.yaml
+
+terminals:
+  - id: host
+    title: Terminal
+    icon: terminal
+
+# Seed the virtual filesystem - the Product Catalog sample app Max is working on.
+# Built-in `ls`/`cat` and :filelink reflect these immediately.
+files:
+  README.md: |
+    # Product Catalog
+
+    A Node.js service backing an online store's product catalog.
+
+    Dependencies:
+      - PostgreSQL  - product data
+      - AWS S3      - product images (LocalStack in dev)
+      - Kafka       - product-update events
+      - Inventory   - downstream service (mocked in dev)
+
+    Max's task this morning: containerize it, following best practices.
+  package.json: |
+    {
+      "name": "product-catalog",
+      "version": "1.0.0",
+      "main": "server.js",
+      "scripts": {
+        "start": "node server.js",
+        "test": "go test ./..."
+      },
+      "dependencies": {
+        "express": "^4.19.2",
+        "pg": "^8.12.0"
+      }
+    }
+  server.js: |
+    const express = require("express");
+    const { Pool } = require("pg");
+
+    const app = express();
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+    app.get("/products", async (_req, res) => {
+      const { rows } = await pool.query("SELECT * FROM products");
+      res.json(rows);
+    });
+
+    app.listen(3000, () => console.log("Product Catalog listening on :3000"));
+  Dockerfile: |
+    # before - full base, you own the patching
+    FROM node:20
+
+    WORKDIR /app
+    COPY --chown=app:app . .
+    RUN npm ci --omit=dev
+    USER app
+    CMD ["node", "server.js"]
+  orders_test.go: |
+    func TestProducts(t *testing.T) {
+        ctx := context.Background()
+
+        // a real Postgres, started just for this test
+        pg, err := postgres.Run(ctx, "postgres:17-alpine",
+            postgres.WithDatabase("shop"),
+            postgres.WithUsername("test"),
+            postgres.WithPassword("test"),
+        )
+        require.NoError(t, err)
+        defer pg.Terminate(ctx)   // gone when the test ends
+
+        dsn, _ := pg.ConnectionString(ctx, "sslmode=disable")
+        // ...run real queries against a real engine...
+    }
+
+# Ordered instruction pages. `steps:` are each section's MILESTONES - completed by a
+# scenario in simulator.yaml tagged `completes: <id>`. They drive the nav
+# check-marks, saved progress, and the instructor funnel.
+sections:
+  - title: "Gordon - the AI assistant"
+    contentPath: 00-gordon.md
+    steps:
+      - id: containerize-with-gordon
+        title: "Ask Gordon to containerize the app"
+      - id: run-the-stack
+        title: "Bring the whole stack up"
+  - title: "Testcontainers - real deps in tests"
+    contentPath: 01-testcontainers.md
+    steps:
+      - id: run-tests
+        title: "Run tests against a real Postgres"
+  - title: "Docker Scout - what's inside"
+    contentPath: 02-scout.md
+    steps:
+      - id: scout-quickview
+        title: "Look inside the image"
+      - id: scout-policy
+        title: "Gate the image on policy"
+  - title: "Hardened Images - patched bases"
+    contentPath: 03-hardened-images.md
+    steps:
+      - id: harden-dockerfile
+        title: "Swap to a hardened base image"
+      - id: build-hardened
+        title: "Build on the hardened base"
+  - title: "Sandboxes + MCP - isolate the agent and its tools"
+    contentPath: 04-sandboxes.md
+    steps:
+      - id: wire-dhi-mcp
+        title: "Wire the DHI MCP server into the sandbox"
+      - id: run-sandbox
+        title: "Run the sandboxed agent against signed tools"

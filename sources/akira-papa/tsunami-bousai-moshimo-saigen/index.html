@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>津波防災もしも再現</title>
+  <meta name="description" content="地図で選んだ地点の街に、仮定の津波が液体として押し寄せる様子を、浅水方程式の物理計算（WebGPU）で再現します。予測ではありません。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e2233'/%3E%3Cpath d='M6 40c8-10 16-14 24-10 6 3 8 9 16 9 5 0 9-3 12-6v19H6z' fill='%234fb3d9'/%3E%3Cpath d='M14 38V20h7v18M26 34V14h8v20M38 38V24h6v14' fill='%23e9eef2'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- 文字の見た目だけの読み込み。届かなくても画面は止めない（端末の文字で表示する） -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Roboto+Mono:wght@500;700&display=swap" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+<main>
+  <!-- 1. 地点を選ぶ（①場所をえらぶ → ②深さと逃げる場所 → ③3Dで見る）。1画面に大事なことを1つ。長い説明は「くわしく」に畳む -->
+  <section id="pick" class="screen active" aria-label="地点を選ぶ">
+    <aside class="card pick-card">
+      <!-- カードは「スクロールする中身」と「いつも見える下の段」に分ける。3Dのボタンは下の段に置き、中身には重ねない -->
+      <div class="pick-scroll" id="pick-scroll">
+      <p class="quake" role="note"><b>強い揺れや、弱くても長い揺れを感じたら、すぐ高い所へ避難を。</b><span>このサイトは「もしも」の再現です。予測ではありません。</span></p>
+      <header class="intro">
+        <h1>津波防災 <span>もしも再現</span></h1>
+        <ol class="steps" aria-label="このサイトの使い方">
+          <li><i>1</i><span><span>場所を</span><span>えらぶ</span></span></li>
+          <li><i>2</i><span><span>深さと</span><span>逃げる場所</span></span></li>
+          <li class="sim-only"><i>3</i><span><span>3Dで</span><span>見る</span></span></li>
+        </ol>
+      </header>
+      <p id="gpu-note" class="info" hidden>この端末では、3Dは見られません。<b>水の深さと逃げる場所は、このまま見られます。</b><small>3Dは WebGPU に対応したブラウザ（Chrome・Edge 113以降、Safari 26以降）で動きます。</small></p>
+      <form id="search" class="search" autocomplete="off">
+        <label for="q" class="search-l">家や学校の近くを、えらんでください<small>住所や地名を入れて「さがす」</small></label>
+        <div class="search-row">
+          <input id="q" type="search" placeholder="例：高知市種崎" aria-label="住所・地名で探す" />
+          <button type="submit">さがす</button>
+        </div>
+      </form>
+      <ul id="results" class="results" hidden></ul>
+      <p class="hint"><span class="tap" aria-hidden="true"></span>地図をおしても、えらべます。</p>
+      <details class="preset-box" id="preset-box" open>
+        <summary>例からえらぶ</summary>
+        <div class="presets" id="presets" aria-label="よく使う地点"></div>
+      </details>
+
+      <div id="sel" class="sel" hidden>
+        <div class="sel-place"><span id="sel-name">—</span><small id="sel-sub"></small></div>
+        <!-- 津波の高さ：カードのいちばん上でえらべる（2026-11-12 本人の指示）。3Dと「高い所への道」に効く。国の想定の数字は変えない -->
+        <div id="wave-box" class="wave-box sim-only">
+          <label for="H" class="wave-k">津波の高さ<small>海岸での海の高さ（「もしも」の条件）</small></label>
+          <div class="wave-row">
+            <button type="button" id="H-minus" class="ghost wave-btn" aria-label="津波の高さを低くする">−</button>
+            <div class="hval"><output id="Hout">5.0</output><span>m</span></div>
+            <button type="button" id="H-plus" class="ghost wave-btn" aria-label="津波の高さを高くする">＋</button>
+          </div>
+          <input id="H" type="range" min="1" max="30" step="0.5" value="5" aria-describedby="Hsrc wave-note" />
+          <p id="wave-note" class="wave-note">3Dと「高い所への道」に使います。<b>下の「国の想定」の深さは、変わりません。</b></p>
+          <details class="more sub"><summary>はじめの高さについて</summary><p id="Hsrc" class="src"></p></details>
+        </div>
+        <p id="sel-zero" class="zero" hidden></p>
+        <section id="brief" class="brief" aria-label="この地点の水の深さ（公式想定）と、津波から逃げる場所" hidden></section>
+        <p id="brief-live" class="sr-only" role="status" aria-live="polite"></p>
+        <p id="sel-warn" class="warn" hidden></p>
+        <p id="cond-warn" class="warn" hidden></p>
+
+        <details id="sim-setup" class="sim-setup more">
+        <summary>3Dの条件を変える<small>潮位・防潮壁 など</small></summary>
+        <p id="cond-line" class="cond-line"></p>
+        <details id="adv" class="adv">
+        <summary>くわしい条件を変える<small>（潮位・防潮壁・木造家屋・計算の細かさ）</small></summary>
+        <p class="src">T.P. は東京湾の平均海面を0mとした高さ（標高と同じ基準）です。天端（てんば）は防潮壁のいちばん上の高さです。</p>
+        <div class="sel-row">
+          <div class="rowline"><label for="tide" class="k">はじめの潮位（満潮）</label><output id="tideOut" class="mini">0.0m</output></div>
+          <input id="tide" type="range" min="0" max="2" step="0.1" value="0" aria-describedby="tideSrc" />
+          <p id="tideSrc" class="src"></p>
+        </div>
+        <div class="sel-row">
+          <label class="chk"><input type="checkbox" id="levee" /> 防潮壁・護岸を入れる（国土地理院「堤防等に接する」海岸線・河岸、水門は閉鎖）</label>
+          <div class="rowline"><label for="crest" class="k">防潮壁の高さ（天端・T.P.）</label><output id="crestOut" class="mini">4.6m</output></div>
+          <input id="crest" type="range" min="1" max="10" step="0.1" value="4.6" aria-describedby="crestSrc" />
+          <label class="chk"><input type="checkbox" id="breach" checked /> 越えられた防潮壁は壊れる（内閣府・愛知県の想定と同じ条件）</label>
+          <p id="crestSrc" class="src"></p>
+        </div>
+        <div class="sel-row small">
+          <label for="quality" class="k">計算の細かさ</label>
+          <select id="quality">
+            <option value="512">軽量（格子 512²・約3m）</option>
+            <option value="768" selected>標準（格子 768²・約2m）</option>
+            <option value="1024">高精細（格子 1024²・約1.5m）</option>
+          </select>
+        </div>
+        </details>
+        </details>
+      </div>
+
+      <p class="fineprint lead-note">3Dは「もしも」の計算で、予測ではありません。逃げる判断には、自治体のハザードマップと、津波警報・注意報を使ってください。</p>
+      <details class="about more">
+        <summary>このサイトについて<small>言葉の説明・数字の出典</small></summary>
+        <figure class="terms sim-only">
+          <svg viewBox="0 0 320 120" role="img" aria-label="海の高さは海岸での海面の高さ、ここの深さは地面から水面までの深さ">
+            <path d="M0 78 L120 78 L150 70 L320 58 L320 120 L0 120Z" fill="#c9b99a"/>
+            <path d="M0 40 C40 38 80 42 118 40 L170 46 L320 46 L320 58 L150 70 L120 78 L0 78Z" fill="#4fb3d9" opacity=".75"/>
+            <line x1="40" y1="78" x2="40" y2="40" stroke="#0e5d86" stroke-width="3"/>
+            <polygon points="40,36 52,42 40,48" fill="#0e5d86"/>
+            <text x="46" y="30" font-size="12" fill="#0e3550" font-weight="700">海の高さ</text>
+            <line x1="250" y1="62" x2="250" y2="46" stroke="#b3261e" stroke-width="3"/>
+            <circle cx="262" cy="40" r="4" fill="#3b2f2a"/><rect x="259" y="44" width="6" height="18" rx="3" fill="#3b2f2a"/>
+            <text x="196" y="30" font-size="12" fill="#7a1a14" font-weight="700">ここの深さ</text>
+            <text x="6" y="112" font-size="10" fill="#4a3f33">標高0m（海面）基準</text>
+            <text x="214" y="112" font-size="10" fill="#4a3f33">地面から水面まで</text>
+          </svg>
+          <figcaption>「海の高さ」は海岸での値、「ここの深さ」は選んだ地点の地面からの深さです。</figcaption>
+        </figure>
+        <p class="fineprint">3Dの再現は仮定の計算で、予測ではありません。地形・建物・津波の形を単純化しています。</p>
+        <p class="fineprint sim-only"><b>防潮壁は国土地理院の「堤防等に接する海岸線・河岸」の位置に、指定した高さで入れます（実際の防潮壁は岸壁より内陸側にある区間もあります）。沖の高潮防波堤は含みません。</b>幅のある堤防や盛土（線路・道路）は地形として効きます。</p>
+        <p class="fineprint"><b>数字の出典</b>：公式想定＝内閣府 南海トラフの巨大地震モデル・被害想定手法検討会（2025）ケース01の浸水データを100mに集約。深さの目安＝内閣府 南海トラフ巨大地震の被害想定の手法（浸水深30cm以上で死者が発生し始め、1mでは津波に巻き込まれた人のすべてが亡くなると仮定）、気象庁（20〜30cm程度でも速い流れに巻き込まれるおそれ。木造家屋は2mで全面破壊に至る目安）。逃げる場所＝国土地理院「指定緊急避難場所データ」（津波）。確認日 2026-11-10。</p>
+      </details>
+      </div>
+      <div class="pick-foot" id="pick-foot" hidden>
+        <button id="go" class="primary" aria-describedby="go-why" disabled>3Dで水の動きを見る</button>
+        <p id="go-why" class="go-why" hidden></p>
+      </div>
+    </aside>
+    <div id="map"></div>
+    <!-- 地図の凡例：色の帯と短い言葉（色だけに頼らず、深さの数字を添える） -->
+    <div id="map-note" class="map-note" data-state="ok">
+      <div class="mn-ok">
+        <b class="mn-t">色の丸＝水が来る想定の所<small>（内閣府2025・ケース01）</small></b>
+        <div class="mn-scale" role="img" aria-label="丸の色と水の深さ：黄色は0.3メートルまで、うすいだいだいは2メートルまで、赤は10メートルまで、紫は10メートル以上"><span style="--c:#ffffb3">浅い</span><span style="--c:#f7f5a9">0.3m〜</span><span style="--c:#ffd8c0">1m〜</span><span style="--c:#ffb7b7">2m〜</span><span style="--c:#ff9191">5m〜</span><span style="--c:#f285c9">10m〜</span><span style="--c:#dc7adc">20m〜</span></div>
+        <span class="mn-w">浅くても流されます。<b>丸のない所も、安全という意味ではありません。</b></span>
+      </div>
+      <span class="mn-far">右上の ＋ をおすと、地図が大きくなります。水が来る想定の所に、色の丸が出ます。</span>
+      <span class="mn-failed">公式想定の一部を取得できませんでした（通信）。丸のない所も、安全という意味ではありません。</span>
+    </div>
+  </section>
+
+  <!-- 2. 読み込み -->
+  <section id="load" class="screen" aria-live="polite" aria-label="読み込み中">
+    <div class="card load-card">
+      <p class="eyebrow">3Dの街をつくっています</p>
+      <h2 id="load-title">—</h2>
+      <ol id="stages" class="stages">
+        <li data-k="plan">海をさがす</li>
+        <li data-k="data">地形・建物・写真を読みこむ</li>
+        <li data-k="grid">計算の準備</li>
+        <li data-k="gpu">3Dの準備</li>
+      </ol>
+      <div class="bar"><i id="load-bar"></i></div>
+      <p id="load-msg" class="msg">準備中…</p>
+      <p class="tip">津波は、深さ <b>0.3m</b> でも人が流されます。<b>1m</b> では、巻き込まれた人の全員が亡くなると仮定されています（内閣府の被害想定）。</p>
+      <p class="load-btns"><button id="load-retry" class="primary" hidden>もう一度読み込む</button><button id="load-cancel" class="ghost">もどる（深さと逃げる場所は見られます）</button></p>
+    </div>
+  </section>
+
+  <!-- 3. シミュレーション -->
+  <section id="sim" class="screen" aria-label="シミュレーション">
+    <h2 class="sr-only">3Dの再現</h2>
+    <div id="stage3d"></div>
+    <div class="badge" role="note"><b>「もしも」の再現です。予測ではありません</b><span>強い揺れ、弱くても長い揺れを感じたら、すぐ高い所へ</span></div>
+    <div class="topbar">
+      <button id="back" class="ghost small" aria-label="場所をえらび直す"><span aria-hidden="true">←</span> 場所をえらび直す</button>
+      <div class="place"><b id="t-name">—</b><span id="t-h"></span></div>
+    </div>
+    <aside class="hud card" aria-label="選んだ地点の状況">
+      <div class="hud-main">
+        <span class="k">ここの深さ（いま）</span>
+        <div class="big"><output id="h-now">0.00</output><span>m</span></div>
+        <div id="h-say" class="say">まだ届いていません<small>安全という意味ではありません</small></div>
+        <p id="h-say-live" class="sr-only" role="status" aria-live="polite"></p>
+        <div class="hud-off"><span class="k">国の想定<span class="wide-only">（内閣府・ケース01）</span></span><output id="h-off">—</output></div>
+      </div>
+      <button type="button" id="hud-more" class="ghost small hud-more" aria-expanded="false" aria-controls="hud-detail">くわしく</button>
+      <div id="hud-detail" class="hud-detail">
+      <p id="h-say-long" class="say-long"></p>
+      <div class="gauge" aria-hidden="true">
+        <div class="gauge-fill" id="gauge-fill"></div>
+        <i style="--p:.1">0.3m</i><i style="--p:.333">1m</i><i style="--p:.667">2m</i>
+      </div>
+      <dl class="stats">
+        <div><dt>この再現での最大</dt><dd><output id="h-max">—</output></dd></div>
+        <div><dt>流れの速さ</dt><dd><output id="h-v">—</output></dd></div>
+        <div><dt id="h-arr-k">水の先端まで</dt><dd><output id="h-arr">—</output></dd></div>
+        <div><dt>地面の標高</dt><dd><output id="h-gnd">—</output></dd></div>
+        <div><dt>海の高さは地面から</dt><dd><output id="h-rel">—</output></dd></div>
+      </dl>
+      <p id="h-note" class="hnote"></p>
+      </div>
+    </aside>
+    <div class="dock card">
+      <!-- 逃げる道の凡例：線の見本（色＋形）と短い言葉。道を出している間は、いつも見える所に置く -->
+      <div id="route-legend" class="route-legend" hidden>
+        <span><i class="rl site"></i>逃げる場所へ</span><span id="rl-high"><i class="rl high"></i>高い所へ</span><span><i class="rl wet"></i>水の下（通れません）</span>
+        <b>逃げるのは、水が来る前に。通れるとは限りません。</b><small id="route-out" hidden>計算した範囲の外の道は、描いていません。</small>
+      </div>
+      <button type="button" id="route-on" class="ghost route-on" hidden><i class="rl site" aria-hidden="true"></i>逃げる道を出す</button>
+      <div class="now">
+        <button id="play" class="primary playbtn" aria-label="再生">▶</button>
+        <div class="now-main">
+          <p id="now-line" class="now-line">まもなく、津波（もしも）が動きます</p>
+          <p id="now-live" class="sr-only" role="status" aria-live="polite"></p>
+          <div class="band" id="band" role="img" aria-label="再現の進み具合（静か・上がる・続く・引く の4つの段階。長さは時間ではありません）">
+            <i>海は静か</i><i>水が上がる</i><i>高いまま</i><i>水が引く</i><b id="band-pos"></b>
+          </div>
+          <span id="band-name" class="band-name" aria-hidden="true">いま：海は静か</span>
+          <p class="clockline"><span class="k">はじめから</span> <output id="clock">0分00秒</output> <small class="clock-note">計算の始まりからの時間です。<b>実際に津波が来る時刻ではありません。</b></small><span id="phase" class="sr-only">待機</span></p>
+        </div>
+        <button id="result-btn" class="primary small result-btn"><span class="rb-l">結果と、このあとすること</span><span class="rb-s">結果</span></button>
+      </div>
+      <p id="auto-note" class="auto-note" hidden role="status"><span id="auto-t"></span><button id="auto-keep" class="ghost small"></button></p>
+      <p id="slow-note" class="slow-note" hidden role="status"></p>
+      <div class="ctl">
+        <span class="ctl-k" aria-hidden="true">見る場所</span>
+        <div class="seg" id="views" role="group" aria-label="見る場所（視点）">
+          <button data-v="wide" hidden><span class="vl">海からここまで</span><span class="vs">海から</span></button><button data-v="over" class="on">地点と海</button><button data-v="pin">ここの近く</button><button data-v="eye">立って見る</button><button data-v="impact">海側の建物</button>
+        </div>
+        <div class="seg" id="speeds" role="group" aria-label="再生の速さ">
+          <button data-s="auto" class="on" title="ふだんは×20（内陸は×60）。水が陸に上がる所は、自動でゆっくり（×5）にします">おまかせ</button><button data-s="1">×1</button><button data-s="5">×5</button><button data-s="20">×20</button><button data-s="60">×60</button><button data-s="999" class="fastest" title="一気に終わりまで進めます">最速</button>
+        </div>
+        <label class="speed-sel"><span>速さ</span>
+          <select id="speed-sel" aria-label="再生の速さ">
+            <option value="auto" selected>おまかせ</option><option value="1">×1</option><option value="5">×5</option><option value="20">×20</option><option value="60">×60</option><option value="999">最速（一気に終わりまで）</option>
+          </select>
+        </label>
+        <button type="button" id="disp-btn" class="ghost small disp-btn" aria-expanded="false" aria-controls="disp" aria-label="表示の切りかえ">表示 <span aria-hidden="true">▾</span></button>
+      </div>
+      <div id="disp" class="disp" hidden>
+        <div class="toggles">
+          <label><input type="checkbox" id="tg-route" /> <i class="rl site" aria-hidden="true"></i>逃げる道</label>
+          <label><input type="checkbox" id="tg-map" checked /> 道と地名</label>
+          <label><input type="checkbox" id="tg-marks" checked /> 水の流れの線</label>
+          <label><input type="checkbox" id="tg-depth" /> 深さで色分け</label>
+          <label><input type="checkbox" id="tg-off" /> 国の想定を重ねる（斜線）</label>
+          <label><input type="checkbox" id="tg-spray" checked /> しぶき</label>
+          <label><input type="checkbox" id="tg-calm" /> 動きを少なく</label>
+        </div>
+        <p id="marks-legend" class="marks-legend"><i></i>白い線＝水の流れ。長いほど速い（雨や物ではありません。線のない所にも水はあります）</p>
+        <p id="wash-legend" class="marks-legend wash" hidden><i></i>消えた家＝流された木造の家（深さ2m以上で流される、とする目安）</p>
+        <p id="front-legend" class="marks-legend front"><i></i>明るいふちの線＝いまの水のふち（深さ約5cm）。その先にも、うすい水があります</p>
+      </div>
+      <div id="legend" hidden>
+        <div class="legend-k"><span>深さ（m）</span><span><i class="sw fill"></i>塗り＝この再現</span><span><i class="sw hatch"></i>斜線＝国の想定（内閣府2025）</span></div>
+        <div class="legend"><span style="--c:#ffffb3">〜0.3</span><span style="--c:#f7f5a9">0.3〜1</span><span style="--c:#ffd8c0">1〜2</span><span style="--c:#ffb7b7">2〜5</span><span style="--c:#ff9191">5〜10</span><span style="--c:#f285c9">10〜20</span><span style="--c:#dc7adc">20〜</span></div>
+      </div>
+    </div>
+    <div class="navpad" role="group" aria-label="3Dの視点を動かす">
+      <button type="button" id="nav-n" class="navbtn" aria-label="北を上にする" title="北を上にする（N）"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g id="nav-needle"><path d="M12 3l4 9h-8z" fill="#ff6a57"/><path d="M12 21l-4-9h8z" fill="#cfd8df"/></g></svg><span>北</span></button>
+      <button type="button" id="nav-home" class="navbtn" aria-label="選んだ地点へ戻る" title="選んだ地点へ戻る（0）。海側の建物・海からここまで の視点では、「ここの近く」に変わります">◎<span>ここへ</span></button>
+      <button type="button" id="nav-in" class="navbtn pc" aria-label="近づく" title="近づく（＋）">＋</button>
+      <button type="button" id="nav-out" class="navbtn pc" aria-label="離れる" title="離れる（−）">−</button>
+    </div>
+    <p id="nav-hint" class="nav-hint" hidden></p>
+    <div id="perf" class="perf" aria-hidden="true"></div>
+    <p class="credit">出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>（地理院タイル：写真・標高タイル、国土地理院ベクトルタイル提供実験、住所検索）。地理院タイル（標高タイル）を加工して作成／<span id="credit-plateau"><a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">3D都市モデル（Project PLATEAU）</a>（国土交通省）を加工して作成</span>／内閣府 南海トラフの巨大地震モデル・被害想定手法検討会（2025）の浸水データを集約加工して作成</p>
+    <div id="toast" class="toast" hidden role="status"><span id="toast-t"></span><button id="toast-yes" class="ghost small">深さで色分け</button><button id="toast-no" class="ghost small" aria-label="閉じる">×</button></div>
+
+    <div id="result" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="r-title">
+      <div class="card result-card">
+        <button class="close" id="r-close" aria-label="閉じる"><span aria-hidden="true">×</span></button>
+        <h2 id="r-title">結果と、このあとすること</h2>
+        <section id="r-act" class="r-act" aria-label="このあとすること">
+          <p class="call"><b>強い揺れや、弱くても長い揺れを感じたら、この画面を待たずに、すぐ高い所へ避難を。</b><span>津波はくり返し来ます。警報・注意報が解除されるまで、戻らないでください。</span></p>
+          <p id="r-near" class="r-near" hidden></p>
+          <div id="r-key" class="r-key"></div>
+          <h3 class="brief-h3">津波から逃げる場所<small>近い順（指定緊急避難場所・1km以内）</small></h3>
+          <div id="r-evac"></div>
+          <p class="brief-links">
+            <a id="r-hazard" class="linkbtn" href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップで確かめる<small>国土地理院・別の画面が開きます</small></a>
+            <button type="button" class="ghost" id="r-memo">わが家の避難メモ</button>
+            <button type="button" class="ghost" id="r-share">家族に送る</button>
+          </p>
+          <p id="r-share-msg" class="src" role="status" aria-live="polite"></p>
+        </section>
+        <details id="r-detail" class="r-detail more">
+          <summary>くわしい数字と、計算の条件<small>この再現と国の想定の比較・出典</small></summary>
+          <p class="src" id="r-sub"></p>
+          <div class="cols">
+            <section>
+              <h3>この再現（仮定）</h3>
+              <dl id="r-sim"></dl>
+            </section>
+            <section>
+              <h3>内閣府 2025 想定（ケース01）</h3>
+              <dl id="r-off"></dl>
+            </section>
+          </div>
+          <p class="note" id="r-note"></p>
+          <p class="fineprint" id="r-read"></p>
+          <p class="fineprint" id="r-credits"><b>データの出典</b>：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>（地理院タイル：淡色地図・写真・標高タイル、国土地理院ベクトルタイル提供実験、住所検索、指定緊急避難場所データ）。地理院タイル（標高タイル）を加工して作成。<span id="r-credit-plateau"><a href="https://www.mlit.go.jp/plateau/" target="_blank" rel="noopener">3D都市モデル（Project PLATEAU）</a>（国土交通省）を加工して作成。</span>内閣府 南海トラフの巨大地震モデル・被害想定手法検討会（2025）の浸水データ（ケース01）を100mに集約加工して作成。内閣府 防災情報のページ「市区町村別最大津波高一覧」（2025）を加工して作成。「国土数値情報（行政区域データ）」（国土交通省）、総務省「全国地方公共団体コード」をもとに作成。潮位・防潮壁の既定値は名古屋港管理組合・愛知県の公表値。深さの目安は内閣府 南海トラフ巨大地震の被害想定の手法と、気象庁の資料による。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+</main>
+  <!-- わが家の避難メモ（どの画面からも開く。端末の中にだけ保存し、どこにも送らない） -->
+  <div id="memo" class="modal memo-modal" hidden role="dialog" aria-modal="true" aria-labelledby="memo-title">
+    <div class="card result-card">
+      <button class="close" id="memo-close" aria-label="閉じる">×</button>
+      <h2 id="memo-title">わが家の避難メモ</h2>
+      <p class="note">家族で話して、書いてみてください。書いたあと、<b>その場所まで実際に歩いて、かかる時間を測る</b>と確かです（夜や雨の日も）。</p>
+      <p class="src" id="memo-place"></p>
+      <p class="warn" id="memo-other" hidden></p>
+      <div id="memo-fields" class="memo-fields"></div>
+      <p class="src">書いた内容は、この端末の中にだけ保存します（どこにも送りません）。ブラウザの履歴やデータを消すと、消えることがあります。<b>印刷して、家族で持ってください。</b>名前を書いた紙を貼る場所には気をつけてください。学校や図書館など、ほかの人も使う端末では、印刷したあとで「書いた内容を消す」を押してください。</p>
+      <p class="brief-links"><button type="button" class="primary" id="memo-print">印刷する（PDFに保存もできます）</button><button type="button" class="ghost" id="memo-clear">書いた内容を消す</button><span id="memo-saved" class="src" role="status" aria-live="polite"></span></p>
+      <p class="src">印刷には、書いた内容・公式想定（深さ）・指定緊急避難場所を載せます。3Dの再現の数字と、到達の時刻は載せません。</p>
+    </div>
+  </div>
+  <div id="print-sheet" class="print-sheet" aria-hidden="true"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
