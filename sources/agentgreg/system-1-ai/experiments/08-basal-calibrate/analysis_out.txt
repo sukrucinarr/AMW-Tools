@@ -1,0 +1,181 @@
+## 1-2. Shipped file as served vs basal-calibrate fit (402 items, one option order)
+
+ECE: basal-calibrate's ece() (10 equal-width bins, top answer), per type on the CERT part (124 decisions:
+69 noul, 37 choice, 18 score), as served (choice with its bucket temperature). Automated: share of decisions
+at or above their type's certified threshold (a type without one defers), errors among them.
+
+| model | acc 402 | file | T noul / choice / score | ECE CERT noul / choice / score / all | 1%: automated CERT (err) | 5%: automated CERT (err) | certified 1% / 5% | 1% on all 402 (err) | 5% on all 402 (err) |
+|---|---|---|---|---|---|---|---|---|---|
+| basal-omni-1.0-max | 96.3% | shipped | 1.029 / 1.015 / 1.189 | 0.037 / 0.029 / 0.021 / 0.031 | 62.9% (0/78) | 91.1% (3/113) | noul,choice / noul,choice,score | 258 = 64.2% (0) | 365 = 90.8% (8) |
+| basal-omni-1.0-max | 96.3% | fitted | 1.374 / 0.728 / 0.545 | 0.062 / 0.024 / 0.001 / 0.031 | 0.0% (0/0) | 75.8% (1/94) | none / noul,choice | (in-sample: FIT is part of it) | |
+| basal-omni-1.0-mini | 92.8% | shipped | 1.207 / 1.139 / 1.414 | 0.058 / 0.016 / 0.058 / 0.021 | 58.9% (1/73) | 95.2% (4/118) | noul,choice / noul,choice,score | 239 = 59.5% (5) | 366 = 91.0% (17) |
+| basal-omni-1.0-mini | 92.8% | fitted | 2.484 / 1.242 / 0.595 | 0.042 / 0.020 / 0.007 / 0.025 | 0.0% (0/0) | 24.2% (0/30) | none / choice | (in-sample: FIT is part of it) | |
+| basal-2.0-max | 93.3% | shipped | 2.413 / 1.634 / 2.311 | 0.081 / 0.037 / 0.068 / 0.056 | 0.0% (0/0) | 69.4% (0/86) | none / noul,choice | 0 = 0.0% (0) | 262 = 65.2% (1) |
+| basal-2.0-max | 93.3% | fitted | 1.888 / 0.853 / 1.706 | 0.060 / 0.016 / 0.082 / 0.039 | 0.0% (0/0) | 65.3% (0/81) | none / noul,choice | (in-sample: FIT is part of it) | |
+| basal-2.0-4.5B | 88.8% | shipped | 2.828 / 1.834 / 2.448 | 0.077 / 0.082 / 0.140 / 0.061 | 0.0% (0/0) | 52.4% (1/65) | none / noul,choice | 0 = 0.0% (0) | 222 = 55.2% (2) |
+| basal-2.0-4.5B | 88.8% | fitted | 2.448 / 1.456 / 1.599 | 0.072 / 0.084 / 0.050 / 0.059 | 0.0% (0/0) | 52.4% (0/65) | none / noul,choice | (in-sample: FIT is part of it) | |
+| basal-2.0-mini | 86.3% | shipped | 1.808 / 1.634 / 1.915 | 0.039 / 0.080 / 0.133 / 0.047 | 0.0% (0/0) | 24.2% (1/30) | none / noul,choice | 0 = 0.0% (0) | 107 = 26.6% (4) |
+| basal-2.0-mini | 86.3% | fitted | 2.029 / 0.738 / 1.622 | 0.026 / 0.027 / 0.121 / 0.013 | 0.0% (0/0) | 27.4% (0/34) | none / choice | (in-sample: FIT is part of it) | |
+| basal-omni-1.0-max-ollama-Q8_0 | 96.0% | shipped | 1.029 / 1.015 / 1.189 | 0.047 / 0.029 / 0.021 / 0.038 | 62.9% (0/78) | 91.1% (3/113) | noul,choice / noul,choice,score | 257 = 63.9% (0) | 365 = 90.8% (7) |
+| basal-omni-1.0-max-ollama-Q8_0 | 96.0% | fitted | 1.374 / 0.707 / 0.545 | 0.062 / 0.024 / 0.001 / 0.031 | 0.0% (0/0) | 75.8% (1/94) | none / noul,choice | (in-sample: FIT is part of it) | |
+| basal-omni-1.0-mini-ollama-Q8_0 | 92.5% | shipped | 1.207 / 1.139 / 1.414 | 0.058 / 0.016 / 0.059 / 0.023 | 58.9% (1/73) | 94.4% (4/117) | noul,choice / noul,choice,score | 240 = 59.7% (5) | 365 = 90.8% (17) |
+| basal-omni-1.0-mini-ollama-Q8_0 | 92.5% | fitted | 2.484 / 1.242 / 0.595 | 0.031 / 0.020 / 0.008 / 0.020 | 0.0% (0/0) | 23.4% (0/29) | none / choice | (in-sample: FIT is part of it) | |
+
+CERT is 30% of the 402 items by basal-calibrate's hash split; the FIT side (278) sets the temperatures and
+thresholds. Shipped rows on all 402 are fully out of sample; fitted rows are reported on CERT only.
+
+### Extra targets and per-type thresholds of the fitted file (CERT)
+
+| model | target | automated CERT | error | per type: threshold (CERT coverage, CERT error) or reason |
+|---|---|---|---|---|
+| basal-omni-1.0-max | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-max | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-max | 0.05 | 75.8% | 1.1% | choice 0.8551 (100.0%, 2.7%); noul 0.8729 (82.6%, 0.0%); score: none |
+| basal-omni-1.0-max | 0.1 | 83.9% | 2.9% | choice 0.8078 (100.0%, 2.7%); noul 0.5830 (97.1%, 3.0%); score: none |
+| basal-omni-1.0-mini | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-mini | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-mini | 0.05 | 24.2% | 0.0% | choice 0.9855 (81.1%, 0.0%); noul: none; score: none |
+| basal-omni-1.0-mini | 0.1 | 74.2% | 3.3% | choice 0.5281 (100.0%, 0.0%); noul 0.8341 (79.7%, 5.5%); score: none |
+| basal-2.0-max | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-max | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-max | 0.05 | 65.3% | 0.0% | choice 0.8871 (97.3%, 0.0%); noul 0.9705 (65.2%, 0.0%); score: none |
+| basal-2.0-max | 0.1 | 75.8% | 1.1% | choice 0.5938 (97.3%, 0.0%); noul 0.8079 (84.1%, 1.7%); score: none |
+| basal-2.0-4.5B | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-4.5B | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-4.5B | 0.05 | 52.4% | 0.0% | choice 0.9563 (78.4%, 0.0%); noul 0.9531 (52.2%, 0.0%); score: none |
+| basal-2.0-4.5B | 0.1 | 68.5% | 3.5% | choice 0.6888 (97.3%, 5.6%); noul 0.8500 (71.0%, 2.0%); score: none |
+| basal-2.0-mini | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-mini | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-2.0-mini | 0.05 | 27.4% | 0.0% | choice 0.9706 (91.9%, 0.0%); noul: none; score: none |
+| basal-2.0-mini | 0.1 | 50.8% | 3.2% | choice 0.4622 (100.0%, 2.7%); noul 0.8962 (37.7%, 3.8%); score: none |
+| basal-omni-1.0-max-ollama-Q8_0 | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-max-ollama-Q8_0 | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-max-ollama-Q8_0 | 0.05 | 75.8% | 1.1% | choice 0.8643 (100.0%, 2.7%); noul 0.8793 (82.6%, 0.0%); score: none |
+| basal-omni-1.0-max-ollama-Q8_0 | 0.1 | 84.7% | 2.9% | choice 0.8146 (100.0%, 2.7%); noul 0.5696 (98.6%, 2.9%); score: none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 0.01 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 0.02 | 0.0% | - | choice: none; noul: none; score: none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 0.05 | 23.4% | 0.0% | choice 0.9859 (78.4%, 0.0%); noul: none; score: none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 0.1 | 74.2% | 3.3% | choice 0.5197 (100.0%, 0.0%); noul 0.8369 (79.7%, 5.5%); score: none |
+
+### Leave-one-family-out ECE (CERT decisions of each held-out family, temperatures fitted on the others)
+
+pooled: all held-out CERT decisions of the type; mean/max: families with >= 5 CERT decisions of the type
+(the default --min-family 30 gives none on 402 items); reference: basal-1.5 on the author's split.
+
+| model | type | pooled | families | mean | floor | max (family) | reference | above reference |
+|---|---|---|---|---|---|---|---|---|
+| basal-omni-1.0-max | choice | 0.026 | 2 | 0.037 | 0.012 | 0.070 (routing) | 0.082 | False |
+| basal-omni-1.0-max | noul | 0.071 | 4 | 0.077 | 0.090 | 0.134 (reklamacja) | 0.062 | True |
+| basal-omni-1.0-max | score | 0.001 | 0 | - | - | - (None) | 0.109 | None |
+| basal-omni-1.0-mini | choice | 0.012 | 2 | 0.012 | 0.019 | 0.012 (routing) | 0.082 | False |
+| basal-omni-1.0-mini | noul | 0.047 | 4 | 0.109 | 0.116 | 0.150 (reklamacja) | 0.062 | True |
+| basal-omni-1.0-mini | score | 0.008 | 0 | - | - | - (None) | 0.109 | None |
+| basal-2.0-max | choice | 0.016 | 2 | 0.024 | 0.023 | 0.044 (routing) | 0.082 | False |
+| basal-2.0-max | noul | 0.072 | 4 | 0.064 | 0.077 | 0.096 (reklamacja) | 0.062 | True |
+| basal-2.0-max | score | 0.080 | 0 | - | - | - (None) | 0.109 | None |
+| basal-2.0-4.5B | choice | 0.087 | 2 | 0.096 | 0.089 | 0.147 (routing) | 0.082 | True |
+| basal-2.0-4.5B | noul | 0.067 | 4 | 0.145 | 0.151 | 0.169 (kompletnosc) | 0.062 | True |
+| basal-2.0-4.5B | score | 0.054 | 0 | - | - | - (None) | 0.109 | None |
+| basal-2.0-mini | choice | 0.035 | 2 | 0.036 | 0.050 | 0.068 (irytacja) | 0.082 | False |
+| basal-2.0-mini | noul | 0.030 | 4 | 0.176 | 0.207 | 0.247 (phishing) | 0.062 | True |
+| basal-2.0-mini | score | 0.122 | 0 | - | - | - (None) | 0.109 | None |
+| basal-omni-1.0-max-ollama-Q8_0 | choice | 0.026 | 2 | 0.037 | 0.011 | 0.071 (routing) | 0.082 | False |
+| basal-omni-1.0-max-ollama-Q8_0 | noul | 0.063 | 4 | 0.076 | 0.089 | 0.134 (reklamacja) | 0.062 | True |
+| basal-omni-1.0-max-ollama-Q8_0 | score | 0.001 | 0 | - | - | - (None) | 0.109 | None |
+| basal-omni-1.0-mini-ollama-Q8_0 | choice | 0.012 | 2 | 0.012 | 0.020 | 0.013 (routing) | 0.082 | False |
+| basal-omni-1.0-mini-ollama-Q8_0 | noul | 0.033 | 4 | 0.113 | 0.120 | 0.166 (reklamacja) | 0.062 | True |
+| basal-omni-1.0-mini-ollama-Q8_0 | score | 0.009 | 0 | - | - | - (None) | 0.109 | None |
+
+## 3. Cross-domain: fit on one set, measure on the other
+
+FIT = every item of the source set, CERT = every item of the target set (basal-calibrate's fit() with the
+split replaced). Exp 03 has no score items: fitted on exp 03, score keeps the shipped temperature and has no
+threshold of its own (score decisions deferred).
+
+| model | direction | file | ECE target noul / choice / score / all | 1%: automated (err) | 5%: automated (err) | certified 1% / 5% |
+|---|---|---|---|---|---|---|
+| basal-omni-1.0-max | e03 -> e04 (204) | shipped | 0.064 / 0.018 / 0.016 / 0.028 | 110 = 53.9% (0) | 172 = 84.3% (5) | noul,choice / noul,choice,score |
+| basal-omni-1.0-max | e03 -> e04 (204) | fitted | 0.065 / 0.012 / 0.016 / 0.030 | 0 = 0.0% (0) | 75 = 36.8% (4) | none / noul |
+| basal-omni-1.0-max | e04 -> e03 (198) | shipped | 0.014 / 0.040 / - / 0.019 | 148 = 74.7% (0) | 193 = 97.5% (3) | noul,choice / noul,choice,score |
+| basal-omni-1.0-max | e04 -> e03 (198) | fitted | 0.023 / 0.040 / - / 0.027 | 0 = 0.0% (0) | 176 = 88.9% (1) | none / noul,choice |
+| basal-omni-1.0-mini | e03 -> e04 (204) | shipped | 0.085 / 0.015 / 0.057 / 0.030 | 90 = 44.1% (1) | 176 = 86.3% (7) | noul,choice / noul,choice,score |
+| basal-omni-1.0-mini | e03 -> e04 (204) | fitted | 0.042 / 0.023 / 0.057 / 0.027 | 0 = 0.0% (0) | 25 = 12.3% (1) | none / noul |
+| basal-omni-1.0-mini | e04 -> e03 (198) | shipped | 0.064 / 0.032 / - / 0.049 | 149 = 75.3% (4) | 190 = 96.0% (10) | noul,choice / noul,choice,score |
+| basal-omni-1.0-mini | e04 -> e03 (198) | fitted | 0.017 / 0.021 / - / 0.016 | 0 = 0.0% (0) | 52 = 26.3% (1) | none / choice |
+| basal-2.0-max | e03 -> e04 (204) | shipped | 0.063 / 0.030 / 0.093 / 0.050 | 0 = 0.0% (0) | 107 = 52.5% (1) | none / noul,choice |
+| basal-2.0-max | e03 -> e04 (204) | fitted | 0.075 / 0.032 / 0.093 / 0.027 | 0 = 0.0% (0) | 64 = 31.4% (2) | none / noul |
+| basal-2.0-max | e04 -> e03 (198) | shipped | 0.062 / 0.083 / - / 0.056 | 0 = 0.0% (0) | 155 = 78.3% (0) | none / noul,choice |
+| basal-2.0-max | e04 -> e03 (198) | fitted | 0.042 / 0.040 / - / 0.028 | 0 = 0.0% (0) | 49 = 24.7% (0) | none / choice |
+| basal-2.0-4.5B | e03 -> e04 (204) | shipped | 0.067 / 0.063 / 0.131 / 0.044 | 0 = 0.0% (0) | 93 = 45.6% (2) | none / noul,choice |
+| basal-2.0-4.5B | e03 -> e04 (204) | fitted | 0.124 / 0.044 / 0.131 / 0.054 | 0 = 0.0% (0) | 51 = 25.0% (3) | none / noul |
+| basal-2.0-4.5B | e04 -> e03 (198) | shipped | 0.051 / 0.092 / - / 0.042 | 0 = 0.0% (0) | 129 = 65.2% (0) | none / noul,choice |
+| basal-2.0-4.5B | e04 -> e03 (198) | fitted | 0.058 / 0.062 / - / 0.048 | 0 = 0.0% (0) | 0 = 0.0% (0) | none / none |
+| basal-2.0-mini | e03 -> e04 (204) | shipped | 0.115 / 0.081 / 0.163 / 0.048 | 0 = 0.0% (0) | 35 = 17.2% (3) | none / noul,choice |
+| basal-2.0-mini | e03 -> e04 (204) | fitted | 0.123 / 0.057 / 0.163 / 0.070 | 0 = 0.0% (0) | 64 = 31.4% (3) | none / choice |
+| basal-2.0-mini | e04 -> e03 (198) | shipped | 0.066 / 0.148 / - / 0.070 | 0 = 0.0% (0) | 72 = 36.4% (1) | none / noul,choice |
+| basal-2.0-mini | e04 -> e03 (198) | fitted | 0.132 / 0.083 / - / 0.099 | 0 = 0.0% (0) | 47 = 23.7% (0) | none / choice |
+| basal-omni-1.0-max-ollama-Q8_0 | e03 -> e04 (204) | shipped | 0.051 / 0.018 / 0.016 / 0.022 | 110 = 53.9% (0) | 171 = 83.8% (4) | noul,choice / noul,choice,score |
+| basal-omni-1.0-max-ollama-Q8_0 | e03 -> e04 (204) | fitted | 0.048 / 0.011 / 0.016 / 0.022 | 0 = 0.0% (0) | 73 = 35.8% (4) | none / noul |
+| basal-omni-1.0-max-ollama-Q8_0 | e04 -> e03 (198) | shipped | 0.012 / 0.033 / - / 0.016 | 147 = 74.2% (0) | 194 = 98.0% (3) | noul,choice / noul,choice,score |
+| basal-omni-1.0-max-ollama-Q8_0 | e04 -> e03 (198) | fitted | 0.028 / 0.032 / - / 0.029 | 0 = 0.0% (0) | 177 = 89.4% (1) | none / noul,choice |
+| basal-omni-1.0-mini-ollama-Q8_0 | e03 -> e04 (204) | shipped | 0.082 / 0.009 / 0.058 / 0.029 | 90 = 44.1% (1) | 175 = 85.8% (7) | noul,choice / noul,choice,score |
+| basal-omni-1.0-mini-ollama-Q8_0 | e03 -> e04 (204) | fitted | 0.031 / 0.020 / 0.058 / 0.026 | 0 = 0.0% (0) | 25 = 12.3% (1) | none / noul |
+| basal-omni-1.0-mini-ollama-Q8_0 | e04 -> e03 (198) | shipped | 0.063 / 0.032 / - / 0.048 | 150 = 75.8% (4) | 190 = 96.0% (10) | noul,choice / noul,choice,score |
+| basal-omni-1.0-mini-ollama-Q8_0 | e04 -> e03 (198) | fitted | 0.015 / 0.032 / - / 0.018 | 0 = 0.0% (0) | 52 = 26.3% (1) | none / choice |
+
+## 4. Learning curve: labelled FIT items vs the fixed CERT part (124)
+
+Random FIT subsets (5 seeds; 278 = all of FIT, one draw); temperatures blend with the shipped ones below 50
+FIT decisions of a type (from 10). Mean over seeds [min-max].
+
+| model | FIT items | T noul | T choice | ECE CERT all | ECE noul | ECE choice | 5%: automated CERT | 5%: errors | types certified at 5% |
+|---|---|---|---|---|---|---|---|---|---|
+| basal-omni-1.0-max | 0 (shipped) | 1.029 | 1.015 | 0.031 | 0.037 | 0.029 | 91.1% | 3 | noul,choice,score |
+| basal-omni-1.0-max | 10 | 1.03 [1.03-1.03] | 1.01 [1.01-1.01] | 0.031 [0.031-0.031] | 0.037 [0.037-0.037] | 0.029 [0.029-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max | 25 | 1.12 [0.83-1.27] | 1.02 [1.01-1.03] | 0.034 [0.031-0.038] | 0.052 [0.037-0.059] | 0.029 [0.029-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max | 50 | 1.16 [0.74-1.32] | 0.89 [0.63-1.06] | 0.032 [0.027-0.035] | 0.057 [0.051-0.060] | 0.027 [0.024-0.030] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max | 100 | 1.31 [0.68-1.63] | 0.75 [0.41-1.03] | 0.029 [0.027-0.031] | 0.051 [0.043-0.062] | 0.027 [0.026-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max | 200 | 1.37 [1.28-1.54] | 0.60 [0.25-0.92] | 0.033 [0.032-0.037] | 0.061 [0.059-0.064] | 0.027 [0.026-0.027] | 69.2% [44.4%-75.8%] | 0.8 [0.0-1.0] | noul or noul,choice |
+| basal-omni-1.0-max | 278 | 1.37 | 0.73 | 0.031 | 0.062 | 0.024 | 75.8% | 1.0 | noul,choice |
+| basal-omni-1.0-mini | 0 (shipped) | 1.207 | 1.139 | 0.021 | 0.058 | 0.016 | 95.2% | 4 | noul,choice,score |
+| basal-omni-1.0-mini | 10 | 1.21 [1.21-1.21] | 1.14 [1.14-1.14] | 0.021 [0.021-0.021] | 0.058 [0.058-0.058] | 0.016 [0.016-0.016] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini | 25 | 1.36 [0.97-1.55] | 1.16 [1.14-1.27] | 0.023 [0.021-0.027] | 0.051 [0.042-0.068] | 0.017 [0.016-0.022] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini | 50 | 1.77 [1.41-2.06] | 1.08 [0.68-1.34] | 0.026 [0.019-0.031] | 0.051 [0.044-0.056] | 0.016 [0.003-0.025] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini | 100 | 2.39 [2.09-3.00] | 0.81 [0.43-1.43] | 0.026 [0.017-0.041] | 0.042 [0.030-0.051] | 0.011 [0.001-0.031] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini | 200 | 2.51 [2.28-2.71] | 1.23 [0.88-1.43] | 0.025 [0.022-0.028] | 0.040 [0.035-0.045] | 0.021 [0.007-0.031] | 6.1% [0.0%-30.6%] | 0.2 [0.0-1.0] | none or noul |
+| basal-omni-1.0-mini | 278 | 2.48 | 1.24 | 0.025 | 0.042 | 0.020 | 24.2% | 0.0 | choice |
+| basal-2.0-max | 0 (shipped) | 2.413 | 1.634 | 0.056 | 0.081 | 0.037 | 69.4% | 0 | noul,choice |
+| basal-2.0-max | 10 | 2.41 [2.41-2.41] | 1.63 [1.63-1.63] | 0.056 [0.056-0.056] | 0.081 [0.081-0.081] | 0.037 [0.037-0.037] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-max | 25 | 2.00 [1.22-2.44] | 1.60 [1.45-1.63] | 0.047 [0.044-0.054] | 0.068 [0.060-0.080] | 0.035 [0.028-0.037] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-max | 50 | 1.84 [0.65-2.74] | 1.33 [1.04-1.48] | 0.044 [0.033-0.058] | 0.076 [0.060-0.105] | 0.024 [0.017-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-max | 100 | 1.93 [1.73-2.12] | 0.90 [0.49-1.26] | 0.036 [0.026-0.051] | 0.069 [0.060-0.083] | 0.018 [0.016-0.021] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-max | 200 | 1.97 [1.83-2.09] | 0.72 [0.25-0.90] | 0.041 [0.036-0.050] | 0.065 [0.060-0.082] | 0.016 [0.016-0.019] | 49.7% [36.3%-74.2%] | 0.0 [0.0-0.0] | noul or noul,choice |
+| basal-2.0-max | 278 | 1.89 | 0.85 | 0.039 | 0.060 | 0.016 | 65.3% | 0.0 | noul,choice |
+| basal-2.0-4.5B | 0 (shipped) | 2.828 | 1.834 | 0.061 | 0.077 | 0.082 | 52.4% | 1 | noul,choice |
+| basal-2.0-4.5B | 10 | 2.83 [2.83-2.83] | 1.83 [1.83-1.83] | 0.061 [0.061-0.061] | 0.077 [0.077-0.077] | 0.082 [0.082-0.082] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-4.5B | 25 | 2.72 [2.47-3.14] | 1.84 [1.83-1.86] | 0.052 [0.042-0.066] | 0.069 [0.057-0.080] | 0.083 [0.082-0.084] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-4.5B | 50 | 2.76 [2.16-3.53] | 1.82 [1.80-1.84] | 0.053 [0.042-0.067] | 0.072 [0.057-0.084] | 0.085 [0.083-0.086] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-4.5B | 100 | 2.77 [2.12-3.56] | 1.52 [1.01-1.78] | 0.040 [0.031-0.056] | 0.069 [0.055-0.085] | 0.076 [0.055-0.084] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-4.5B | 200 | 2.51 [2.21-2.79] | 1.44 [1.24-1.61] | 0.046 [0.037-0.062] | 0.068 [0.055-0.076] | 0.069 [0.049-0.084] | 27.3% [0.0%-38.7%] | 0.6 [0.0-1.0] | none or noul |
+| basal-2.0-4.5B | 278 | 2.45 | 1.46 | 0.059 | 0.072 | 0.084 | 52.4% | 0.0 | noul,choice |
+| basal-2.0-mini | 0 (shipped) | 1.808 | 1.634 | 0.047 | 0.039 | 0.080 | 24.2% | 1 | noul,choice |
+| basal-2.0-mini | 10 | 1.81 [1.81-1.81] | 1.63 [1.63-1.63] | 0.047 [0.047-0.047] | 0.039 [0.039-0.039] | 0.080 [0.080-0.080] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-mini | 25 | 1.90 [1.55-2.04] | 1.61 [1.49-1.63] | 0.047 [0.038-0.051] | 0.038 [0.025-0.051] | 0.078 [0.070-0.080] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-mini | 50 | 2.29 [1.69-2.91] | 1.13 [0.80-1.42] | 0.049 [0.028-0.070] | 0.058 [0.028-0.087] | 0.044 [0.026-0.063] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-mini | 100 | 2.03 [1.56-2.52] | 0.95 [0.53-1.21] | 0.037 [0.023-0.053] | 0.048 [0.028-0.073] | 0.035 [0.029-0.041] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-mini | 200 | 2.04 [1.89-2.31] | 0.76 [0.59-0.89] | 0.032 [0.022-0.051] | 0.057 [0.050-0.079] | 0.029 [0.026-0.031] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-2.0-mini | 278 | 2.03 | 0.74 | 0.013 | 0.026 | 0.027 | 27.4% | 0.0 | choice |
+| basal-omni-1.0-max-ollama-Q8_0 | 0 (shipped) | 1.029 | 1.015 | 0.038 | 0.047 | 0.029 | 91.1% | 3 | noul,choice,score |
+| basal-omni-1.0-max-ollama-Q8_0 | 10 | 1.03 [1.03-1.03] | 1.01 [1.01-1.01] | 0.038 [0.038-0.038] | 0.047 [0.047-0.047] | 0.029 [0.029-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max-ollama-Q8_0 | 25 | 1.12 [0.81-1.27] | 1.01 [1.01-1.01] | 0.038 [0.037-0.040] | 0.055 [0.047-0.059] | 0.029 [0.029-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max-ollama-Q8_0 | 50 | 1.18 [0.74-1.34] | 0.89 [0.63-1.05] | 0.034 [0.028-0.038] | 0.058 [0.049-0.061] | 0.027 [0.024-0.030] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max-ollama-Q8_0 | 100 | 1.35 [0.77-1.68] | 0.74 [0.41-1.02] | 0.033 [0.031-0.039] | 0.058 [0.050-0.063] | 0.027 [0.026-0.029] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-max-ollama-Q8_0 | 200 | 1.39 [1.30-1.56] | 0.58 [0.25-0.89] | 0.031 [0.029-0.033] | 0.061 [0.060-0.062] | 0.026 [0.023-0.027] | 69.2% [44.4%-75.8%] | 0.8 [0.0-1.0] | noul or noul,choice |
+| basal-omni-1.0-max-ollama-Q8_0 | 278 | 1.37 | 0.71 | 0.031 | 0.062 | 0.024 | 75.8% | 1.0 | noul,choice |
+| basal-omni-1.0-mini-ollama-Q8_0 | 0 (shipped) | 1.207 | 1.139 | 0.023 | 0.058 | 0.016 | 94.4% | 4 | noul,choice,score |
+| basal-omni-1.0-mini-ollama-Q8_0 | 10 | 1.21 [1.21-1.21] | 1.14 [1.14-1.14] | 0.023 [0.023-0.023] | 0.058 [0.058-0.058] | 0.016 [0.016-0.016] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 25 | 1.36 [0.98-1.55] | 1.17 [1.14-1.27] | 0.028 [0.021-0.038] | 0.056 [0.048-0.074] | 0.017 [0.016-0.022] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 50 | 1.77 [1.41-2.06] | 1.08 [0.68-1.34] | 0.028 [0.023-0.032] | 0.058 [0.049-0.061] | 0.016 [0.003-0.025] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 100 | 2.39 [2.06-3.00] | 0.82 [0.43-1.45] | 0.027 [0.017-0.045] | 0.043 [0.030-0.061] | 0.011 [0.001-0.031] | 0.0% [0.0%-0.0%] | 0.0 [0.0-0.0] | none |
+| basal-omni-1.0-mini-ollama-Q8_0 | 200 | 2.51 [2.28-2.71] | 1.24 [0.90-1.46] | 0.027 [0.021-0.039] | 0.041 [0.037-0.054] | 0.021 [0.008-0.032] | 6.3% [0.0%-31.5%] | 0.2 [0.0-1.0] | none or noul |
+| basal-omni-1.0-mini-ollama-Q8_0 | 278 | 2.48 | 1.24 | 0.020 | 0.031 | 0.020 | 23.4% | 0.0 | choice |

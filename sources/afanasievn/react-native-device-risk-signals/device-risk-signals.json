@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "name": "device-risk-signals",
+  "productName": "Device Risk Signals",
+  "description": "Raw, local-first device and runtime observations across mobile and web platforms.",
+  "contractPath": "contract",
+  "repository": {
+    "model": "incremental-monorepo",
+    "architectureDecisions": [
+      "docs/adr/0001-platform-sdk-monorepo.md",
+      "docs/adr/0002-explicit-android-transaction-session.md",
+      "docs/adr/0003-active-loopback-probe-component.md",
+      "docs/adr/0004-neutral-contract-authoring.md",
+      "docs/adr/0005-ios-threading-contract.md",
+      "docs/adr/0006-react-native-maven-core.md",
+      "docs/adr/0007-ios-distribution-mirror.md",
+      "docs/adr/0008-ios-passive-core-completion.md"
+    ],
+    "versioning": "independent",
+    "currentPublishedComponent": "react-native",
+    "currentTagPattern": "v{version}",
+    "targetTagPattern": "{component}-v{version}"
+  },
+  "components": [
+    {
+      "id": "android",
+      "libraryName": "android-device-risk-signals",
+      "kind": "sdk",
+      "status": "in-development",
+      "platforms": ["android"],
+      "path": "sdks/android",
+      "distribution": {
+        "registry": "maven-central",
+        "name": "io.github.afanasievn:android-device-risk-signals",
+        "published": true
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "android-active-probes",
+      "libraryName": "android-active-probes-device-risk-signals",
+      "kind": "sdk",
+      "status": "in-development",
+      "platforms": ["android"],
+      "path": "sdks/android-active-probes",
+      "distribution": {
+        "registry": "maven-central",
+        "name": "io.github.afanasievn:android-active-probes-device-risk-signals",
+        "published": false
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "ios",
+      "libraryName": "ios-device-risk-signals",
+      "kind": "sdk",
+      "status": "in-development",
+      "platforms": ["ios", "mac-catalyst"],
+      "path": "sdks/ios",
+      "distribution": {
+        "registry": "swift-package-manager",
+        "name": "ios-device-risk-signals",
+        "productName": "IOSDeviceRiskSignals",
+        "repository": "https://github.com/AfanasievN/ios-device-risk-signals",
+        "version": "0.1.0",
+        "prereleaseVersion": "0.2.0-beta.1",
+        "published": true
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "web",
+      "libraryName": "web-device-risk-signals",
+      "kind": "sdk",
+      "status": "planned",
+      "platforms": ["web"],
+      "path": "sdks/web",
+      "distribution": {
+        "registry": "npm",
+        "name": "web-device-risk-signals",
+        "published": false
+      },
+      "dependsOn": []
+    },
+    {
+      "id": "react-native",
+      "libraryName": "react-native-device-risk-signals",
+      "kind": "binding",
+      "status": "active",
+      "platforms": ["android", "ios"],
+      "path": ".",
+      "futurePath": "bindings/react-native",
+      "distribution": {
+        "registry": "npm",
+        "name": "react-native-device-risk-signals"
+      },
+      "dependsOn": ["android"],
+      "targetDependsOn": ["android-active-probes", "ios"]
+    },
+    {
+      "id": "flutter",
+      "libraryName": "flutter-device-risk-signals",
+      "kind": "binding",
+      "status": "planned",
+      "platforms": ["android", "ios"],
+      "path": "bindings/flutter",
+      "distribution": {
+        "registry": "pub.dev",
+        "name": "flutter_device_risk_signals",
+        "published": false
+      },
+      "dependsOn": ["android", "ios"]
+    },
+    {
+      "id": "capacitor",
+      "libraryName": "capacitor-device-risk-signals",
+      "kind": "binding",
+      "status": "planned",
+      "platforms": ["android", "ios", "web"],
+      "path": "bindings/capacitor",
+      "distribution": {
+        "registry": "npm",
+        "name": "capacitor-device-risk-signals",
+        "published": false
+      },
+      "dependsOn": ["android", "ios", "web"]
+    }
+  ]
+}

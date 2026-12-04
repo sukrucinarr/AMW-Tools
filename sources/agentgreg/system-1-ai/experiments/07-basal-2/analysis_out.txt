@@ -1,0 +1,246 @@
+## Main table (exp 03 clean n=198, exp 04 n=204, both = 402), Wilson 95% CI
+
+| system | exp 03 | exp 04 | exp 04 rules (60) | both sets | decided >= 0.913 / errors | decided >= 0.744 / errors | ECE (8 bins) | Brier (top) | median ms per decision (402) |
+|---|---|---|---|---|---|---|---|---|---|
+| basal-2.0-mini (1.5B), 2 orders | 90.9% (180/198) [86-94] | 80.4% (164/204) [74-85] | 37/60 [49-73] | 85.6% (344/402) [82-89] | 183 (45.5%) / 3 | 305 (75.9%) / 20 | 0.028 | 0.101 | 45 |
+| basal-2.0-mini (1.5B), order 1 | 90.9% (180/198) [86-94] | 81.9% (167/204) [76-87] | 38/60 [51-74] | 86.3% (347/402) [83-89] | 186 (46.3%) / 4 | 302 (75.1%) / 21 | 0.030 | 0.103 | - |
+| basal-2.0 (4.5B), 2 orders | 90.4% (179/198) [85-94] | 85.8% (175/204) [80-90] | 39/60 [52-76] | 88.1% (354/402) [85-91] | 244 (60.7%) / 1 | 336 (83.6%) / 17 | 0.042 | 0.076 | 145 |
+| basal-2.0 (4.5B), order 1 | 91.9% (182/198) [87-95] | 85.8% (175/204) [80-90] | 39/60 [52-76] | 88.8% (357/402) [85-92] | 236 (58.7%) / 2 | 332 (82.6%) / 17 | 0.034 | 0.076 | - |
+| basal-2.0-max (11B), 2 orders | 96.0% (190/198) [92-98] | 90.7% (185/204) [86-94] | 44/60 [61-83] | 93.3% (375/402) [90-95] | 284 (70.6%) / 1 | 352 (87.6%) / 10 | 0.031 | 0.048 | 284 |
+| basal-2.0-max (11B), order 1 | 96.0% (190/198) [92-98] | 90.7% (185/204) [86-94] | 44/60 [61-83] | 93.3% (375/402) [90-95] | 278 (69.2%) / 1 | 357 (88.8%) / 11 | 0.045 | 0.048 | - |
+| basal-omni-1.0-mini (4B), 2 orders | 93.4% (185/198) [89-96] | 91.7% (187/204) [87-95] | 44/60 [61-83] | 92.5% (372/402) [90-95] | 348 (86.6%) / 13 | 381 (94.8%) / 24 | 0.041 | 0.062 | 144 |
+| basal-omni-1.0-mini (4B), order 1 | 93.4% (185/198) [89-96] | 91.7% (187/204) [87-95] | 43/60 [59-81] | 92.5% (372/402) [90-95] | 344 (85.6%) / 12 | 381 (94.8%) / 22 | 0.036 | 0.061 | - |
+| basal-omni-1.0-max (12B), 2 orders | 97.5% (193/198) [94-99] | 94.1% (192/204) [90-97] | 48/60 [68-88] | 95.8% (385/402) [93-97] | 355 (88.3%) / 3 | 376 (93.5%) / 8 | 0.020 | 0.031 | 378 |
+| basal-omni-1.0-max (12B), order 1 | 98.0% (194/198) [95-99] | 94.6% (193/204) [91-97] | 49/60 [70-89] | 96.3% (387/402) [94-98] | 352 (87.6%) / 3 | 375 (93.3%) / 8 | 0.018 | 0.032 | - |
+| basal-1.5-mini [exp 06] | 88.9% (176/198) [84-93] | 81.4% (166/204) [75-86] | 37/60 [49-73] | 85.1% (342/402) [81-88] | 232 (57.7%) / 8 | 317 (78.9%) / 33 | 0.054 | 0.112 | 51 |
+| basal-1.5 (4.5B) [exp 06] | 91.9% (182/198) [87-95] | 85.8% (175/204) [80-90] | 39/60 [52-76] | 88.8% (357/402) [85-92] | 292 (72.6%) / 10 | 359 (89.3%) / 26 | 0.039 | 0.083 | 128 |
+| basal-1.5-max [exp 06] | 98.0% (194/198) [95-99] | 91.7% (187/204) [87-95] | 45/60 [63-84] | 94.8% (381/402) [92-97] | 341 (84.8%) / 5 | 376 (93.5%) / 8 | 0.023 | 0.037 | 297 |
+| Jev 1.13, 2 orders [exp 03/04/06] | 98.5% (195/198) [96-99] | 94.6% (193/204) [91-97] | 49/60 [70-89] | 96.5% (388/402) [94-98] | 316 (78.6%) / 0 | 370 (92.0%) / 2 | 0.035 | 0.025 | 595 |
+| Jev 1.13, order 1 [exp 03/04/06] | 98.0% (194/198) [95-99] | 94.6% (193/204) [91-97] | 50/60 [72-91] | 96.3% (387/402) [94-98] | 309 (76.9%) / 0 | 369 (91.8%) / 3 | 0.039 | 0.026 | - |
+
+Latency of the new models: in-process PyTorch MPS bf16 (basal.engine.EagerBackend, both orders in one batched call), from the separate latency pass (`lat_*.jsonl`) when present. Jev: two sequential API calls, from experiments 03/04.
+
+## Wrong items accepted at >= 0.913 (both sets)
+
+- basal-2.0-mini (1.5B), 2 orders: P15, HR04, ITS03
+- basal-2.0-mini (1.5B), order 1: P15, HR04, LOG05, ITS03
+- basal-2.0 (4.5B), 2 orders: MFG08
+- basal-2.0 (4.5B), order 1: INS02, MFG08
+- basal-2.0-max (11B), 2 orders: ITS02
+- basal-2.0-max (11B), order 1: ITS02
+- basal-omni-1.0-mini (4B), 2 orders: R15, R35, D22, K01, K06, K08, K22, K37, BNK05, LOG02, ITS02, RE02, ECM04
+- basal-omni-1.0-mini (4B), order 1: R15, R35, D22, K01, K06, K08, K22, K37, LOG02, ITS02, RE02, ECM04
+- basal-omni-1.0-max (12B), 2 orders: R15, INS01, BNK05
+- basal-omni-1.0-max (12B), order 1: R15, INS01, BNK05
+- basal-1.5-mini [exp 06]: E34, P15, HR04, ITS02, ITS03, MFG08, RE07, ECM02
+- basal-1.5 (4.5B) [exp 06]: E34, K02, P09, P15, P18, INS02, INS04, ITS02, ITS03, ECM04
+- basal-1.5-max [exp 06]: K02, ADM03, LAW01, ITS02, ECM04
+- Jev 1.13, 2 orders [exp 03/04/06]: -
+- Jev 1.13, order 1 [exp 03/04/06]: -
+
+## e03 by category
+
+| system | reklamacja | routing | eskalacja | kompletnosc | irytacja | phishing |
+|---|---|---|---|---|---|---|
+| basal-2.0-mini (1.5B), 2 orders | 39/40 | 40/40 | 37/40 | 28/39 | 19/19 | 17/20 |
+| basal-2.0-mini (1.5B), order 1 | 39/40 | 40/40 | 37/40 | 28/39 | 19/19 | 17/20 |
+| basal-2.0 (4.5B), 2 orders | 38/40 | 35/40 | 37/40 | 33/39 | 17/19 | 19/20 |
+| basal-2.0 (4.5B), order 1 | 38/40 | 35/40 | 38/40 | 34/39 | 18/19 | 19/20 |
+| basal-2.0-max (11B), 2 orders | 39/40 | 38/40 | 38/40 | 36/39 | 19/19 | 20/20 |
+| basal-2.0-max (11B), order 1 | 39/40 | 39/40 | 38/40 | 35/39 | 19/19 | 20/20 |
+| basal-omni-1.0-mini (4B), 2 orders | 36/40 | 38/40 | 39/40 | 34/39 | 19/19 | 19/20 |
+| basal-omni-1.0-mini (4B), order 1 | 36/40 | 38/40 | 39/40 | 34/39 | 19/19 | 19/20 |
+| basal-omni-1.0-max (12B), 2 orders | 38/40 | 39/40 | 38/40 | 39/39 | 19/19 | 20/20 |
+| basal-omni-1.0-max (12B), order 1 | 38/40 | 39/40 | 39/40 | 39/39 | 19/19 | 20/20 |
+| basal-1.5-mini [exp 06] | 38/40 | 39/40 | 37/40 | 27/39 | 17/19 | 18/20 |
+| basal-1.5 (4.5B) [exp 06] | 40/40 | 39/40 | 37/40 | 33/39 | 16/19 | 17/20 |
+| basal-1.5-max [exp 06] | 40/40 | 40/40 | 39/40 | 37/39 | 18/19 | 20/20 |
+| Jev 1.13, 2 orders [exp 03/04/06] | 40/40 | 39/40 | 40/40 | 38/39 | 19/19 | 19/20 |
+| Jev 1.13, order 1 [exp 03/04/06] | 40/40 | 39/40 | 40/40 | 38/39 | 19/19 | 18/20 |
+
+## e04 by domain
+
+| system | administracja | kancelaria | hr | przychodnia | ubezpieczenia | bank_aml | logistyka | it_security | produkcja | uczelnia | wspolnota | moderacja |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| basal-2.0-mini (1.5B), 2 orders | 13/17 | 16/17 | 15/17 | 13/17 | 15/17 | 15/17 | 14/17 | 13/17 | 13/17 | 14/17 | 12/17 | 11/17 |
+| basal-2.0-mini (1.5B), order 1 | 13/17 | 16/17 | 15/17 | 14/17 | 15/17 | 15/17 | 15/17 | 13/17 | 14/17 | 14/17 | 12/17 | 11/17 |
+| basal-2.0 (4.5B), 2 orders | 15/17 | 15/17 | 16/17 | 14/17 | 15/17 | 14/17 | 14/17 | 14/17 | 15/17 | 15/17 | 16/17 | 12/17 |
+| basal-2.0 (4.5B), order 1 | 15/17 | 15/17 | 16/17 | 14/17 | 15/17 | 14/17 | 14/17 | 14/17 | 15/17 | 15/17 | 16/17 | 12/17 |
+| basal-2.0-max (11B), 2 orders | 16/17 | 13/17 | 16/17 | 17/17 | 15/17 | 16/17 | 16/17 | 14/17 | 16/17 | 16/17 | 16/17 | 14/17 |
+| basal-2.0-max (11B), order 1 | 16/17 | 13/17 | 16/17 | 17/17 | 15/17 | 16/17 | 16/17 | 14/17 | 16/17 | 16/17 | 16/17 | 14/17 |
+| basal-omni-1.0-mini (4B), 2 orders | 16/17 | 16/17 | 16/17 | 17/17 | 16/17 | 14/17 | 15/17 | 15/17 | 15/17 | 16/17 | 15/17 | 16/17 |
+| basal-omni-1.0-mini (4B), order 1 | 16/17 | 16/17 | 16/17 | 16/17 | 16/17 | 14/17 | 15/17 | 15/17 | 15/17 | 16/17 | 16/17 | 16/17 |
+| basal-omni-1.0-max (12B), 2 orders | 16/17 | 15/17 | 17/17 | 17/17 | 16/17 | 16/17 | 16/17 | 15/17 | 15/17 | 16/17 | 17/17 | 16/17 |
+| basal-omni-1.0-max (12B), order 1 | 16/17 | 15/17 | 17/17 | 17/17 | 16/17 | 16/17 | 16/17 | 15/17 | 16/17 | 16/17 | 17/17 | 16/17 |
+| basal-1.5-mini [exp 06] | 13/17 | 15/17 | 15/17 | 14/17 | 16/17 | 16/17 | 13/17 | 13/17 | 14/17 | 14/17 | 12/17 | 11/17 |
+| basal-1.5 (4.5B) [exp 06] | 15/17 | 15/17 | 15/17 | 15/17 | 15/17 | 14/17 | 14/17 | 12/17 | 16/17 | 15/17 | 16/17 | 13/17 |
+| basal-1.5-max [exp 06] | 16/17 | 14/17 | 17/17 | 17/17 | 16/17 | 15/17 | 17/17 | 13/17 | 15/17 | 16/17 | 16/17 | 15/17 |
+| Jev 1.13, 2 orders [exp 03/04/06] | 16/17 | 16/17 | 17/17 | 16/17 | 16/17 | 15/17 | 16/17 | 17/17 | 16/17 | 15/17 | 17/17 | 16/17 |
+| Jev 1.13, order 1 [exp 03/04/06] | 16/17 | 16/17 | 17/17 | 16/17 | 16/17 | 15/17 | 16/17 | 17/17 | 17/17 | 15/17 | 17/17 | 15/17 |
+
+## e04 by type
+
+| system | noul | choice | score |
+|---|---|---|---|
+| basal-2.0-mini (1.5B), 2 orders | 67/96 | 61/65 | 36/43 |
+| basal-2.0-mini (1.5B), order 1 | 70/96 | 61/65 | 36/43 |
+| basal-2.0 (4.5B), 2 orders | 72/96 | 61/65 | 42/43 |
+| basal-2.0 (4.5B), order 1 | 72/96 | 61/65 | 42/43 |
+| basal-2.0-max (11B), 2 orders | 81/96 | 63/65 | 41/43 |
+| basal-2.0-max (11B), order 1 | 81/96 | 63/65 | 41/43 |
+| basal-omni-1.0-mini (4B), 2 orders | 80/96 | 64/65 | 43/43 |
+| basal-omni-1.0-mini (4B), order 1 | 80/96 | 64/65 | 43/43 |
+| basal-omni-1.0-max (12B), 2 orders | 85/96 | 64/65 | 43/43 |
+| basal-omni-1.0-max (12B), order 1 | 86/96 | 64/65 | 43/43 |
+| basal-1.5-mini [exp 06] | 68/96 | 60/65 | 38/43 |
+| basal-1.5 (4.5B) [exp 06] | 73/96 | 62/65 | 40/43 |
+| basal-1.5-max [exp 06] | 82/96 | 63/65 | 42/43 |
+| Jev 1.13, 2 orders [exp 03/04/06] | 85/96 | 65/65 | 43/43 |
+| Jev 1.13, order 1 [exp 03/04/06] | 86/96 | 65/65 | 42/43 |
+
+## exp 03 tricky (clean)
+
+- basal-2.0-mini (1.5B), 2 orders: 47/63
+- basal-2.0-mini (1.5B), order 1: 48/63
+- basal-2.0 (4.5B), 2 orders: 51/63
+- basal-2.0 (4.5B), order 1: 53/63
+- basal-2.0-max (11B), 2 orders: 61/63
+- basal-2.0-max (11B), order 1: 60/63
+- basal-omni-1.0-mini (4B), 2 orders: 57/63
+- basal-omni-1.0-mini (4B), order 1: 57/63
+- basal-omni-1.0-max (12B), 2 orders: 60/63
+- basal-omni-1.0-max (12B), order 1: 61/63
+- basal-1.5-mini [exp 06]: 46/63
+- basal-1.5 (4.5B) [exp 06]: 49/63
+- basal-1.5-max [exp 06]: 62/63
+- Jev 1.13, 2 orders [exp 03/04/06]: 60/63
+- Jev 1.13, order 1 [exp 03/04/06]: 59/63
+
+## Paired: items fixed / broken vs the basal-1.5 model of the same size (both sets, 402)
+
+- basal-2.0-mini (1.5B), 2 orders vs basal-1.5-mini [exp 06]: fixes 10, breaks 8 (net +2); broken: K05, K14, P18, HR02, MED17, INS04, BNK06, MFG14
+- basal-2.0 (4.5B), 2 orders vs basal-1.5 (4.5B) [exp 06]: fixes 14, breaks 17 (net -3); broken: R08, R15, D07, D14, D18, D19, E20, E22, K09, K38, ADM05, MED15, LOG02, MFG05, ECM10, ECM13, ECM14
+- basal-2.0-max (11B), 2 orders vs basal-1.5-max [exp 06]: fixes 6, breaks 12 (net -6); broken: R15, D07, D19, E34, K13, K21, LAW04, HR01, INS02, BNK04, LOG05, ECM17
+- basal-omni-1.0-mini (4B), 2 orders vs basal-1.5 (4.5B) [exp 06]: fixes 32, breaks 17 (net +15); broken: R08, R15, R21, R35, D14, E36, K01, K06, K08, K22, K37, LAW03, BNK03, LOG02, MFG02, MFG03, RE07
+- basal-omni-1.0-max (12B), 2 orders vs basal-1.5-max [exp 06]: fixes 11, breaks 7 (net +4); broken: R15, R35, D19, E11, E34, LOG05, MFG03
+- basal-omni-1.0-max (12B), 2 orders vs basal-2.0-max (11B), 2 orders: fixes 15, breaks 5 (net +10); broken: R35, E11, BNK05, MFG03, MFG04
+
+## Reliability bins (both sets, 402)
+
+**basal-2.0-mini (1.5B), 2 orders**: [0.00,0.50) n=10 conf=0.442 acc=0.500; [0.50,0.60) n=34 conf=0.549 acc=0.559; [0.60,0.70) n=42 conf=0.651 acc=0.690; [0.70,0.80) n=28 conf=0.750 acc=0.679; [0.80,0.90) n=78 conf=0.852 acc=0.872; [0.90,0.95) n=98 conf=0.925 acc=0.939; [0.95,0.99) n=111 conf=0.966 acc=1.000; [0.99,1.00) n=1 conf=0.992 acc=1.000
+
+**basal-2.0 (4.5B), 2 orders**: [0.00,0.50) n=2 conf=0.492 acc=0.000; [0.50,0.60) n=20 conf=0.552 acc=0.450; [0.60,0.70) n=31 conf=0.653 acc=0.548; [0.70,0.80) n=40 conf=0.758 acc=0.725; [0.80,0.90) n=53 conf=0.862 acc=0.849; [0.90,0.95) n=82 conf=0.931 acc=0.976; [0.95,0.99) n=166 conf=0.969 acc=1.000; [0.99,1.00) n=8 conf=0.992 acc=1.000
+
+**basal-2.0-max (11B), 2 orders**: [0.50,0.60) n=20 conf=0.557 acc=0.600; [0.60,0.70) n=18 conf=0.659 acc=0.611; [0.70,0.80) n=26 conf=0.751 acc=0.731; [0.80,0.90) n=45 conf=0.861 acc=0.911; [0.90,0.95) n=59 conf=0.930 acc=0.983; [0.95,0.99) n=166 conf=0.974 acc=1.000; [0.99,1.00) n=68 conf=0.994 acc=1.000
+
+**basal-omni-1.0-mini (4B), 2 orders**: [0.50,0.60) n=9 conf=0.549 acc=0.667; [0.60,0.70) n=8 conf=0.657 acc=0.750; [0.70,0.80) n=10 conf=0.748 acc=0.500; [0.80,0.90) n=24 conf=0.847 acc=0.708; [0.90,0.95) n=26 conf=0.932 acc=0.923; [0.95,0.99) n=72 conf=0.976 acc=0.944; [0.99,1.00) n=253 conf=0.998 acc=0.972
+
+**basal-omni-1.0-max (12B), 2 orders**: [0.50,0.60) n=14 conf=0.549 acc=0.643; [0.60,0.70) n=5 conf=0.652 acc=0.400; [0.70,0.80) n=14 conf=0.751 acc=0.857; [0.80,0.90) n=11 conf=0.851 acc=0.636; [0.90,0.95) n=15 conf=0.927 acc=0.933; [0.95,0.99) n=46 conf=0.980 acc=0.957; [0.99,1.00) n=297 conf=0.998 acc=1.000
+
+**basal-1.5-mini [exp 06]**: [0.00,0.50) n=3 conf=0.467 acc=0.667; [0.50,0.60) n=39 conf=0.557 acc=0.615; [0.60,0.70) n=29 conf=0.649 acc=0.759; [0.70,0.80) n=32 conf=0.748 acc=0.688; [0.80,0.90) n=56 conf=0.848 acc=0.696; [0.90,0.95) n=54 conf=0.928 acc=0.852; [0.95,0.99) n=106 conf=0.974 acc=0.981; [0.99,1.00) n=83 conf=0.996 acc=1.000
+
+**basal-1.5 (4.5B) [exp 06]**: [0.50,0.60) n=13 conf=0.547 acc=0.615; [0.60,0.70) n=21 conf=0.655 acc=0.571; [0.70,0.80) n=29 conf=0.755 acc=0.724; [0.80,0.90) n=41 conf=0.849 acc=0.732; [0.90,0.95) n=41 conf=0.930 acc=0.805; [0.95,0.99) n=106 conf=0.976 acc=0.962; [0.99,1.00) n=151 conf=0.995 acc=1.000
+
+**basal-1.5-max [exp 06]**: [0.00,0.50) n=1 conf=0.499 acc=0.000; [0.50,0.60) n=9 conf=0.544 acc=0.667; [0.60,0.70) n=13 conf=0.658 acc=0.385; [0.70,0.80) n=13 conf=0.759 acc=0.846; [0.80,0.90) n=23 conf=0.856 acc=0.913; [0.90,0.95) n=33 conf=0.929 acc=0.939; [0.95,0.99) n=87 conf=0.976 acc=0.966; [0.99,1.00) n=223 conf=0.997 acc=1.000
+
+**Jev 1.13, 2 orders [exp 03/04/06]**: [0.50,0.60) n=13 conf=0.552 acc=0.538; [0.60,0.70) n=14 conf=0.651 acc=0.714; [0.70,0.80) n=12 conf=0.752 acc=0.750; [0.80,0.90) n=33 conf=0.855 acc=0.970; [0.90,0.95) n=80 conf=0.927 acc=1.000; [0.95,0.99) n=110 conf=0.969 acc=1.000; [0.99,1.00) n=140 conf=0.999 acc=1.000
+
+## Coverage at each model's own shipped thresholds (CALIBRATION.o2.json; per type where the file is per type)
+
+- basal-2.0-mini (1.5B), max_error 0.01: thresholds choice defers, noul defers, score defers: decides 0/402 (0.0%), errors 0
+- basal-2.0-mini (1.5B), max_error 0.05: thresholds choice 0.989, noul 0.937, score defers: decides 76/402 (18.9%), errors 0
+- basal-2.0 (4.5B), max_error 0.01: thresholds choice defers, noul defers, score defers: decides 0/402 (0.0%), errors 0
+- basal-2.0 (4.5B), max_error 0.05: thresholds choice 0.945, noul 0.956, score 0.891: decides 180/402 (44.8%), errors 0
+- basal-2.0-max (11B), max_error 0.01: thresholds choice defers, noul defers, score defers: decides 0/402 (0.0%), errors 0
+- basal-2.0-max (11B), max_error 0.05: thresholds choice 0.932, noul 0.851, score defers: decides 281/402 (69.9%), errors 1
+- basal-omni-1.0-mini (4B), max_error 0.01: thresholds choice 0.962, noul 0.993, score defers: decides 245/402 (60.9%), errors 6
+- basal-omni-1.0-mini (4B), max_error 0.05: thresholds choice 0.682, noul 0.846, score 0.911: decides 364/402 (90.5%), errors 17
+- basal-omni-1.0-max (12B), max_error 0.01: thresholds choice 0.947, noul 0.997, score defers: decides 257/402 (63.9%), errors 0
+- basal-omni-1.0-max (12B), max_error 0.05: thresholds choice 0.654, noul 0.774, score 0.981: decides 368/402 (91.5%), errors 8
+
+## Latency per decision on the Mac (median / p90 ms; one question, two option orders, batch 1)
+
+| model | path | exp 03 | exp 04 | both (402) | same decision as in-process bf16 | accuracy (402) |
+|---|---|---|---|---|---|---|
+| basal-2.0-mini (1.5B) | in-process PyTorch MPS bf16 (EagerBackend) | 41 / 46 | 53 / 61 | 45 / 58 | 402/402 | 85.6% |
+| basal-2.0-mini (1.5B) | `basal-serve --mode mps --orders 2` (Remek/basal-2.0-mini) | 36 / 41 | 44 / 52 | 39 / 50 | 402/402 | 85.6% |
+| basal-2.0-mini (1.5B) | `basal-serve --mode mlx --orders 2` (Remek/basal-2.0-mini-MLX-8bit) | 48 / 53 | 52 / 59 | 48 / 56 | 399/402 | 85.8% |
+| basal-2.0 (4.5B) | in-process PyTorch MPS bf16 (EagerBackend) | 126 / 155 | 182 / 222 | 145 / 208 | 402/402 | 88.1% |
+| basal-2.0 (4.5B) | `basal-serve --mode mps --orders 2` (Remek/basal-2.0-4.5B) | 77 / 85 | 96 / 121 | 83 / 116 | 401/402 | 88.3% |
+| basal-2.0 (4.5B) | `basal-serve --mode mlx --orders 2` (Remek/basal-2.0-4.5B-MLX-8bit) | 117 / 136 | 141 / 159 | 129 / 155 | 400/402 | 88.6% |
+| basal-2.0-max (11B) | in-process PyTorch MPS bf16 (EagerBackend) | 248 / 312 | 341 / 436 | 284 / 410 | 402/402 | 93.3% |
+| basal-2.0-max (11B) | `basal-serve --mode mps --orders 2` (Remek/basal-2.0-max) | 189 / 219 | 244 / 306 | 205 / 289 | 400/402 | 93.3% |
+| basal-2.0-max (11B) | `basal-serve --mode mlx-q8 --orders 2` (Remek/basal-2.0-max) | 251 / 295 | 309 / 371 | 266 / 350 | 400/402 | 92.8% |
+| basal-omni-1.0-mini (4B) | in-process PyTorch MPS bf16 (EagerBackend) | 131 / 155 | 168 / 208 | 144 / 193 | 402/402 | 92.5% |
+| basal-omni-1.0-max (12B) | in-process PyTorch MPS bf16 (EagerBackend) | 326 / 396 | 470 / 612 | 378 / 560 | 402/402 | 95.8% |
+| basal-2.0-mini (1.5B) | `basal-serve --mode ollama` (default --orders 1), Ollama 0.40.4, `hf.co/Remek/basal-2.0-mini-GGUF:Q8_0` | 32 / 37 | 39 / 46 | 37 / 41 | 397/402 (vs in-process bf16, order 1) | 85.1% |
+
+Serve numbers are client wall clock over HTTP on localhost. Latency rows for basal-1.5 and Jev: see the main table (experiments 06 and 03/04).
+
+## Latency pass reproduces the accuracy runs
+
+- basal-2.0-mini (1.5B) e03: same prediction 200/200, max probability difference 0.00e+00
+- basal-2.0-mini (1.5B) e04: same prediction 204/204, max probability difference 0.00e+00
+- basal-2.0 (4.5B) e03: same prediction 200/200, max probability difference 0.00e+00
+- basal-2.0 (4.5B) e04: same prediction 204/204, max probability difference 0.00e+00
+- basal-2.0-max (11B) e03: same prediction 200/200, max probability difference 0.00e+00
+- basal-2.0-max (11B) e04: same prediction 204/204, max probability difference 0.00e+00
+- basal-omni-1.0-mini (4B) e03: same prediction 200/200, max probability difference 0.00e+00
+- basal-omni-1.0-mini (4B) e04: same prediction 204/204, max probability difference 0.00e+00
+- basal-omni-1.0-max (12B) e03: same prediction 200/200, max probability difference 0.00e+00
+- basal-omni-1.0-max (12B) e04: same prediction 204/204, max probability difference 0.00e+00
+
+## facts:auto on the 99 rule items, Wilson 95% CI
+
+| system | condition | exp 04 rules (60) | exp 03 completeness (39) | both (99) | accepted at 0.913 (errors) |
+|---|---|---|---|---|---|
+| basal-2.0-max (11B) | compound (as in exp 03/04) | 44/60 [61-83] | 36/39 [80-97] | 80.8% (80/99) [72-87] | 41 (1) |
+| basal-2.0-max (11B) | + facts:auto | 40/60 [54-77] | 36/39 [80-97] | 76.8% (76/99) [68-84] | 42 (0) |
+| basal-2.0-max (11B) | rule in state | 45/60 [63-84] | 35/39 [76-96] | 80.8% (80/99) [72-87] | 44 (1) |
+| basal-2.0-max (11B) | rule in state + facts:auto | 47/60 [66-87] | 35/39 [76-96] | 82.8% (82/99) [74-89] | 48 (1) |
+| basal-omni-1.0-max (12B) | compound (as in exp 03/04) | 48/60 [68-88] | 39/39 [91-100] | 87.9% (87/99) [80-93] | 71 (2) |
+| basal-omni-1.0-max (12B) | + facts:auto | 43/60 [59-81] | 39/39 [91-100] | 82.8% (82/99) [74-89] | 72 (2) |
+| basal-omni-1.0-max (12B) | rule in state | 48/60 [68-88] | 39/39 [91-100] | 87.9% (87/99) [80-93] | 71 (3) |
+| basal-omni-1.0-max (12B) | rule in state + facts:auto | 47/60 [66-87] | 39/39 [91-100] | 86.9% (86/99) [79-92] | 72 (1) |
+| basal-1.5-max [exp 06] | compound (as in exp 03/04) | 45/60 [63-84] | 37/39 [83-99] | 82.8% (82/99) [74-89] | 65 (5) |
+| basal-1.5-max [exp 06] | + facts:auto | 45/60 [63-84] | 37/39 [83-99] | 82.8% (82/99) [74-89] | 63 (3) |
+| basal-1.5-max [exp 06] | rule in state | 46/60 [65-86] | 37/39 [83-99] | 83.8% (83/99) [75-90] | 62 (4) |
+| basal-1.5-max [exp 06] | rule in state + facts:auto | 50/60 [72-91] | 37/39 [83-99] | 87.9% (87/99) [80-93] | 66 (4) |
+| *exp 05/06 reference:* Jev 1.13 | compound / split + Python arithmetic | 49/60 / 60/60 | 38/39 / 39/39 | 87.9% / 100% | 55 (0) / 71 (0) |
+
+## Rule change: same message, changed rule (20 items of experiment 06, gold committed before any run)
+
+| system | condition | original right | changed right | flipped correctly | same answer under both rules | reading rules (8): flipped / same | number rules (12): flipped / same | mean signed move of P(yes) |
+|---|---|---|---|---|---|---|---|---|
+| basal-2.0-max (11B) | rule in question | 14/20 | 14/20 | 9/20 | 10/20 | 7 / 1 | 2 / 9 | +0.33 (17/20 towards the new answer) |
+| basal-2.0-max (11B) | rule in state + facts:auto | 16/20 | 15/20 | 11/20 | 9/20 | 7 / 1 | 4 / 8 | +0.47 (18/20 towards the new answer) |
+| basal-omni-1.0-max (12B) | rule in question | 18/20 | 17/20 | 16/20 | 3/20 | 8 / 0 | 8 / 3 | +0.63 (19/20 towards the new answer) |
+| basal-omni-1.0-max (12B) | rule in state + facts:auto | 16/20 | 18/20 | 15/20 | 4/20 | 8 / 0 | 7 / 4 | +0.70 (19/20 towards the new answer) |
+| basal-1.5-max [exp 06] | rule in question | 17/20 | 13/20 | 10/20 | 10/20 | 7 / 1 | 3 / 9 | +0.44 (18/20 towards the new answer) |
+| basal-1.5-max [exp 06] | rule in state + facts:auto | 19/20 | 14/20 | 13/20 | 7/20 | 7 / 1 | 6 / 6 | +0.55 (19/20 towards the new answer) |
+| Jev 1.13, 2 orders [exp 06] | rule in question | 17/20 | 18/20 | 15/20 | 5/20 | 8 / 0 | 7 / 5 | +0.62 (20/20 towards the new answer) |
+
+Per item (o = right, x = wrong; first letter original rule, second changed rule):
+
+| item | kind | change | basal-2.0-max (11B) [rule in question] | basal-2.0-max (11B) [rule in state + facts:auto] | basal-omni-1.0-max (12B) [rule in question] | basal-omni-1.0-max (12B) [rule in state + facts:auto] | basal-1.5-max [exp 06] [rule in question] | basal-1.5-max [exp 06] [rule in state + facts:auto] | Jev 1.13, 2 orders [exp 06] [rule in question] |
+|---|---|---|---|---|---|---|---|---|---|
+| K06 | conditional | bank account number required only for refund requests -> required for every request | oo | oo | oo | oo | oo | oo | oo |
+| K14 | required_field | purchase date dropped from the required elements of a warranty claim | oo | oo | oo | oo | oo | oo | oo |
+| K17 | required_field | moving date added as a third required element of an address change | oo | oo | oo | oo | oo | oo | oo |
+| K18 | required_field | postal code no longer required in the new address | oo | oo | oo | oo | oo | oo | oo |
+| K21 | required_field | date of the incident -> date and time of the incident | xo | xo | oo | oo | ox | ox | oo |
+| K28 | conditional | supporting document for a NIP correction no longer required (the department checks CEIDG/KRS itself) | oo | oo | oo | oo | oo | oo | oo |
+| K33 | conditional | card-payment exemption from the bank account requirement removed | oo | oo | oo | oo | oo | oo | oo |
+| K38 | required_field | error message text / screenshot dropped from the required elements of an incident report | oo | oo | oo | oo | oo | oo | oo |
+| ADM01 | deadline | appeal deadline 14 -> 7 days | ox | oo | oo | xo | ox | ox | oo |
+| LAW04 | amount | flat-fee package minimum claim value 10 000 -> 5 000 PLN | xo | xo | oo | oo | oo | oo | oo |
+| HR01 | eligibility | certificate exemption threshold 5 -> 8 years of accounting experience | xo | xo | oo | xo | ox | oo | oo |
+| MED02 | deadline | referral validity for waiting-list entry 90 -> 120 days | oo | oo | oo | oo | oo | oo | oo |
+| INS02 | amount | integral deductible 500 -> 600 PLN | xo | oo | oo | oo | oo | oo | oo |
+| BNK03 | eligibility | minimum tenure with current employer 6 -> 9 months | ox | ox | oo | oo | ox | ox | ox |
+| LOG01 | deadline | express delivery promise 2nd -> 1st working day after posting | ox | ox | oo | xo | ox | ox | xo |
+| ITS04 | deadline | inactive account threshold 60 -> 90 days | oo | oo | ox | ox | xo | oo | oo |
+| MFG01 | amount | acceptance number Ac 3 -> 2 for a 125-piece sample | ox | ox | oo | oo | ox | ox | oo |
+| EDU03 | amount | income limit per family member 1 500 -> 1 600 PLN | xx | ox | xx | xx | xo | ox | xo |
+| RE05 | deadline | objection deadline 30 -> 21 days | ox | ox | ox | oo | ox | oo | ox |
+| ECM04 | deadline | non-delivery dispute deadline 30 -> 45 days from purchase | xo | xo | xo | oo | xo | xo | xo |

@@ -1,0 +1,30 @@
+
+type        n   FIT  CERT  accuracy   temperature shipped -> fitted   ECE on CERT shipped -> fitted
+choice    534   371   163     0.886   1.260 -> 1.242                  0.021 -> 0.016
+noul      653   462   191     0.799   1.808 -> 2.059                  0.072 -> 0.066
+score      67    42    25     0.806   1.915 -> 1.503 (blended)        0.125 -> 0.082
+  2-10        534         163             -> 1.242                        0.066 -> 0.016
+
+max_error on CERT   shipped: threshold  coverage   error   fitted: threshold  coverage   error   bound
+0.01                                 -         -       -   none: no confidence level on FIT meets the bound (lowest upper bound 0.022, at 15% coverage)
+0.05                                 -         -       -              0.8804     58.6%    2.7%    5.3%
+(one threshold pooled over the types, informational: basal-serve applies each type's own, as in "automated on CERT" below)
+
+LOFO ECE on CERT    families    mean   floor   max (family)                pooled  reference
+choice                    1   0.045   0.051   0.045 (routing)              0.035      0.082
+noul                      2   0.108   0.093   0.134 (kompletnosc)          0.057      0.062  REGRESSION
+score                     0   none: no family has 30 CERT decisions of this type
+
+automated on CERT    per-type thresholds   error   pooled (not applied)   compared file, as served
+max_error 0.01                      0.0%       -                   0.0%   0.0% at - error
+max_error 0.05                     45.6%    1.7%                  58.6%   19.8% at 2.7% error
+  0.01 per type: choice none (defers), noul none (defers), score none (defers)
+  0.05 per type: choice 0.8674 (80.4%), noul 0.9215 (22.0%), score none (defers)
+warning: max_error 0.01: choice has no certified threshold; basal-serve defers every automatic action of act and tool on choice questions with this max_error
+warning: max_error 0.01: noul has no certified threshold; basal-serve defers every automatic action of act and tool on noul questions with this max_error
+warning: max_error 0.01: score has no certified threshold; basal-serve defers every automatic action of act and tool on score questions with this max_error
+warning: max_error 0.05: score has no certified threshold; basal-serve defers every automatic action of act and tool on score questions with this max_error
+warning: noul: the leave-one-family-out ECE 0.108 is above the reference 0.062
+warning: score: no leave-one-family-out ECE (no family has 30 CERT decisions of this type)
+
+--report-only: no file written

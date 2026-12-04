@@ -1,0 +1,128 @@
+{
+  "name": "react-native-device-risk-signals",
+  "version": "0.10.0-beta.1",
+  "description": "React Native binding for Device Risk Signals: raw root, jailbreak, emulator, tampering, Frida, VPN, and proxy observations",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "react-native": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "react-native": "./src/index.ts",
+      "default": "./lib/index.js"
+    },
+    "./catalog": {
+      "types": "./lib/catalog.d.ts",
+      "react-native": "./src/catalog.ts",
+      "default": "./lib/catalog.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "author": "AfanasievN (https://github.com/AfanasievN)",
+  "license": "MIT",
+  "homepage": "https://afanasievn.github.io/react-native-device-risk-signals/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AfanasievN/react-native-device-risk-signals.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AfanasievN/react-native-device-risk-signals/issues"
+  },
+  "scripts": {
+    "prebuild": "node scripts/clean.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "jest --runInBand --watchman=false && node --test scripts/pages-seo-helpers.test.mjs scripts/android-release.test.mjs scripts/ios-release.test.mjs scripts/ios-core-boundary.test.mjs scripts/release-channel.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify:contract": "node scripts/verify-native-contract.mjs",
+    "verify:maven-pom": "node scripts/verify-maven-pom.mjs",
+    "verify:android-version": "node scripts/verify-android-version.mjs",
+    "verify:ecosystem": "node scripts/verify-ecosystem.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "verify:catalog-source": "node scripts/generate-probe-catalog.mjs --check",
+    "verify:fixtures": "node scripts/verify-contract-fixtures.mjs",
+    "verify:signal-types": "node scripts/verify-signal-types.mjs",
+    "verify:ios-booleans": "node scripts/verify-ios-boolean-boxing.mjs",
+    "verify:android-aar": "node scripts/verify-android-aar.mjs",
+    "docs:sync": "node scripts/sync-pages-catalog.mjs --write",
+    "docs:seo": "node scripts/sync-pages-seo.mjs",
+    "verify:pages": "node scripts/sync-pages-catalog.mjs --check && node scripts/verify-pages.mjs",
+    "verify": "npm test && npm run typecheck && npm run verify:catalog-source && npm run verify:signal-types && npm run verify:ios-booleans && npm run verify:fixtures && npm run verify:contract && npm run verify:ecosystem && npm run verify:android-version && npm run build && npm run verify:package && npm run verify:pages",
+    "benchmark:runner": "npm run build && node scripts/benchmark-probe-runner.mjs",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run verify",
+    "example:start": "npm --prefix example run start",
+    "example:android": "npm --prefix example run android",
+    "example:ios": "npm --prefix example run ios",
+    "example:test": "npm --prefix example run test"
+  },
+  "files": [
+    "lib",
+    "android/build.gradle",
+    "android/src",
+    "sdks/android-active-probes/src/main",
+    "sdks/ios/Sources",
+    "ios",
+    "src",
+    "!src/**/*.spec.ts",
+    "RnDeviceIntel.podspec",
+    "contract",
+    "device-risk-signals.json",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "react-native",
+    "react-native-security",
+    "mobile-security",
+    "device-risk",
+    "device-intelligence",
+    "device-signals",
+    "device-integrity",
+    "risk-signals",
+    "fraud-prevention",
+    "root-detection",
+    "jailbreak-detection",
+    "emulator-detection",
+    "frida-detection",
+    "tamper-detection",
+    "vpn-detection",
+    "proxy-detection",
+    "android-security",
+    "ios-security",
+    "turbomodule",
+    "new-architecture"
+  ],
+  "peerDependencies": {
+    "react": ">=18",
+    "react-native": ">=0.76"
+  },
+  "overrides": {
+    "brace-expansion": "5.0.12",
+    "minimatch": "10.2.6"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@react-native/babel-preset": "0.86.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.0",
+    "babel-jest": "^30.5.2",
+    "jest": "^30.5.2",
+    "react": "19.2.3",
+    "react-native": "0.86.0",
+    "typescript": "^5.8.3"
+  },
+  "codegenConfig": {
+    "name": "DeviceIntelSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.reactnativedeviceintel"
+    }
+  }
+}

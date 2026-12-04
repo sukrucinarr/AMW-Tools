@@ -1,0 +1,109 @@
+# Docker Compose for AgentAnycast integration / E2E tests.
+#
+# Usage (from the tests/ directory):
+#   docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
+#
+# This spins up:
+#   1. A relay server (bootstrap + skill registry)
+#   2. Two agent daemon nodes connected to the relay
+#   3. A test-runner container that runs pytest against the live daemons
+#
+# Note: Build contexts use the parent directory (../..) so that Go modules
+# can resolve their `replace` directives to ../agentanycast-proto.
+
+services:
+  # ── Relay (bootstrap + registry) ───────────────────────────
+  relay:
+    build:
+      context: ../..
+      dockerfile: agentanycast-relay/Dockerfile.integration
+    command:
+      - --listen
+      - /ip4/0.0.0.0/tcp/4001
+      - --registry-listen
+      - "0.0.0.0:50052"
+      - --registry-ttl
+      - "30s"
+      - --metrics-listen
+      - ":9090"
+      - --api-listen
+      - ":8081"
+      - --log-level
+      - info
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/health || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  # ── Node A ─────────────────────────────────────────────────
+  node-a:
+    build:
+      context: ../..
+      dockerfile: agentanycast-node/Dockerfile.integration
+    command:
+      - --grpc-listen
+      - tcp://0.0.0.0:50051
+      - --log-level
+      - info
+      - --bridge-listen
+      - ":8080"
+    environment:
+      - AGENTANYCAST_ENABLE_MDNS=false
+      - AGENTANYCAST_STORE_PATH=/data/store
+    depends_on:
+      relay:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 50051 || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  # ── Node B ─────────────────────────────────────────────────
+  node-b:
+    build:
+      context: ../..
+      dockerfile: agentanycast-node/Dockerfile.integration
+    command:
+      - --grpc-listen
+      - tcp://0.0.0.0:50061
+      - --log-level
+      - info
+    environment:
+      - AGENTANYCAST_ENABLE_MDNS=false
+      - AGENTANYCAST_STORE_PATH=/data/store
+    depends_on:
+      relay:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 50061 || exit 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  # ── Test Runner ────────────────────────────────────────────
+  # Multi-stage build: includes relay + node binaries so ALL integration
+  # tests run (not just docker_e2e tests that connect to external containers).
+  test-runner:
+    build:
+      context: ../..
+      dockerfile: agentanycast-python/Dockerfile.test
+    environment:
+      - NODE_A_GRPC=node-a:50051
+      - NODE_B_GRPC=node-b:50061
+      - RELAY_REGISTRY=relay:50052
+      - RELAY_HEALTH=http://relay:9090
+      - RELAY_API=http://relay:8081
+      - NODE_A_BRIDGE=http://node-a:8080
+      - RELAY_BINARY=/usr/local/bin/agentanycast-relay
+      - NODE_BINARY=/usr/local/bin/agentanycastd
+    depends_on:
+      relay:
+        condition: service_healthy
+      node-a:
+        condition: service_healthy
+      node-b:
+        condition: service_healthy
+    command: >
+      pytest tests/integration/ -m integration -v --tb=short

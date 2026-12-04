@@ -1,0 +1,47 @@
+basal-calibrate: 1254 labelled decisions in 1254 requests
+Fetching 13 files:   0%|          | 0/13 [00:00<?, ?it/s]Fetching 13 files: 100%|██████████| 13/13 [00:00<00:00, 1838.99it/s]
+Loading weights:   0%|          | 0/677 [00:00<?, ?it/s]Loading weights: 100%|██████████| 677/677 [00:00<00:00, 7486.55it/s]
+  125/1254 requests
+  250/1254 requests
+  375/1254 requests
+  500/1254 requests
+  625/1254 requests
+  750/1254 requests
+  875/1254 requests
+  1000/1254 requests
+  1125/1254 requests
+  1250/1254 requests
+  1254/1254 requests
+
+type        n   FIT  CERT  accuracy   temperature shipped -> fitted   ECE on CERT shipped -> fitted
+choice    534   371   163     0.972   1.015 -> 1.122                  0.029 -> 0.025
+noul      653   462   191     0.926   1.029 -> 1.565                  0.028 -> 0.015
+score      67    42    25     1.000   1.189 -> 0.321 (blended)        0.027 -> 0.001
+  2-10        534         163             -> 1.122                        0.029 -> 0.025
+
+max_error on CERT   shipped: threshold  coverage   error   fitted: threshold  coverage   error   bound
+0.01                            0.9510     83.4%    0.6%              0.9938     45.1%    0.0%    1.7%
+0.05                            0.7228     94.2%    2.2%              0.6524     94.7%    2.2%    4.0%
+(one threshold pooled over the types, informational: basal-serve applies each type's own, as in "automated on CERT" below)
+
+LOFO ECE on CERT    families    mean   floor   max (family)                pooled  reference
+choice                    1   0.057   0.047   0.057 (routing)              0.030      0.082
+noul                      2   0.034   0.041   0.040 (eskalacja)            0.016      0.062
+score                     0   none: no family has 30 CERT decisions of this type
+
+automated on CERT    per-type thresholds   error   pooled (not applied)   compared file, as served
+max_error 0.01                      0.0%       -                  45.1%   70.2% at 0.8% error
+max_error 0.05                     85.5%    1.9%                  94.7%   92.3% at 2.3% error
+  0.01 per type: choice none (defers), noul none (defers), score none (defers)
+  0.05 per type: choice 0.4991 (99.4%), noul 0.7847 (84.8%), score none (defers)
+warning: max_error 0.01: choice has no certified threshold; basal-serve defers every automatic action of act and tool on choice questions with this max_error
+warning: max_error 0.01: noul has no certified threshold; basal-serve defers every automatic action of act and tool on noul questions with this max_error
+warning: max_error 0.01: score has no certified threshold; basal-serve defers every automatic action of act and tool on score questions with this max_error
+warning: max_error 0.05: score has no certified threshold; basal-serve defers every automatic action of act and tool on score questions with this max_error
+warning: score: no leave-one-family-out ECE (no family has 30 CERT decisions of this type)
+
+wrote cal/CALIBRATION.custom_basal-omni-1.0-max.json (calibration file 2, engine eager)
+  basal-serve --model Remek/basal-omni-1.0-max --mode eager --calibration cal/CALIBRATION.custom_basal-omni-1.0-max.json
+real 379.16
+user 5.75
+sys 28.20

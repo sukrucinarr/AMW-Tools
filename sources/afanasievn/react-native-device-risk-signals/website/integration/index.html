@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Integration Guide | React Native Device Risk Signals</title>
+  <meta name="description" content="Install and configure React Native Device Risk Signals, collect typed events with explicit consent, and integrate them with your existing mobile API transport.">
+  <link rel="canonical" href="https://afanasievn.github.io/react-native-device-risk-signals/integration/">
+  <meta property="og:title" content="React Native Device Risk Signals Integration"><meta property="og:description" content="From installation to a privacy-aware production collection flow."><meta property="og:type" content="article"><meta property="og:url" content="https://afanasievn.github.io/react-native-device-risk-signals/integration/">
+  <!-- SEO_DISCOVERY_METADATA_START -->
+  <meta property="og:image" content="https://afanasievn.github.io/react-native-device-risk-signals/assets/social-preview.png">
+  <meta property="og:image:alt" content="React Native Device Risk Signals logo with a structured raw Android and iOS event preview">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Integration Guide | React Native Device Risk Signals">
+  <meta name="twitter:description" content="Install and configure React Native Device Risk Signals, collect typed events with explicit consent, and integrate them with your existing mobile API transport.">
+  <meta name="twitter:image" content="https://afanasievn.github.io/react-native-device-risk-signals/assets/social-preview.png">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://afanasievn.github.io/react-native-device-risk-signals/integration/#page",
+      "url": "https://afanasievn.github.io/react-native-device-risk-signals/integration/",
+      "name": "Integration Guide | React Native Device Risk Signals",
+      "description": "Install and configure React Native Device Risk Signals, collect typed events with explicit consent, and integrate them with your existing mobile API transport.",
+      "inLanguage": "en",
+      "isPartOf": {
+        "@id": "https://afanasievn.github.io/react-native-device-risk-signals/#website"
+      },
+      "author": {
+        "@id": "https://github.com/AfanasievN/react-native-device-risk-signals#author"
+      },
+      "publisher": {
+        "@id": "https://github.com/AfanasievN/react-native-device-risk-signals#author"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://afanasievn.github.io/react-native-device-risk-signals/integration/#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Documentation",
+          "item": "https://afanasievn.github.io/react-native-device-risk-signals/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Integration Guide",
+          "item": "https://afanasievn.github.io/react-native-device-risk-signals/integration/"
+        }
+      ]
+    },
+    {
+      "@type": "Person",
+      "@id": "https://github.com/AfanasievN/react-native-device-risk-signals#author",
+      "name": "AfanasievN",
+      "url": "https://github.com/AfanasievN"
+    }
+  ]
+}
+  </script>
+  <!-- SEO_DISCOVERY_METADATA_END -->
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="../assets/styles.css"><script defer src="../assets/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><span class="brand-mark">RS</span><span>Device Risk Signals</span></a><button class="menu-button" type="button" data-menu-button aria-expanded="false" aria-controls="site-navigation">Menu</button><nav class="site-nav" id="site-navigation" data-navigation aria-label="Primary navigation"><a href="../signals/">Signals</a><a href="./" aria-current="page">Integration</a><a href="../use-cases/">Use cases</a><a href="../backend/">Backend</a><a href="../privacy/">Privacy</a><a href="../risk-teams/">Risk teams</a><a href="../faq/">FAQ</a><a class="nav-github" href="https://github.com/AfanasievN/react-native-device-risk-signals">GitHub</a></nav></div></header>
+  <main id="content" class="container docs-layout">
+    <aside class="sidebar"><strong>On this page</strong><a href="#requirements">Requirements</a><a href="#install">Install</a><a href="#expo">Expo</a><a href="#configure">Configure</a><a href="#permissions">Permissions</a><a href="#collect">Collect</a><a href="#transaction">Protected actions</a><a href="#backend">Backend contract</a></aside>
+    <article class="prose">
+      <details class="mobile-toc"><summary>On this page</summary><nav aria-label="Page navigation"><a href="#requirements">Requirements</a><a href="#install">Install</a><a href="#expo">Expo</a><a href="#configure">Configure</a><a href="#permissions">Permissions</a><a href="#collect">Collect</a><a href="#transaction">Protected actions</a><a href="#backend">Backend contract</a></nav></details>
+      <header class="page-intro"><p class="eyebrow">Implementation guide</p><h1>Integrate without changing your transport</h1><p class="lede">The SDK collects locally. Your application decides when to collect and how to send the event through its existing authenticated API.</p></header>
+      <section id="requirements"><h2>Requirements</h2><table><tbody><tr><th>React Native</th><td>0.76 or newer, New Architecture enabled</td></tr><tr><th>Android</th><td>API 24 or newer</td></tr><tr><th>iOS</th><td>CocoaPods and the minimum iOS version supported by the host React Native release</td></tr><tr><th>Expo</th><td>Native prebuild or custom development build; Expo Go is not supported</td></tr></tbody></table></section>
+      <section id="install"><h2>Install</h2><div class="code-block"><button class="copy-button" type="button" data-copy="install-command">Copy</button><pre id="install-command"><code>npm install react-native-device-risk-signals
+npx pod-install</code></pre></div><p>Use the repository package manager and existing Bundler workflow when applicable. Autolinking registers the native module.</p></section>
+      <section id="expo"><h2>Expo prebuild and development builds</h2><p>Use this package only in an Expo project that already uses native prebuild or a custom development client. Expo Go cannot load the TurboModule.</p><ol><li>Confirm the project uses React Native 0.76 or newer and does not disable the New Architecture.</li><li>Install the package with Expo's version-aware installer:</li></ol><div class="code-block"><button class="copy-button" type="button" data-copy="expo-install-command">Copy</button><pre id="expo-install-command"><code>npx expo install react-native-device-risk-signals</code></pre></div><ol start="3"><li>After adding or upgrading the package, run <code>npx expo prebuild --clean</code> when <code>android/</code> and <code>ios/</code> are generated with Continuous Native Generation. A clean prebuild is the safest way to synchronize native code and is generally recommended for CNG-managed directories. It deletes and recreates <code>android/</code> and <code>ios/</code>, so preserve manual changes first and do not use it over manually maintained native projects.</li><li>If the repository keeps an existing <code>ios/</code> project and does not regenerate it, install CocoaPods with its established command, such as <code>npx pod-install</code> or <code>bundle exec pod install</code>. A normal iOS prebuild installs pods unless it is run with <code>--no-install</code>.</li><li>Create and install a new native binary with <code>npx expo run:android</code>, <code>npx expo run:ios</code>, or the project's existing EAS development-build profile. Metro reloads and over-the-air updates cannot add this native module to an already-built client.</li></ol><p>After the native module is present, JavaScript-only application changes do not require another prebuild. Regenerate and rebuild when this package, Expo, React Native, or other native configuration changes.</p><div class="notice">No config plugin, additional permission, vendor service, or unrelated dependency is required for the base integration. Optional probes still depend on access the host application already declares or receives; review the <a href="#permissions">permission matrix</a> before enabling them.</div></section>
+      <section id="configure"><h2>Configure purpose and consent</h2><p>Start with the smallest set that serves a documented purpose. Consent is subtractive: it can remove probes from collection, not silently enable additional ones.</p><div class="code-block"><button class="copy-button" type="button" data-copy="configure-code">Copy</button><pre id="configure-code"><code>import { consentFor, DeviceIntel } from "react-native-device-risk-signals";
+
+const deviceIntel = new DeviceIntel({
+  sessionId: session.id,
+  consent: consentFor([
+    "device_identity",
+    "application",
+    "os_integrity",
+    "device_security_posture",
+    "runtime",
+  ]),
+  probes: {
+    network: { enabled: false },
+    geolocation: { enabled: false },
+    transaction_safety: { enabled: false },
+  },
+});</code></pre></div><div class="notice warning">Do not enable high-sensitivity probes because they are available. Document the purpose, lawful basis, retention, and access policy first.</div></section>
+      <section id="permissions"><h2>Host permission matrix</h2><p>The library manifest declares no permissions and the SDK never displays a permission prompt. It uses sensitive access only when the host application has already declared or received it.</p><table><thead><tr><th>Host access</th><th>Probe and fields</th><th>Behavior when unavailable</th></tr></thead><tbody><tr><td><code>ACCESS_NETWORK_STATE</code></td><td><code>network</code>: active transports, validation, captive portal, DNS, Private DNS, MTU, and link estimates</td><td>Permission-dependent fields are omitted. No network request is made.</td></tr><tr><td><code>READ_PHONE_STATE</code> already granted</td><td><code>telephony.simCount</code></td><td>The field is omitted. The SDK never requests phone-state permission.</td></tr><tr><td>Location permission already granted</td><td><code>geolocation</code>: cached coordinates, accuracy, provider, age, and mock-source state</td><td>Cached-location fields are omitted. The SDK never requests location permission or starts active updates.</td></tr><tr><td><code>BLUETOOTH_CONNECT</code> already granted</td><td><code>media_bluetooth_apps.bluetoothBondedDeviceCount</code></td><td>The count is omitted. No Bluetooth permission prompt is displayed.</td></tr><tr><td><code>DETECT_SCREEN_CAPTURE</code> on Android 14+</td><td><code>transaction_safety</code>: screenshot observation active, detected state, and elapsed time</td><td>Screenshot fields are omitted. Android shows its standard notice only after an observed screenshot.</td></tr><tr><td><code>DETECT_SCREEN_RECORDING</code> on Android 15+</td><td><code>transaction_safety.isVisibleInScreenRecording</code> and Android <code>isScreenCaptured</code> alias</td><td>Recording-visibility fields are omitted.</td></tr></tbody></table><p>Add only the permissions required by the fields your application has approved. See the <a href="../signals/">typed catalog</a> for probe-level notes and the <a href="../privacy/">privacy guide</a> before production collection.</p></section>
+      <section id="collect"><h2>Collect at a meaningful event</h2><p>Attach a server-generated session or action identifier. Avoid stable identifiers created solely for fingerprinting.</p><div class="code-block"><button class="copy-button" type="button" data-copy="collect-code">Copy</button><pre id="collect-code"><code>const event = await deviceIntel.collect({
+  sessionId: checkoutSessionId,
+});
+
+await api.post("/mobile-risk-observations", {
+  accountActionId,
+  observations: event,
+});</code></pre></div><p>The example endpoint is owned by the host application. It is not part of this package.</p></section>
+      <section id="transaction"><h2>Collect protected-action context separately</h2><p><code>transaction_safety</code> is disabled by default. On Android, the first enabled collection starts lazy screenshot and obscured-touch observation. Collect once when the protected UI opens, then collect again immediately before its action.</p><div class="code-block"><button class="copy-button" type="button" data-copy="transaction-code">Copy</button><pre id="transaction-code"><code>const transactionConfig = {
+  probes: {
+    transaction_safety: { enabled: true, timeoutMs: 900 },
+  },
+};
+
+await deviceIntel.collect({ config: transactionConfig });
+// Later, immediately before the protected action:
+const protectedActionEvent = await deviceIntel.collect({
+  config: transactionConfig,
+});</code></pre></div><p>Obscured-touch flags need no permission. Android 14 screenshot detection and Android 15 recording visibility require the host application to declare <code>DETECT_SCREEN_CAPTURE</code> or <code>DETECT_SCREEN_RECORDING</code> respectively. Add only the required install-time permission to the host application's <code>android/app/src/main/AndroidManifest.xml</code>:</p><div class="code-block"><button class="copy-button" type="button" data-copy="transaction-permissions">Copy</button><pre id="transaction-permissions"><code>&lt;uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" /&gt;
+&lt;uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" /&gt;</code></pre></div><p>The library declares neither permission and never prompts. Android displays its standard notice when a screenshot is detected. Missing capture fields mean the API, host permission, callback, or observation was unavailable; they do not mean capture was observed off.</p><p>Accessibility, screen-sharing, and overlays can be legitimate. Use them as review context, not an automatic accusation.</p></section>
+      <section id="backend"><h2>Backend contract</h2><ol><li>Authenticate the mobile request using your normal session controls.</li><li>Validate event schema, SDK version, collection timestamp, and action binding.</li><li>Preserve probe outcome semantics. Missing, skipped, timeout, and error are distinct.</li><li>Compute derived features and policy on a trusted backend.</li><li>Apply retention, access controls, monitoring, and deletion requirements.</li></ol><div class="button-row"><a class="button" href="../backend/">Implement the Django endpoint</a><a class="button secondary" href="../raw-signal-event.schema.json">Download JSON Schema</a></div><div class="notice">Treat all client telemetry as attacker-influenced. Device observations add context but never replace server-side controls or platform attestation.</div></section>
+    </article>
+  </main>
+  <footer class="site-footer"><div class="container footer-wrap"><div>Keep collection narrow and transport explicit.</div><div class="footer-links"><a class="support-link" href="/react-native-device-risk-signals/support/">Support project</a><a href="../backend/">Backend</a><a href="../recipes/">Recipes</a><a href="../compatibility/">Compatibility</a><a href="../privacy/">Privacy</a></div></div></footer>
+</body>
+</html>
