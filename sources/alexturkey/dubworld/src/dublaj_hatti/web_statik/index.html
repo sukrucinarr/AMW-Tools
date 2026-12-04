@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dublaj-belirtec" content="__BELIRTEC__">
+<meta name="color-scheme" content="light dark">
+<title>DubWorld</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<!-- Yazılar arayuz_dilleri/<dil>.json sözlüğünden gelir (app.js dilUygula): data-t = metin, data-t-ipucu = placeholder,
+     data-t-baslik = ipucu balonu + ekran okuyucu adı. Buradaki Türkçe metin sözlük gelmeden önce görünen yedektir ve
+     tr.json ile aynı olmalı (test denetler). Simgeler satır içi SVG (dış kaynak yok, temanın yazı rengini alır). -->
+<svg class="simge-kaynak" aria-hidden="true">
+  <symbol id="s-dublaj" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></symbol>
+  <symbol id="s-ayar" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="s-isler" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+  <symbol id="s-dil" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
+  <symbol id="s-ay" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="s-gunes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="s-yardim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></symbol>
+  <symbol id="s-oynat" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" class="dolu"/></symbol>
+  <symbol id="s-duraklat" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" class="dolu"/></symbol>
+  <symbol id="s-geri" viewBox="0 0 24 24"><path d="M11 7 6 12l5 5M18 7l-5 5 5 5"/></symbol>
+  <symbol id="s-ileri" viewBox="0 0 24 24"><path d="m13 7 5 5-5 5M6 7l5 5-5 5"/></symbol>
+  <symbol id="s-ses" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id="s-sessiz" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="m16 10 4 4M20 10l-4 4"/></symbol>
+  <symbol id="s-altyazi" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h4M13 14h4M7 11h10"/></symbol>
+  <symbol id="s-tam" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="s-yukle" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="s-kapat" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="s-sil" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+  <symbol id="s-kopyala" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="s-kalem" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14 7l3 3"/></symbol>
+  <symbol id="s-durdur" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" class="dolu"/></symbol>
+  <symbol id="s-tamam" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="s-mikrofon" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></symbol>
+  <symbol id="s-indir" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="s-kucult" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
+  <symbol id="s-uyari" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></symbol>
+  <symbol id="s-yenile" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.3L20 15.5M20 20v-4.5h-4.5"/></symbol>
+  <symbol id="s-klasor" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="s-ara" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="s-arsiv" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+</svg>
+
+<header class="ust">
+  <div class="marka">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8"/>
+      <path d="M9 18v-4M13 21V11M17 19v-6M21 22V10M25 17v-2"/></svg>
+    <span class="ad">DubWorld</span> <small>__SURUM__</small>
+  </div>
+  <nav class="sekmeler">
+    <button class="sekme etkin" data-sekme="onerilen"><svg><use href="#s-dublaj"/></svg><span data-t="sekme.onerilen">Dublaj</span></button>
+    <button class="sekme" data-sekme="sesler"><svg><use href="#s-mikrofon"/></svg><span data-t="sekme.sesler">Sesler</span></button>
+    <button class="sekme" data-sekme="gelismis" aria-expanded="false"><svg><use href="#s-ayar"/></svg><span data-t="sekme.gelismis">Ayarlar</span></button>
+    <button class="sekme" data-sekme="isler"><svg><use href="#s-isler"/></svg><span data-t="sekme.isler">İşler</span></button>
+  </nav>
+  <div class="araclar">
+    <label class="arayuz-dili"><svg aria-hidden="true"><use href="#s-dil"/></svg>
+      <span class="gizli-etiket" data-t="arayuz.dil">Arayüz dili</span><select id="arayuz-dili"></select></label>
+    <button id="tema" class="simge-dugme" data-t-baslik="ust.tema_koyu" title="Gece moduna geç" aria-label="Gece moduna geç">
+      <svg class="ay"><use href="#s-ay"/></svg><svg class="gunes"><use href="#s-gunes"/></svg></button>
+    <button id="yardim-ac" class="simge-dugme" data-t-baslik="ust.yardim" title="Yardım" aria-label="Yardım">
+      <svg><use href="#s-yardim"/></svg></button>
+  </div>
+</header>
+
+<p id="kurulum-uyari" class="uyari" hidden></p>
+
+<main>
+  <section id="onerilen" class="panel etkin duzen">
+    <div class="sahne">
+      <h2 class="sahne-baslik" data-t="adim.video">1. Videonu seç</h2>
+      <div class="oynatici" id="oynatici" tabindex="0" data-t-baslik="oynatici.alan" aria-label="Video oynatıcı">
+        <label class="bos-durum" id="dosya-alani">
+          <input type="file" id="dosya" accept=".mp4,.mkv,.mov,.webm,.avi,.m4v">
+          <svg aria-hidden="true"><use href="#s-yukle"/></svg>
+          <strong data-t="oynatici.bos">Videonu buraya bırak</strong>
+          <span data-t="oynatici.bos_alt">ya da tıklayıp seç · mp4, mkv, mov, webm, avi</span>
+        </label>
+        <video id="video" playsinline preload="metadata" hidden></video>
+        <p class="video-mesaj" id="video-mesaj" role="status" hidden></p>
+        <div class="bekleme" id="bekleme" role="status" hidden><span class="donen" aria-hidden="true"></span><span data-t="oynatici.yukleniyor">Yükleniyor…</span></div>
+        <button id="yeniden-oynat" class="yeniden-oynat" type="button" hidden><svg aria-hidden="true"><use href="#s-yenile"/></svg><span data-t="oynatici.yeniden">Yeniden oynat</span></button>
+        <button id="tam-ekran" class="kose-dugme" type="button" data-t-baslik="oynatici.tam_ekran" title="Tam ekran" aria-label="Tam ekran" hidden><svg><use href="#s-tam"/></svg></button>
+        <button id="tam-cik" class="kose-dugme" type="button" data-t-baslik="oynatici.tam_ekran_cik" title="Tam ekrandan çık" aria-label="Tam ekrandan çık" hidden><svg><use href="#s-kucult"/></svg></button>
+        <div class="kontroller" id="kontroller" hidden>
+          <div class="zaman-cizgisi" id="zaman-cizgisi">
+            <div class="isaretler" id="isaretler" aria-hidden="true"></div>
+            <input type="range" id="konum" min="0" max="1000" value="0" data-t-baslik="oynatici.zaman" aria-label="Zaman çizgisi">
+            <div class="balon" id="balon" hidden></div>
+          </div>
+          <div class="dugme-satiri">
+            <button id="oynat" class="simge-dugme buyuk" data-t-baslik="oynatici.oynat" title="Oynat" aria-label="Oynat">
+              <svg class="oynat-simge"><use href="#s-oynat"/></svg><svg class="duraklat-simge"><use href="#s-duraklat"/></svg></button>
+            <button id="geri" class="simge-dugme" data-t-baslik="oynatici.geri" title="5 saniye geri" aria-label="5 saniye geri"><svg><use href="#s-geri"/></svg></button>
+            <button id="ileri" class="simge-dugme" data-t-baslik="oynatici.ileri" title="5 saniye ileri" aria-label="5 saniye ileri"><svg><use href="#s-ileri"/></svg></button>
+            <span class="sure" id="sure">0:00 / 0:00</span>
+            <span class="bosluk"></span>
+            <div class="surum" id="surum" role="group" data-t-baslik="oynatici.surum" aria-label="Hangi ses" hidden>
+              <button id="surum-orijinal" data-t="oynatici.orijinal">Orijinal</button>
+              <button id="surum-dublaj" class="secili" data-t="oynatici.dublajli">Dublajlı</button>
+            </div>
+            <button id="sessiz" class="simge-dugme" data-t-baslik="oynatici.sessiz" title="Sesi kapat" aria-label="Sesi kapat">
+              <svg class="ses-simge"><use href="#s-ses"/></svg><svg class="sessiz-simge"><use href="#s-sessiz"/></svg></button>
+            <input type="range" id="ses" class="ses-kaydirici" min="0" max="1" step="0.05" value="1" data-t-baslik="oynatici.ses" aria-label="Ses düzeyi">
+            <select id="hiz" data-t-baslik="oynatici.hiz" aria-label="Oynatma hızı">
+              <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+            <button id="altyazi" class="simge-dugme" data-t-baslik="oynatici.altyazi" title="Altyazı aç / kapa" aria-label="Altyazı aç / kapa" hidden><svg><use href="#s-altyazi"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="cubuk ince" id="yukleme-cubugu" hidden><div></div></div>
+      <div class="video-alti">
+        <span id="dosya-yazi" class="not"></span>
+        <button id="baska-video" class="metin-dugme" data-t="oynatici.baska" hidden>Başka video seç</button>
+      </div>
+      <input type="url" id="baglanti" maxlength="2048" autocomplete="off" data-t-ipucu="web.baglanti_ipucu"
+             placeholder="ya da https bağlantısı yapıştır (isteğe bağlı: yt-dlp / gallery-dl kurulu olmalı; yalnız hakkınız olan içerik)">
+    </div>
+
+    <div class="yan" id="yan">
+      <aside class="inceleme-paneli" id="inceleme" hidden aria-labelledby="inceleme-sekme">
+        <div class="inceleme-ust">
+          <span class="rozet" data-t="inceleme.rozet">İnceleme bekliyor</span>
+          <button class="ana devam-dugmesi" id="inceleme-devam" type="button" data-t="inceleme.devam">Dublaja devam et</button>
+          <button id="inceleme-kapat" class="simge-dugme" type="button" data-t-baslik="inceleme.kapat" title="Paneli kapat" aria-label="Paneli kapat"><svg><use href="#s-kapat"/></svg></button>
+        </div>
+        <p class="inceleme-is" id="inceleme-is"><svg aria-hidden="true"><use href="#s-isler"/></svg><span id="inceleme-is-yazi"></span></p>
+        <div class="inceleme-sekmeler" role="tablist" data-t-baslik="inceleme.sekmeler" aria-label="Panel bölümleri">
+          <button role="tab" id="inceleme-sekme" class="secili" aria-selected="true" aria-controls="inceleme-govde" type="button"><svg aria-hidden="true"><use href="#s-altyazi"/></svg><span data-t="inceleme.sekme_metin">Metin</span></button>
+        </div>
+        <div class="inceleme-govde" id="inceleme-govde" role="tabpanel" aria-labelledby="inceleme-sekme">
+          <div class="inceleme-yapisik">
+          <p class="inceleme-not" data-t="inceleme.not">Çeviri hazır. İstersen düzelt; hiçbir şey değiştirmek zorunda değilsin. Hazırsan 'Dublaja devam et'e bas.</p>
+          <div class="bul-satiri">
+            <div class="bul-alanlar">
+              <input type="text" id="bul-ara" maxlength="200" autocomplete="off" spellcheck="false" data-t-ipucu="inceleme.bul_ipucu" placeholder="ör. Ahmet" data-t-baslik="inceleme.bul_etiket" aria-label="Bul ve değiştir">
+              <span class="ok" aria-hidden="true">→</span>
+              <input type="text" id="bul-yeni" maxlength="200" autocomplete="off" spellcheck="false" data-t-ipucu="inceleme.yerine_ipucu" placeholder="ör. Mehmet" aria-label="Yerine">
+              <button id="bul-degistir" type="button" disabled data-t="inceleme.hepsini">Hepsini değiştir</button>
+            </div>
+            <p class="bul-sayi" id="bul-sayi" role="status"></p>
+          </div>
+          </div>
+          <div class="inceleme-liste" id="inceleme-liste"></div>
+        </div>
+        <p class="inceleme-durum" id="inceleme-durum" role="status" aria-live="polite"></p>
+      </aside>
+      <div class="kart">
+        <h2 data-t="adim.dil">2. Dublaj dili</h2>
+        <!-- Ayarlar'daki genel.hedef_dil ile aynı ayar (app.js onerilenDiliEsitle); ayrı kaynak yok -->
+        <label for="hedef-dil" class="gizli-etiket" data-t="adim.dil">2. Dublaj dili</label>
+        <select id="hedef-dil" class="dil-secici"></select>
+        <label class="kutu iri-kutu" for="gozden-kutusu"><input type="checkbox" id="gozden-kutusu"> <span data-t="gozden.kutu">Seslendirmeden önce metni gözden geçir (isteğe bağlı)</span></label>
+        <p class="not kutu-yardim" data-t="gozden.yardim">Çeviri bitince dublaj durur; metni okuyup düzeltebilirsin. Hazır olunca sen devam edersin. Kapalıysa dublaj hiç durmadan biter.</p>
+        <h2 data-t="adim.ses">3. Ses</h2>
+        <label for="ses-secici" class="gizli-etiket" data-t="adim.ses">3. Ses</label>
+        <select id="ses-secici" class="dil-secici"></select>
+        <p class="not ses-secici-not" id="ses-secici-not" role="status"></p>
+        <button id="ses-yonet" class="metin-dugme" type="button" data-t="ses.yonet">Sesleri yönet</button>
+        <h2 data-t="adim.baslat">4. Başlat</h2>
+        <div class="satir">
+          <button id="dublajla" class="ana" disabled>Türkçe dublajla</button>
+          <button id="transkript" disabled data-t="dugme.transkript">Yalnız altyazı / metin çıkar</button>
+        </div>
+        <p id="baslat-neden" class="not baslat-neden" role="status"></p>
+        <p id="hata" class="hata" role="alert"></p>
+      </div>
+
+      <div class="kart" id="ilerleme" hidden>
+        <div class="ilerleme-ust">
+          <h2 id="ilerleme-baslik" data-t="ilerleme.calisiyor">İş sürüyor</h2>
+          <span id="ilerleme-yuzde" class="buyuk-yuzde"></span>
+        </div>
+        <div class="inceleme-seridi" id="inceleme-seridi" hidden>
+          <span class="rozet" data-t="inceleme.rozet">İnceleme bekliyor</span>
+          <button class="ana devam-dugmesi" type="button" data-t="inceleme.devam">Dublaja devam et</button>
+          <button id="inceleme-ac" type="button"><svg aria-hidden="true"><use href="#s-kalem"/></svg><span data-t="inceleme.ac">Metni gözden geçir</span></button>
+        </div>
+        <ol id="duraklar" class="duraklar"></ol>
+        <div id="ilerleme-cerceve" class="cubuk kalin" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+             aria-valuenow="0"><div id="ilerleme-cubugu"></div></div>
+        <p class="saat-satiri"><span id="kronometre" class="kronometre"></span> <span id="kalan" class="not"></span>
+          <span id="ilerleme-yazi" class="not"></span></p>
+        <h3 data-t="ilerleme.ne_oluyor">Şimdi ne oluyor?</h3>
+        <ol id="anlati" class="anlati" role="status" aria-live="polite"></ol>
+        <div class="satir">
+          <button id="durdur" class="tehlike"><svg aria-hidden="true"><use href="#s-durdur"/></svg><span data-t="dugme.durdur">Durdur</span></button>
+          <button id="gunluk-ac" data-t="dugme.gunluk_goster">Teknik günlüğü göster</button>
+        </div>
+        <pre id="gunluk" hidden></pre>
+      </div>
+
+      <div class="kart" id="sonuc" hidden>
+        <h2 class="hazir-baslik"><svg aria-hidden="true"><use href="#s-tamam"/></svg><span data-t="bitti.hazir">Hazır</span></h2>
+        <div class="satir">
+          <a id="indir" class="dugme-gorunumlu ana" download><svg aria-hidden="true"><use href="#s-indir"/></svg><span data-t="bitti.indir">İndir</span></a>
+          <button id="baska-dil" type="button"><svg aria-hidden="true"><use href="#s-dil"/></svg><span data-t="bitti.baska_dil">Başka dile dubla</span></button>
+          <button id="klasor-ac" data-t="dugme.cikti_klasoru">Çıktı klasörünü aç</button>
+        </div>
+        <ul id="sonuc-dosyalari" class="dosya-listesi"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="sesler" class="panel">
+    <div class="ses-ust">
+      <div class="ses-ust-yazi">
+        <h2 data-t="sesler.baslik">Seslerim</h2>
+        <p class="not" data-t="sesler.yardim">Kendi sesini ya da sahibinin izin verdiği bir sesi ekle; dublajda o ses konuşur.</p>
+      </div>
+      <button id="ses-ekle-ac" class="ana" type="button"><svg aria-hidden="true"><use href="#s-yukle"/></svg><span data-t="sesler.ekle">Ses ekle</span></button>
+    </div>
+    <p class="uyari ses-uyari" id="ses-voxcpm2-uyari" hidden></p>
+    <div class="ses-arac">
+      <label class="ses-ara"><svg aria-hidden="true"><use href="#s-ara"/></svg>
+        <span class="gizli-etiket" data-t="sesler.ara">Ses ara</span>
+        <input type="search" id="ses-ara" maxlength="60" autocomplete="off" data-t-ipucu="sesler.ara" placeholder="Ses ara"></label>
+      <div class="ses-cipler" id="ses-cipler" role="group" data-t-baslik="sesler.kategori_grubu" aria-label="Kategoriye göre süz"></div>
+    </div>
+    <p class="ses-durum" id="ses-durum" role="status" aria-live="polite"></p>
+    <div class="ses-liste" id="ses-liste"></div>
+    <div class="kart ses-bos" id="ses-bos" hidden>
+      <h2 data-t="sesler.bos_baslik">Henüz sesin yok</h2>
+      <p class="not" data-t="sesler.bos_metin">Bir ses kaydı ekle: 6-15 saniye, tek kişi, temiz bir kayıt yeter. Eklediğin ses bu bilgisayarda kalır; dublajda o sesle konuşulur.</p>
+      <button class="ana ses-bos-ekle" type="button"><svg aria-hidden="true"><use href="#s-yukle"/></svg><span data-t="sesler.ekle">Ses ekle</span></button>
+    </div>
+  </section>
+
+  <section id="isler" class="panel">
+    <p class="not" data-t="isler.not_web">Bütün işler (masaüstü, web, komut satırı) burada. Hata alan ya da yarıda kesilen iş kaldığı aşamadan sürer; biten işte bir aşamayı yeniden çalıştırmak kaynak işi değiştirmeden yeni işe kopyalar. "Arşivle" yalnız kaydı listeden gizler, dosyalar silinmez.</p>
+    <div class="satir">
+      <button id="isler-yenile" data-t="isler.yenile">Yenile</button>
+      <label class="kutu"><input type="checkbox" id="arsiv-goster"> <span data-t="isler.arsivi_goster">Arşivi de göster</span></label>
+    </div>
+    <h2 data-t="isler.sorunlu">Sorunlu işler</h2>
+    <div id="sorunlu-liste" class="is-listesi"></div>
+    <h2 data-t="isler.gecmis">Geçmiş</h2>
+    <div id="is-listesi" class="is-listesi"></div>
+    <div id="is-secenek" class="kart" hidden>
+      <h2 id="is-secenek-baslik"></h2>
+      <div class="satir">
+        <label><span data-t="isler.ilk_asama">Yeniden çalışacak ilk aşama</span> <select id="is-asama"></select></label>
+        <label class="kutu"><input type="checkbox" id="is-gelismis"> <span data-t="isler.gelismis_ile_web">Ayarlar'da değiştirdiklerimle</span></label>
+      </div>
+      <div class="satir"><button id="is-yeniden" class="ana" data-t="isler.yeniden_web">Bu aşamadan yeni işe kopyalayarak çalıştır</button>
+        <button id="is-secenek-kapat" data-t="isler.kapat">Kapat</button></div>
+    </div>
+  </section>
+</main>
+
+<!-- Ayarlar: sağdan açılan çekmece; video ekranı arkada açık kalır -->
+<aside id="gelismis" class="cekmece" hidden aria-labelledby="ayarlar-baslik">
+  <div class="cekmece-ust">
+    <h2 id="ayarlar-baslik" data-t="sekme.gelismis">Ayarlar</h2>
+    <button id="ayarlar-kapat" class="simge-dugme" data-t-baslik="pencere.kapat" title="Kapat" aria-label="Kapat"><svg><use href="#s-kapat"/></svg></button>
+  </div>
+  <input type="search" id="ayar-ara" data-t-ipucu="ayarlar.ara" placeholder="Ayarlarda ara…" aria-label="Ayarlarda ara…">
+  <p class="not" data-t="gelismis.not">Değiştirdiğiniz ayarlar işaretlenir ve yalnız bu oturumda geçerlidir. Kalıcı yapmak için aynı anahtarları ayarlar/kullanici.toml dosyasına yazın.</p>
+  <div class="satir"><button id="sifirla" data-t="dugme.varsayilan">Varsayılana dön</button></div>
+  <p id="ayar-sonuc-yok" class="not" data-t="ayarlar.sonuc_yok" hidden>Aramaya uyan ayar yok.</p>
+  <div id="form"></div>
+</aside>
+<div id="perde" class="perde" hidden></div>
+<div id="inceleme-perde" class="perde" hidden></div>
+
+<dialog id="yardim" aria-labelledby="yardim-baslik">
+  <div class="cekmece-ust">
+    <h2 id="yardim-baslik" data-t="yardim.baslik">Nasıl kullanılır?</h2>
+    <button id="yardim-kapat" class="simge-dugme" data-t-baslik="pencere.kapat" title="Kapat" aria-label="Kapat"><svg><use href="#s-kapat"/></svg></button>
+  </div>
+  <p data-t="yardim.adimlar">Videonu seç, dublaj dilini seç, düğmeye bas. İş bitince yeni video burada oynar; "Orijinal" ile "Dublajlı" arasında tek tıkla geçebilirsin.</p>
+  <p class="not" data-t="onerilen.not1">Dublaj düğmesi önerilen varsayılanlarla çalışır: konuşmayı yazıya döker, kelime zamanlarını hizalar, konuşmacıları ayırıp her birine kadın/erkek sesine uygun bir ses verir, çevirir, seslendirir ve altyazıyı ekler.</p>
+  <p class="not" data-t="onerilen.not2">Bütün ayarlar üst çubuktaki "Ayarlar" bölümündedir; orada değiştirdiğiniz her şey buradaki düğmeler için de geçerlidir. Birlikte çalışmayan seçimler başlatırken açık hata mesajıyla durdurulur (docs/tarifler/kombinasyonlar.md).</p>
+  <p class="not" data-t="onerilen.not3">Başka bir dile dublaj: "Dublaj dili" listesinden seçin (Ayarlar'daki genel.hedef_dil ile aynı ayardır). Türkçe dışındaki diller ve İngilizce dışındaki kaynak videolar için bir LLM çeviri arka ucu gerekir (Codex, Claude Code ya da kendi API anahtarınız; docs/baslarken.md).</p>
+  <p class="not" data-t="onerilen.not4">Yalnız hakkınız olan ya da izinli içerik kullanın. Çıktıya "yapay zekâ ile dublajlandı" meta etiketi eklenir.</p>
+  <h3 data-t="yardim.kisayollar">Klavye kısayolları</h3>
+  <ul class="kisayollar">
+    <li data-t="kisayol.oynat">Boşluk ya da K: oynat / duraklat</li>
+    <li data-t="kisayol.sar">← →: 5 saniye geri / ileri</li>
+    <li data-t="kisayol.ses">↑ ↓: sesi aç / kıs, M: sessiz</li>
+    <li data-t="kisayol.ekran">F: tam ekran (çift tık da olur), C: altyazı aç / kapa</li>
+    <li data-t="kisayol.kapat">Esc: açık pencereyi kapat</li>
+  </ul>
+</dialog>
+<dialog id="ses-form" class="sayfa" aria-labelledby="ses-form-baslik">
+  <div class="sayfa-ust">
+    <h2 id="ses-form-baslik" data-t="sesler.form_baslik">Ses ekle</h2>
+    <button id="ses-form-kapat" class="simge-dugme" type="button" data-t-baslik="pencere.kapat" title="Kapat" aria-label="Kapat"><svg><use href="#s-kapat"/></svg></button>
+  </div>
+  <div class="sayfa-govde">
+    <label class="ses-birak" id="ses-birak">
+      <input type="file" id="ses-dosya" accept=".wav,.mp3,.flac,.m4a,.aac,.ogg,.opus,.webm,audio/*">
+      <svg aria-hidden="true"><use href="#s-yukle"/></svg>
+      <strong data-t="sesler.dosya_birak">Ses dosyasını buraya bırak</strong>
+      <span data-t="sesler.dosya_alt">ya da tıklayıp seç · wav, mp3, flac, m4a, ogg, webm</span>
+    </label>
+    <div class="ses-onizleme" id="ses-onizleme">
+      <p class="not" id="ses-onizleme-bos" data-t="sesler.onizleme_bos">Seçtiğin kaydı burada hemen dinleyebilirsin.</p>
+      <div class="ses-onizleme-ic" id="ses-onizleme-ic" hidden>
+        <audio id="ses-onizleme-ses" controls preload="metadata"></audio>
+        <span class="ses-sure" id="ses-sure"></span>
+      </div>
+    </div>
+    <p class="alan-mesaj" id="ses-dosya-mesaj" aria-live="polite"></p>
+
+    <div class="alan-grup">
+      <label for="ses-ad" data-t="sesler.ad_etiket">Ad</label>
+      <input type="text" id="ses-ad" maxlength="60" autocomplete="off" enterkeyhint="next" data-t-ipucu="sesler.ad_ipucu" placeholder="ör. Ayşe — kendi sesim">
+      <div class="alan-alt"><p class="alan-mesaj" id="ses-ad-mesaj" aria-live="polite"></p><span class="sayac" id="ses-ad-sayac">0/60</span></div>
+    </div>
+
+    <fieldset class="alan-grup cip-grup">
+      <legend data-t="sesler.kategori_etiket">Kategori</legend>
+      <div class="ses-cipler" id="ses-kategori-secimi" role="group" data-t-baslik="sesler.kategori_etiket" aria-label="Kategori"></div>
+    </fieldset>
+
+    <div class="alan-grup">
+      <label for="ses-metin" data-t="sesler.metin_etiket">Kaydın metni (isteğe bağlı)</label>
+      <textarea id="ses-metin" rows="3" maxlength="600" data-t-ipucu="sesler.metin_ipucu" placeholder="ör. Merhaba, ben Ayşe. Bugün size yeni bir aracı tanıtacağım."></textarea>
+      <div class="alan-alt"><p class="alan-mesaj not" data-t="sesler.metin_yardim">Kayıtta ne söylendiyse aynen yaz; ses daha çok benzer. Boş bırakabilirsin.</p><span class="sayac" id="ses-metin-sayac">0/600</span></div>
+    </div>
+
+    <fieldset class="alan-grup riza-grup">
+      <legend data-t="sesler.riza_baslik">Bu ses kimin?</legend>
+      <label class="secenek"><input type="radio" name="ses-riza" value="kendi"><span data-t="sesler.riza_kendi">Bu benim sesim</span></label>
+      <label class="secenek"><input type="radio" name="ses-riza" value="izinli"><span data-t="sesler.riza_izinli">Sesin sahibi açıkça izin verdi</span></label>
+      <label class="secenek"><input type="checkbox" id="ses-taklit"><span data-t="sesler.taklit_yok">Gerçek bir kişiyi izni olmadan taklit etmeyeceğim (ETHICS.md)</span></label>
+    </fieldset>
+  </div>
+  <div class="sayfa-alt">
+    <p class="neden" id="ses-neden" role="status" aria-live="polite"></p>
+    <div class="satir sayfa-dugmeler">
+      <button id="ses-form-vazgec" type="button" data-t="onay.vazgec">Vazgeç</button>
+      <button id="ses-kaydet" class="ana" type="button" disabled><span id="ses-kaydet-yazi" data-t="sesler.kaydet">Kaydet</span></button>
+    </div>
+  </div>
+</dialog>
+<dialog id="onay" class="onay" aria-labelledby="onay-baslik" aria-describedby="onay-metin">
+  <h2 id="onay-baslik"></h2>
+  <p id="onay-metin" class="onay-metin"></p>
+  <div class="satir onay-dugmeler">
+    <button id="onay-vazgec" type="button" autofocus data-t="onay.vazgec">Vazgeç</button>
+    <button id="onay-tamam" type="button"></button>
+  </div>
+</dialog>
+<div id="bildirim" class="bildirim" role="status" aria-live="polite"><span id="bildirim-metin"></span><button id="bildirim-geri" type="button" class="metin-dugme" hidden></button></div>
+<script src="/app.js"></script>
+</body>
+</html>

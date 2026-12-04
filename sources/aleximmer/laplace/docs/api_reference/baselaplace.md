@@ -1,0 +1,3 @@
+# Base Laplace
+
+::: laplace.BaseLaplace

@@ -1,0 +1,121 @@
+[project]
+name = "laplace-torch"
+version = "0.5.1"
+description = "laplace - Laplace approximations for deep learning"
+readme = "README.md"
+authors = [
+  { name = "Alex Immer" },
+  { name = "Runa Eschenhagen" },
+  { name = "Agustinus Kristiadi" },
+  { name = "Erik Daxberger" },
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+]
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "curvlinops-for-pytorch == 3.0.1",
+  "numpy",
+  "scipy >= 1.12",
+  "tqdm >= 4.66",
+  "opt_einsum",
+  "torch >= 2.0",
+  "torchmetrics",
+  "torchvision >= 0.15",
+]
+
+[project.urls]
+Homepage = "https://github.com/aleximmer/Laplace"
+"Bug Tracker" = "https://github.com/aleximmer/Laplace/issues"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "laplace"
+source-include = ["tests", "examples"]
+
+[tool.uv]
+default-groups = ["docs"]
+
+[project.optional-dependencies]
+asdl = ["asdfghjkl == 0.1a5"]
+backpack = ["backpack-for-pytorch"]
+all = ["laplace-torch[asdl,backpack]"]
+dev = [
+  "coveralls",
+  "dill",
+  "pytest",
+  "pytest-cov",
+  "pytest-mock",
+  "pytest-xdist",
+  "ruff==0.17.2",
+  "scipy",
+  "tensordict",
+]
+
+[dependency-groups]
+docs = [
+  "black",
+  "griffe-inherited-docstrings==1.1.4",
+  "matplotlib",
+  "jupytext == 1.19.6",
+  "mkdocs == 1.6.1",
+  "mkdocs-jupyter == 0.26.3",
+  "mkdocs-material == 9.7.7",
+  "mkdocstrings == 0.26.1",
+  "mkdocstrings-python == 1.11.1",
+  # 12.x is incompatible with mkdocstrings 0.26; >= 11.0.1 for GHSA-gm37-52c6-37mw
+  "pymdown-extensions == 11.0.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = "tests"
+markers = [
+  "asdfghjkl: uses the old asdfghjkl backend (LowRankLaplace, Asdfghjkl*); the only tests the old-asdfghjkl CI job runs",
+  "public_api: public API contract; run by the test-public-api CI workflow only",
+  "cuda: requires CUDA-enabled PyTorch and an NVIDIA GPU",
+  "default_dtype(dtype): torch default dtype for the test (float32 if unmarked)",
+  "seed(n): torch RNG seed for the test (0 if unmarked)",
+]
+# The last matching entry wins. Warnings raised from `laplace` fail the test, so a
+# test that expects one must say so with `pytest.warns` or its own marker.
+filterwarnings = [
+  "error:::laplace",
+
+  # The deprecated task-name likelihood API (removed in 0.9). Tests that use it on
+  # purpose assert the warning with `pytest.warns`.
+  "error:.*is deprecated and will be.*removed in 0.9:DeprecationWarning",
+
+  # Raised by the library in normal use; the caller can't avoid them. Remove these
+  # once the library stops emitting them (#378).
+  "ignore:Full backward hook is firing when gradients are computed:UserWarning",
+  "ignore:By default `link_approx` is `probit`:UserWarning",
+  "ignore:The prior precision has changed since fit:UserWarning",
+  'ignore:Using backward\(\) with create_graph=True:UserWarning',
+
+  # Third-party noise.
+  "ignore:`torch.jit.script` is deprecated:FutureWarning",
+  "ignore:There is a performance drop because we have not yet implemented the batching rule:UserWarning",
+  "ignore:Extension saving to grad_batch does not have an extension for Module:UserWarning",
+  "ignore:Using a non-full backward hook when the forward contains multiple autograd Nodes:FutureWarning",
+]
+
+[tool.ruff.lint]
+# Enable Pyflakes (`F`) and a subset of the pycodestyle (`E`)  codes by default.
+# Unlike Flake8, Ruff doesn't enable pycodestyle warnings (`W`) or
+# McCabe complexity (`C901`) by default.
+# Adds isort ("I") and pylint errors and warning ("PLE", "PLW") to defaults.
+select = ["E4", "E7", "E9", "F", "I", "PLE", "PLW"]
+# Ignore pylint's overwritten loop variable by assignment error
+# Skip "Module level import not at top of file"
+ignore = ["PLW2901", "E402"]

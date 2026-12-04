@@ -1,0 +1,163 @@
+# Main configuration -- the default training recipe.
+#
+#   ibm-granite/granite-speech-5.0-470m-turboctc-nc     FULLY FROZEN (0 trainable)
+#   -> MLP projector (fresh init, no frame stacking, lr 1e-3)
+#   -> Qwen/Qwen3-0.6B, FULLY FINE-TUNED incl. embeddings (lr 2e-5), no LoRA
+#
+# GRANITE NC + QWEN3-0.6B FULL FINE-TUNE (2026-10-21). Back to the Granite NC
+# encoder: its CTC-trained output is close to token-shaped (the final hidden
+# state is what its 16k-BPE CTC head reads, and its mid-stack injects that
+# head's posteriors back in), so the projector learns a near-lookup and the
+# loss falls fast; the Qwen3-ASR + SmolLM3 run trailed it on every dataset
+# (+1.68 corpus WER, CI [+1.22, +2.15], 1,179 paired rows, half-trained).
+# Its CC-BY-NC-SA terms are back with it. The decoder is Qwen3-0.6B fully
+# fine-tuned, the old stage_1 recipe's decoder settings (decoder lr 2e-5,
+# embeddings trainable, decoder weight decay 0.01; see production.yaml).
+#
+#   poetry run python scripts/train.py
+#
+# Every key below is checked against the structured-config schema in
+# scripts/train_config.py (`base_config`): unknown keys and mistyped values
+# fail at startup. Add new knobs there first, or use `+training.<key>=...`
+# for a one-off.
+---
+defaults:
+  - base_config
+  - data: multiasr
+  - training: production
+  - _self_
+
+# Model configuration (must match ASRConfig parameter names)
+model:
+  # Granite Speech 5.0 turboctc-nc (16 Conformer blocks, 1024 hidden, block
+  # attention over 128-frame blocks). Fed the whole clip with its padding
+  # mask (ASRConfig turns encoder_attention_mask on for granite-speech ids).
+  audio_model_id: ibm-granite/granite-speech-5.0-470m-turboctc-nc
+  # Qwen3-0.6B (post-trained, 1024 hidden, 28 layers), every weight trained
+  # (training.freeze_language_model: false). Its chat template takes
+  # enable_thinking=False, which render_audio_prompt passes; liger maps it.
+  text_model_id: Qwen/Qwen3-0.6B
+  # Granite's ~M/4 subsampling (two halving blocks), not Whisper's ~M/2: the
+  # collator sizes the <audio> placeholders from this, and a mismatch with
+  # what the encoder emits fails _assert_audio_token_counts at step 0.
+  encoder_conv_layers: [[0, 2, 2], [0, 2, 2]]
+  projector_hidden_dim: 4096
+  # float32 STORAGE for the fully fine-tuned decoder (compute stays bf16 via
+  # training.bf16 autocast). With bf16 weights, AdamW's moments and update are
+  # bf16 too, and at decoder lr 2e-5 a step sits below one bf16 ULP of a
+  # typical Qwen3 weight (RMS ~0.015-0.02), so most updates round to zero --
+  # including the RMSNorm scales near 1.0. The old full fine-tune default ran
+  # float32 for exactly this. ~2.4 GB for 0.6B params. The frozen encoder
+  # keeps encoder_dtype bfloat16 below.
+  model_dtype: float32
+  projector_dtype: float32
+
+  # PROJECTOR, surveyed against transformers 5.17 (2026-09-21): RMSNorm(in)
+  # -> Linear -> GELU -> Linear with biases, a fixed output scale, no dropout,
+  # no trailing norm -- the tree's majority design (GLM-ASR, Voxtral,
+  # AudioFlamingo3, Qwen3-ASR are two-layer GELU MLPs; Higgs v3 STT an MLP
+  # after 2x stacking; Canary-Qwen a single linear or identity).
+  #
+  # No frame stacking: Granite already emits 12.5 Hz, the audio-token rate of
+  # every earlier recipe, and its top layers were CTC-trained at that rate.
+  projector_pool_stride: 1
+
+  # Long audio is transcribed in chunks of at most this many seconds, cut at
+  # the quietest point. 28 s against data.max_audio_seconds 30 (the old pair
+  # was 18 against 19): under the trained length, with room for the 0.25 s
+  # inference lead-in. Raised with it on 2026-10-20; an 18 s chunk would leave
+  # the newly trained long context unused.
+  inference_chunk_seconds: 28.0
+
+  # INFERENCE prompt only. Training picks the prompt per row from
+  # `text_punct` (scripts/train.py _build_sample), so the plain default
+  # ("Transcribe the speech to text") is only ever trained on TEDLIUM + AMI,
+  # ~12% of the mix. Leaving this unset makes inference borrow their style.
+  # Measured on frozen-2 (2026-09-24, same weights, CV n=300): plain 9.50 vs
+  # this prompt 7.38. The plain prompt drops all terminal punctuation and
+  # prefixes "Laughter" on 15% of CV rows.
+  transcribe_prompt: "Transcribe the speech with proper punctuation and capitalization"
+
+  # bfloat16: the encoder is fully frozen, so there are no updates for bf16
+  # to quantise away, and the memory goes to batch size.
+  encoder_dtype: bfloat16
+
+  # OFF (2026-10-21): the decoder is fully fine-tuned instead. The LoRA
+  # settings below are kept for a LoRA run (model.use_lora=true plus
+  # training.freeze_language_model=true); they were measured on Qwen3.5-2B
+  # (hybrid linear-attention), so the alpha, dropout and rank reasoning
+  # carries over and the per-module numbers do not.
+  use_lora: false
+  lora_rank: 64
+  # 64, i.e. alpha/r = 1.0. Measured on a scale-2.0 (alpha 128) adapter
+  # (2026-09-20) by reconstructing (alpha/r)*B@A per module and taking
+  # ||dW||_F / ||W_base||_F against Qwen3.5-2B:
+  #
+  #     ALL 186 adapted matrices   mean 18.39%   max 55.46%
+  #     linear_attn.in_proj_b      mean 27.93%   max 55.46%
+  #     mlp.up_proj                mean 21.04%
+  #     self_attn.v_proj           mean 11.27%   (smallest)
+  #
+  # The decisive comparison: FULLY FINE-TUNING this decoder (1.37B trainable)
+  # moved it 13.31% over a complete run. A 67M-param adapter at scale 2.0
+  # perturbed the base model HARDER than unfreezing all of it did, and it
+  # oscillated: 123 units of path for 50 units of net displacement, with
+  # cos(seg, prev) running -0.09 to -0.17 from step 10,000. Steps too large,
+  # overshoot, thrash. Scale 1.0 halves the expected perturbation to ~9.2%,
+  # under full fine-tuning and in the neighbourhood of Granite Speech 3.3
+  # (scale 0.5, the closest published frozen-base + LoRA analogue).
+  #
+  # RANK STAYS AT 64 -- checked, not assumed. Singular spectrum of the same
+  # updates: rank needed for 90% of update energy is 41.8-46.5 on gate/up/
+  # down/o/out_proj, so rank 32 would clip over half the modules. (Stable
+  # rank reads 7.6-14.2, but that metric is dominated by the leading singular
+  # value and understates usable capacity.)
+  lora_alpha: 64
+  # 0.0. Surveyed against the published frozen-base + LoRA speech recipes
+  # (2026-09-21) rather than assumed:
+  #
+  #     Granite Speech 3.3 (adapter_config)   r=64   alpha=32   dropout 0.0    q,v
+  #     Canary-Qwen-2.5B   (config.json)      r=128  alpha=256  dropout 0.01   q,v
+  #     Phi-4-multimodal   (speech_lora)      r=320  alpha=640  dropout 0.01   qkv,o,gate_up,down
+  #     Fun-ASR-Nano       (lora_conf, off)   r=16   alpha=32   dropout 0.05   q,v
+  #     SLAM-LLM           (peft default)     r=8    alpha=32   dropout 0.05   q,v
+  #     Ultravox                              no LoRA (r=0); unfreezes modules instead
+  #
+  # The large-data recipes (Granite, Canary-Qwen, Phi-4: 10^4-10^5 hours) sit
+  # at 0.0-0.01; the 0.05s are small-data academic defaults. This run sees
+  # ~2.7M unique utterances once, with 3% of the model trainable and a flat
+  # train/eval gap on record, so there is nothing for dropout to regularise.
+  # Revisit only if the gap opens.
+  lora_dropout: 0.0
+  # all-linear, verified against a trained adapter (2026-09-20). Per-layer
+  # mean ||dW||_F/||W||_F across all 186 adapted matrices runs 14.60% (layer
+  # 23) to 21.78% (layer 0) with no concentration at any depth; the 6
+  # full-attention layers sit slightly cooler than the 18 linear-attention
+  # layers. Nothing is inert, so there is no depth slice for
+  # `layers_to_transform` and no family to drop.
+  #
+  # Narrowing toward the published analogue would be a mistake on THIS
+  # architecture: Granite Speech 3.3 adapts q_proj/v_proj only, but Qwen3.5 is
+  # hybrid and full attention exists in just a quarter of its layers, so the
+  # literal translation leaves most layers unadapted.
+  #
+  # No per-module rank override on the DeltaNet gates (`in_proj_a` /
+  # `in_proj_b`): at r=64 they are over-parameterised (geometry caps the
+  # realised update at their 16 output rows) but not mis-scaled, since alpha/r
+  # = 1.0 holds for every matrix. Over-parameterised LoRA is harmless; a wrong
+  # scale is not. If the gates ever need attention, drop them from
+  # `lora_target_modules` rather than tuning their rank.
+  lora_target_modules: all-linear
+
+  # Generation settings
+  max_new_tokens: 256
+
+# Hydra output directories
+hydra:
+  run:
+    dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: multirun/${now:%Y-%m-%d}/${now:%H-%M-%S}
+    subdir: ${hydra.job.num}
+  job:
+    chdir: true

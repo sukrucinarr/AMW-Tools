@@ -1,0 +1,166 @@
+"""Forced alignment for word-level timestamps with Qwen3-ForcedAligner."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, TypedDict, cast
+
+import numpy as np
+import numpy.typing as npt
+import torch
+import torchaudio
+
+if TYPE_CHECKING:
+    from transformers import Qwen3ASRForTokenClassification, Qwen3ASRProcessor
+    from transformers.models.qwen3_asr.processing_qwen3_asr import (
+        _clean_tokens,  # pyright: ignore[reportPrivateUsage]  # no public word filter
+    )
+
+    _QWEN3_ASR_IMPORT_ERROR: ImportError | None = None
+else:
+    # Qwen3-ForcedAligner needs transformers >= 5.17; keep this module importable
+    # on older versions and only fail when alignment is actually requested.
+    try:
+        from transformers import Qwen3ASRForTokenClassification, Qwen3ASRProcessor
+        from transformers.models.qwen3_asr.processing_qwen3_asr import _clean_tokens
+
+        _QWEN3_ASR_IMPORT_ERROR = None
+    except ImportError as e:
+        _QWEN3_ASR_IMPORT_ERROR = e
+
+
+class AlignedWord(TypedDict):
+    """One aligned word: the original word and its span in seconds."""
+
+    word: str
+    start: float
+    end: float
+
+
+def get_device() -> torch.device:
+    """Get best available device for inference."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def to_16k(audio: npt.ArrayLike | torch.Tensor, sample_rate: int) -> npt.NDArray[np.float32]:
+    """Flatten `audio` to a float32 mono array resampled to 16 kHz."""
+    if isinstance(audio, torch.Tensor):
+        audio = audio.cpu()
+    out: npt.NDArray[np.float32] = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if sample_rate != 16000:
+        out = np.asarray(
+            torchaudio.functional.resample(torch.as_tensor(out), sample_rate, 16000),
+            dtype=np.float32,
+        )
+    return out
+
+
+class QwenForcedAligner:
+    """Word timestamps from Qwen3-ForcedAligner-0.6B (transformers >= 5.17).
+
+    Trained for timestamping rather than repurposed from CTC ASR, it aligns
+    cased, punctuated text with numbers directly. One forward pass covers up to
+    5 minutes of speech, so long recordings are aligned as chunks, each against
+    its own transcript (`align_chunks`), batched.
+
+    Returns `[{"word", "start", "end"}]` for every word it can align, in order,
+    with the ORIGINAL word (punctuation, casing) as "word". The aligner itself
+    sees words with punctuation stripped and drops any that strip to nothing
+    ("--"); the split is mirrored word by word so the pairing stays exact.
+    """
+
+    MODEL_ID = "Qwen/Qwen3-ForcedAligner-0.6B-hf"
+    MAX_SECONDS = 300.0
+    BATCH_SIZE = 8
+    _model: Qwen3ASRForTokenClassification | None = None
+    _processor: Qwen3ASRProcessor | None = None
+
+    @classmethod
+    def get_instance(cls) -> tuple[Qwen3ASRForTokenClassification, Qwen3ASRProcessor]:
+        """Load the aligner model and processor once, then return the cached pair."""
+        if cls._model is None or cls._processor is None:
+            if _QWEN3_ASR_IMPORT_ERROR is not None:
+                raise _QWEN3_ASR_IMPORT_ERROR
+            device = get_device()
+            # Batches are padded, and Metal sdpa returns NaN for fully masked rows.
+            attn = "eager" if device.type == "mps" else "sdpa"
+            model = Qwen3ASRForTokenClassification.from_pretrained(
+                cls.MODEL_ID, dtype=torch.bfloat16, attn_implementation=attn
+            )
+            # PreTrainedModel.to is functools.wraps'd, which pyright cannot bind as a method.
+            cast(torch.nn.Module, model).to(device)
+            model.eval()
+            cls._model = model
+            cls._processor = Qwen3ASRProcessor.from_pretrained(cls.MODEL_ID)
+        return cls._model, cls._processor
+
+    @classmethod
+    @torch.inference_mode()
+    def align_chunks(
+        cls,
+        chunks: Sequence[tuple[npt.ArrayLike | torch.Tensor, str]],
+        sample_rate: int = 16000,
+        language: str = "English",
+    ) -> list[list[AlignedWord]]:
+        """Align each `(audio, text)` pair (each <= 5 min); one word list per pair."""
+        if _QWEN3_ASR_IMPORT_ERROR is not None:
+            raise _QWEN3_ASR_IMPORT_ERROR
+        results: list[list[AlignedWord]] = [[] for _ in chunks]
+        todo: list[tuple[int, npt.NDArray[np.float32], list[str]]] = []
+        for i, (raw, text) in enumerate(chunks):
+            kept = [w for w in text.split() if _clean_tokens([w])]
+            if not kept:
+                continue
+            audio = to_16k(raw, sample_rate)
+            if len(audio) / 16000 > cls.MAX_SECONDS:
+                msg = (
+                    f"chunk {i} is {len(audio) / 16000:.0f} s; Qwen3-ForcedAligner takes at most "
+                    f"{cls.MAX_SECONDS:.0f} s -- cut the audio first"
+                )
+                raise ValueError(msg)
+            todo.append((i, audio, kept))
+        if not todo:  # nothing to time: don't load the model
+            return results
+        model, processor = cls.get_instance()
+        for batch in itertools.batched(todo, cls.BATCH_SIZE):
+            features, word_lists = processor.prepare_forced_aligner_inputs(
+                [audio for _, audio, _ in batch],
+                [" ".join(kept) for _, _, kept in batch],
+                language=language,
+                return_tensors="pt",
+                processor_kwargs={"padding": True},
+            )
+            inputs = {
+                k: (
+                    v.to(model.device, dtype=model.dtype)
+                    if v.is_floating_point()
+                    else v.to(model.device)
+                )
+                for k, v in features.items()
+            }
+            logits = model(**inputs).logits
+            timed = processor.decode_forced_alignment(
+                logits, inputs["input_ids"], word_lists, model.config.timestamp_token_id
+            )
+            for (i, _, kept), words in zip(batch, timed, strict=True):
+                results[i] = [
+                    {"word": w, "start": float(t["start_time"]), "end": float(t["end_time"])}
+                    for w, t in zip(kept, words, strict=True)
+                ]
+        return results
+
+    @classmethod
+    def align(
+        cls,
+        audio: npt.ArrayLike | torch.Tensor,
+        text: str,
+        sample_rate: int = 16000,
+        language: str = "English",
+    ) -> list[AlignedWord]:
+        """Align one clip of at most 5 minutes; `[{"word", "start", "end"}]`."""
+        return cls.align_chunks([(audio, text)], sample_rate, language)[0]

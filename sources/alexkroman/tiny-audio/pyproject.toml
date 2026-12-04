@@ -1,0 +1,473 @@
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[project]
+name = "tiny-audio"
+version = "0.1.0"
+description = "Build a speech-to-text LLM from scratch and train it on one GPU: a frozen speech encoder and an LLM joined by a small trained projector"
+authors = [{ name = "Alex Kroman", email = "alex@alexkroman.com" }]
+license = "MIT"
+readme = "README.md"
+keywords = [
+  "speech-recognition",
+  "asr",
+  "glm-asr",
+  "qwen3",
+  "transformers",
+  "deep-learning",
+  "education",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
+requires-python = ">=3.12,<3.13"
+# Poetry fills deps in from [tool.poetry.dependencies] below. A static
+# `dependencies = [...]` here would override that list (PEP 621 takes
+# precedence over Poetry's section when both exist); leave it dynamic.
+dynamic = ["dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/alexkroman/tiny-audio"
+Repository = "https://github.com/alexkroman/tiny-audio"
+Documentation = "https://github.com/alexkroman/tiny-audio#readme"
+"Bug Tracker" = "https://github.com/alexkroman/tiny-audio/issues"
+
+[project.scripts]
+# Unified CLI entry points
+tiny-audio = "scripts.cli:app"
+ta = "scripts.cli:app"
+
+[tool.poetry]
+packages = [{ include = "tiny_audio" }, { include = "scripts" }]
+include = ["configs/**/*.yaml"]
+
+[[tool.poetry.source]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+priority = "supplemental"
+
+[tool.poetry.dependencies]
+python = ">=3.12,<3.13"
+# torch - Poetry will pull from pytorch-cu128 source on Linux when available.
+# Pinned to 2.8.x for the local/CI env. NOTE: the default deploy image is now
+# runpod/pytorch:1.0.3-cu1281-torch291-ubuntu2404 (torch 2.9.1 on python3.12);
+# scripts/deploy/runpod.py strips `torch==` from the exported requirements, so
+# the pod keeps the image's torch and this pin only governs local installs.
+torch = "~2.8.0"
+soundfile = ">=0.12.1"
+librosa = ">=0.10.0"
+# transformers main after 5.17: Nemotron-3-Diarization (nemotron3_diarization)
+# is not in a release yet. Same commit as requirements.txt (enforced by
+# `ta dev quality invariants`), the one the diarization pipeline was verified on.
+transformers = { git = "https://github.com/huggingface/transformers.git", rev = "91ea1192a00e0ebb684400434375fbd2345c8449" }
+datasets = { extras = ["audio"], version = ">=3.0.0,<4.0.0" }
+# Noise and room-response corpora ship as parquet shards (scripts/train_augment.py).
+# Already locked through datasets; declared because it is imported directly.
+pyarrow = "*"
+jiwer = "*"
+attrs = "*"
+rich = "*"
+wandb = "*"
+numpy = "*"
+hydra-core = "*"
+omegaconf = "*"
+gradio = "*"
+# `ta serve` (scripts/serve.py), its clients (demo/app.py, `ta eval --endpoint`).
+# Already locked through gradio; declared because they are imported directly.
+starlette = "*"
+uvicorn = "*"
+anyio = "*"
+httpx = "*"
+# `ta serve` decodes request audio in-process (scripts/serve.py: decode_audio).
+# 0.7.x is the last line built against torch 2.8's ABI; 0.8+ requires torch 2.9+.
+torchcodec = ">=0.5.0,<0.8"
+assemblyai = "*"
+deepgram-sdk = "*"
+typer = ">=0.19.2"
+trl = ">=0.26.0"
+peft = ">=0.13.0"           # LoRA adapters for Stage 2 fine-tuning
+torchaudio = "~2.8.0"       # torchaudio's major.minor must match torch's
+# >=0.8.0, NOT the previous >=0.5.0. `apply_liger_kernel_to_qwen3_5` first
+# ships in 0.8.0 (verified against the wheels: 0.7.0 does not export it), and
+# without it scripts/train.py's patcher lookup raises AttributeError, gets
+# caught, and degrades to a warning. The cost of that warning is not small:
+# no fused linear CE means every labelled forward materializes a
+# (B, T, 248320) logits tensor plus its fp32 upcast and its gradient --
+# ~29 GiB at B=48/T=330, and the OOM that killed several granite_qwen_lora
+# launches. A floor that admits seven versions lacking the architecture this
+# repo trains is a silent 29 GiB regression waiting for a fresh resolve.
+liger-kernel = { version = ">=0.8.0", markers = "sys_platform == 'linux'" }
+# NOTE: the Qwen3.5 linear-attention fast path (flash-linear-attention +
+# tilelang + causal-conv1d) is deliberately NOT a main dependency -- see the
+# `hybrid-kernels` group below for why installing it unconditionally can turn a
+# slow run into a crashed one. scripts/deploy/runpod.py installs and verifies
+# these on pods (Hub kernels are not used -- see _load_language_model); this
+# group remains for local pods that have nvcc or want the upstream
+# packages specifically.
+pyobjc-framework-Speech = { version = "*", markers = "sys_platform == 'darwin'" }
+fabric = ">=3.0.0"
+tenacity = ">=8.2"                                                                # Retry/backoff policy for eval API clients and RunPod/SSH deploy polling
+# cpWER for speaker-labelled eval sets (scripts/eval/speaker_metrics.py).
+scipy = "*"
+rapidfuzz = "*"
+# Imported directly (Hub uploads, safetensors I/O, progress bars, RunPod's
+# `invoke` tasks), so declared here rather than left to transitive resolution.
+huggingface-hub = "*"
+safetensors = "*"
+tqdm = "*"
+invoke = "*"
+truecase = ">=0.0.14" # Statistical re-casing for ASR label normalization
+ftfy = ">=6.0"        # Unicode cleanup (mojibake, smart quotes) + NFKC before normalize
+# nltk 3.10 tokenizes a leading apostrophe as its own token ("'em" -> "'", "em"),
+# and truecase's TreebankWordDetokenizer re-glues that bare "'" onto the PREVIOUS
+# word. Training labels from mono-case corpora then come out as "get' em" and
+# "in' 99" instead of "get 'em" / "in '99" (tests/test_label_normalization.py).
+# Transitive via truecase (unbounded); pinned here because nothing in this repo
+# needs 3.10. Revisit if truecase gains a fix.
+nltk = "<3.10"
+
+[tool.poetry.group.dev.dependencies]
+# Not used directly (transitive). Held below their 2026-10-07 releases only
+# because Aikido safe-chain hides packages younger than its minimum age, which
+# crashes `poetry lock`; drop both pins once those releases age in.
+tomli = "<2.5"
+toolz = "<1.2"
+pytest = ">=8.0.0"
+pytest-cov = ">=4.0.0"
+black = ">=2.3.0"
+ruff = ">=0.1.0"
+pyright = ">=1.1.0"
+mdformat = ">=0.7.0"
+yamllint = ">=1.35.0"
+taplo = ">=0.9.0"
+pre-commit = ">=3.0.0"
+bandit = ">=1.7.0"
+vulture = ">=2.10"
+interrogate = ">=1.5.0"
+deptry = ">=0.23.0"
+zizmor = ">=1.0.0"               # GitHub Actions security audit
+actionlint-py = ">=1.7.0"        # GitHub Actions workflow linter (bundles the actionlint binary)
+check-wheel-contents = ">=0.6.0" # Wheel layout checks after `ta dev build`
+twine = ">=6.0.0"                # `twine check`: package metadata renders on PyPI
+pylint = ">=3.3.0"               # duplicate-code only (`ta dev duplication`); ruff covers the rest
+pytest-mock = "^3.15.1"
+elevenlabs = "^2.31.0"
+# Apple SFSpeechRecognizer eval backend (scripts/eval/evaluators/asr.py).
+# Already a runtime dep on macOS, but pinning it in dev too so the dev env
+# doesn't fail-import when running tests/CLI flows that touch the backend.
+pyobjc-framework-Speech = { version = "*", markers = "sys_platform == 'darwin'" }
+
+# Optional fast path for Qwen3.5's hybrid linear-attention layers (three of
+# every four). Without these, transformers logs `causal_conv1d_fn` and
+# `chunk_gated_delta_rule` falling back to reference implementations --
+# correct, just slower.
+#
+# Optional, not main, for two separate reasons:
+#
+#   - causal-conv1d publishes an sdist only, so it compiles against nvcc and
+#     fails on any image without the CUDA toolkit. Same failure mode this repo
+#     already documents for flash_attn in _resolve_attn_implementation.
+#   - flash-linear-attention is worse than useless when half-installed. On
+#     Hopper with Triton >=3.4.0 and <3.7.1 its Triton kernel for gated
+#     chunk_bwd_dqkwg is known-wrong (fla-org/flash-linear-attention#640), so
+#     fla *raises* rather than compute bad gradients. Its TileLang backend is
+#     auto-enabled on exactly that combination, but only if the `tilelang`
+#     package and a usable nvcc are both present -- otherwise dispatch falls
+#     through to the Triton path and training dies at the first backward.
+#     Installing fla without tilelang therefore converts a slow run into a
+#     crashed one, which is why it must never be an unconditional dependency.
+#     scripts/deploy/runpod.py installs the pair and verifies the combination,
+#     removing fla if the gated path would raise.
+#
+# Opt in on a pod that has nvcc:
+#   poetry install --with hybrid-kernels
+types-tqdm = "^4.70.0.20260906"
+scipy-stubs = "^1.18.1.1"
+mdformat-frontmatter = "^2.1.2"
+pre-commit-hooks = "^6.0.0"
+pymarkdownlnt = "^0.9.40"
+mdformat-gfm = "^1.0.0"
+shellcheck-py = "^0.11.0.1"     # `shellcheck` for tracked .sh files (`ta dev lint`)
+[tool.poetry.group.hybrid-kernels]
+optional = true
+
+[tool.poetry.group.hybrid-kernels.dependencies]
+causal-conv1d = { version = ">=1.4.0", markers = "sys_platform == 'linux'" }
+flash-linear-attention = { version = ">=0.5.0", markers = "sys_platform == 'linux'" }
+tilelang = { version = ">=0.1.9", markers = "sys_platform == 'linux'" }
+
+# Apple-silicon inference (`ta eval --mlx`, scripts/mlx_inference.py): mlx-audio's
+# Granite Speech 5.0 encoder port and mlx-lm's Qwen3. Optional: pods never install
+# it. Linux gets MLX's CPU build (`mlx[cpu]`) so CI runs the MLX tests for real
+# rather than skipping them; `ta eval --mlx` itself is for Apple silicon.
+#   poetry install --with mlx
+[tool.poetry.group.mlx]
+optional = true
+
+[tool.poetry.group.mlx.dependencies]
+mlx = [
+  { version = ">=0.32.2", markers = "sys_platform == 'darwin'" },
+  { version = ">=0.32.2", extras = [
+    "cpu",
+  ], markers = "sys_platform == 'linux'" },
+]
+mlx-lm = { version = ">=0.32.0", markers = "sys_platform == 'darwin' or sys_platform == 'linux'" }
+mlx-audio = { version = ">=0.5.9", markers = "sys_platform == 'darwin' or sys_platform == 'linux'" }
+
+[tool.black]
+line-length = 100
+# Must agree with `requires-python` above and `[tool.ruff] target-version`.
+target-version = ["py312"]
+include = '\.pyi?$'
+
+[tool.isort]
+profile = "black"
+line_length = 100
+multi_line_output = 3
+include_trailing_comma = true
+
+[tool.pyright]
+include = ["tiny_audio", "scripts", "tests", "demo", "docs", "typings"]
+exclude = ["**/node_modules", "**/__pycache__", "outputs", ".venv", "venv"]
+typeCheckingMode = "strict"
+# Resolve imports from the project venv, not whatever `python` is first on
+# PATH. An editor's language server otherwise picked Homebrew's Python 3.11
+# (transformers 4.57, where Trainer.create_optimizer takes no `model`) and
+# reported errors `poetry run pyright` never saw. CI's venv is in-project
+# (`virtualenvs.in-project true`); locally, run `poetry config
+# virtualenvs.in-project true` or symlink `.venv` to `poetry env info -p`.
+venvPath = "."
+venv = ".venv"
+# Minimal stubs for modules that cannot be installed everywhere (the Spaces
+# runtime's `spaces`, PyObjC's macOS-only frameworks, linux-only liger) and for
+# fabric, whose source is untyped.
+stubPath = "typings"
+# Packages without stubs or py.typed (datasets, soundfile, torchaudio,
+# nltk, ...) are still analysed from source (`useLibraryCodeForTypes`); this
+# rule only reports that a package ships no stubs, which is not ours to fix.
+reportMissingTypeStubs = "none"
+# torch, transformers, datasets and peft leak unannotated `**kwargs` and bare
+# `dict`s through otherwise-typed APIs. These three rules report that leakage at
+# every call site; they say nothing about our own annotations, which the rest of
+# strict mode still enforces. Off, library values that are untyped flow in as
+# Any.
+reportUnknownMemberType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownVariableType = "none"
+# Tests exercise private helpers directly; that is the point of a unit test.
+executionEnvironments = [
+  { root = "tests", reportPrivateUsage = "none" },
+  { root = "." },
+]
+
+[tool.pytest.ini_options]
+# Test discovery patterns
+python_files = "test_*.py *_test.py"
+python_classes = "Test*"
+python_functions = "test_*"
+
+# Default options. `--strict-markers` rejects typos in @pytest.mark.<name>
+# (an unregistered marker is otherwise a silent no-op that never deselects
+# anything); `--strict-config` turns unknown ini keys into errors instead of
+# warnings, so a misspelled option can't quietly disable itself.
+addopts = "-v -s --tb=short --strict-markers --strict-config"
+
+# An @xfail test that unexpectedly passes is a stale expectation; fail it so
+# the marker gets removed rather than masking a later regression.
+xfail_strict = true
+
+# Test paths
+testpaths = ["tests"]
+
+# Ignore directories
+norecursedirs = [
+  "outputs",
+  ".venv",
+  "venv",
+  ".git",
+  "__pycache__",
+  "*.egg-info",
+]
+
+# Markers for test categorization
+markers = ["slow: marks tests as slow (deselected by default)"]
+
+# Any warning fails the run: fix it at its source (or, for a genuinely
+# third-party one, add a narrow "ignore:<message>:<Category>:<module>" entry
+# with a comment) rather than letting warnings accumulate.
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+# Must agree with `requires-python`: a lower target hides every pyupgrade
+# rewrite the real interpreter already supports (PEP 604 unions, PEP 585
+# generics) and lets code that only runs on 3.12 pass as if it were portable.
+target-version = "py312"
+extend-exclude = [
+  ".git",
+  "__pycache__",
+  ".venv",
+  "venv",
+  "build",
+  "dist",
+  "*.egg-info",
+  ".mypy_cache",
+  ".pytest_cache",
+]
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "N",    # pep8-naming
+  "UP",   # pyupgrade
+  "B",    # flake8-bugbear
+  "C4",   # flake8-comprehensions
+  "C90",  # mccabe: cyclomatic complexity, ruff's default limit of 10 per function
+  "DTZ",  # flake8-datetimez
+  "T10",  # flake8-debugger
+  "ISC",  # flake8-implicit-str-concat
+  "RET",  # flake8-return
+  "SIM",  # flake8-simplify
+  "PTH",  # flake8-use-pathlib
+  "A",    # flake8-builtins (shadowed builtins)
+  "PIE",  # flake8-pie (misc. lints: duplicate class fields, redundant startswith chains)
+  "PT",   # flake8-pytest-style
+  "RSE",  # flake8-raise
+  "TID",  # flake8-tidy-imports
+  "Q",    # flake8-quotes (agrees with black/ruff-format)
+  "G",    # flake8-logging-format
+  "LOG",  # flake8-logging
+  "TRY",  # tryceratops (exception-handling anti-patterns)
+  "FLY",  # flynt (static string joins)
+  "PERF", # perflint
+  "PGH",  # pygrep-hooks (blanket noqa / type: ignore)
+  "PLC",  # pylint conventions
+  "PLE",  # pylint errors
+  "PLW",  # pylint warnings
+  "FURB", # refurb (modernization)
+  "RUF",  # ruff-specific rules
+  # Idioms below: each one flags Python that works but is not how Python is
+  # written. Exemptions, where an idiom differs by tree, are in per-file-ignores.
+  "S101",    # assert outside tests: stripped under `python -O`, so not a check
+  "BLE",     # blind `except Exception`: catch what you can handle
+  "ARG",     # unused arguments: `_name` for one a signature forces on you
+  "SLF",     # reaching into another object's `_private` members
+  "ERA",     # commented-out code: delete it, git keeps it
+  "NPY",     # legacy numpy idioms (`np.random.seed`, global RNG state)
+  "PLR0402", # `import a.b as b` instead of `from a import b`
+  "PYI",     # stub-file conventions for typings/
+  "EM",      # build the exception message first (`msg = ...; raise X(msg)`)
+  "ICN",     # conventional import aliases (`import numpy as np`)
+  "ASYNC",   # blocking calls inside `async def`
+  "T20",     # print in library code: tiny_audio logs, CLIs print (see below)
+]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest's idiom is the bare assert, and unit tests exercise private helpers
+# directly (pyright's reportPrivateUsage is off for tests/ for the same reason).
+"tests/**" = ["S101", "SLF001"]
+# Printing is what a CLI, a demo and the docs build helpers are for.
+"{scripts,demo,docs}/**" = ["T20"]
+
+[tool.ruff.lint.flake8-unused-arguments]
+# `*args, **kwargs` on a fake or callback accept a signature, not values.
+ignore-variadic-names = true
+
+[tool.ruff.lint.isort]
+# A local `wandb/` run directory at the repo root makes ruff classify `wandb`
+# as first-party, so local `--fix` and CI disagree on import order.
+known-third-party = ["wandb"]
+
+[tool.deptry]
+# docs/ holds the course site's build helpers (docs/site/requirements.txt), not the package.
+extend_exclude = ["docs"]
+
+[tool.deptry.package_module_name_map]
+# PyObjC's import names; Foundation/CoreFoundation arrive with it (pyobjc-framework-Cocoa).
+pyobjc-framework-Speech = ["Speech", "Foundation", "CoreFoundation"]
+# The Qwen3.5 fast-path kernels (Linux only) import as `fla`.
+flash-linear-attention = ["fla"]
+
+[tool.deptry.per_rule_ignores]
+# Flat-layout fallbacks: on the Hub, tiny_audio's files load as sibling modules.
+# `spaces` is provided by the Hugging Face Spaces runtime (demo/requirements.txt).
+# `triton` ships inside torch's Linux CUDA wheels (scripts/inference.py imports it):
+# missing (DEP001) where torch has no CUDA build, transitive (DEP003) where it does.
+DEP001 = [
+  "alignment",
+  "asr_config",
+  "asr_modeling",
+  "asr_pipeline",
+  "asr_processing",
+  "diarization",
+  "projectors",
+  "spaces",
+  "triton",
+]
+DEP003 = ["triton"]
+# Optional vendor SDK for `ta eval -m elevenlabs`, imported lazily; dev-only on purpose.
+# `fla` is the optional Linux fast path that `ta runpod deploy` installs for `ta serve`.
+# mlx, mlx_lm and mlx_audio are the optional macOS group behind `ta eval --mlx`.
+DEP004 = ["elevenlabs", "fla", "mlx", "mlx_lm", "mlx_audio"]
+
+[tool.coverage.run]
+branch = true
+source = ["tiny_audio", "scripts", "tests"]
+
+[tool.coverage.report]
+# Ratchet: `ta dev test` fails below this. Raise it as coverage grows; never
+# lower it to make a red build green. The suite runs offline from fixtures
+# (tests/offline_assets.py), so every machine measures the same number; keep
+# this just under it (81.6% when last set).
+fail_under = 80
+show_missing = true
+skip_covered = true
+precision = 1
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "if __name__ == .__main__.:",
+  "raise NotImplementedError",
+  "@(abc\\.)?abstractmethod",
+  # `except ImportError` fallbacks for the flat-layout HF Hub checkout, where
+  # the package is loaded as a set of sibling modules rather than `tiny_audio.*`.
+  "except ImportError:",
+]
+
+[tool.coverage.xml]
+output = "coverage.xml"
+
+[tool.bandit]
+# Skip B615: We intentionally want latest HuggingFace model versions
+# Skip B108: RunPod deployment uses /tmp for remote scripts
+skips = ["B615", "B108"]
+
+[tool.pymarkdown]
+# YAML front matter (MODEL_CARD.md, demo/README.md) and GFM tables, which
+# mdformat-gfm writes.
+extensions.front-matter.enabled = true
+extensions.markdown-tables.enabled = true
+# Same width mdformat wraps at (.mdformat.toml).
+plugins.md013.line_length = 100
+plugins.md013.code_block_line_length = 100
+# mdformat-gfm pads table cells to align columns, so a table is as wide as its
+# longest cell and cannot be re-wrapped; prose and code blocks stay at 100.
+plugins.md013.tables = false
+# mdformat's `number = false` writes every ordered-list item as `1.`.
+plugins.md029.style = "one"
+# The README's centred logo is the one place raw HTML is used.
+plugins.md033.allowed_elements = "div,img"
+# Table column alignment is the formatter's job (mdformat-gfm aligns every
+# table on write), and MD060 measures columns in UTF-8 bytes, so it rejects
+# mdformat's correctly aligned output wherever a cell holds "—" or "→".
+plugins.md060.enabled = false

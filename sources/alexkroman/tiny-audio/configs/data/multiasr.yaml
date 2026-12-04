@@ -1,0 +1,958 @@
+# Multi-ASR dataset configuration
+#
+# Natural-cap mix: every dataset runs at its full natural train-split
+# size, with Gigaspeech on the curated M tier rather than L. No source is
+# capped: CommonVoice 17 and Gigaspeech M lost their 600K `target_samples`
+# caps on 2026-09-22 and LibriHeavy lost its on 2026-09-24 — see the mix
+# table below.
+# The prior revision's "tilt"
+# (downcap Switchboard / AMI-SDM / SPGI to fund GS L expansion) was
+# rolled back after observing cross-eval regression: cutting exposure
+# on the "already-winning" evals removed cross-corpus regularization
+# without producing matching gains on the target evals, and stepping
+# GS to L pushed one corpus to 34% of the mix and dragged the decoder
+# toward GS's register. Natural caps treat every source as a balanced
+# contributor sized by its own data availability rather than by which
+# eval we're chasing.
+# LoquaciousSet was dropped in a prior revision; the unique coverage
+# Loquacious bundled (LibriHeavy / VoxPopuli) is restored here as
+# direct HF slices with explicit per-source sizing:
+#   - LibriHeavy `medium` (5,042hr / ~1.1M, mythicinfinity mirror) —
+#     replaces LibriSpeech clean+other (uppercase / no-punct) entirely.
+#     `text_original` preserves case + punctuation, matching the Qwen3
+#     decoder's native output format; LibriSpeech's uppercase-no-punct
+#     was a format minority polluting the dominant cased+punct training
+#     distribution. LibriHeavy's source pool is a strict superset of
+#     LibriSpeech (same LibriLight base, plus the harder speakers LS
+#     filtered out as "too noisy"), so this swap also gains acoustic
+#     diversity. Step to `large` (50,794hr) only if LH-medium proves
+#     data-limited on LibriVox-domain eval; medium already gives 3.4×
+#     the prior LibriHeavy-small + LS clean+other clean-read budget.
+#   - VoxPopuli `en` was restored here too and REMOVED 2026-10-09: its
+#     `raw_text` is the edited parliamentary record, which costs WER on
+#     the leaderboard's verbatim VoxPopuli test (see the note after
+#     Earnings22).
+# Raw YODAS (espnet/yodas) remains rejected: en000 is ~469 GB (500 ×
+# 938 MB tarballs) for ~5,000hr / ~2.5M samples; codebase loads via
+# load_dataset() in map mode (not streaming), so a target_samples cap
+# would not reduce download. Label quality is also weaker than the
+# other corpora (YouTube user-provided captions even on the manual
+# tier are not verbatim ASR-grade).
+# Emilia-YODAS 616h (MrDragonFox/EN_Emilia_Yodas_616h) was tried as a
+# partial-YODAS path: a 228K-sample / 616hr / 108GB Parquet curation
+# of the English portion segmented to single-speaker clips by the
+# Emilia pipeline and re-transcribed by ElevenLabs Scribe v1. Removed
+# after net regression on clean-speech evals — label-WER ceiling
+# ~5-12% (Scribe v1) was noisier than every human-transcribed source
+# in the mix and the YouTube-monologue register didn't earn its 6.3%
+# mix share. If re-introducing later, filter by dnsmos > 3.0 + Scribe/
+# Emilia transcript agreement to suppress the label-noise tail.
+# Peoples: removed from training 2026-09-18, REINSTATED 2026-09-24 (see
+# the clean_sa entry below for why the removal rationale did not hold).
+# CORRECTION to what this header used to claim: it asserted that "both
+# `_sa` configs apply the sentence-alignment filter ... so each segment's
+# audio span matches its label span." That is false. The `_sa` filter
+# constrains alignment QUALITY, not segment boundaries — `clean_sa`
+# ships fixed ~15s grid windows in which 99.3% of rows begin mid-stream
+# and the word straddling each seam is lost. The full measurement and
+# the removal/reinstatement history are at the clean_sa entry below.
+# `dirty_sa` (602K) had been dropped earlier for label quality.
+# Peoples eval refs ARE clean — test/validation are utterance-bounded,
+# not grid-cut (median 4.2s vs train's 14.8s), and are human-transcribed
+# per the MLCommons card. No dataset is repeated — every source runs at
+# natural train-split size, so each example is seen at most once per
+# epoch.
+#
+# MEASURED 2026-09-20 (datasets-server /filter, /statistics and /size, plus
+# the real _normalize_label and _has_edge_content_tag run over sampled rows).
+# The previous table was wrong by ~235,000 rows (9.3%) and wrong UNEVENLY.
+# Root cause: DataCollator._MAX_AUDIO_SECONDS is 19.0 (scripts/train.py), set
+# in 94d59598 on 2026-09-17, while every filter-loss figure here was derived
+# in d602fd97 (2026-05-20) against a 30s cap and never re-derived. The
+# collator's drops also run AFTER target_samples, so a capped source silently
+# delivers fewer rows than its cap and no log line reports it.
+#
+# Two counts: raw load_dataset() rows, and rows surviving every filter
+# (duration <0.8s / >19.0s, empty normalized label, CV down_votes, the
+# [2026-10-22: the floor is now 0.1 s, so AMI (and NOTSOFAR / EdAcc) deliver
+# ~30% more rows than the effective counts below, and the Gigaspeech audiobook
+# exclusion is gone (+253K rows); the table predates both.]
+# Gigaspeech audiobook exclusion, the TEDLIUM leading-<unk> drop, and the
+# LibriHeavy duration pre-filter added below).
+# ┌──────────────────────────┬───────────┬───────────┬─────────┐
+# │ Dataset                  │ Raw       │ Effective │ Percent │
+# ├──────────────────────────┼───────────┼───────────┼─────────┤
+# │ LibriHeavy med (uncapped)│ 1,101,040 │  ~885,000 │   25.1% │
+# │ Gigaspeech M (uncapped)  │   910,140 │   656,893 │   18.6% │
+# │ CommonVoice 17 (uncapped)│ 1,101,170 │  ~938,000 │   26.6% │
+# │ SPGISpeech M             │   385,000 │   385,000 │   10.9% │
+# │ Peoples clean_sa         │  ~311,000 │  ~311,000 │    8.8% │
+# │ TEDLIUM-3                │   268,263 │  ~194,900 │    5.5% │
+# │ AMI SDM                  │   107,319 │    74,265 │    2.1% │
+# │ AMI IHM                  │   108,502 │    73,239 │    2.1% │
+# │ NOTSOFAR train+dev1      │     6,417 │     6,417 │    0.2% │
+# │ EdAcc validation         │     9,848 │     6,249 │    0.2% │
+# └──────────────────────────┴───────────┴───────────┴─────────┘
+# Total raw: ~4,308,699  →  Total effective: ~3,530,000
+# (2026-10-16: EdAcc validation re-added -- verbatim accented conversation,
+# 9.3 h effective of 15.8 h raw; the <0.8s / >19.0s filters take 36.5% of
+# its rows. See its entry after NOTSOFAR.)
+# (2026-10-14: NOTSOFAR train+dev1 added as 3-18 s multi-speaker windows,
+# 17.1 h; every row is 3-18 s, so the duration filters drop none. See its
+# entry after AMI SDM.)
+# (2026-10-09: VoxPopuli removed, -182,482 raw / ~-157,000 effective; see
+# the note where its entry used to be, after Earnings22.)
+# (2026-09-24: LibriHeavy uncapped. ~885K is the pool left after the
+# >19.0s exclude_where pre-filter (1,101,040 less the measured 19.6%).)
+# (2026-09-24: Peoples clean_sa reinstated. Its rows are ~15s grid windows,
+# so the 0.8s / 19.0s duration filters drop ~none; effective ≈ raw.)
+# (2026-09-22: CV and Gigaspeech uncapped. CV's ~938K is 1,101,170 less the
+# measured 14.81% down_votes drop, an estimate until the next run logs it.
+# The previous capped mix was ~2,684,344 with each Big-3 source at 22.3%.)
+#
+# 10 training sources (VoxPopuli left on 2026-10-09, NOTSOFAR joined on
+# 2026-10-14, EdAcc on 2026-10-16). Big-3 combined 70.3% (67.5% with
+# VoxPopuli). AMI (4.2%), NOTSOFAR (0.2%) and EdAcc (0.2%) are the entire
+# conversational share; the mix has zero
+# 8 kHz telephony. Finance is
+# carried by SPGISpeech alone (10.9%), professionally transcribed, no overlap
+# with any eval split.
+#
+# STATE PLAINLY, because it cuts against this file's own stated goal: the
+# Big-3 caps exist to hold single-speaker read speech down, and restoring
+# LibriHeavy to a true 600K RAISES Big-3 concentration (66.5% as actually
+# run before this revision -> 66.9% now). The 58.3% figure this file used to
+# quote was never achievable once Peoples and Earnings22 left -- 3x600K over
+# a ~2.7M denominator is ~67% by arithmetic. If a lower Big-3 share is
+# wanted, the lever is LOWERING the three caps, not leaving an unintended
+# shortfall in place. What changed here is that the caps now mean what they
+# say.
+# (2026-09-24: all three Big-3 caps are now gone, so the "lower the caps"
+# lever above no longer exists in this file. Big-3 sits at 67.5% at natural
+# size; lowering it now means re-adding caps, not tightening them.)
+#
+# SWITCHBOARD REMOVED (2026-09-17). `hhoangphuoc/switchboard` returns 404 /
+# RepositoryNotFoundError -- the repo is gone from the Hub, which is the
+# normal fate of a public Switchboard mirror since the corpus is LDC-licensed
+# (LDC97S62) and redistribution is not. It was 185,402 raw / ~180,000
+# effective / 5.5% of the prior mix and the only telephony-band source here,
+# so this is a real coverage loss, not a cleanup: the mix now has no 8 kHz
+# narrowband speech at all, and the conversational share drops from 10.0% to
+# AMI's 4.7%. Prior notes in this file record that merely *capping*
+# Switchboard exposure regressed cross-eval performance even on
+# non-Switchboard evals, so expect that again, larger.
+#
+# A replacement exists and is NOT WIRED IN because it is gated and access has
+# not been granted. Recording the survey so it does not have to be redone:
+#
+#   dys-asr/switchboard-sr8000 -- the same corpus, better packaged and larger
+#   than the dead mirror. 264,333 rows against 185,402, 42 parquet shards,
+#   15.5 GB. 8 kHz native, which is the point rather than a defect: the
+#   loader's Audio(sampling_rate=16000) cast upsamples it and leaves
+#   band-limited audio in a 16 kHz container, which is what the encoder sees
+#   on real telephony at inference.
+#
+#   Verified 2026-09-17: gated=manual. Repo metadata and README read fine
+#   unauthenticated, but data files 403 with GatedRepoError, so adding the
+#   entry produces a config that parses cleanly and then dies inside
+#   load_dataset(). That is why it is a note instead of an entry.
+#
+#   To wire it up once access lands: add an entry with text_column `text`,
+#   text_case `mono` (inferred from the LDC97S62 lowercase/no-punct
+#   convention -- UNVERIFIED, confirm by sampling rows from the mirror,
+#   because if the mirror ships cased text then `mono` pushes it through
+#   truecase and flattens proper nouns), train_splits [train], eval_splits []
+#   since only a train split exists, and target_samples 185000 to restore the
+#   5.5% share this mix was last validated at rather than let it arrive at
+#   7.9%. Note a cap does not reduce the 15.5 GB download -- load_dataset()
+#   runs in map mode, same caveat as the YODAS note above. Every per-source
+#   percentage in the table above moves when it returns.
+#
+#   Same org, also gated, also worth having: fisher-sr8000 (1,114,202 rows of
+#   conversational telephone speech, 59.2 GB -- 4x Switchboard) and
+#   eval2000-sr8000 (Hub5'00, 4,742 rows, 0.2 GB, a `test` split, which is
+#   the canonical telephony benchmark and would belong in
+#   scripts/eval/datasets.py rather than here).
+#
+# (Two Switchboard-era share paragraphs were deleted here on 2026-09-20.
+# They claimed 58.3% and 50.1% Big-3 share, contradicted each other and the
+# table above, and both described a mix that still contained Switchboard,
+# Peoples and Earnings22. The measured table is the single source of truth.)
+#
+# Rebalance after run n18 (Peoples clean 1M cap) showed continued
+# conversational-eval regression at step 22K (AMI 26.26, ami-sdm 74.94
+# — *worse* than n18 step 13K's 20.72 / 69.38). Diagnosis: even at 1M
+# cap, Peoples + LibriHeavy + CV + GS combined to ~80% single-speaker
+# presentational gradient share, drowning out AMI/CV.
+#
+# Single-variable rebalance vs n18:
+#   Peoples 1M `clean` (cap) → `clean_sa` (311K natural).
+#   Frees ~689K rows of gradient share that were going to noisy auto-
+#   aligned single-speaker content. Matches thurs's setting that
+#   produced AMI 17.54 / ami-sdm 43.23 at end of training.
+#
+# AMI IHM/SDM kept at natural cap (post-<0.8s-filter ~79K / ~67K, 3.1%
+# combined mix share). Prior 305K upsample target was documented to
+# produce 29% IHM WER from same-speaker replay (overfit, not data-
+# limited). IHM and SDM share identical transcripts per meeting
+# segment — only the mic placement differs — so upsampling is mostly
+# replay against fixed unique-text count and recapitulates the
+# replay-overfit failure mode.
+#
+# WHAM (nguyenvulebinh/wham) was tried multiple times for non-speech-
+# rejection training (5%, 2%, then 2.8% with random truncation to
+# [1, 18]s) and removed each time. The cleanest signal came from the
+# sat run where WHAM was in the mix and most non-conversational evals
+# regressed (CV +1.96, LS Other +0.83, Loquacious +0.87, VoxPopuli
+# +0.60). The 2.8% empty-transcript gradient share appears to bias the
+# model toward under-generation on low-volume / noisy speech segments.
+# If non-speech rejection becomes a deployment-need later, re-introduce
+# via inference-time silence/VAD heuristics rather than mix-share
+# gradient signal.
+#
+# The text_override + _allow_empty_label + random_truncate_seconds
+# plumbing in scripts/train.py (added for WHAM) is kept — generic
+# config fields, future-useful.
+#
+# Earnings22 uses `sanchit-gandhi/earnings22_robust_split` (pre-split:
+# train/validation/test). The `test` split is what the eval pipeline
+# scores against (scripts/eval/datasets.py); the `train` split included
+# here is disjoint and safe to train on.
+#
+# SUPERSEDED 2026-10-20: the clip cap is now 30 s (max_audio_seconds) and the
+# LibriHeavy pre-filter is gone, so the >19 s losses below are training data
+# again. At 30 s the documented losses are ~3% of LibriHeavy and ~1.5% of
+# VoxPopuli-length audio (the "30s figures" cited below; not re-measured),
+# which puts LibriHeavy's pool near ~1.07M rather than ~885K. The figures
+# below are kept as the 19 s record.
+#
+# Filter loss by source (re-measured 2026-09-20 against the REAL 19.0s cap;
+# the prior block was computed against 30.0s and understated every
+# duration-driven loss):
+# - LibriHeavy >19.0s: 19.6% (documented as ~3%, which is the 30s figure --
+#   this single error is most of the 235K-row discrepancy). Now pre-filtered
+#   at prep time via `exclude_where: {column: audio_duration, above: 19.0}`
+#   so LibriHeavy (now uncapped) contributes the ~885K eligible pool.
+#   Side effect, stated: it shifts LibriHeavy toward shorter segments
+#   (median was 14.05s).
+# - VoxPopuli >19.0s: ~13.7% (documented ~1.5% at 30s). Raw train is 182,482
+#   rows, not the ~168K stated elsewhere in this file.
+# - TEDLIUM leading-<unk>: 27.3% (see _EDGE_CONTENT_TAG_RE, now leading-only;
+#   the leading+trailing union was 41.2%, and the old "roughly half" estimate
+#   double-counted the 1,652 rows that do both). TEDLIUM >19.0s is 0.07%.
+# - CommonVoice down_votes != 0: 14.81% (documented ~13%).
+# - AMI <0.8s: IHM 32.3% (documented ~27%), SDM 30.8% (documented 30-37%).
+#   The filtered rows are isolated backchannels -- "YEAH", "HMM", "OKAY" --
+#   where audio span and reference do not align. Filter behaviour is correct.
+# - SPGISpeech: ZERO loss from both duration filters (min 5.01s, max 15.00s).
+# - Gigaspeech: audiobook exclusion drops 27.8%, leaving 656,893 -- still
+#   above the 600K cap, so its contribution is unchanged.
+#
+# Download-size choices: Gigaspeech uses speechcolab's official M tier
+# (~1,000hr / ~910K segments — curated subset of L/XL, natural cap,
+# no replay). CommonVoice and LibriSpeech both use the fixie-ai
+# mirrors for their sharded parquet layouts. TEDLIUM uses the
+# canonical LIUM mirror. LibriHeavy uses mythicinfinity's mirror
+# (audio arrays included, Opus-encoded) — pkufool/libriheavy is a
+# Lhotse manifest repo, not a directly-loadable audio dataset.
+
+---
+datasets:
+  # TEDLIUM-3 — TED talk presentational speech. Re-added after a prior
+  # streaming experiment dropped it; tiny-audio is 2.08pt behind
+  # universal-3-pro on this eval and direct exposure is the lever.
+  # Note: transcripts are normalized (lowercase, no punctuation); ~7% of
+  # the mix so the dominant cased+punct signal should absorb it. Apply
+  # case+punct restoration as a preprocess in a follow-up run if output
+  # formatting bias shows up empirically.
+  - path: sanchit-gandhi/tedlium-data
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # Lowercase, no punctuation.
+    text_case: mono
+    text_punct: false
+    train_splits: [train]
+    eval_splits: [validation]
+    # natural cap ~268K samples (~452hr); LIUM/tedlium no longer on Hub
+
+  # LibriHeavy `medium` (mythicinfinity mirror, ~5,042hr / ~1.1M).
+  # LibriVox-sourced audiobook readings — same underlying LibriLight
+  # source pool as LibriSpeech, but `text_original` preserves the book's
+  # case + punctuation (LibriSpeech collapses to uppercase / no-punct,
+  # which fights the Qwen3 decoder's native cased+punct output format).
+  # `medium` (5,042hr / 1.1M) replaces the prior LibriHeavy-small +
+  # LibriSpeech clean+other trio (~1,470hr / ~404K combined) — 3.4×
+  # more clean-read hours at uniformly higher label quality, removing
+  # the LS uppercase-no-punct format minority that was polluting the
+  # decoder's output distribution. LibriHeavy is a strict superset of
+  # LibriSpeech's source pool (includes the speakers LS labeled "other"
+  # and the harder speakers LS filtered out entirely), so this swap
+  # also gains acoustic diversity, not just label quality. Tier choices:
+  # small (509hr) was prior; large (50,794hr / 11.2M) would dominate the
+  # mix (~50% share) — step to it only if eval shows LH-medium still
+  # data-limited on LibriVox-domain coverage. Note pkufool/libriheavy
+  # is a Lhotse manifest repo (not loadable as-is); use the
+  # mythicinfinity mirror which ships Opus-encoded audio arrays
+  # (~140 GB download for medium).
+  - path: mythicinfinity/libriheavy
+    name: medium
+    audio_column: audio
+    text_column: text_original
+    task: transcribe
+    # `text_original` preserves the book's case + punctuation.
+    text_case: cased
+    text_punct: true
+    train_splits: [train]
+    eval_splits: []
+    # No length pre-filter since 2026-10-20. Until then an `exclude_where`
+    # here dropped the >19 s tail (19.6% of LibriHeavy) at prep time, so the
+    # collator's then-19 s cap did not silently shrink the source after a
+    # cap had picked its rows. With max_audio_seconds at 30 s that tail is
+    # training data; the collator's 30 s cap is the only length filter left,
+    # and the source is uncapped, so a collate-time drop distorts nothing.
+    # (exclude_where also fails the run when it matches no row, a trap at 30 s.)
+    #
+    # UNCAPPED 2026-09-24 (was target_samples: 600000), matching CV and
+    # Gigaspeech. If a cap returns, _resample_to_target in scripts/train.py
+    # shuffles on self.seed before selecting, which matters because
+    # LibriHeavy ships ordered by chapter/speaker.
+
+  # People's Speech `clean_sa` (~311K train natural, CC-BY). Sentence-
+  # aligned subset of the clean tier: CER ≤ 20% upper bound on alignment
+  # quality AND the `_sa` sentence-alignment filter applied. The wider
+  # `clean` (~1.5M) and `dirty_sa` tiers are both out of the mix (see the
+  # revert history below); `clean_sa` is the only Peoples train source.
+  # Peoples eval refs are
+  # human-transcribed (paid native-English transcribers, not auto-aligned),
+  # so the eval gap vs universal-3-pro is genuine model quality, not ref
+  # noise — the lever is acoustic exposure to the eval distribution.
+  #
+  # REVISED: stepped up from `clean_sa` (311K) → `clean` capped at 1M →
+  # full `clean` (~1.5M, no cap) → back to `clean` capped at 1M → back
+  # to `clean_sa` (311K natural). Run n18 (Peoples `clean` cap 1M)
+  # showed the same conversational regression pattern as 09in (Peoples
+  # `clean` 1.5M), just slower:
+  #   - AMI WER: n18 step 13K 20.72 → n18 step 22K 26.26 (+5.54 during
+  #     6K training steps)
+  #   - ami-sdm WER: n18 step 13K 69.38 → step 22K 74.94 (+5.56)
+  #   - CV WER: n18 step 13K 13.13 → step 22K 15.14 (+2.01)
+  # All three are multi-speaker / accent-diverse / hard distributions
+  # that were being out-voted by Peoples' dominant single-speaker
+  # gradient signal. Even at 1M cap (~19% mix share), Peoples still
+  # displaces AMI (1.3%) and CV (~18%) per-step gradient share enough
+  # to bias the decoder toward Peoples-register specialization.
+  # Reverting to `clean_sa` (311K, 5.8% share) — thurs's setting that
+  # produced AMI 17.54 / ami-sdm 43.23. Loses the upstream-volume bet
+  # (1M auto-aligned rows) for the per-row quality bet (sentence-aligned
+  # subset). thurs's WER on Peoples eval was 22.05; the noisier-clean
+  # tail did NOT improve Peoples WER in either cap-1M or uncapped runs
+  # (both ~25), so the volume bet wasn't paying off on the source
+  # distribution anyway.
+  #
+  # REINSTATED 2026-09-24. The removal below was a single-variable test of
+  # "grid-cut labels teach an abrupt-onset => skip-first-word prior", and the
+  # test failed: granite-qwen-top4 (fresh projector, no Peoples in training,
+  # n=500) dropped onsets on 52.2% of Peoples utterances vs 50.6% for
+  # granite-qwen trained WITH clean_sa -- Peoples WER 19.31 vs 19.86, i.e. no
+  # meaningful change. The onset loss is fixed at inference instead
+  # (`inference_lead_in_seconds: 0.25`, -1.22 WER on Peoples at n=500). With
+  # the attribution disproven, the removal bought nothing and gave up 10% of
+  # the mix plus the cross-corpus regularization flagged as a KNOWN RISK
+  # below. The corpus measurements that follow are still accurate; only the
+  # causal claim drawn from them is wrong.
+  - path: MLCommons/peoples_speech
+    name: clean_sa
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # Lowercase, no punctuation.
+    text_case: mono
+    text_punct: false
+    train_splits: [train]
+    eval_splits: []
+
+  # (Historical) PEOPLES clean_sa REMOVED FROM TRAINING (2026-09-18). It was 311K rows /
+  # 10.1% of the mix, the 5th-largest source. Kept as an EVAL set (the
+  # `validation` entry below is unaffected).
+  #
+  # The claim in the header of this file -- that both `_sa` configs apply a
+  # sentence-alignment filter "so each segment's audio span matches its label
+  # span" -- is WRONG. The `_sa` filter constrains alignment *quality*, not
+  # segment boundaries. What `clean_sa` actually ships, measured by streaming
+  # it:
+  #   - 85.8-95.7% of rows are fixed ~15s windows (14.0-15.1s), cut on a grid
+  #     rather than on sentence boundaries.
+  #   - Row ids are literal chunk indices off one source mp3
+  #     (`..._DOT_mp3_00000.flac`, `_00001.flac`, ...).
+  #   - Only 4 of 600 sampled rows (0.7%) are chunk `00000`. So 99.3% of rows
+  #     begin mid-stream BY CONSTRUCTION -- there is no clean subset to filter
+  #     down to.
+  #   - Labels do not join across seams; the word straddling each cut is lost.
+  #     Label density is 2.773 words/sec of audio against 3.016 for the
+  #     non-grid-cut eval segments, an estimated ~8% label shortfall (that
+  #     figure is confounded by register differences, so treat it as an
+  #     estimate, but the direction is unambiguous).
+  #
+  # The TEST and VALIDATION splits do NOT share this defect -- checked
+  # explicitly, because if they did the regression would be a broken benchmark
+  # rather than a model problem:
+  #            duration median   % in 14.0-15.1s band   label density
+  #   train          14.77s              90.7%            2.708 w/s
+  #   test            4.21s               0.3%            3.016 w/s
+  #   validation      4.06s               1.3%            2.831 w/s
+  # Train is grid-cut; test and validation are utterance-bounded. So the eval
+  # references are clean and the deficit is real. It also means the recipe was
+  # training on 15s grid chunks and evaluating on short utterances -- a
+  # duration/segmentation distribution mismatch layered on top of the label
+  # damage, which is why the onset prior cost so much at eval time.
+  #
+  # Why that is harmful rather than merely noisy: for a large share of these
+  # rows the loss-minimising behaviour is "do not transcribe the speech at
+  # t=0", and the clips also start at sample 0 with no lead-in, so onset
+  # position became a learnable cue for "skip the first word". Measured on the
+  # Peoples eval: the model dropped >=1 leading reference word on 52/100
+  # samples (92 words = 5.59 WER pts) against 22 samples / 45 words for
+  # universal-3-5-pro; that 2.86-point gap exceeds the entire +2.61 deficit,
+  # and stripping leading/trailing deletion runs made the two systems tie.
+  #
+  # The decisive argument for removal rather than mitigation: training on
+  # these 311K rows did not buy Peoples accuracy. The frozen Granite encoder's
+  # own CTC head -- which never saw this data -- scores 18.53 on the Peoples
+  # eval against our full stack's 22.05. We paid 10.1% of the mix to be 3.5
+  # WER points WORSE on the corpus we were buying. Peoples was also the single
+  # largest error pool in the whole eval suite (24.3% of all our word errors)
+  # and the only statistically significant regression (+3.46 at n=500,
+  # CI [+2.45, +4.43]).
+  #
+  # Alternatives considered and rejected:
+  #   - Filter to clean rows: impossible, 99.3% of rows are mid-stream.
+  #   - Use another Hub mirror: every mirror inherits the upstream windowing.
+  #     Verified on `ylacombe/peoples_speech_repunc` -- identical chunk-index
+  #     ids, identical ~15s durations, identical failed seams. It does add a
+  #     `repunc_text` field, but re-punctuating does not re-segment.
+  #   - Re-segment ourselves: the right long-term fix and still worth doing.
+  #     `MLCommons/unsupervised_peoples_speech` carries the raw long-form
+  #     audio, so forced-aligning the full transcripts and re-splitting on
+  #     sentence boundaries is possible -- but that is an alignment pipeline,
+  #     not a config change. Revisit if the register is missed.
+  #
+  # KNOWN RISK, stated plainly: this file's own history records that cutting
+  # exposure on a corpus regressed cross-eval performance even on unrelated
+  # evals, by removing cross-corpus regularization. Dropping 10.1% of the mix
+  # may cost something on the conversational evals that no longer have Peoples
+  # in the gradient. Run this as a SINGLE-VARIABLE change and compare AMI /
+  # AMI-SDM / Loquacious against the previous run before concluding. If the
+  # regularization loss is real, the answer is re-segmentation, not reinstating
+  # the grid-cut labels.
+  #
+  # Paired mitigation kept in place: _EDGE_CONTENT_TAG_RE in scripts/train.py
+  # drops TEDLIUM rows whose label starts or ends with a stripped `<unk>`
+  # (30.4% / 21.9% of TEDLIUM rows) -- a second, independent source of the
+  # same onset-truncation prior.
+  #
+  # A lead-in-jitter augmentation was also written and then removed: with
+  # Peoples gone there is no grid-cut source left to justify it. Gigaspeech,
+  # the other long-form source, is utterance-segmented (median 3.00s, 0.2% of
+  # rows in the 14.0-15.1s band, median 126s gap between segments), so every
+  # segment already starts at a real speech onset.
+
+  # People's Speech validation split — MLCommons ships dev/test as separate
+  # configs (not splits inside clean_sa). Validation is human-transcribed
+  # (paid native-English transcribers) so eval refs are clean ground
+  # truth, not auto-aligned. Pairs with the clean_sa train entry above
+  # (validation is config-independent — same split serves whichever
+  # train config is loaded).
+  - path: MLCommons/peoples_speech
+    name: validation
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # Lowercase, no punctuation.
+    text_case: mono
+    text_punct: false
+    train_splits: []
+    eval_splits: [validation]
+
+  # CommonVoice 17 English (fixie-ai mirror, ~1.1M train pre-filter).
+  # Strict-validated filter applied in scripts/train.py: rows with
+  # down_votes != 0 are dropped, cutting the tail of community-flagged
+  # audio/transcript mismatches that Mozilla's standard `train` split
+  # still admits (validated requires up_votes > down_votes, not
+  # down_votes == 0). Drops ~13% of train rows (measured 2026-05-15 on
+  # a 200-sample stream — earlier estimate of ~2-5% was wrong). 600K
+  # cap with deterministic shuffle in scripts/train.py:
+  # _resample_to_target samples representatively from the pool.
+  #
+  # CV is a +3.14 eval gap vs universal-3-pro driven primarily by
+  # accent + device-diversity distribution shift, not reference noise.
+  # Brief swap to CV19 (fsicoli mirror) was reverted — CV19's train
+  # split is the same magnitude as CV17 (~1.1M), so the swap was mostly
+  # a contributor-distribution refresh worth ~0.3-0.5 WER, not a
+  # volume expansion. The fsicoli mirror is script-based with a 45GB
+  # first-time download that hung the train-loop loader; CV17's
+  # fixie-ai Parquet shards are smaller, faster, and battle-tested
+  # with this codebase. Worth revisiting only if the +0.3-0.5 WER
+  # delta becomes the deciding gap to u3pro.
+  - path: fixie-ai/common_voice_17_0
+    name: en
+    audio_column: audio
+    text_column: sentence
+    task: transcribe
+    # `sentence` is the written prompt the contributor read aloud.
+    text_case: cased
+    text_punct: true
+    train_splits: [train]
+    eval_splits: [validation]
+    # UNCAPPED 2026-09-22 (was target_samples: 600000). The official train
+    # split holds one recording per sentence, so every row past the old cap
+    # is a NEW sentence -- new vocabulary and entities, which is what the CV
+    # gap is made of (proper-noun + rare-word substitutions were +62 of the
+    # 62-error CV deficit vs universal-3-5-pro on the 2026-09-22 sweep).
+    # ~938K rows after the down_votes filter. Do NOT restore a cap above
+    # that: _resample_to_target repeat-pads when the cap exceeds the pool.
+    # Watch AMI / ami-sdm -- every earlier read-speech share increase
+    # regressed them.
+
+  # Gigaspeech M (official speechcolab repo). M tier is ~1,000hr / ~910K
+  # segments — natural cap, no replay. Stepped back down from L
+  # (~2,500hr / ~2M) after the L step pushed GS to 34% of the mix and
+  # pulled the decoder toward GS's register at the expense of cross-eval
+  # performance. M is the curated subset of L/XL — same source
+  # distribution, tighter label quality, ~2.5× smaller download. Long-
+  # form / podcast / YouTube register coverage preserved. Requires
+  # accepting the dataset license on HF and HF_TOKEN at load.
+  - path: speechcolab/gigaspeech
+    name: m
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # ALL-CAPS; punctuation arrives as <COMMA>/<PERIOD> tags.
+    text_case: mono
+    text_punct: true
+    train_splits: [train]
+    eval_splits: []
+    # Audiobook tier INCLUDED again (2026-10-22). It was excluded 2026-09-18
+    # (253,247 of 910,140 m/train rows, 27.8%) because GigaSpeech dev is 0%
+    # audiobook and LibriHeavy already supplies read speech; that cut was never
+    # shown to help (Giga gap +0.41 at n=500, CI [-0.04, +0.85]). Uncapped since
+    # 2026-09-22, so this ADDS the 253K rows (656,893 -> 910,140) rather than
+    # swapping them: Giga's share of the mix grows. The `exclude_where`
+    # mechanism (scripts/train.py) remains for other filters; note `source` is
+    # a ClassLabel (0=audiobook, 1=podcast, 2=youtube) if it is reinstated.
+
+  # Gigaspeech dev split — official repo ships dev/test as separate configs
+  # (same pattern as the fixie mirror). The `dev` config exposes its data
+  # under split name `validation` (HF builder convention).
+  - path: speechcolab/gigaspeech
+    name: dev
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # ALL-CAPS; punctuation arrives as <COMMA>/<PERIOD> tags.
+    text_case: mono
+    text_punct: true
+    train_splits: []
+    eval_splits: [validation]
+
+  # SPGISpeech M — financial earnings calls. Natural cap ~385K (was
+  # capped to 150K in the prior tilt to fund GS L expansion; uncapped
+  # here as part of the natural-cap reset). Kensho-employed
+  # professional transcribers — highest label fidelity in the mix.
+  # Carries the finance / earnings vocabulary, and the clean studio
+  # acoustics serve as a high-fidelity supervision anchor for the
+  # projector.
+  - path: kensho/spgispeech
+    name: M
+    audio_column: audio
+    text_column: transcript
+    task: transcribe
+    # Kensho transcribers, cased+punct. 13% of rows are lowercase
+    # sliding-window fragments that the heuristic truecased, injecting
+    # proper nouns (permissions -> Permissions, website -> Website).
+    text_case: cased
+    text_punct: true
+    train_splits: [train]
+    eval_splits: [validation]
+
+  # Earnings22 (sanchit-gandhi/earnings22_robust_split, 11,450 train /
+  # ~5GB / cased+punct). Earnings calls from 22 multinational companies
+  # spanning 5 dialect families — UK, US, Indian, Canadian, Australian
+  # English. Re-split by sanchit-gandhi into train/validation/test
+  # (~80/10/10) explicitly to enable clean training-vs-evaluation
+  # separation; the canonical Earnings22 ASR benchmark (used by
+  # distil-whisper, Whisper-AT, and our own scripts/eval/datasets.py)
+  # consumes the `test` split. Including the `train` split here is the
+  # correct way to take Earnings22 domain exposure without contaminating
+  # the eval signal — the rows are disjoint.
+  #
+  # Domain rationale: tiny-audio-next-thurs trails universal-3-pro by
+  # +3.93 WER on Earnings22 eval despite SPGISpeech M (also earnings)
+  # being in the mix at 385K. SPGI is studio-quality single-speaker
+  # quarterly reports; Earnings22 is multi-speaker accent-diverse Q&A
+  # over telephony — different acoustic + register profile. Direct
+  # exposure to the eval distribution (without contamination) targets
+  # this gap.
+  #
+  # Natural size only (~11K). Small mix share (~0.2%) but high-leverage
+  # for the Earnings22 eval gap specifically; cross-corpus regularization
+  # benefit on other evals is marginal at this volume. Each segment is
+  # 5-15s typical, well under the 30s Whisper window. text_column is
+  # `sentence` matching the eval pipeline's field for direct format
+  # parity.
+  # EARNINGS22 REMOVED FROM TRAINING (2026-09-18) -- EVAL CONTAMINATION.
+  # It was 11,450 raw / ~11,000 effective / 0.4% of the mix.
+  #
+  # `sanchit-gandhi/earnings22_robust_split` is NOT call-disjoint, despite the
+  # note above claiming "the rows are disjoint". Measured by streaming 3,000
+  # train and 1,500 test rows: **124 of 124 sampled test `source_id`s also
+  # appear in the train sample -- 100%**. The re-split is a segment-level
+  # random shuffle over a flat pool of ~125 calls, so every call in the test
+  # set has sibling segments -- same speakers, same acoustics, same company
+  # names and tickers -- in training. The original claim is true at the ROW
+  # level and false at the CALL/SESSION level, which is the level that matters.
+  #
+  # `scripts/eval/datasets.py` scores the test split of this same repo, so the
+  # Earnings22 eval number was measuring memorisation. The scale of the
+  # distortion: our 5.88 WER against AssemblyAI universal-3-5-pro's 10.90 was
+  # the single largest apparent win in the suite and one of only three
+  # statistically significant results -- and the baseline had never seen the
+  # data. Removing it from the POOLED comparison moves us from a significant
+  # overall win (-0.77, CI [-1.23, -0.34]) to a statistical tie
+  # (-0.39, CI [-0.81, +0.02]).
+  #
+  # Dropping it from training rather than re-splitting: a call-disjoint
+  # re-split is possible (group by `source_id`, hold out ~20% of calls) but
+  # buys ~0.4% of the mix while adding a bespoke split to maintain. The eval
+  # is the valuable half -- Earnings22 is a standard benchmark and the only
+  # accented multi-dialect earnings-call set in the suite -- so keep scoring
+  # it and stop training on it. SPGISpeech M (385K, 13.9%) already carries the
+  # finance register with professionally-transcribed labels.
+  #
+  # Every other eval corpus here uses canonical speaker-disjoint benchmark
+  # splits; Earnings22 was the only custom re-split and the only contaminated
+  # one. Checked, not assumed.
+
+  # VOXPOPULI REMOVED (2026-10-09). `facebook/voxpopuli` en (182,482 raw /
+  # ~157K effective / 4.3%) was trained on `raw_text`, which is the EDITED
+  # European Parliament record, not what was said: "Mr President" formulas,
+  # articles L2 speakers dropped put back in. The Open ASR leaderboard now
+  # scores VoxPopuli-Cleaned-AA, re-transcribed verbatim, and we placed
+  # 50/55 there (4.95). Function-word insertions/deletions alone were 1.25
+  # of that, plus "thank you chair" -> "mister president". Every model that
+  # trains on these edited labels (all Granite, Canary-Qwen, Cohere, Azure)
+  # falls 13-23 places from the old VoxPopuli refs to the AA ones, while
+  # Voxtral / distil-whisper / VibeVoice rise 18-25.
+  #
+  # No verbatim train split exists on the Hub: the Cleaned-AA sets are the
+  # 628-row TEST set, arda-argmax's Whisper pseudo-labels are ~23s windows
+  # the 19.0s filter would mostly drop, and distil-whisper/voxpopuli ships
+  # no label files. The way back in is relabelling this audio with a
+  # verbatim teacher (Universal-3.5-Pro 1.92 / Voxtral-Small 2.00 on
+  # VoxPopuli-AA) and filtering on agreement with `raw_text`.
+
+  # AMI corpus IHM — close-talk meeting mic. Natural cap ~108,502, post-
+  # <0.8s-filter effective ~79K (the filter drops backchannels like
+  # "YEAH"/"HMM"/"OKAY" where audio/transcript span doesn't align).
+  #
+  # NATURAL CAP (no target_samples). Prior 305K target was ~3× replay
+  # on the same speakers and produced 29% IHM eval — overfit signature,
+  # not data-limited. IHM and SDM also share identical transcripts per
+  # meeting segment (only the mic placement differs), so upsampling
+  # either one is mostly replay against fixed unique-text count.
+  # Natural cap is the right level — diversity is the constraint, not
+  # gradient frequency.
+  - path: edinburghcstr/ami
+    name: ihm
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # ALL-CAPS, no punct. 21% of rows are under the truecase floor.
+    text_case: mono
+    text_punct: false
+    train_splits: [train]
+    eval_splits: [validation]
+
+  # AMI corpus SDM — single distant mic (far-field). Natural cap
+  # ~107,319, post-<0.8s-filter effective ~67K. Shares hand-transcribed
+  # labels with IHM; supervision signal is identical at the text level,
+  # only the acoustics differ.
+  #
+  # NATURAL CAP (no target_samples). Same reasoning as IHM above —
+  # upsampling SDM would mostly replay identical text labels against
+  # different acoustic frames; the projector benefits from the audio
+  # diversity but the decoder side caps at the natural unique-meeting-
+  # segment count.
+  - path: edinburghcstr/ami
+    name: sdm
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # ALL-CAPS, no punct. 21% of rows are under the truecase floor.
+    text_case: mono
+    text_punct: false
+    train_splits: [train]
+    eval_splits: [validation]
+
+  # NOTSOFAR-1 train + dev1 -- far-field office meetings (4-8 people, 14
+  # rooms, consumer devices), the room/device diversity AMI's 3 rooms lack.
+  # Built by `scripts/build_notsofar_train.py` (CC BY 4.0, microsoft/NOTSOFAR):
+  # 3-18 s windows of 2 single-channel devices per meeting, cut where
+  # inference cuts (chunk_bounds), each labelled with EVERY word spoken inside
+  # it -- all speakers, overlap included -- because per-speaker segments leave
+  # the second voice out of half the audio. Cased, punctuated, fillers kept.
+  #
+  # Shares no meeting, room or speaker with the `notsofar-test` eval
+  # (eval_full_with_GT). dev1 shares speakers with train, so `notsofar-dev`
+  # is not a clean eval after this trains (Nemotron-3-Diarization already
+  # trained on train+dev). Dev-set-2 is challenge-only and never used.
+  #
+  # 17.1 h over ~11 h of unique text (the 2 devices are the same words under
+  # different mics). 0.2% of rows: rebuild with more `--devices-per-meeting`
+  # for more acoustic exposure before reaching for target_samples replay.
+  - path: mazesmazes/notsofar-train
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    text_case: cased
+    text_punct: true
+    train_splits: [train]
+    eval_splits: []
+
+  # EdAcc (Edinburgh International Accents of English Corpus) -- informal
+  # dyadic video-call conversations, 40+ L1/L2 accents, professionally
+  # transcribed VERBATIM: repeats, partial words, UH/UM kept. CC BY-SA 4.0
+  # (HF card + Edinburgh DataShare doi:10.7488/ds/7914, which ships the
+  # CC_BY_SA license text; the older ds/3832 record was withdrawn over a
+  # license correction). Attribution required.
+  #
+  # Re-added 2026-10-16. It was in the mix in May at 0.2% and fell out of
+  # the streaming refactor (3d99b42c) as collateral, not on a measured
+  # result. Why now: the decoder collapses spoken repeats on every
+  # conversational eval (refs vs our hyp, repeats per 1k words: AMI 12.2/
+  # 10.0, Gigaspeech 6.1/3.7, URGENT 5.1/2.5), and the only verbatim
+  # supervision left in the mix is AMI and NOTSOFAR. EdAcc carries 21.9
+  # repeats per 1k words against Gigaspeech M train's ~0.9.
+  #
+  # HF ships no train split: train on `validation`, monitor on `test`
+  # (load_best_model_at_end is false, so test never selects a checkpoint).
+  # The splits are speaker-disjoint (62 validation speakers, 60 test, 0
+  # shared). MEASURED over the full validation split (9,848 rows, 15.8 h,
+  # 32 kHz): 2,926 rows <0.8s (backchannels, as on AMI), 650 rows >19.0s
+  # (6.2 h -- 40% of the audio, unrecoverable without word timings), 62
+  # whole-label IGNORE_TIME_SEGMENT_IN_SCORING rows (never embedded), 129
+  # labels empty after marker stripping. Effective 6,249 rows / 9.3 h.
+  #
+  # NOT a Monsoon lever: only 249 effective Indian-English rows (0.32 h,
+  # 2 speakers). <LAUGH>/<DTMF>/<OVERLAP>/<FOREIGN>/<NO-SPEECH> are stripped
+  # by normalize_label (TestEdAccNormalization).
+  # NPTEL Indian-English lectures (ai4bharat/NPTEL En-Indic, 200K rows) was
+  # added 2026-10-18 for the Monsoon en-IN column and REMOVED 2026-10-20:
+  # the first run with it (verbatim-aug-2) got Monsoon WORSE, +0.50 [+0.25,
+  # +0.79] paired against frozen-nc, and +0.38 with confabulated clips
+  # excluded, so many small errors, not a few failures. It was the largest
+  # of the three Monsoon changes in that run (EdAcc x3 and the phone channel
+  # stay), so it goes first; if the next run's Monsoon recovers, NPTEL was it.
+  # Its labels are lecture subtitles (cased, light punctuation, lecture
+  # register), unlike Monsoon's verbatim conversational references.
+  - path: edinburghcstr/edacc
+    audio_column: audio
+    text_column: text
+    task: transcribe
+    # ALL-CAPS, no punctuation -- the AMI convention, so the plain prompt.
+    text_case: mono
+    text_punct: false
+    train_splits: [validation]
+    eval_splits: [test]
+
+# Audio processing
+sample_rate: 16000
+# Longest clip kept (DataCollator). 30 s since 2026-10-20, was the collator's
+# 19 s default. The 19 s cap existed for batch memory (one long clip padded the
+# whole batch) and Whisper's 30 s window; padding-free packing removed the
+# first and Qwen3-ASR's encoder the second. It brings back ~19.6% of
+# LibriHeavy and ~13.7% of VoxPopuli-length rows that 19 s dropped. Pair with
+# model.inference_chunk_seconds, which must stay under it: a model trained on
+# <=19 s clips skipped and paraphrased 25-30 s chunks (E22 8.00 -> 9.41,
+# 2026-10-09).
+max_audio_seconds: 30.0
+
+# Processing options
+dataset_cache_dir: ${hydra:runtime.cwd}/datasets_cache
+# Cap each eval split at this many rows BEFORE concatenation so every
+# dataset in the mix contributes a balanced slice to during-training
+# eval. Prior `max_eval_samples: 2000` (global cap, applied post-concat)
+# was a misconfig — it silently dropped all eval splits after the first
+# ~2 (TEDLIUM 591 + head 1409 of Peoples val saturated the cap).
+# Raised from 250 to 500 (~4,500 total across 9 eval splits): run ppbo0oqn
+# observed eval-loss stdev of 0.0045 across 8 late-stage eval points, with
+# late-stage improvements in the same 0.002–0.005 range. The signal was
+# at or below the noise floor — couldn't distinguish "real plateau" from
+# "noisy walk." Doubling samples cuts noise ~√2 to ~0.003, enough margin
+# to make individual eval bumps clearly real vs noise. Eval cycle wall-
+# clock grows ~2× (still small relative to the 30+ minutes between evals
+# at step_eval=2000 with batch=100). Datasets with small eval splits
+# (TEDLIUM 591) are near-uncapped; AMI validation is 13,098 rows so the
+# cap binds hard there; the bump
+# matters most for CV / Gigaspeech dev / SPGI where eval splits are huge.
+#
+# Raised again 500 -> 1000 (2026-10-21), the same argument one more step:
+# another ~sqrt(2) off the eval-loss noise (~0.003 -> ~0.002), for a second
+# epoch where the question is whether eval stops improving at the epoch
+# boundary, as stage_1's 2-epoch run did. Batch 128 eval keeps the ~2x
+# longer eval pass small next to the ~2000 steps between evals. Splits
+# smaller than the cap (TEDLIUM 591) contribute everything they have.
+#
+# Raised 1000 -> 3000 (2026-10-22), for coverage rather than noise: the cap
+# is now a seeded random sample of each split (DatasetLoader.load), so more
+# rows means more meetings / calls / speakers. MEASURED cost at 1000: ~7.6k
+# clips in ~30 s (W&B s8jyxw2i, eval batch 128); 3000 is ~21.6k clips,
+# ~85 s per eval, ~1% of a one-pass run. Changing the eval set moves absolute
+# eval loss: re-score a reference checkpoint before comparing across runs.
+max_eval_samples_per_dataset: 3000
+
+# ONE physical pass, exactly the rows the mix table above describes.
+#
+# Set to 2 for a second pass. It is the right way to get one -- NOT
+# `training.num_train_epochs: 2`: _resample_to_target runs once inside
+# DatasetLoader.load(), so a Trainer epoch replays the identical subsets
+# instead of drawing fresh rows from capped sources. With expansion=2 each
+# capped source draws every eligible row first and repeat-pads only the
+# shortfall; uncapped sources are repeated 2x, as a second epoch would have.
+# Per-step mix share is unchanged. The loader raises if both are set.
+# While no source sets target_samples, expansion=2 is an exact replay, which
+# overfit the full fine-tune in its second pass (s8jyxw2i; production.yaml).
+epoch_expansion: 1
+
+# Training-batch degradation (scripts/train_augment.py), matched to the Open
+# ASR leaderboard's URGENT 2024 set. That test is the challenge's simulated
+# validation set, and its recipe is public (urgent-challenge/urgent2024_challenge,
+# conf/simulation_validation.yaml): reverberation on 50% of clips (DNS5 RIRs),
+# noise at SNR U(-5, 20) dB on every clip (DNS5 + WHAM! noise), then one of
+# none / bandwidth limitation (resample to a lower standard rate; 8 kHz is the
+# only one below this model's 16 kHz input) / clipping (below a quantile
+# U(0, 0.1) and above one U(0.9, 1.0)). Measured on the leaderboard pair
+# (2026-10-17, granite-qwen-frozen-nc): the degradation costs 8.07 WER pts
+# (13.10 noisy vs 5.03 clean), SNR < 0 is 66% of it. Mirrored here with
+# URGENT's own sources, keeping out the noise its validation (= the
+# leaderboard test) drew from: DNS5 room responses (URGENT never split them,
+# so all of them), DNS5 noise minus the alphabetical first quarter, WHAM!
+# train only. Before 2026-10-18 this used MUSAN noise (~930 files, 6 h) and
+# the 270-room MIT IR Survey plus synthetic rooms; DNS5 + WHAM! is ~240 h of
+# noise, with the cafe/street babble URGENT's hardest clips carry. Reverb and
+# noise are drawn independently, then at most one of bandwidth limit /
+# clipping / phone channel, as in URGENT. Targets are unchanged and eval
+# batches are never degraded.
+#
+# Rates: the first run (verbatim-aug, 2026-10-18; reverb 0.5, noise 0.35, band
+# limit 0.2, clipping 0.33, all independent) degraded ~83% of rows. URGENT
+# clips below 0 dB improved 5.1 WER pts, but clean conversational audio began
+# to hallucinate unrelated fluent text (AMI 13 -> 29 such clips, GigaSpeech
+# 121 -> 165, URGENT-clean 2 -> 9), so mean of 9 went 5.600 -> 5.666. Eight of
+# the nine leaderboard sets are clean audio, so these rates leave about half
+# the rows untouched: 0.9 x 0.65 x 0.73 = 0.43.
+#
+# The degraded budget goes where URGENT's errors are (measured 2026-10-17 on
+# its test clips: how often each condition occurs x what it costs), not in
+# URGENT's own proportions: noise is on every clip and SNR < 0 dB is 66% of the
+# excess errors; clipping is on 34% of clips at +7.6 WER; a band limit on 23%
+# at +5; reverb explains almost none of it and no other leaderboard set is
+# reverberant. Hence noise 0.35 > clipping 0.12 > band limit 0.10 > reverb
+# 0.10 (was reverb 0.2, noise 0.25, clipping 0.1 before 2026-10-18).
+reverb_prob: 0.1
+# Mirrors as parquet shards of Opus/FLAC (scripts/train_augment.py AudioCorpus
+# unpacks them once, ~8 GB). DNS5 room responses: OpenSLR 26 (60k simulated
+# rooms) + 28 (real ones), CC BY 4.0, URGENT's RIR set in full.
+reverb_corpus:
+  philgzl/dns5: "data/rir-*.parquet"
+noise_prob: 0.35
+# 0 dB floor (2026-10-22, was URGENT's -5). Targets are unchanged, so a clip
+# mixed below 0 dB (noise louder than speech, often babble) still demands the
+# full sentence when the words are inaudible: the loss rewards guessing fluent
+# text from the decoder's prior. That is the failure granite-qwen-500 shows on
+# short, quiet, low-contrast clips (38 rows of fluent unrelated text, median
+# 3.6 s), and the first degraded run already measured its cost on clean audio
+# (AMI 13 -> 29, GigaSpeech 121 -> 165 hallucinated clips; notes below). The
+# trade: training below 0 dB bought 5.1 WER on URGENT's sub-0 dB clips, so
+# expect to give some of that back; compare URGENT noisy vs clean when scoring.
+noise_snr_db: [0.0, 20.0]
+noise_corpus:
+  # DNS5 AudioSet + Freesound noise (CC BY 4.0), shards in name order.
+  # URGENT's validation took the first 1/8 by name of each bandwidth group;
+  # skipping shard group 000 (the first quarter) covers most of it, though the
+  # groups are not public so it cannot be exact.
+  philgzl/dns5: "data/noise-00[1-3]-*.parquet"
+  # WHAM! (CC BY-NC 4.0) train split, files 000-188; URGENT used its
+  # validation split.
+  philgzl/wham: "data/train-*.parquet"
+bandlimit_prob: 0.1
+# Uniform over the list. 4 kHz is URGENT's band limit, done as URGENT does it
+# (resample to 8 kHz and back); 5.5 and 7 kHz are brickwalls mimicking
+# band-limited source recordings, which URGENT inherits from its speech
+# corpora. Cutoffs measured on its test clips: 121 at 4 kHz, 16 at 5 kHz, 51
+# at 7 kHz (64/9/27%); this list is 13/2/5 = 65/10/25%.
+bandlimit_hz:
+  [4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000,
+   5512, 5512, 7000, 7000, 7000, 7000, 7000]
+clip_prob: 0.12
+clip_low_quantile: [0.0, 0.1]
+clip_high_quantile: [0.9, 1.0]
+# Phone channel (scripts/train_augment.py phone) for the Monsoon en-IN column,
+# which is real Android-phone audio. Measured on its 2,102 test clips
+# (2026-10-18): band edge median 7.2 kHz (IQR 6.8-7.6; 55% round to 7 kHz,
+# 25% to 8 kHz = no-op at 16 kHz, 10% to 6, 3% to 5), low-end corner median
+# ~110 Hz (5-95%: 20-190), RMS -35 to -16 dBFS. Exclusive with band limit and
+# clipping; at 5% of rows the clean share is 0.9 x 0.65 x 0.73 = 43%.
+phone_prob: 0.05
+phone_highpass_hz: [50.0, 200.0]
+phone_lowpass_hz: [7000, 7000, 7000, 7000, 7000, 6000, 6000, 5000]
+phone_gain_db: [-10.0, 6.0]
+
+# One prompt for every row: the shipped inference prompt ("Transcribe the
+# speech with proper punctuation and capitalization"), whatever the source's
+# labels look like. The verbatim-aug run (2026-10-18) split prompts by label
+# style (data.verbatim_sources), which tied each prompt to a KIND of audio:
+# all the conversational word-for-word sources moved to the verbatim prompt,
+# so the punctuation prompt saw almost only read speech, and conversational
+# audio served under it hallucinated read-speech sentences (AMI 13 -> 29
+# hallucination-like clips; 19 with the verbatim prompt). One prompt cannot
+# carry a domain. Cost: the unpunctuated sources (TEDLIUM, AMI, People's,
+# EdAcc) now train under the punctuation prompt too, so punctuation on
+# conversational audio may hedge; WER is blind to it (the normalizer strips
+# punctuation). For frozen-nc's two-prompt split instead, set this false.
+single_prompt: true
+
+# More weight on the word-for-word conversational sources: AMI ~148K x4,
+# TEDLIUM ~195K x1.5, NOTSOFAR x4 (see the meetings note below). GigaSpeech M
+# was also halved (its labels collapse repeated words: 0.9 repeats per 1k
+# words against 6.1 in the leaderboard's references) and is back at x1 since
+# 2026-10-20: the first run with x0.5 (verbatim-aug-2) lost +0.29 [+0.23,
+# +0.36] on GigaSpeech, +0.31 with confabulated clips excluded, a broad loss
+# of in-domain accuracy. The +0.02 that justified halving came from a run that
+# differed in other ways. An earlier reweighting (the "tilt", see the top of
+# this file) was rolled back for cross-eval regressions, so read every set
+# against the 2026-10-17 baseline (mean of 9 5.711; AMI 8.01, E22 8.37, Giga
+# 7.86, LS 1.37/2.64, SPGI 1.64, URGENT 13.09, Monsoon 4.53, VoxPopuli 3.87),
+# not just the targets.
+source_weights:
+  # EdAcc x3 (2026-10-18): the mix's only non-native conversational speech
+  # transcribed exactly as spoken. VoxPopuli (#35) and Monsoon (#39) lose
+  # points to the decoder repairing non-native grammar (VoxPopuli: "the"
+  # inserted 75 times; Monsoon: "a"/"is"/"the" inserted). ~9 h usable, so x3
+  # is ~0.8% of the mix; stop there, the repeats are the same speakers.
+  "edinburghcstr/edacc": 3.0
+  # Meetings (AMI IHM + SDM, NOTSOFAR) x4 since 2026-10-20, ~15% of the rows
+  # the model sees: Canary-Qwen-2.5B (#17, published card) oversampled AMI
+  # "to constitute about 15% of the total data observed", which it says
+  # "skewed the model towards predicting verbatim transcripts that include
+  # conversational speech disfluencies such as repetitions" -- the verbatim
+  # gap behind this mix's E22 repeat deletions and Monsoon/AMI misses. At x2
+  # the meeting block was ~7.9% (AMI ~7.6%). Arithmetic on the 2026-10-20
+  # loader counts with collate-time drops (AMI keeps ~68% of rows): meetings
+  # 153,921 kept rows per unit of weight against ~3.57M other kept rows, so
+  # x4 = 615,684 / 4.19M = 14.7% (AMI alone 14.1%). Costs ~6,900 more steps
+  # (~+11%) and shows each meeting clip 4x per epoch; Canary's share implies
+  # far heavier repetition of AMI's ~100 h than that.
+  "edinburghcstr/ami": 4.0
+  "sanchit-gandhi/tedlium-data": 1.5
+  "mazesmazes/notsofar-train": 4.0

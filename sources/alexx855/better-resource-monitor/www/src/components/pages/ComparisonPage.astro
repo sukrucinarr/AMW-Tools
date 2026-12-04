@@ -1,0 +1,66 @@
+---
+import { getEntry } from "astro:content";
+import ComparisonTable from "../ComparisonTable.astro";
+import FaqSection from "../FaqSection.astro";
+import HomeLink from "../HomeLink.astro";
+import Layout from "../../layouts/Layout.astro";
+import { getLocalizedPath, renderInlineLinks, replaceContentTokens, type ComparisonPageKey, type SupportedLocale } from "../../lib/site";
+import { comparisonFaqHeadings, getComparisonFaqItems, pickFaqItems } from "../../lib/embedded-faqs";
+
+interface Props {
+  locale: SupportedLocale;
+  pageKey: ComparisonPageKey;
+}
+
+const { locale, pageKey } = Astro.props;
+const uiEntry = await getEntry("ui", locale);
+const compEntry = await getEntry("comparisons", `${pageKey}/${locale}`);
+const faqEntry = await getEntry("faq", locale);
+if (!uiEntry || !compEntry || !faqEntry) throw new Error(`Missing content for ${pageKey}/${locale}`);
+const ui = uiEntry.data;
+const page = compEntry.data;
+const introHtml = renderInlineLinks(replaceContentTokens(page.intro, locale));
+const sections = page.sections.map((section) => ({
+  ...section,
+  html: renderInlineLinks(replaceContentTokens(section.body, locale)),
+}));
+const ctaHtml = renderInlineLinks(replaceContentTokens(page.cta, locale));
+const faqItems = [
+  ...pickFaqItems(faqEntry.data.items, "comparisonPage"),
+  ...getComparisonFaqItems(pageKey, locale),
+  ...(page.faqItems ?? []),
+];
+const pageSlug = `comparison/${pageKey}`;
+---
+
+<Layout title={page.title} description={page.description} locale={locale} slug={pageSlug} ogImage={page.ogImage}>
+  <main class="content-page">
+    <div class="container">
+      <HomeLink href={getLocalizedPath(locale)} label={ui.backToHome} />
+
+      <h1>{page.heading}</h1>
+      <p set:html={introHtml} />
+
+      <ComparisonTable
+        caption={page.heading}
+        featureLabel={page.table.featureLabel}
+        productLabel={page.table.productLabel}
+        competitorLabel={page.table.competitorLabel}
+        features={page.table.features}
+        productValues={page.table.productValues}
+        competitorValues={page.table.competitorValues}
+      />
+
+      {sections.map((section) => (
+        <>
+          <h2>{section.heading}</h2>
+          <p set:html={section.html} />
+        </>
+      ))}
+
+      <p set:html={ctaHtml} />
+
+      <FaqSection locale={locale} heading={comparisonFaqHeadings[locale]} items={faqItems} />
+    </div>
+  </main>
+</Layout>
