@@ -1,0 +1,133 @@
+# .gitleaks.toml — PII + internal reference detection for public repos
+
+title = "PII + Internal Reference Ruleset"
+
+[extend]
+useDefault = true
+
+# ── Always-block rules ───────────────────────────────────────────────────────
+
+[[rules]]
+id = "personal-path"
+description = "Personal home directory path leaked"
+regex = '''/Users/[a-zA-Z0-9_\-\.]+/|/home/[a-z][a-z0-9_\-]+/'''
+tags = ["pii", "personal-path"]
+keywords = ["/Users/", "/home/"]
+
+  [[rules.allowlists]]
+  description = "RFC-style placeholder usernames in test fixtures (example/test/user/fake/fixture/dummy) are not real PII"
+  regexes = ['''/Users/(example|test|user|fake|fixture|dummy)/''', '''/home/(example|test|user|fake|fixture|dummy)/''']
+
+[[rules]]
+id = "tailscale-domain"
+description = "Tailscale network address or internal hostname leaked"
+regex = '''[a-z0-9\-]+\.ts\.net|\.local\b'''
+tags = ["pii", "hostname"]
+keywords = [".ts.net", ".local"]
+
+  [[rules.allowlists]]
+  description = "DemoChannel placeholder URLs — RFC-safe example domain"
+  paths = ['''autosearch/channels/demo\.py$''']
+
+  [[rules.allowlists]]
+  description = "E2B matrix + bench scripts reference $HOME/.local/bin/uv (Linux XDG path, not a Tailscale domain)"
+  paths = ['''tests/e2b/matrix\.yaml$''', '''scripts/e2b/.*\.py$''']
+  regexes = ['''\$HOME/\.local/bin/uv''']
+
+  [[rules.allowlists]]
+  description = "SKILL.md + ops docs + CHANGELOG reference .local paths (Linux XDG, not a Tailscale domain)"
+  paths = ['''skills/.*/SKILL\.md$''', '''docs/.*\.md$''', '''CHANGELOG\.md$''']
+  regexes = ['''\.local/''']
+
+  [[rules.allowlists]]
+  description = "Install scripts + npm wrapper + their tests reference $HOME/.local POSIX user dirs (XDG, not Tailscale .local hostname)"
+  paths = ['''scripts/install\.sh$''', '''npm/bin/.*\.js$''', '''tests/(smoke|unit)/test_(npm_wrapper|install_script|install_sh_flags|npm_wrapper_permissions)\.py$''']
+  regexes = ['''\.local/(bin|share|lib|var|state|cache|tmp)''', '''\$HOME/\.local''', '''process\.env\.HOME[^"]*\.local''']
+
+# ── Public-repo-only rules ───────────────────────────────────────────────────
+
+[[rules]]
+id = "internal-project-name"
+description = "Internal project codename leaked (Armory/AIMD/atoms/kalami/alaya-os)"
+regex = '''\b(Armory|AIMD|atoms|kalami2?|alaya[_\-]os)\b'''
+tags = ["pii", "internal-codename"]
+keywords = ["Armory", "AIMD", "atoms", "kalami", "alaya"]
+
+# ── Public-repo-hygiene rules (per public-repo-hygiene-plan F010) ────────────
+
+[[rules]]
+id = "dangerous-permission-flag"
+description = "Use of `dangerously-skip-permissions` (Claude Code permission bypass)"
+regex = '''dangerously-skip-permissions'''
+tags = ["hygiene", "internal-flag"]
+keywords = ["dangerously"]
+
+  [[rules.allowlists]]
+  description = "Test fixtures may legitimately reference the flag for negative-test scenarios"
+  paths = ['''tests/e2b/.*\.yaml$''', '''tests/.*\.py$''']
+
+[[rules]]
+id = "handoff-file"
+description = "Reference to HANDOFF.md (internal session-handoff state)"
+regex = '''\bHANDOFF\.md\b'''
+tags = ["hygiene", "handoff"]
+keywords = ["HANDOFF"]
+
+  [[rules.allowlists]]
+  description = "Hygiene tooling files legitimately reference HANDOFF.md to enforce ignore rules"
+  paths = ['''^\.gitignore$''', '''^scripts/committer$''', '''^\.husky/pre-commit$''']
+
+[[rules]]
+id = "internal-plan-dir"
+description = "Reference to internal plan / proposal / spike / channel-hunt / exec-plan directory paths"
+regex = '''docs/(plans|proposals|spikes|channel-hunt|exec-plans)/'''
+tags = ["hygiene", "internal-plan"]
+keywords = ["docs/plans", "docs/proposals", "docs/spikes", "docs/channel-hunt", "docs/exec-plans"]
+
+  [[rules.allowlists]]
+  description = "Hygiene tooling files reference internal-plan dirs to enforce ignore rules"
+  paths = ['''^\.gitignore$''', '''^scripts/committer$''', '''^\.husky/pre-commit$''']
+
+  [[rules.allowlists]]
+  description = "Release notes / migration docs may mention paths in historical context (batch 3 will rewrite migration doc)"
+  paths = ['''^CHANGELOG\.md$''', '''docs/migration/.*\.md$''', '''docs/testing/TEST_PLAN\.md$''', '''docs/delivery-status\.md$''']
+
+[[rules]]
+id = "autosearch-signsrv-token"
+description = "AutoSearch signsrv access token (as_<hex32>) — KV-backed worker auth, must not appear in public files"
+regex = '''\bas_[a-f0-9]{32}\b'''
+tags = ["secret", "signsrv-token"]
+keywords = ["as_"]
+
+  [[rules.allowlists]]
+  description = "This rule file legitimately documents the token format"
+  paths = ['''^\.gitleaks\.toml$''']
+
+[[rules]]
+id = "runtime-experience-jsonl"
+description = "Runtime experience JSONL files should never be tracked (patterns-jsonl)"
+regex = '''experience/patterns\.jsonl'''
+tags = ["hygiene", "runtime-experience"]
+keywords = ["patterns.jsonl"]
+
+  [[rules.allowlists]]
+  description = "Skill docs / __init__ / release tooling / CHANGELOG legitimately explain the patterns.jsonl mechanism as a system feature"
+  paths = ['''autosearch/skills/.*/SKILL\.md$''', '''autosearch/skills/.*/__init__\.py$''', '''autosearch/skills/router/references/.*\.md$''', '''scripts/validate/pre_release_check\.py$''', '''CHANGELOG\.md$''']
+
+  [[rules.allowlists]]
+  description = "Release notes / migration / bench docs reference patterns.jsonl in product context"
+  paths = ['''^CHANGELOG\.md$''', '''docs/migration/.*\.md$''', '''docs/bench/.*\.md$''']
+
+# ── Allowlist ────────────────────────────────────────────────────────────────
+
+[allowlist]
+description = "Project-level allowlist"
+paths = [
+  '''\.gitleaks\.toml$''',
+  '''channels/youtube/search\.py$''',
+  '''\.github/workflows/hygiene\.yml$''',
+  '''\.husky/pre-commit$''',
+]
+regexes = [
+  '''innertube''',
+]
