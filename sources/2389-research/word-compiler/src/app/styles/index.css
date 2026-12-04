@@ -1,0 +1,303 @@
+@import "./themes.css";
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+}
+
+/* ─── Layout ─────────────────────────────────── */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.app-header {
+  padding: 8px 16px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.app-title {
+  font-size: 14px;
+  color: var(--accent);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.app-status {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cockpit {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  gap: 1px;
+  background: var(--border);
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ─── Stage Workspace ─────────────────────────── */
+
+.stage-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ─── Pane Utilities ─────────────────────────── */
+
+.pane-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* ─── CodeMirror overrides ───────────────────── */
+
+.cm-editor {
+  height: 100%;
+  font-size: 12px;
+}
+
+.cm-editor .cm-scroller {
+  font-family: var(--font-mono);
+}
+
+.compiler-text {
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+  padding: 6px;
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+/* ─── Atlas shared classes ───────────────────── */
+
+.atlas-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.atlas-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+.atlas-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.atlas-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.atlas-value {
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.5;
+  margin: 0;
+}
+.atlas-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.atlas-pill {
+  display: inline-block;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+.atlas-pill-warn {
+  background: color-mix(in srgb, var(--warning) 15%, transparent);
+  color: var(--warning);
+}
+
+.atlas-group-title {
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 10px 0 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+}
+
+.atlas-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  align-items: baseline;
+  font-size: 11px;
+}
+.atlas-kv-key {
+  color: var(--text-muted);
+  text-align: right;
+  font-size: 10px;
+  white-space: nowrap;
+  padding-top: 1px;
+}
+.atlas-kv-val {
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+.atlas-kv-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+/* ─── Scrollbar ──────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-primary);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-dim);
+}
+
+/* ─── Touch Device Adaptations ──────────────── */
+
+/* Suppress iOS default tap highlight — custom :active styles replace it */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent 300ms click delay and double-tap zoom on tap-only controls.
+   Excluded: input/textarea/select — touch-action can interfere with
+   text selection handles and double-tap-to-select in ProseMirror/TipTap. */
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+/* Active press states for touch feedback */
+button:active:not(:disabled),
+[role="button"]:active {
+  opacity: 0.7;
+}
+
+/* Prevent iOS Safari auto-zoom on input focus (triggers below 16px) */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Hide custom scrollbars on touch devices (native momentum scroll is better) */
+@media (pointer: coarse) {
+  ::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ─── Accessibility utilities ─────────────── */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-to-main {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 8px 12px;
+  background: var(--accent);
+  color: var(--bg-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  transform: translateY(-120%);
+  z-index: 1000;
+}
+.skip-to-main:focus {
+  transform: translateY(4px);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Global focus-visible style — component rules may override with their own
+   :focus-visible treatment but must not silently remove focus via :focus. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Respect user preference for reduced motion. Wave, pulse, spinner, and
+   fade transitions get neutered — functionality stays intact. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
