@@ -1,0 +1,181 @@
+import type { AgentMarkupConfig, JsonLdBase } from './types.js';
+import { blockPattern, scanBlocks } from './html-scan.js';
+
+/** `/<script\b[^>]*type=(['"])application\/ld\+json\1[^>]*>([\s\S]*?)<\/script\s*>/gi`, in linear time. */
+const JSON_LD_SCRIPT_BLOCKS = blockPattern(['script'], {
+  openerEndsAtGt: true,
+  closeAllowsSpace: true,
+  openerMust: /type=(['"])application\/ld\+json\1/gi,
+});
+
+export function collectSchemasForPage(
+  config: AgentMarkupConfig,
+  pagePath: string | undefined
+) {
+  const schemas = [...(config.globalSchemas ?? [])];
+
+  if (config.pages && pagePath) {
+    for (const page of config.pages) {
+      if (matchesPage(pagePath, page.path)) {
+        schemas.push(...page.schemas);
+      }
+    }
+  }
+
+  return schemas;
+}
+
+export function normalizePagePath(path: string): string {
+  const cleanPath = path.split(/[?#]/, 1)[0];
+  const withoutIndex = cleanPath.replace(/\/index\.html$/i, '/');
+  const withoutHtml = withoutIndex.replace(/\.html$/i, '');
+
+  if (withoutHtml === '' || withoutHtml === '/') {
+    return '/';
+  }
+
+  return withoutHtml.endsWith('/') ? withoutHtml.slice(0, -1) : withoutHtml;
+}
+
+export function matchesPage(actual: string, configured: string): boolean {
+  return normalizePagePath(actual) === normalizePagePath(configured);
+}
+
+export function injectJsonLdTags(html: string, tags: string): string {
+  return injectHeadContent(html, tags);
+}
+
+export function injectHeadContent(html: string, content: string): string {
+  return (
+    injectBeforePattern(html, content, /<\/head\s*>/i) ??
+    injectBeforePattern(html, content, /<body\b[^>]*>/i) ??
+    `${html}\n${content}`
+  );
+}
+
+export function hasExistingJsonLdScripts(html: string): boolean {
+  return /<script\b[^>]*type=(['"])application\/ld\+json\1[^>]*>/i.test(html);
+}
+
+export function extractJsonLdScriptContents(html: string): string[] {
+  return scanBlocks(html, JSON_LD_SCRIPT_BLOCKS)
+    .map((match) => match.content.trim())
+    .filter(Boolean);
+}
+
+export function findExistingJsonLdTypes(html: string): Set<string> {
+  const types = new Set<string>();
+  for (const content of extractJsonLdScriptContents(html)) {
+    try {
+      collectJsonLdTypes(JSON.parse(content), types);
+    } catch {
+      // Ignore invalid or non-JSON script content. Existing validation remains explicit.
+    }
+  }
+
+  return types;
+}
+
+export function filterJsonLdByExistingTypes(
+  schemas: JsonLdBase[],
+  html: string
+): JsonLdBase[] {
+  const existingTypes = findExistingJsonLdTypes(html);
+  if (existingTypes.size === 0) {
+    return schemas;
+  }
+
+  return schemas.filter((schema) =>
+    getJsonLdTypes(schema).every((type) => !existingTypes.has(type))
+  );
+}
+
+export function markdownFileNameFromHtmlFile(fileName: string): string {
+  const normalized = fileName.replace(/\\/g, '/');
+
+  if (normalized === 'index.html') {
+    return 'index.md';
+  }
+
+  if (/\/index\.html$/i.test(normalized)) {
+    return normalized.replace(/\/index\.html$/i, '.md');
+  }
+
+  return normalized.replace(/\.html$/i, '.md');
+}
+
+/**
+ * True when a page path is listed in `markdownPages.exclude`. Comparison uses
+ * the same normalization as `pages[].path`, so "/404", "/404/" and "/404.html"
+ * are all the same entry.
+ */
+export function isMarkdownPageExcluded(
+  pagePath: string,
+  exclude: string[] | undefined
+): boolean {
+  if (!exclude || exclude.length === 0) {
+    return false;
+  }
+
+  return exclude.some((candidate) => matchesPage(pagePath, candidate));
+}
+
+export function markdownHrefForPagePath(path: string): string {
+  const normalized = normalizePagePath(path);
+  return normalized === '/' ? '/index.md' : `${normalized}.md`;
+}
+
+function injectBeforePattern(
+  html: string,
+  content: string,
+  pattern: RegExp
+): string | null {
+  const match = pattern.exec(html);
+
+  if (!match || match.index === undefined) {
+    return null;
+  }
+
+  return `${html.slice(0, match.index)}${content}\n${html.slice(match.index)}`;
+}
+
+function collectJsonLdTypes(value: unknown, types: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectJsonLdTypes(item, types);
+    }
+    return;
+  }
+
+  if (!value || typeof value !== 'object') {
+    return;
+  }
+
+  const record = value as Record<string, unknown>;
+
+  for (const type of getTypeValues(record['@type'])) {
+    types.add(type);
+  }
+
+  if ('@graph' in record) {
+    collectJsonLdTypes(record['@graph'], types);
+  }
+}
+
+function getJsonLdTypes(schema: JsonLdBase): string[] {
+  return getTypeValues(schema['@type']);
+}
+
+function getTypeValues(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return [value.toLowerCase()];
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.toLowerCase());
+  }
+
+  return [];
+}
