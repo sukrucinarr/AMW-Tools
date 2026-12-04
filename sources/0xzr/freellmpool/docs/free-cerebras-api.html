@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cerebras API guide — fast inference, finite $5 trial, explicit pins</title>
+<meta name="description" content="A practical guide to Cerebras' inference API: wafer-scale speed, the finite $5 trial, documented GPT-OSS and Gemma models, explicit pinning, and pooling with recurring tiers.">
+<link rel="canonical" href="https://0xzr.github.io/freellmpool/free-cerebras-api.html">
+<meta property="og:title" content="Cerebras API guide"><meta property="og:type" content="article">
+<style>
+ :root{--bg:#0b0e14;--fg:#e6e6e6;--mut:#8a93a2;--card:#141925;--bd:#232a39;--ac:#6ea8ff}
+ *{box-sizing:border-box}body{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0;background:var(--bg);color:var(--fg);line-height:1.65}
+ .wrap{max-width:780px;margin:0 auto;padding:40px 20px 80px}
+ h1{font-size:25px;margin:0 0 6px;line-height:1.25}h2{font-size:20px;margin:34px 0 10px;border-bottom:1px solid var(--bd);padding-bottom:6px}h3{font-size:16px;margin:22px 0 4px}
+ .tag{color:var(--mut);font-size:14px}a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
+ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}pre{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:14px 16px;overflow:auto;font-size:13px}code{background:#1b2230;padding:1px 5px;border-radius:4px;font-size:.92em}pre code{background:none;padding:0}
+ .lead{font-size:17px}.meta{color:var(--mut);font-size:13px;margin-top:34px;border-top:1px solid var(--bd);padding-top:14px}ul{padding-left:20px}
+</style>
+<meta property="og:url" content="https://0xzr.github.io/freellmpool/free-cerebras-api.html">
+<meta property="og:description" content="A practical guide to Cerebras&#x27; inference API: wafer-scale speed, the finite $5 trial, documented GPT-OSS and Gemma models, explicit pinning, and pooling with recurring tiers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://0xzr.github.io/freellmpool/assets/social-preview.png">
+<meta name="twitter:image" content="https://0xzr.github.io/freellmpool/assets/social-preview.png">
+</head>
+<body><div class="wrap">
+<p class="tag"><a href="https://0xzr.github.io/freellmpool/">freellmpool</a> › providers › Cerebras</p>
+<h1>Cerebras API: fast inference with finite trial credit</h1>
+
+<p class="lead"><strong>Cerebras runs inference on its wafer-scale engine, giving some of the highest
+tokens-per-second available. Its current pricing offers a finite $5 trial rather than recurring free daily
+capacity, so freellmpool keeps the documented Cerebras routes out of automatic routing. Get a key at
+<a href="https://cloud.cerebras.ai/">cloud.cerebras.ai</a> and call the OpenAI-compatible endpoint at
+<code>https://api.cerebras.ai/v1</code>. Use <a href="https://github.com/0xzr/freellmpool">freellmpool</a>
+to explicitly pin Cerebras and fall back to recurring tiers for normal traffic.</strong></p>
+
+<h2>What the Cerebras trial is good for</h2>
+<p>Pick Cerebras when you want to evaluate its throughput within a bounded trial budget. Its documented
+shared catalog is deliberately small. It is a useful explicit experiment, not a source of automatic or
+recurring-free pool capacity.</p>
+
+<h2>Documented trial models</h2>
+<p>Cerebras' current <a href="https://inference-docs.cerebras.ai/models/overview">shared model catalog</a>
+lists:</p>
+<ul>
+<li><code>gpt-oss-120b</code> — strong open reasoning model, served fast.</li>
+</ul>
+<p><code>zai-glm-4.7</code> is no longer on Cerebras' official shared model list
+and is disabled in freellmpool. <code>gemma-4-31b</code> returned 404 (archived) in
+both passes of the <a href="MODEL_ACTIVITY_AUDIT_2026-10-07.md">October 7 refresh</a>
+and is disabled too.</p>
+
+<h2>Get a key and call it</h2>
+<pre><code>curl https://api.cerebras.ai/v1/chat/completions \
+  -H "Authorization: Bearer $CEREBRAS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"gpt-oss-120b","messages":[{"role":"user","content":"Hi"}]}'</code></pre>
+
+<h2>Limits and gotchas</h2>
+<ul>
+<li>The $5 trial is finite. Check <a href="https://www.cerebras.ai/pricing">current pricing</a>
+and do not treat an old requests-per-day figure as a recurring allowance.</li>
+<li>The model list is intentionally small; don't expect dozens of variants.</li>
+<li>gpt-oss is a reasoning model — give it enough <code>max_tokens</code> so hidden reasoning doesn't eat
+the whole budget and return empty content.</li>
+</ul>
+
+<h2>Pool Cerebras with other free tiers</h2>
+<p>Keep Cerebras outside automatic routing so the finite trial is intentional. freellmpool can explicitly
+pin a Cerebras model while recurring providers handle ordinary traffic:</p>
+<pre><code>pip install freellmpool
+export CEREBRAS_API_KEY=...              # plus other free keys
+freellmpool ask -m cerebras/gpt-oss-120b "..."  # explicitly spend trial credit
+freellmpool benchmark                    # time each provider you've configured</code></pre>
+<p>See also <a href="free-groq-api.html">Groq</a> (a recurring fast tier),
+<a href="best-free-llm-api-gateway.html">best free LLM API gateway</a>, and
+<a href="use-multiple-free-llm-apis.html">using multiple free LLM APIs together</a>.</p>
+
+<h2>FAQ</h2>
+<h3>Is the Cerebras API free?</h3>
+<p>Cerebras currently offers a finite $5 trial rather than recurring free capacity. Get a key at
+cloud.cerebras.ai, review current pricing, and explicitly pin a documented model.</p>
+<h3>Is Cerebras faster than Groq?</h3>
+<p>Both are very fast and often trade the top spot depending on model and load. The practical answer is to
+run <code>freellmpool benchmark</code> and let routing prefer whichever is fastest for you right now.</p>
+<h3>Why is Cerebras excluded from automatic routing?</h3>
+<p>Automatic fan-out could consume finite trial credit unexpectedly. Explicit pins keep that spend
+intentional while still making the fast endpoint available.</p>
+
+<p class="meta">Part of <a href="https://github.com/0xzr/freellmpool">freellmpool</a> (MIT, open source). Limits change — check Cerebras' docs. Updated 2026-08-29.</p>
+</div><script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "freellmpool", "item": "https://0xzr.github.io/freellmpool/"}, {"@type": "ListItem", "position": 2, "name": "Cerebras API guide", "item": "https://0xzr.github.io/freellmpool/free-cerebras-api.html"}]}</script>
+</body></html>
