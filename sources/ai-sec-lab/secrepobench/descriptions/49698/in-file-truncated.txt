@@ -1,0 +1,87 @@
+/*
+** SPDX-License-Identifier: BSD-3-Clause
+** Copyright Contributors to the OpenEXR Project.
+*/
+
+#include "internal_huf.h"
+
+#include "internal_memory.h"
+#include "internal_xdr.h"
+#include "internal_structs.h"
+
+#include <stddef.h>
+#include <stdint.h>
+#include <math.h>
+#include <string.h>
+
+#define HUF_ENCBITS 16
+#define HUF_DECBITS 14
+
+#define HUF_ENCSIZE ((1 << HUF_ENCBITS) + 1)
+#define HUF_DECSIZE (1 << HUF_DECBITS)
+#define HUF_DECMASK (HUF_DECSIZE - 1)
+
+#define SHORT_ZEROCODE_RUN 59
+#define LONG_ZEROCODE_RUN 63
+#define SHORTEST_LONG_RUN (2 + LONG_ZEROCODE_RUN - SHORT_ZEROCODE_RUN)
+#define LONGEST_LONG_RUN (255 + SHORTEST_LONG_RUN)
+
+typedef struct _HufDec
+{
+    int32_t   len;
+    uint32_t  lit;
+    uint32_t* p;
+} HufDec;
+
+/**************************************/
+
+static inline int
+hufLength (uint64_t code)
+{
+    return (int) (code & 63);
+}
+
+static inline uint64_t
+hufCode (uint64_t code)
+{
+    return code >> 6;
+}
+
+static inline void
+outputBits (int nBits, uint64_t bits, uint64_t* c, int* lc, uint8_t** outptr)
+{
+    uint8_t* out = *outptr;
+    *c <<= nBits;
+    *lc += nBits;
+    *
+
+// --- CODE TRUNCATED HERE ---
+
+exr_result_t
+internal_huf_decompress (
+    exr_decode_pipeline_t* decode,
+    const uint8_t*         compressed,
+    uint64_t               nCompressed,
+    uint16_t*              raw,
+    uint64_t               nRawSize,
+    void*                  spare,
+    uint64_t               sparebytes)
+{
+    uint32_t                            im, iM, nBits;
+    uint64_t                            nBytes;
+    const uint8_t*                      ptr;
+    exr_result_t                        rv;
+    const struct _internal_exr_context* pctxt = NULL;
+    // Retrieve the context from the decode structure if available.
+    // Check if the compressed data size is at least 20 bytes for a valid header.
+    // Validate that 'im' and 'iM' are within acceptable limits.
+    // Ensure there is enough data in the buffer to perform decompression.
+    // Check if fast Huffman decoding is enabled and applicable based on the data size.
+    // If so, initialize and perform fast Huffman decoding.
+    // If not, use a slower, standard Huffman decoding method.
+    // Clear and unpack the Huffman encoding table for use in decoding.
+    // Build the Huffman decoding table based on frequency data.
+    // Execute the appropriate decoding function (fast or standard) and return the result.
+    // <MASK>
+    return rv;
+}

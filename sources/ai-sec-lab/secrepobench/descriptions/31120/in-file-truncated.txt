@@ -1,0 +1,85 @@
+/*********************************************************************
+  Blosc - Blocked Shuffling and Compression Library
+
+  Author: The Blosc Developers <blosc@blosc.org>
+  Creation date: 2018-07-04
+
+  See LICENSE.txt for details about copyright and rights to use.
+**********************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <sys/stat.h>
+#include "blosc2.h"
+#include "blosc-private.h"
+#include "context.h"
+#include "frame.h"
+#include "sframe.h"
+
+#if defined(_WIN32) && !defined(__MINGW32__)
+#include <windows.h>
+  #include <malloc.h>
+
+/* stdint.h only available in VS2010 (VC++ 16.0) and newer */
+  #if defined(_MSC_VER) && _MSC_VER < 1600
+    #include "win32/stdint-windows.h"
+  #else
+    #include <stdint.h>
+  #endif
+
+  #define fseek _fseeki64
+
+#endif  /* _WIN32 */
+
+/* If C11 is supported, use it's built-in aligned allocation. */
+#if __STDC_VERSION__ >= 201112L
+#include <stdalign.h>
+#endif
+
+// Truncate file
+#if defined(_WIN32)
+#include <io.h>
+#define TRUNCATE _chsize_s
+#else
+#include <unistd.h>
+#define TRUNCATE ftruncate
+#endif
+
+void little_store(void *dest, const void *pa, int size) {
+  bool little_endian = is_little_endian();
+  if (little_endian) {
+    memcpy(dest, pa, size);
+  }
+  else {
+    uint8_t* pa_ = (uint8_t*)pa;
+    uint8_t* pa2_ = malloc((size_t)size);
+    switch (size) {
+      case 8:
+        pa2_[0] = pa_[7];
+        pa2_[1] = pa_[6];
+        pa2_[2] = pa_[5];
+        pa2_[3] = pa_[4];
+        pa2_[4] = pa_[3];
+        pa2_[5] = pa_[2];
+        pa2_[6] = pa_[1];
+        pa2_[7] = pa_[0];
+        break;
+      case 4:
+        pa2_[0] = pa_[3];
+        pa2_[1] = pa_[2];
+        pa2_[2] = pa_[1];
+       
+
+// --- CODE TRUNCATED HERE ---
+
+int get_coffset(blosc2_frame_s* frame, int32_t headerlength, int64_t cbytes, int32_t nchunk, int64_t *offset) {
+  // Get the offset to nchunk
+  // Retrieve the offsets for all chunks in the frame using helper function.
+  // If retrieval fails, log an error and return an error code.
+  // Obtain the offset for the specified chunk index within the offsets data.
+  // If obtaining the offset fails, log an error, and return an error code.
+  // Return the result code of the operation.
+  // <MASK>
+}

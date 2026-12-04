@@ -1,0 +1,103 @@
+/*
+** sprintf.c - Kernel.#sprintf
+**
+** See Copyright Notice in mruby.h
+*/
+
+#include <mruby.h>
+#include <mruby/string.h>
+#include <mruby/hash.h>
+#include <mruby/numeric.h>
+#include <mruby/presym.h>
+#include <string.h>
+#include <ctype.h>
+
+#define BIT_DIGITS(N)   (((N)*146)/485 + 1)  /* log2(10) =~ 146/485 */
+#define BITSPERDIG MRB_INT_BIT
+#define EXTENDSIGN(n, l) (((~0U << (n)) >> (((n)*(l)) % BITSPERDIG)) & ~(~0U << (n)))
+
+mrb_value mrb_str_format(mrb_state *, mrb_int, const mrb_value *, mrb_value);
+
+static char*
+remove_sign_bits(char *str, int base)
+{
+  char *t;
+
+  t = str;
+  if (base == 16) {
+    while (*t == 'f') {
+      t++;
+    }
+  }
+  else if (base == 8) {
+    *t |= EXTENDSIGN(3, strlen(t));
+    while (*t == '7') {
+      t++;
+    }
+  }
+  else if (base == 2) {
+    while (*t == '1') {
+      t++;
+    }
+  }
+
+  return t;
+}
+
+static char
+sign_bits(int base, const char *p)
+{
+  char c;
+
+  switch (base) {
+  case 16:
+    if (*p == 'X') c = 'F';
+    else c = 'f';
+    break;
+  case 8:
+    c = '7'; break;
+  case 2:
+    c = '1'; break;
+  default:
+    c = '.'; break;
+  }
+  return c;
+}
+
+static char *
+mrb_uint_to_cstr(char *buf, size_t len, mrb_int num, int base)
+{
+  char *b = buf + len - 1;
+  const int mask = base-1;
+  int shift;
+  mrb_uint val = (uint64_t)num;
+  char d;
+
+  if (num == 0) {
+    buf[0] = '0'; buf[1] = '\0';
+    return buf;
+  }
+  switch (base) {
+  case 16: d = 'f'; shift = 4; break;
+  case 8:  d = '7'; shift = 3; break;
+  case 2:  d = '1'; shift = 1; break;
+  default: return NULL;
+  }
+  *--b = '\0';
+  do {
+    *--b = mrb_digitmap[(int)(val & mask)];
+  } while (val >>= shift);
+
+  if (num < 0) {
+    b = remove_sign_bits(b,
+
+// --- CODE TRUNCATED HERE ---
+
+static const char*
+get_num(mrb_state *mrb, const char *p, const char *end, int *value_pointer)
+{
+  // Parse an integer from the given string range [p, end) and store it in the value pointer.
+  // Returns NULL if the parsing fails.
+  // <MASK>
+  return e;
+}

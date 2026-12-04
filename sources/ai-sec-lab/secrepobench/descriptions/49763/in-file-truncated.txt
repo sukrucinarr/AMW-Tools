@@ -1,0 +1,79 @@
+/**
+** @file mruby/bigint.c - Multi-precision Integer
+**
+** See Copyright Notice in mruby.h
+*/
+
+#include <mruby.h>
+#include <mruby/object.h>
+#include <mruby/numeric.h>
+#include <mruby/array.h>
+#include <mruby/string.h>
+#include <mruby/internal.h>
+#include <string.h>
+#include "bigint.h"
+
+#define DIG_SIZE (MPZ_DIG_SIZE)
+#define DIG_BASE (1ULL << DIG_SIZE)
+#define DIG_MASK (DIG_BASE - 1)
+#define HIGH(x) ((x) >> DIG_SIZE)
+#define LOW(x)  ((x) & DIG_MASK)
+
+#define iabs(x) (((x)>0)?(x):(-x))
+#define imax(x,y) (((x)>(y))?(x):(y))
+#define imin(x,y) (((x)<(y))?(x):(y))
+#define dg(x,i) (((size_t)i < (x)->sz)?(x)->p[i]:0)
+
+static void
+mpz_init(mrb_state *mrb, mpz_t *s)
+{
+  s->p = NULL;
+  s->sn=0;
+  s->sz=0;
+}
+
+static void
+mpz_realloc(mrb_state *mrb, mpz_t *x, size
+
+// --- CODE TRUNCATED HERE ---
+
+static void
+udiv(mrb_state *mrb, mpz_t *qq, mpz_t *rr, mpz_t *xx, mpz_t *yy)
+{
+  /* simple cases */
+  int cmp = ucmp(xx, yy);
+  if (cmp == 0) {
+    mpz_set_int(mrb, qq, 1);
+    zero(rr);
+    return;
+  }
+  else if (cmp < 0) {
+    zero(qq);
+    mpz_set(mrb, rr, xx);
+    return;
+  }
+
+  mpz_t q, x, y;
+  size_t i;
+
+  mrb_assert(!uzero(yy));       /* divided by zero */
+  mpz_init(mrb, &q);
+  mpz_init(mrb, &x);
+  mpz_init(mrb, &y);
+  mpz_realloc(mrb, &x, xx->sz+1);
+  size_t ydigits = digits(yy);
+  size_t ns = lzb(yy->p[ydigits-1]);
+  ulshift(mrb, &x, xx, ns);
+  ulshift(mrb, &y, yy, ns);
+  size_t xd = digits(&x);
+  mpz_realloc(mrb, &q, xd);
+  mp_dbl_limb z = y.p[ydigits-1];
+  // This code block implements the division of multi-precision integers using a long division algorithm.
+  // <MASK>
+  x.sz = yy->sz;
+  urshift(mrb, rr, &x, ns);
+  trim(&q);
+  mpz_move(mrb, qq, &q);
+  mpz_clear(mrb, &x);
+  mpz_clear(mrb, &y);
+}

@@ -1,0 +1,75 @@
+/*
+ * jplist.c
+ * JSON plist implementation
+ *
+ * Copyright (c) 2019-2021 Nikias Bassen All Rights Reserved.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <time.h>
+
+#include <inttypes.h>
+#include <ctype.h>
+#include <math.h>
+#include <limits.h>
+
+#include <node.h>
+#include <node_list.h>
+
+#include "plist.h"
+#include "strbuf.h"
+#include "jsmn.h"
+
+#ifdef DEBUG
+static int plist_json_debug = 0;
+#define PLIST_JSON_ERR(...) if (plist_json_debug) { fprintf(stderr, "libplist[jsonparser] ERROR: " __VA_ARGS__); }
+#define PL
+
+// --- CODE TRUNCATED HERE ---
+
+static plist_t parse_primitive(const char* js, jsmntok_info_t* ti, int* index)
+{
+    if (ti->tokens[*index].type != JSMN_PRIMITIVE) {
+        PLIST_JSON_ERR("%s: token type != JSMN_PRIMITIVE\n", __func__);
+        return NULL;
+    }
+    plist_t primitive_value = NULL;
+    const char* str_val = js + ti->tokens[*index].start;
+    const char* str_end = js + ti->tokens[*index].end;
+    size_t str_len = ti->tokens[*index].end - ti->tokens[*index].start;
+    if (!strncmp("false", str_val, str_len)) {
+        primitive_value = plist_new_bool(0);
+    } else if (!strncmp("true", str_val, str_len)) {
+        primitive_value = plist_new_bool(1);
+    } else 
+    // Check if the primitive value is "null" and create a corresponding plist node for it.
+    // If the value represents a number, parse it as an integer or floating point number.
+    // Handle potential representations of negative numbers and scientific notation.
+    // If the value is an integer, create a plist node for it.
+    // If the value is a floating-point number, parse the fractional and exponential parts
+    // and create a plist node for the real number.
+    // Log an error if any parsing errors occur or if the value cannot be represented.
+    // <MASK>
+    (*index)++;
+    return primitive_value;
+}

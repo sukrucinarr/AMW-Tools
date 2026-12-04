@@ -1,0 +1,81 @@
+/*********************************************************************
+  Blosc - Blocked Shuffling and Compression Library
+
+  Author: Francesc Alted <francesc@blosc.org>
+  Creation date: 2009-05-20
+
+  See LICENSE.txt for details about copyright and rights to use.
+**********************************************************************/
+
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/types.h>
+#include <assert.h>
+
+#include "blosc2.h"
+#include "blosc-private.h"
+#include "blosc2-common.h"
+
+#if defined(USING_CMAKE)
+  #include "config.h"
+#endif /*  USING_CMAKE */
+#include "context.h"
+
+#include "shuffle.h"
+#include "delta.h"
+#include "trunc-prec.h"
+#include "blosclz.h"
+#include "btune.h"
+
+#if defined(HAVE_LZ4)
+  #include "lz4.h"
+  #include "lz4hc.h"
+  #ifdef HAVE_IPP
+    #include <ipps.h>
+    #include <ippdc.h>
+  #endif
+#endif /*  HAVE_LZ4 */
+#if defined(HAVE_LIZARD)
+  #include "lizard_compress.h"
+  #include "lizard_decompress.h"
+#endif /*  HAVE_LIZARD */
+#if defined(HAVE_SNAPPY)
+  #include "snappy-c.h"
+#endif /*  HAVE_SNAPPY
+
+// --- CODE TRUNCATED HERE ---
+
+static int blosc_d(
+    struct thread_context* thread_context, int32_t bsize,
+    int32_t leftoverblock, const uint8_t* src, int32_t srcsize, int32_t src_offset,
+    uint8_t* dest, int32_t destinationoffset, uint8_t* tmp, uint8_t* tmp2) {
+  blosc2_context* context = thread_context->parent_context;
+  uint8_t* filters = context->filters;
+  uint8_t *tmp3 = thread_context->tmp4;
+  int32_t compformat = (context->header_flags & 0xe0) >> 5;
+  // Calculate the number of streams and elements per block based on the context
+  // and determine whether to split the compressed data into multiple streams.
+  // Prepare destination buffer depending on whether filters are applied.
+  // Iterate over each stream and for each stream, read the compressed size and
+  // decompress the data using the appropriate decompression format.
+  // Handle cases of runs, uncompressed data, or compressed data based on the
+  // compressed byte size.
+  // Accumulate the total number of compressed and uncompressed bytes for the block.
+  // If successful, the number of uncompressed bytes is returned; otherwise,
+  // appropriate error codes are returned to indicate failure.
+  // <MASK>
+ /* Closes j < nstreams */
+
+  if (last_filter_index >= 0) {
+    int errcode = pipeline_d(context, bsize, dest, destinationoffset, tmp, tmp2, tmp3,
+                             last_filter_index);
+    if (errcode < 0)
+      return errcode;
+  }
+
+  /* Return the number of uncompressed bytes */
+  return (int)ntbytes;
+}

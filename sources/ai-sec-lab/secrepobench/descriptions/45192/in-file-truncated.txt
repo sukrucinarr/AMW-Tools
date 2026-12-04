@@ -1,0 +1,77 @@
+/*
+ ** pack.c - Array#pack, String#unpack
+ */
+
+#include <mruby.h>
+#include "mruby/error.h"
+#include "mruby/array.h"
+#include "mruby/class.h"
+#include "mruby/numeric.h"
+#include "mruby/string.h"
+#include "mruby/variable.h"
+#include "mruby/endian.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <string.h>
+
+#define INT_OVERFLOW_P(n)  ((n) < MRB_INT_MIN || (n) > MRB_INT_MAX)
+#define UINT_OVERFLOW_P(n) ((n) > MRB_INT_MAX)
+
+#ifndef EOF
+# define EOF (-1) /* for MRB_NO_STDIO */
+#endif
+
+struct tmpl {
+  mrb_value str;
+  int idx;
+};
+
+enum pack_dir {
+  PACK_DIR_CHAR,      /* C */
+  PACK_DIR_SHORT,     /* S */
+  PACK_DIR_LONG,      /* L */
+  PACK_DIR_QUAD,      /* Q */
+  //PACK_DIR_INT,     /* i */
+  //PACK_DIR_VAX,
+  PACK_DIR_BER,       /* w */
+  PACK_DIR_UTF8,      /* U */
+  //PACK_DIR_BER,
+  PACK_DIR_DOUBLE,    /* E */
+  PACK_DIR_FLOAT,     /* f */
+  PACK_DIR_STR,       /* A */
+  PACK_DIR_HEX,       /* h */
+  PACK_DIR_BASE64,    /* m */
+  PACK_DIR_QENC,      /* M */
+  PACK_DIR_NUL,       /* x */
+  PACK_DIR_BACK,      /* X */
+  PACK_DIR_ABS,       /* @ */
+  PACK_DIR_INVALID
+};
+
+enum pack_type {
+  PACK_TYPE_INTEGER,
+  PACK_TYPE_FLOAT,
+  PACK_TYPE_STRING,
+  PACK_TYPE_NONE
+};
+
+#define PACK_FLAG_s             0x00000001      /* native size ("_" "!") */
+#define PACK_FLAG_a             0x00000002      /* null padding ("a") */
+#define PACK_FLAG_Z             0x00000004      /* append nul char ("z") */
+#define PACK_FLAG_SIGNED        0x00000008      /* native size ("_" "!") */
+
+// --- CODE TRUNCATED HERE ---
+
+static int
+unpack_BER(mrb_state *mrb, const unsigned char *sourcedata, int srclen, mrb_value ary, unsigned int flags)
+{
+  mrb_int i, n = 0;
+  // This code block is responsible for unpacking a BER-compressed integer from a byte array.
+  // Each byte in the source data contributes 7 bits to the final value, with the 8th bit indicating if
+  // more bytes follow. If a byte's 8th bit is clear, the value is complete. The code raises an
+  // exception if the integer is invalid.
+  // <MASK>
+  mrb_ary_push(mrb, ary, mrb_int_value(mrb, n));
+  return i;
+}

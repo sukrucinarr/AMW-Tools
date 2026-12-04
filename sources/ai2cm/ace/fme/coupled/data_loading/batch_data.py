@@ -1,0 +1,226 @@
+import dataclasses
+from collections.abc import Callable, Sequence
+from typing import TypeVar
+
+from fme.ace.data_loading.batch_data import BatchData, PairedData, PrognosticState
+from fme.core.labels import LabelEncoding
+from fme.core.step.step_diagnostics import StepDiagnostics
+from fme.core.typing_ import TensorDict, TensorMapping
+from fme.coupled.data_loading.data_typing import CoupledDatasetItem
+from fme.coupled.requirements import CoupledPrognosticStateDataRequirements
+
+SelfType = TypeVar("SelfType", bound="CoupledBatchData")
+
+
+class CoupledPrognosticState:
+    """
+    Thin typing wrapper around CoupledBatchData to indicate that the data is
+    a prognostic state, such as an initial condition or final state when
+    evolving forward in time.
+    """
+
+    def __init__(self, ocean_data: PrognosticState, atmosphere_data: PrognosticState):
+        self.ocean_data = ocean_data
+        self.atmosphere_data = atmosphere_data
+
+    def to_device(self) -> "CoupledPrognosticState":
+        return CoupledPrognosticState(
+            self.ocean_data.to_device(), self.atmosphere_data.to_device()
+        )
+
+    def apply_config_seed(self, seed: int | None) -> "CoupledPrognosticState":
+        """Return a state whose components are seeded from ``config.seed``.
+
+        The atmosphere, the only realm that draws noise today, takes the seed
+        unchanged, so a coupled run matches an ``fme.ace`` run of the same
+        checkpoint at the same seed. The ocean is offset by 1 (as in
+        ``fme.core.rand.set_seed``) so that a future stochastic ocean stepper
+        would not draw the same noise as the atmosphere.
+
+        Precedence is per component (see ``PrognosticState.apply_config_seed``),
+        so a partially restored state deliberately continues one realm and seeds
+        the other.
+        """
+        if seed is None:
+            return self
+        return CoupledPrognosticState(
+            self.ocean_data.apply_config_seed(seed + 1, label="ocean"),
+            self.atmosphere_data.apply_config_seed(seed, label="atmosphere"),
+        )
+
+    def as_batch_data(self) -> "CoupledBatchData":
+        return CoupledBatchData(
+            self.ocean_data.as_batch_data(), self.atmosphere_data.as_batch_data()
+        )
+
+
+@dataclasses.dataclass
+class CoupledBatchData:
+    ocean_data: BatchData
+    atmosphere_data: BatchData
+
+    def to_device(self) -> "CoupledBatchData":
+        return self.__class__(
+            ocean_data=self.ocean_data.to_device(),
+            atmosphere_data=self.atmosphere_data.to_device(),
+        )
+
+    @classmethod
+    def new_on_device(
+        cls,
+        ocean_data: BatchData,
+        atmosphere_data: BatchData,
+    ) -> "CoupledBatchData":
+        ocean_batch = ocean_data.to_device()
+        atmos_batch = atmosphere_data.to_device()
+        return CoupledBatchData(ocean_data=ocean_batch, atmosphere_data=atmos_batch)
+
+    @classmethod
+    def new_on_cpu(
+        cls,
+        ocean_data: BatchData,
+        atmosphere_data: BatchData,
+    ) -> "CoupledBatchData":
+        ocean_batch = ocean_data.to_cpu()
+        atmos_batch = atmosphere_data.to_cpu()
+        return CoupledBatchData(ocean_data=ocean_batch, atmosphere_data=atmos_batch)
+
+    @classmethod
+    def collate_fn(
+        cls,
+        samples: Sequence[CoupledDatasetItem],
+        ocean_horizontal_dims: list[str],
+        atmosphere_horizontal_dims: list[str],
+        sample_dim_name: str = "sample",
+        ocean_label_encoding: LabelEncoding | None = None,
+        atmosphere_label_encoding: LabelEncoding | None = None,
+    ) -> "CoupledBatchData":
+        """
+        Collate function for use with PyTorch DataLoader. Separates out ocean
+        and atmosphere sample tuples and constructs BatchData instances for
+        each of the two components.
+
+        """
+        ocean_data = BatchData.from_sample_tuples(
+            [x.ocean for x in samples],
+            horizontal_dims=ocean_horizontal_dims,
+            sample_dim_name=sample_dim_name,
+            label_encoding=ocean_label_encoding,
+        )
+        atmosphere_data = BatchData.from_sample_tuples(
+            [x.atmosphere for x in samples],
+            horizontal_dims=atmosphere_horizontal_dims,
+            sample_dim_name=sample_dim_name,
+            label_encoding=atmosphere_label_encoding,
+        )
+        return CoupledBatchData.new_on_cpu(ocean_data, atmosphere_data)
+
+    def get_start(
+        self: SelfType,
+        requirements: CoupledPrognosticStateDataRequirements,
+    ) -> CoupledPrognosticState:
+        """
+        Get the initial condition state.
+        """
+        return CoupledPrognosticState(
+            ocean_data=self.ocean_data.get_start(
+                requirements.ocean.names,
+                requirements.ocean.n_timesteps,
+            ),
+            atmosphere_data=self.atmosphere_data.get_start(
+                requirements.atmosphere.names,
+                requirements.atmosphere.n_timesteps,
+            ),
+        )
+
+    def prepend(self: SelfType, initial_condition: CoupledPrognosticState) -> SelfType:
+        return self.__class__(
+            ocean_data=self.ocean_data.prepend(initial_condition.ocean_data),
+            atmosphere_data=self.atmosphere_data.prepend(
+                initial_condition.atmosphere_data
+            ),
+        )
+
+    def remove_initial_condition(
+        self: SelfType,
+        n_ic_timesteps_ocean: int,
+        n_ic_timesteps_atmosphere: int,
+    ) -> SelfType:
+        return self.__class__(
+            ocean_data=self.ocean_data.remove_initial_condition(n_ic_timesteps_ocean),
+            atmosphere_data=self.atmosphere_data.remove_initial_condition(
+                n_ic_timesteps_atmosphere
+            ),
+        )
+
+    def compute_derived_variables(
+        self: SelfType,
+        ocean_derive_func: Callable[[TensorMapping, TensorMapping], TensorDict],
+        atmosphere_derive_func: Callable[[TensorMapping, TensorMapping], TensorDict],
+        forcing_data: SelfType,
+    ) -> SelfType:
+        return self.__class__(
+            ocean_data=self.ocean_data.compute_derived_variables(
+                ocean_derive_func, forcing_data.ocean_data
+            ),
+            atmosphere_data=self.atmosphere_data.compute_derived_variables(
+                atmosphere_derive_func, forcing_data.atmosphere_data
+            ),
+        )
+
+    def pin_memory(self: SelfType) -> SelfType:
+        self.ocean_data = self.ocean_data.pin_memory()
+        self.atmosphere_data = self.atmosphere_data.pin_memory()
+        return self
+
+    def with_step_diagnostics(
+        self,
+        ocean: StepDiagnostics | None,
+        atmosphere: StepDiagnostics | None,
+    ) -> "CoupledBatchData":
+        """Return a copy with each realm's BatchData carrying that realm's
+        step-diagnostics series. Each series must be aligned with its realm's
+        time axis, so attach only after any time-changing operations
+        (``BatchData`` raises on them once diagnostics are attached).
+        """
+        return CoupledBatchData(
+            ocean_data=dataclasses.replace(self.ocean_data, step_diagnostics=ocean),
+            atmosphere_data=dataclasses.replace(
+                self.atmosphere_data, step_diagnostics=atmosphere
+            ),
+        )
+
+
+def _paired_realm_data(
+    realm: str, prediction: BatchData, reference: BatchData
+) -> PairedData:
+    try:
+        return PairedData.from_batch_data(prediction=prediction, reference=reference)
+    except ValueError as err:
+        raise ValueError(f"{realm}: {err}") from err
+
+
+@dataclasses.dataclass
+class CoupledPairedData:
+    """
+    A container for the data and time coordinates of a batch, with paired
+    prediction and target data.
+    """
+
+    ocean_data: PairedData
+    atmosphere_data: PairedData
+
+    @classmethod
+    def from_coupled_batch_data(
+        cls,
+        prediction: CoupledBatchData,
+        reference: CoupledBatchData,
+    ) -> "CoupledPairedData":
+        return CoupledPairedData(
+            ocean_data=_paired_realm_data(
+                "ocean", prediction.ocean_data, reference.ocean_data
+            ),
+            atmosphere_data=_paired_realm_data(
+                "atmosphere", prediction.atmosphere_data, reference.atmosphere_data
+            ),
+        )

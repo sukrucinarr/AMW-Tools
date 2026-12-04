@@ -1,0 +1,87 @@
+/*
+ *			GPAC - Multimedia Framework C SDK
+ *
+ *			Authors: Jean Le Feuvre
+ *			Copyright (c) Telecom ParisTech 2000-2012
+ *					All rights reserved
+ *
+ *  This file is part of GPAC / common tools sub-project
+ *
+ *  GPAC is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+ *  the Free Software Foundation; either version 2, or (at your option)
+ *  any later version.
+ *
+ *  GPAC is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU Lesser General Public License for more details.
+ *
+ *  You should have received a copy of the GNU Lesser General Public
+ *  License along with this library; see the file COPYING.  If not, write to
+ *  the Free Software Foundation, 675 Mass Ave, Cambridge, MA 02139, USA.
+ *
+ */
+
+#include <gpac/network.h>
+
+/* the length of the URL separator ("://" || "|//") */
+#define URL_SEP_LENGTH	3
+
+/* our supported protocol types */
+enum
+{
+	/*absolute path to file*/
+	GF_URL_TYPE_FILE_PATH = 0,
+
+	/*absolute file:// URI */
+	GF_URL_TYPE_FILE_URI,
+
+	/*relative path or URL*/
+	GF_URL_TYPE_RELATIVE ,
+
+	/*any other absolute URI*/
+	GF_URL_TYPE_ANY_URI,
+
+	/*invalid input */
+	GF_URL_TYPE_INVALID,
+};
+
+/*resolve the protocol type, for a std URL: http:// or ftp:// ...*/
+static u32 URL_GetProtocolType(const char *pathName)
+{
+	char *begin;
+	if (!pathName) return GF_URL_TYPE_INVALID;
+
+	/* URL with the data scheme are not relative to avoid concatenation */
+	if (!strnicmp(pathName, "data:", 5)) return GF_URL_TYPE_ANY_URI;
+
+
+	//conditions for a file path to be absolute:
+	// - on posix: absolute iif starts with '/'
+	// - on windows: absolute if
+	//	* starts with \ or / (current drive)
+	//	* OR starts with <LETTER>: and then \ or /
+	//	* OR starts with \\host\share\<path> [NOT HANDLED HERE]
+#ifndef WIN32
+	if (pathName[0] == '/')
+#else
+	if ( (pathName[0] == '/') || (pathName[0] == '\\')
+		|| ( strlen(pathName)>2 && pathName[1]==':'
+			&& ((pathName[2] == '/') || (pathName[2] == '\\'))
+		   )
+	   )
+#endif
+		return GF_URL_
+
+// --- CODE TRUNCATED HERE ---
+
+GF_EXPORT
+void gf_url_to_fs_path(char *urlString)
+{
+	// Convert a URL to a filesystem path by removing the "file://" prefix if present.
+	// Specifically, handle the case where the URL uses a "file:///" prefix with a drive letter,
+	// and adjust the string to remove the correct number of characters.
+	// Replace occurrences of "%20" in the URL with spaces to complete the conversion to a filesystem path format.
+	// <MASK>
+}

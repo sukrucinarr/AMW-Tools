@@ -1,0 +1,153 @@
+{
+  "name": "noria",
+  "version": "1.0.0",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "jest",
+    "test:coverage": "jest --coverage",
+    "lint": "eslint \"src/**/*.js\"",
+    "lint:fix": "eslint \"src/**/*.js\" --fix",
+    "format:check": "prettier --check \"src/**/*.js\"",
+    "format": "prettier --write \"src/**/*.js\"",
+    "build": "node scripts/build.js",
+    "build:exe": "node scripts/render-logo.js && python scripts/convert-ico.py && python scripts/embed-logo.py && python scripts/build_exe.py",
+    "release": "python scripts/publish_release.py",
+    "release:draft": "python scripts/publish_release.py --draft",
+    "prepare": "echo 'Ready'"
+  },
+  "keywords": [
+    "pipeline",
+    "scheduler",
+    "opportunities",
+    "scholarships",
+    "jobs"
+  ],
+  "author": "Ahmad Hassan (B-Ted)",
+  "license": "MIT",
+  "description": "Modern event-driven pipeline for opportunity discovery and evaluation",
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "dotenv": "^18.0.9",
+    "js-yaml": "^5.5.0",
+    "puppeteer": "^25.1.0",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.34.7"
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0",
+    "jest": "^30.5.2",
+    "prettier": "^3.9.3"
+  },
+  "prettier": {
+    "semi": true,
+    "singleQuote": true,
+    "tabWidth": 2,
+    "trailingComma": "es5",
+    "printWidth": 100,
+    "arrowParens": "always",
+    "endOfLine": "lf"
+  },
+  "eslintConfig": {
+    "env": {
+      "node": true,
+      "es2021": true
+    },
+    "extends": [
+      "eslint:recommended"
+    ],
+    "parserOptions": {
+      "ecmaVersion": 2021,
+      "sourceType": "module"
+    },
+    "rules": {
+      "no-unused-vars": [
+        "error",
+        {
+          "argsIgnorePattern": "^_"
+        }
+      ],
+      "no-console": "off",
+      "indent": [
+        "error",
+        2
+      ],
+      "linebreak-style": [
+        "error",
+        "unix"
+      ],
+      "quotes": [
+        "error",
+        "single",
+        {
+          "avoidEscape": true
+        }
+      ],
+      "semi": [
+        "error",
+        "always"
+      ],
+      "eqeqeq": [
+        "error",
+        "always"
+      ],
+      "curly": [
+        "error",
+        "all"
+      ],
+      "brace-style": [
+        "error",
+        "1tbs"
+      ],
+      "comma-dangle": [
+        "error",
+        "only-multiline"
+      ],
+      "no-var": "error",
+      "prefer-const": "error"
+    },
+    "overrides": [
+      {
+        "files": [
+          "**/__tests__/**/*.js",
+          "**/*.test.js"
+        ],
+        "env": {
+          "jest": true
+        }
+      }
+    ]
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": [
+      "**/tests/**/*.test.js",
+      "**/?(*.)+(spec|test).js"
+    ],
+    "modulePathIgnorePatterns": [
+      "<rootDir>/dist/"
+    ],
+    "collectCoverageFrom": [
+      "src/**/*.js",
+      "!src/**/*.d.ts",
+      "!src/index.js",
+      "!src/index-v2.js",
+      "!src/config/**/*.js",
+      "!src/plugins/**/*.js",
+      "!src/providers/**/*.js",
+      "!src/queue/**/*.js",
+      "!src/utils/queue.js"
+    ],
+    "coverageThreshold": {
+      "global": {
+        "branches": 50,
+        "functions": 50,
+        "lines": 50,
+        "statements": 50
+      }
+    },
+    "testTimeout": 10000
+  }
+}

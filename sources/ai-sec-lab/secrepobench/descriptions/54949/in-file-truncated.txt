@@ -1,0 +1,84 @@
+/*
+ * oplist.c
+ * OpenStep plist implementation
+ *
+ * Copyright (c) 2021-2022 Nikias Bassen, All Rights Reserved.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
+
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
+
+#include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <time.h>
+
+#include <inttypes.h>
+#include <ctype.h>
+#include <math.h>
+#include <limits.h>
+
+#include <node.h>
+#include <node_list.h>
+
+#include "plist.h"
+#include "strbuf.h"
+
+#ifdef DEBUG
+static int plist_ostep_debug = 0;
+#define PLIST_OSTEP_ERR(...) if (plist_ostep_debug) { fprintf(stderr, "libplist[ostepparser] ERROR: " __VA_ARGS__); }
+#define PLIST_OSTEP_WRITE_ERR(...) if (plist_ostep_debug) { fprintf(stderr, "libplist[ostepwriter] ERROR: " __VA_ARGS__); }
+#else
+#define PLIST_OSTEP_ERR(...)
+#define PLIST_OSTEP_WRITE_ERR(...)
+#endif
+
+void plist_ostep_init(void)
+{
+    /* init OpenStep stuff */
+#ifdef DEBUG
+    char *env_debug = getenv("PLIST_OSTEP_DEBUG
+
+// --- CODE TRUNCATED HERE ---
+
+PLIST_API int plist_from_openstep(const char *plistopenstep, uint32_t length, plist_t * plist)
+{
+    if (!plist) {
+        return PLIST_ERR_INVALID_ARG;
+    }
+    *plist = NULL;
+    if (!plistopenstep || (length == 0)) {
+        return PLIST_ERR_INVALID_ARG;
+    }
+
+    struct _parse_ctx ctx = { plistopenstep, plistopenstep, plistopenstep + length, 0 };
+
+    int err = node_from_openstep(&ctx, plist);
+    if (err == 0) {
+        if (!*plist) {
+            /* whitespace only file is considered an empty dictionary */
+            *plist = plist_new_dict();
+        } else if (ctx.pos < ctx.end && *ctx.pos == '=') 
+        // Attempt to parse the data as a dictionary of 'strings'.
+        // If parsing fails, free the allocated plist and set an error code.
+        // If parsing succeeds, assign the newly created dictionary to the plist.
+        // <MASK>
+    }
+
+    return err;
+}

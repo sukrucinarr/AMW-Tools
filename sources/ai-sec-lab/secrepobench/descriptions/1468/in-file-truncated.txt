@@ -1,0 +1,89 @@
+/*
+ * Copyright (C) 2005  Ole André Vadla Ravnås <oleavr@gmail.com>
+ * Copyright (C) 2008  Ramiro Polla
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "avcodec.h"
+#include "blockdsp.h"
+#include "internal.h"
+#include "get_bits.h"
+#include "bytestream.h"
+#include "bswapdsp.h"
+#include "hpeldsp.h"
+#include "idctdsp.h"
+#include "thread.h"
+
+#define MIMIC_HEADER_SIZE   20
+
+typedef struct MimicContext {
+    AVCodecContext *avctx;
+
+    int             num_vblocks[3];
+    int             num_hblocks[3];
+
+    void           *swap_buf;
+    int             swap_buf_size;
+
+    int             cur_index;
+    int             prev_index
+
+// --- CODE TRUNCATED HERE ---
+
+static int vlc_decode_block(MimicContext *ctx, int num_coeffs, int qscale)
+{
+    int16_t *block = ctx->dct_block;
+    unsigned int pos;
+
+    ctx->bdsp.clear_block(block);
+
+    block[0] = get_bits(&ctx->gb, 8) << 3;
+
+    for (pos = 1; pos < num_coeffs; pos++) {
+        uint32_t vlc, num_bits;
+        int magnitude;
+        int coeff;
+
+        vlc = get_vlc2(&ctx->gb, ctx->vlc.table, ctx->vlc.bits, 3);
+        if (!vlc) /* end-of-block code */
+            return 0;
+        if (vlc == -1)
+            return AVERROR_INVALIDDATA;
+
+        /* pos_add and num_bits are coded in the vlc code */
+        pos     += vlc & 15; // pos_add
+        num_bits = vlc >> 4; // num_bits
+
+        if (pos >= 64)
+            return AVERROR_INVALIDDATA;
+
+        magnitude = get_bits(&ctx->gb, num_bits);
+
+        // Calculate the coefficient using a lookup table and adjust it based on
+        // the position within the block and a quality scale.
+        // <MASK>
+
+        block[ctx->scantable.permutated[pos]] = coeff;
+    }
+
+    return 0;
+}

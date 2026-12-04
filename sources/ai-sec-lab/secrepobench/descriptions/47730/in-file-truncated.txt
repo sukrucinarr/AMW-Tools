@@ -1,0 +1,70 @@
+/*
+ * tls.c - TLS/TLS/DTLS dissector
+ *
+ * Copyright (C) 2016-22 - ntop.org
+ *
+ * nDPI is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * nDPI is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with nDPI.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "ndpi_protocol_ids.h"
+
+#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_TLS
+
+#include "ndpi_api.h"
+#include "ndpi_md5.h"
+#include "ndpi_sha1.h"
+#include "ndpi_encryption.h"
+
+extern char *strptime(const char *s, const char *format, struct tm *tm);
+extern int processClientServerHello(struct ndpi_detection_module_struct *ndpi_struct,
+				    struct ndpi_flow_struct *flow, uint32_t quic_version);
+extern int http_process_user_agent(struct ndpi_detection_module_struct *ndpi_struct,
+                                   struct ndpi_flow_struct *flow,
+                                   const u_int8_t *ua_ptr, u_int16_t ua_ptr_len);
+/* QUIC/GQUIC stuff */
+extern int quic_len(const uint8_t *buf, uint64_t *value);
+extern int quic_len_buffer_still_required(uint8_t value);
+extern int is_version_with_var_int_transport_params(uint32_t version);
+
+// #define DEBUG_TLS_MEMORY       1
+// #define DEBUG_TLS              1
+// #define DEBUG_TLS_BLOCKS       1
+// #define DEBUG_CERTIFICATE_HASH
+
+// #define DEBUG_HEURISTIC
+
+// #define DEBUG_JA3C 1
+
+/* #define DEBUG_FINGERPRINT      1 */
+/* #define DEBUG_ENCRYPTED_SNI    1 */
+
+
+
+// --- CODE TRUNCATED HERE ---
+
+static void tlsCheckUncommonALPN(struct ndpi_detection_module_struct *ndpi_struct,
+				 struct ndpi_flow_struct *connectionflow) {
+  char * alpn_start = connectionflow->protos.tls_quic.alpn;
+  char * comma_or_nul = alpn_start;
+  do {
+    // Iterate through the ALPN string, delimited by commas, to extract each ALPN identifier.
+    // For each ALPN identifier, check if it is not common using a helper function.
+    // If an uncommon ALPN is found, prepare a string representation of the ALPN,
+    // log a debug message if debugging is enabled, and set a risk using the detection module.
+    // <MASK>
+
+    alpn_start = comma_or_nul + 1;
+  } while (*(comma_or_nul++) != '\0');
+}

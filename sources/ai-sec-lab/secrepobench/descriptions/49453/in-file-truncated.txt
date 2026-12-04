@@ -1,0 +1,90 @@
+/**
+** @file mruby/bigint.c - Multi-precision Integer
+**
+** See Copyright Notice in mruby.h
+*/
+
+#include <mruby.h>
+#include <mruby/object.h>
+#include <mruby/numeric.h>
+#include <mruby/array.h>
+#include <mruby/string.h>
+#include <mruby/internal.h>
+#include <string.h>
+#include "bigint.h"
+
+#define DIG_SIZE (MPZ_DIG_SIZE)
+#define DIG_BASE (1ULL << DIG_SIZE)
+#define DIG_MASK (DIG_BASE - 1)
+#define HIGH(x) ((x) >> DIG_SIZE)
+#define LOW(x)  ((x) & DIG_MASK)
+
+#define iabs(x) (((x)>0)?(x):(-x))
+#define imax(x,y) (((x)>(y))?(x):(y))
+#define imin(x,y) (((x)<(y))?(x):(y))
+#define dg(x,i) (((size_t)i < (x)->sz)?(x)->p[i]:0)
+
+static void
+mpz_init(mrb_state *mrb, mpz_t *s)
+{
+  s->p = NULL;
+  s->sn=0;
+  s->sz=0;
+}
+
+static void
+mpz_realloc(mrb_state *mrb, mpz_t *x, size_t size)
+{
+  if (x->sz < size) {
+    x->p=(mp_limb*)mrb_realloc(mrb, x->p, size*sizeof(mp_limb));
+    for (size_t i=x->sz; i<size; i++)
+      x->p[i] = 0;
+    x->sz = size;
+  }
+}
+
+static void
+mpz_set(mrb_state *mrb, mpz_t *y, mpz_t *x)
+{
+  size_t i, k = x->sz;
+
+  mpz_realloc(mrb, y, k);
+  for (i=0;i < k; i++)
+    y->p[i] = x->p[i];
+
+  for (;i<y->sz;i++)
+    y->p[i] = 0;
+
+  y->sn = x->sn;
+}
+
+static void
+mpz_init_set(mrb_state *mrb, mpz_t *s, mpz_t *t)
+{
+  s->p = NULL;
+  mpz_set(mrb, s, t);
+}
+
+static void
+mpz_set_int(mrb_state *mrb, mpz_t *y, mrb_int v)
+{
+  mrb_uint u;
+  size_t len;
+
+  if (v == 0) {
+    y->sn=0;
+    u = 0;
+  }
+  else if (v > 0
+
+// --- CODE TRUNCATED HERE ---
+
+static int
+ucmp(mpz_t *y, mpz_t *operand)
+{
+  // Compare the absolute values of two multi-precision integers.
+  // Return -1 if the first integer is smaller.
+  // Return 1 if the first integer is larger.
+  // <MASK>
+  return 0;
+}

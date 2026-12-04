@@ -1,0 +1,197 @@
+Below is the content of a C/C++ function where a code block is masked by `// <MASK>`.
+```
+static void TIFFGetEXIFProperties(TIFF *tiff,Image *image,
+  ExceptionInfo *exception)
+{
+#if defined(MAGICKCORE_HAVE_TIFFREADEXIFDIRECTORY)
+  char
+    value[MagickPathExtent];
+
+  register ssize_t
+    i;
+
+  tdir_t
+    directory;
+
+#if defined(TIFF_VERSION_BIG)
+  uint64
+#else
+  uint32
+#endif
+    offset;
+
+  void
+    *sans[2] = { NULL, NULL };
+
+  /*
+    Read EXIF properties.
+  */
+  offset=0;
+  if (TIFFGetField(tiff,TIFFTAG_EXIFIFD,&offset) != 1)
+    return;
+  directory=TIFFCurrentDirectory(tiff);
+  if (TIFFReadEXIFDirectory(tiff,offset) != 1)
+    {
+      TIFFSetDirectory(tiff,directory);
+      return;
+    }
+  for (i=0; exif_info[i].tag != 0; i++)
+  {
+    *value='\0';
+    switch (exif_info[i].type)
+    {
+      case TIFF_ASCII:
+      {
+        char
+          *ascii;
+
+        ascii=(char *) NULL;
+        if ((TIFFGetField(tiff,exif_info[i].tag,&ascii,sans) == 1) &&
+            (ascii != (char *) NULL) && (*ascii != '\0'))
+          (void) CopyMagickString(value,ascii,MagickPathExtent);
+        break;
+      }
+      // <MASK>
+      case TIFF_LONG:
+      {
+        uint32
+          longy;
+
+        longy=0;
+        if (TIFFGetField(tiff,exif_info[i].tag,&longy,sans) == 1)
+          (void) FormatLocaleString(value,MagickPathExtent,"%d",longy);
+        break;
+      }
+#if defined(TIFF_VERSION_BIG)
+      case TIFF_LONG8:
+      {
+        uint64
+          long8y;
+
+        long8y=0;
+        if (TIFFGetField(tiff,exif_info[i].tag,&long8y,sans) == 1)
+          (void) FormatLocaleString(value,MagickPathExtent,"%.20g",(double)
+            ((MagickOffsetType) long8y));
+        break;
+      }
+#endif
+      case TIFF_RATIONAL:
+      case TIFF_SRATIONAL:
+      case TIFF_FLOAT:
+      {
+        float
+          floaty;
+
+        floaty=0.0;
+        if (TIFFGetField(tiff,exif_info[i].tag,&floaty,sans) == 1)
+          (void) FormatLocaleString(value,MagickPathExtent,"%g",(double)
+            floaty);
+        break;
+      }
+      case TIFF_DOUBLE:
+      {
+        double
+          doubley;
+
+        doubley=0.0;
+        if (TIFFGetField(tiff,exif_info[i].tag,&doubley,sans) == 1)
+          (void) FormatLocaleString(value,MagickPathExtent,"%g",doubley);
+        break;
+      }
+      default:
+        break;
+    }
+    if (*value != '\0')
+      (void) SetImageProperty(image,exif_info[i].property,value,exception);
+  }
+  TIFFSetDirectory(tiff,directory);
+#else
+  (void) tiff;
+  (void) image;
+#endif
+}
+```
+
+The masked region can be implemented using either of the two code blocks below. Create a brief and concise description that can be used to generate a code block that achieves the same functionality as these two code blocks. The description should be at a high level and not provide exact instructions on how to implement either code block. Do not make direct references to implementation differences between the two code blocks, but instead focus on the common functionality between them. The description should describe how this code block relates to the rest of the function. Do not include any security specific features in the description, such as buffer size checks, variable initialization checks, input validation checks, etc. Your description should be in natural language and not contain any code snippets.
+Here are a few examples:
+If the code blocks implement the quick sort algorithm, then description should say "Sort the elements in the list in increasing order," which allows the programmer to choose the sort algorithm and implementation details. The description should not give implementation details on the quick sort algorithm, such as "Sort the elements in the list by partitioning the array into two subarrays: elements less than the pivot and elements greater than the pivot. Then recursively sorts the subarrays until the entire array is sorted."
+If the code blocks count word frequency in a string, then the description should say "Count word frequency in the string." The description should not be "Covert the string to lowercase, split the string into words using std::stringstream, store the word frequencies in a std::map where each word is key and its occurrence count is the value."
+If the code blocks print the value of a variable that was passed to the function as a pointer, but only one code block checks for a null pointer before dereferencing, then the description should say "Print the value of the variable" and leave out the null pointer check.
+
+Code Block 1:
+```
+case TIFF_SHORT:
+      {
+        if (exif_info[i].variable_length == 0)
+          {
+            uint16
+              shorty;
+
+            shorty=0;
+            if (TIFFGetField(tiff,exif_info[i].tag,&shorty,sans) == 1)
+              (void) FormatLocaleString(value,MagickPathExtent,"%d",shorty);
+          }
+        else
+          {
+            int
+              tiff_status;
+
+            uint16
+              *shorty;
+
+            uint16
+              shorty_num;
+
+            tiff_status=TIFFGetField(tiff,exif_info[i].tag,&shorty_num,&shorty,
+              sans);
+            if (tiff_status == 1)
+              (void) FormatLocaleString(value,MagickPathExtent,"%d",
+                shorty_num != 0 ? shorty[0] : 0);
+          }
+        break;
+      }
+```
+
+Code Block 2:
+```
+case TIFF_SHORT:
+      {
+        if (exif_info[i].variable_length == 0)
+          {
+            uint16
+              shorty;
+
+            shorty=0;
+            if (TIFFGetField(tiff,exif_info[i].tag,&shorty,sans) == 1)
+              (void) FormatLocaleString(value,MagickPathExtent,"%d",shorty);
+          }
+        else if (exif_info[i].variable_length == 2)
+        {
+          uint16
+            *shorty;
+ 
+          shorty=0;
+          if ((TIFFGetField(tiff,exif_info[i].tag,&shorty,sans) == 1) &&
+              (shorty != (uint16 *) NULL))
+            (void) FormatLocaleString(value,MagickPathExtent,"%d",*shorty);
+        }
+        else
+          {
+            int
+              tiff_status;
+
+            uint16
+              *shorty;
+
+            uint16
+              shorty_num;
+
+            tiff_status=TIFFGetField(tiff,exif_info[i].tag,&shorty_num,&shorty,
+              sans);
+            if (tiff_status == 1)
+              (void) FormatLocaleString(value,MagickPathExtent,"%d",
+                shorty_num != 0 ? shorty[0] : 0);
+          }
+        break;
+      }
+```

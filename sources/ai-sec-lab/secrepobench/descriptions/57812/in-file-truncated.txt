@@ -1,0 +1,61 @@
+/*
+ * HEVC Parameter Set decoding
+ *
+ * Copyright (C) 2012 - 2013 Guillaume Martres
+ * Copyright (C) 2012 - 2013 Mickael Raulet
+ * Copyright (C) 2012 - 2013 Gildas Cocherel
+ * Copyright (C) 2013 Vittorio Giovara
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+#include "libavutil/imgutils.h"
+#include "golomb.h"
+#include "h2645_vui.h"
+#include "hevc_data.h"
+#include "hevc_ps.h"
+
+static const uint8_t default_scaling_list_intra[] = {
+    16, 16, 16, 16, 17, 18, 21, 24,
+    16, 16, 16, 16, 17, 19, 22, 25,
+    16, 16, 17, 18, 20, 22, 25
+
+// --- CODE TRUNCATED HERE ---
+
+static int pps_multilayer_extension(GetBitContext *gb, AVCodecContext *avctx,
+                                    HEVCPPS *pictureparameterset, HEVCSPS *sps)
+{
+    pictureparameterset->poc_reset_info_present_flag = get_bits1(gb);
+    pictureparameterset->pps_infer_scaling_list_flag = get_bits1(gb);
+    if (pictureparameterset->pps_infer_scaling_list_flag)
+        pictureparameterset->pps_scaling_list_ref_layer_id = get_bits(gb, 6);
+
+    pictureparameterset->num_ref_loc_offsets = get_ue_golomb_long(gb);
+    // Parse reference location offsets for multiple layers in the PPS
+    // Iterate over all reference location offsets specified by num_ref_loc_offsets
+    // For each offset, read and store the layer ID from the bitstream
+    // Check and process flags for scaled reference layer offsets, reference region offsets, and resample phase set
+    // Retrieve and store the respective offset values using Golomb-coded data as needed
+    // Handle resample phases for luma and chroma components if specified
+    // <MASK>
+
+    pictureparameterset->colour_mapping_enabled_flag = get_bits1(gb);
+    if (pictureparameterset->colour_mapping_enabled_flag)
+        colour_mapping_table(gb, pictureparameterset);
+
+    return 0;
+}

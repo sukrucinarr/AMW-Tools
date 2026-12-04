@@ -1,0 +1,81 @@
+/*
+ * ndpi_serializer.c
+ *
+ * Copyright (C) 2011-23 - ntop.org and contributors
+ *
+ * nDPI is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * nDPI is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with nDPI.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include <stdlib.h>
+#include <errno.h>
+#include <inttypes.h>
+#include <sys/types.h>
+
+#include "ndpi_api.h"
+#include "ndpi_config.h"
+
+#include <time.h>
+#ifndef WIN32
+#include <unistd.h>
+#endif
+
+#if defined __FreeBSD__ || defined __NetBSD__ || defined __OpenBSD__
+#include <sys/endian.h>
+#endif
+
+#ifdef WIN32
+#define NDPI_I64_FORMAT "%I64d"
+#define NDPI_U64_FORMAT "%I64u"
+#else
+#define NDPI_I64_FORMAT "%lld"
+#define NDPI_U64_FORMAT "%llu"
+#endif
+
+#define OPTIMIZE_NUMERIC_KEYS      /* Convert numeric string keys into int keys */
+#define OPTIMIZE_CSV_SERIALIZATION /* Optimize serialization speed in case of CSV */
+
+/* ********************************** */
+
+u_int64_t ndpi_htonll(u_int64_t v) {
+  union { u_int32_t lv[2]; u_int64_t llv; } u;
+
+
+
+// --- CODE TRUNCATED HERE ---
+
+int ndpi_serialize_string_int32(ndpi_serializer *_serializer,
+				const char *key, int32_t value) {
+#ifdef OPTIMIZE_CSV_SERIALIZATION
+  ndpi_private_serializer *serializer = (ndpi_private_serializer*)_serializer;
+
+  if(serializer->fmt == ndpi_serialization_format_csv) {
+    /* Key is ignored */
+    u_int32_t remainingspace = serializer->buffer.size - serializer->status.buffer.size_used;
+    // Serialize the integer value into a CSV format string and store it in the buffer.
+    // Ensure that the buffer has sufficient space, extending it if necessary.
+    // Prepend a header string if the header has not already been written.
+    // Adjust the buffer usage count to reflect the serialized data.
+    // <MASK>
+
+    if(rc < 0 || (u_int)rc >= remainingspace)
+      return(-1);
+    
+    serializer->status.buffer.size_used += rc;
+    
+    return(0);
+  } else
+#endif
+  return(ndpi_serialize_binary_int32(_serializer, key, strlen(key), value));
+}

@@ -1,0 +1,81 @@
+/* -*- Mode: C; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+
+/*  Fluent Bit
+ *  ==========
+ *  Copyright (C) 2019-2021 The Fluent Bit Authors
+ *  Copyright (C) 2015-2018 Treasure Data Inc.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
+
+#include <fluent-bit/flb_info.h>
+#include <fluent-bit/flb_mem.h>
+#include <fluent-bit/flb_env.h>
+#include <fluent-bit/flb_log.h>
+#include <fluent-bit/flb_pack.h>
+#include <fluent-bit/flb_record_accessor.h>
+#include <fluent-bit/flb_ra_key.h>
+#include <fluent-bit/record_accessor/flb_ra_parser.h>
+#include <monkey/mk_core.h>
+#include <msgpack.h>
+
+#include <ctype.h>
+
+static struct flb_ra_parser *ra_parse_string(struct flb_record_accessor *ra,
+                                             flb_sds_t buf, int start, int end)
+{
+    int len;
+    struct flb_ra_parser *rp;
+
+    len = end - start;
+    rp = flb_ra_parser_string_create(buf + start, len);
+    if (!rp) {
+        return NULL;
+    }
+
+    return rp;
+}
+
+/* Create a parser context for a key map or function definition */
+static struct flb_ra_parser *ra_parse_meta(struct flb_record_accessor *ra,
+                                           flb_sds_t buf, int start
+
+// --- CODE TRUNCATED HERE ---
+
+static flb_sds_t ra_translate_keymap(struct flb_ra_parser *rp, flb_sds_t buf,
+                                     msgpack_object map, int *found)
+{
+    int str_size;
+    char *js;
+    char str[32];
+    flb_sds_t tmp = NULL;
+    struct flb_ra_value *v;
+
+    /* Lookup key or subkey value */
+    v = flb_ra_key_to_value(rp->key->name, map, rp->key->subkeys);
+    if (!v) {
+        *found = FLB_FALSE;
+        return buf;
+    }
+    else {
+        *found = FLB_TRUE;
+    }
+
+    // Convert the value extracted from the keymap to its string representation
+    // based on its data type. Handle boolean, integer, floating-point, string, and 
+    // null values accordingly, appending each to the buffer.
+    // <MASK>
+
+    flb_ra_key_value_destroy(v);
+    return tmp;
+}

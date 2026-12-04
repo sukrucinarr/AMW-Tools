@@ -1,0 +1,91 @@
+/*
+ * softether.c
+ *
+ * Copyright (C) 2022 - ntop.org
+ *
+ * nDPI is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * nDPI is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with nDPI.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+
+#include "ndpi_protocol_ids.h"
+
+#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_SOFTETHER
+
+#include "ndpi_api.h"
+
+enum softether_value_type {
+  VALUE_INT    = 0u,
+  VALUE_DATA   = 1u,
+  VALUE_STR    = 2u,
+  VALUE_UNISTR = 3u,
+  VALUE_INT64  = 4u
+};
+
+union softether_dissected_value {
+  int value_int;
+  u_int64_t value_int64;
+  union {
+    void const *raw;
+    u_int8_t const *value_data;
+    char const *value_str;
+    char const
+
+// --- CODE TRUNCATED HERE ---
+
+static size_t dissect_softether_type(enum softether_value_type t,
+                                     struct softether_value *v,
+                                     u_int8_t const *databuffer,
+                                     u_int16_t payload_len) {
+  size_t ret = 0;
+  v->type = t;
+  v->value_size = 0;
+
+  switch (t)
+    {
+    case VALUE_INT:
+      if(payload_len < 4)
+	return 0;
+
+      v->value.value_int = ntohl(get_u_int32_t(databuffer, 0));
+      v->value_size = sizeof(v->value.value_int);
+      ret = v->value_size;
+      break;
+
+    case VALUE_DATA:
+    case VALUE_STR:
+    case 
+    // Handle the VALUE_UNISTR case for extracting and setting the value from the buffer.
+    // Check if the payload length is sufficient for the expected data size.
+    // Set the pointer to the raw data starting after the size indicator.
+    // Verify that the buffer value size is non-zero and does not exceed the payload length.
+    // Adjust the size if handling VALUE_DATA type.
+    // Update the value size and return the total size processed, including size indicator.
+    // <MASK>
+
+    case VALUE_INT64:
+      if(payload_len < 8)
+	return 0;
+
+      v->value.value_int64 = ndpi_ntohll(get_u_int64_t(databuffer, 0));
+      v->value_size = sizeof(v->value.value_int64);
+      ret = v->value_size;
+      break;
+    }
+
+  if(ret > payload_len)
+    return 0;
+
+  return ret;
+}

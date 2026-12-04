@@ -1,0 +1,85 @@
+/* -*- Mode: C; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
+
+/*  Fluent Bit
+ *  ==========
+ *  Copyright (C) 2019-2020 The Fluent Bit Authors
+ *  Copyright (C) 2015-2018 Treasure Data Inc.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
+
+/*
+ *
+ * AWS Signv4 documentation
+ *
+ * https://docs.aws.amazon.com/general/latest/gr/sigv4-create-canonical-request.html
+ */
+
+#include <fluent-bit/flb_info
+
+// --- CODE TRUNCATED HERE ---
+
+flb_sds_t flb_signv4_uri_normalize_path(char *pathuri, size_t len)
+{
+    // Declare necessary variables for manipulating URI components and lists.
+    // Create a dynamic string (SDS) from the input URI.
+    // Check if the URI ends with a slash and set a flag accordingly.
+    // <MASK>
+
+    split = flb_utils_split(out, '/', -1);
+    if (!split) {
+        flb_sds_destroy(out);
+        return NULL;
+    }
+
+    p = out;
+    *p++ = '/';
+
+    mk_list_foreach_safe(head, tmp, split) {
+        entry = mk_list_entry(head, struct flb_split_entry, _head);
+        if (entry->len == 1 && *entry->value == '.') {
+            flb_utils_split_free_entry(entry);
+        }
+        else if (entry->len == 2 && memcmp(entry->value, "..", 2) == 0) {
+            prev = head->prev;
+            if (prev != split) {
+                entry = mk_list_entry(prev, struct flb_split_entry, _head);
+                flb_utils_split_free_entry(entry);
+            }
+            entry = mk_list_entry(head, struct flb_split_entry, _head);
+            flb_utils_split_free_entry(entry);
+        }
+    }
+
+    mk_list_foreach(head, split) {
+        entry = mk_list_entry(head, struct flb_split_entry, _head);
+        memcpy(p, entry->value, entry->len);
+        p += entry->len;
+
+        if (head->next != split) {
+            *p++ = '/';
+        }
+    }
+
+    len = (p - out);
+    if (end_slash == FLB_TRUE && out[len - 1] != '/') {
+        *p++ = '/';
+    }
+
+    flb_utils_split_free(split);
+
+    flb_sds_len_set(out, p - out);
+    out[p - out] = '\0';
+
+    return out;
+}

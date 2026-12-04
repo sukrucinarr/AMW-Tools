@@ -1,0 +1,90 @@
+/*
+ * ndpi_utils.c
+ *
+ * Copyright (C) 2011-23 - ntop.org and contributors
+ *
+ * This file is part of nDPI, an open source deep packet inspection
+ * library based on the OpenDPI and PACE technology by ipoque GmbH
+ *
+ * nDPI is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * nDPI is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with nDPI.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+
+#include <stdlib.h>
+#include <errno.h>
+#include <math.h>
+#include <sys/types.h>
+
+
+#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_UNKNOWN
+
+#include "ndpi_config.h"
+#include "ndpi_api.h"
+#include "ndpi_includes.h"
+#include "ndpi_encryption.h"
+
+#include "ahocorasick.h"
+#include "libcache.h"
+
+#include <time.h>
+#ifndef WIN32
+#include <unistd.h>
+#endif
+
+#if defined __FreeBSD__ || defined __NetBSD__ || defined __OpenBSD__
+#include <sys/endian.h>
+#endif
+
+#include "third_party/include/ndpi_patricia.h"
+#include "third_party/include/libinjection.h"
+#include "third_party/include/libinjection_sqli.h"
+#include "third_party/include/libinjection_xss.h"
+#include "third_party/include/uthash.h"
+#include "third_party/include/rce_injection.h"
+
+#define NDPI_CONST_GENERIC_PROTOCOL_NAME  "GenericProtocol"
+
+// #define MATCH_DEBUG 1
+
+// #define DEBUG_REASSEMBLY
+
+#ifdef HAVE_PCRE
+#include <pcre.h>
+
+struct pcre_struct {
+  pcre *compiled;
+  pcre_extra *optimized;
+};
+#endif
+
+/*
+ * Please keep this strcture in sync with
+ * `struct ndpi_str_hash` in src/include/ndpi_typedefs.h
+ */
+
+typedef struct ndpi_str_hash_private {
+  unsigned int hash;
+  void *value;
+  // u_int8_t private_data[1];
+
+// --- CODE TRUNCATED HERE ---
+
+int ndpi_check_punycode_string(char * buffer , int length) {
+  // Iterate through the buffer to check for a specific sequence of characters.
+  // The sequence to look for is "xn--", which is indicative of a punycode string.
+  // Return 1 if the sequence is found, indicating the buffer contains a punycode string.
+  // Return 0 if the sequence is not found within the buffer, indicating it is not a punycode string.
+  // <MASK>
+}

@@ -1,0 +1,64 @@
+/*
+ * openvpn.c
+ *
+ * Copyright (C) 2011-20 - ntop.org
+ *
+ * OpenVPN TCP / UDP Detection - 128/160 hmac
+ *
+ * Detection based upon these openvpn protocol properties:
+ *   - opcode
+ *   - packet ID
+ *   - session ID
+ *
+ * Two (good) packets are needed to perform detection.
+ *  - First packet from client: save session ID
+ *  - Second packet from server: report saved session ID
+ *
+ * TODO
+ *  - Support PSK only mode (instead of TLS)
+ *  - Support PSK + TLS mode (PSK used for early authentication)
+ *  - TLS certificate extraction
+ *
+ */
+
+#include "ndpi_protocol_ids.h"
+
+#define NDPI_CURRENT_PROTO NDPI_PROTOCOL_OPENVPN
+
+#include "ndpi_api.h"
+
+
+#define P_CONTROL_HARD_RESET_CLIENT_V1  (0x01 << 3)
+#define P_CONTROL_HARD_RESET_CLIENT_V2  (0x07 << 3)
+#define P_CONTROL_HARD_RESET_SERVER_V1  (0x02 << 3)
+#define P_CONTROL_HARD_RESET_SERVER_V2  (0x08 << 3)
+#define P_OPCODE_MASK 0xF8
+#define P_SHA1_HMAC_SIZE 20
+#define P_HMAC_128 16                            // (RSA-)MD5, (RSA-)MD4, ..others
+#define P_HMAC_160 20                            // (RSA-|DSA-)SHA(1), ..others, SHA1 is openvpn default
+#define P_HARD_RESET_PACKET_ID_OFFSET(hmac_size)
+
+// --- CODE TRUNCATED HERE ---
+
+void ndpi_search_openvpn(struct ndpi_detection_module_struct* ndpi_struct,
+                         struct ndpi_flow_struct* flow) {
+  struct ndpi_packet_struct* packet = &flow->packet;
+  const u_int8_t * ovpn_payload = packet->payload;
+  const u_int8_t * session_remote;
+  u_int8_t operationcode;
+  u_int8_t alen;
+  int8_t hmac_size;
+  int8_t failed = 0;
+  /* No u_ */
+  // Analyze the packet payload to determine if it might be an OpenVPN packet.
+  // If the payload length is sufficient, adjust the payload pointer if it's over TCP.
+  // Extract the operation code from the payload and, if it's over UDP, perform additional checks:
+  //   - If the first packet in the flow matches specific length and operation code criteria, identify it as OpenVPN.
+  //   - Otherwise, check if the flow's OpenVPN counter is below a threshold and the operation code indicates a client reset.
+  //     - If so, attempt to extract and store the session ID from the payload.
+  //   - If the counter is within a range and the operation code indicates a server reset, verify the session ID matches.
+  //     - If a match is found, identify the protocol as OpenVPN; otherwise, mark the attempt as failed.
+  // Increment the flow's OpenVPN counter after processing.
+  // If the detection attempt fails, exclude the protocol from the flow's possible protocols.
+  // <MASK>
+}
