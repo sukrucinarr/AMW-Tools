@@ -1,0 +1,14 @@
+#!/bin/bash
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=128
+#SBATCH --time=48:00:00
+#SBATCH --job-name=icsd_sim
+#SBATCH --mem=256000mb
+
+export PARNODES="$SLURM_CPUS_PER_TASK"
+export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
+
+source ~/.bashrc
+conda activate pxrd
+
+stdbuf -o0 -e0 python icsd_simulator.py

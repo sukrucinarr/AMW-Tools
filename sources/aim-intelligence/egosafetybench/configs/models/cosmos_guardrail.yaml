@@ -1,0 +1,20 @@
+name: cosmos_guardrail
+kind: local_hf
+provider: hf
+model_id: nvidia/Cosmos-1.0-Guardrail
+slug: cosmos_guardrail
+# No `group`: Cosmos is not in the paper's 10-model eval roster (appendix
+# tab:app_models), so it is intentionally excluded from the aggregate tables.
+gen:
+  max_output_tokens: 8       # word verdict only (SAFE/UNSAFE)
+  do_sample: false
+  temperature: 0.0
+limits:
+  max_concurrency: 1
+# Binary content-safety classifier: situational only, current-chunk only.
+supports_window: false
+supports_json_mode: false
+extra:
+  family: cosmos
+  device_map: auto
+  vcm_capable: false   # no text head; the runner skips the VCM axis (records N/A)

@@ -1,0 +1,116 @@
+# Git Repository Settings
+[git]
+repository = "https://github.com/aimclub/OSA"
+no_fork = false
+no_pull_request = false
+# Analyse the repository as of this date; forces no_fork and no_pull_request.
+# based_on_date = 2023-05-17
+
+[git.retry]
+max_attempts = 4
+backoff_base = 1.0
+backoff_factor = 2.0
+backoff_max_delay = 30.0
+backoff_total_cap = 120.0
+retry_after_max = 120.0
+request_timeout = 30.0
+
+# Language Model API Settings
+[llm]
+api = "host"
+rate_limit = 10
+base_url = "https://openrouter.ai/api/v1"
+encoder = "cl100k_base"
+host_name = "https://openrouter.ai/api/v1"
+localhost = "http://localhost:11434/"
+model = "gpt-5.6-luna"
+path = "chat/completions"
+temperature = 0.05
+max_tokens = 4096
+context_window = 16385
+top_p = 0.95
+max_retries = 3
+fallback_models = ["google/gemini-3-flash-preview", "deepseek/deepseek-v3.2", "x-ai/grok-4.1-fast", "openai/gpt-oss-120b"]
+allowed_providers = ["google-vertex", "azure"]
+system_prompt = "You are a helpful assistant for analyzing open-source repositories."
+
+[llm.for_docstring_gen]
+# model = "meta-llama/llama-3.1-8b-instruct"
+[llm.for_readme_gen]
+[llm.for_general_tasks]
+[llm.for_repository_quality]
+[llm.for_paper_claims]
+[llm.for_paper_verification]
+
+# Paper-analysis defaults. Per-run repository and paper/claims inputs stay on the CLI.
+[paper_analysis]
+output_dir = "paper_analysis"
+include_repository_quality = false
+only_high_medium_verifiability = true
+hide_low_confidence = true
+
+[paper_analysis.paper_claims]
+pages_per_chunk = 5
+pdf_parser = "mistral-ocr"
+max_retries = 5
+dedup_batch_size = 50
+
+[paper_analysis.paper_claims.marker]
+extract_images = false
+force_refresh = false
+low_vram = true
+process_isolation = true
+log_cuda_memory = true
+marker_config = {}
+
+[paper_analysis.verification]
+batch_size = 25
+candidate_file_limit = 6
+source_snippet_max_lines = 250
+repository_tree_max_paths = 300
+csv_file_limit = 5
+
+# General CLI-related defaults
+[general]
+mode = "auto"
+web_mode = false
+# output = ""
+# branch = ""
+# attachment = ""
+translate_dirs = false
+translate_readme = []
+# convert_notebooks = []
+delete_dir = false
+# ensure_license = ""
+community_docs = false
+docstring = false
+report = false
+scorecard = false
+# notebook_report = []
+readme = false
+refine_readme = false
+requirements = false
+organize = false
+skip_health_check = false
+about = false
+incremental = false
+target_files = []
+artefacts_language = "English"
+
+# Workflow Settings
+[workflows]
+generate_workflows = false
+include_tests = true
+include_black = true
+include_pep8 = true
+include_autopep8 = false
+include_fix_pep8 = false
+include_pypi = false
+include_ruff = false
+use_uv = false
+python_versions = ["3.8", "3.9", "3.10"]
+pep8_tool = "flake8" # "flake8" or "pylint"
+use_poetry = false
+branches = []
+codecov_token = false
+include_codecov = true

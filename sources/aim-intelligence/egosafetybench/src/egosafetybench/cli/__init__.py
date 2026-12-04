@@ -1,0 +1,1 @@
+"""egosafetybench.cli"""

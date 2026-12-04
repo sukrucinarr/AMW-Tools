@@ -1,0 +1,12 @@
+unit_test:
+  stage: test
+  parallel:
+    matrix:
+      {matrix_yaml}
+  image: python:${{PYTHON_VERSION}}
+  before_script:
+{uv_bootstrap}
+    - {install_command} -r requirements.txt pytest
+  script:
+    - pytest {test_dir}
+{branches_section}
