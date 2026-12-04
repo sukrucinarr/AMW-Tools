@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta
+      name="description"
+      content="Wolfpack is a self-hosted control room for persistent coding-agent terminals on your own machines."
+    />
+    <meta
+      name="keywords"
+      content="AI agents, AI coding agents, Claude Code, Codex, Gemini CLI, Cursor, Pi, Shell fallback, custom commands, browser terminal, web terminal, remote terminal, self-hosted developer tools, Tailscale, terminal dashboard"
+    />
+    <meta name="application-name" content="Wolfpack" />
+    <link rel="canonical" href="https://almogdepaz.github.io/wolfpack/" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/wolfpack-icon.svg" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+    <meta property="og:title" content="Wolfpack — browser terminal manager for AI coding agents" />
+    <meta property="og:description" content="Wolfpack is a self-hosted control room for persistent coding-agent terminals on your own machines." />
+    <meta property="og:url" content="https://almogdepaz.github.io/wolfpack/" />
+    <meta property="og:image" content="https://almogdepaz.github.io/wolfpack/assets/wolfpack-icon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Wolfpack" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Wolfpack — browser terminal manager for AI coding agents" />
+    <meta name="twitter:description" content="Wolfpack is a self-hosted control room for persistent coding-agent terminals on your own machines." />
+    <title>Wolfpack — AI agent terminal dashboard</title>
+    <link rel="stylesheet" href="/styles.css?v=__WOLFPACK_ASSET_VERSION__" />
+    <meta name="wolfpack-ghostty-src" content="/ghostty-web.bundle.js?v=__WOLFPACK_ASSET_VERSION__" />
+    <script defer src="/app.bundle.js?v=__WOLFPACK_ASSET_VERSION__"></script>
+  </head>
+  <body>
+    <header class="glass">
+      <div class="header-left">
+        <button class="back-btn" id="back-btn" type="button">← Back</button>
+        <button id="session-chip" type="button" aria-label="Switch session" aria-expanded="false" aria-controls="session-drawer"><span id="chip-label"></span><span class="chip-chevron" aria-hidden="true">&#9660;</span><span class="chip-handle" aria-hidden="true"></span></button>
+      </div>
+      <div class="header-center" id="header-center">
+        <div class="flex-row">
+          <img src="/wolfpack-icon.svg" alt="" class="wolfpack-icon">
+          <h1 id="header-title">Wolfpack</h1>
+        </div>
+      </div>
+      <div class="header-right">
+        <div id="header-machine-label" class="machine-label"></div>
+        <button id="workspace-restore" class="settings-gear icon-btn" type="button" aria-expanded="false" aria-controls="workspace-context-region" aria-label="Changes" title="Changes and context" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+        <button class="settings-gear icon-btn" id="gear-btn" type="button" aria-label="Settings" title="Settings"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></button>
+      </div>
+    </header>
+    <nav id="desktop-sidebar" class="collapsed" aria-label="Sessions" aria-hidden="true" inert>
+      <div class="sidebar-header">
+        <img src="/wolfpack-icon.svg" alt="" class="wolfpack-icon">
+        <h1>Wolfpack</h1>
+        <div class="sidebar-controls">
+          <button id="workspace-sessions-drag" data-dock-handle=":sessions" type="button" aria-label="Move Sessions" aria-describedby="workspace-dock-help" title="Drag Sessions to dock" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M8 7l4-4 4 4M8 17l4 4 4-4M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></button>
+          <button id="sidebar-settings-btn" type="button" title="Settings" aria-label="Settings"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></button>
+          <button id="sidebar-expand-btn" type="button" title="Expand sessions" aria-label="Expand sessions"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button>
+          <button id="sidebar-collapse-btn" type="button" title="Pin sidebar" aria-label="Pin sidebar"><span class="pin-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 6 6M14 3l7 7-4 1-4 4-1 4-7-7 4-1 4-4 1-4ZM5 19l4-4"/></svg></span></button>
+        </div>
+      </div>
+      <label class="session-search sidebar-search"><input id="sidebar-search" type="search" placeholder="Filter sessions" aria-label="Filter sessions"></label>
+      <div id="sidebar-session-controls" class="session-chooser-controls" hidden><div id="sidebar-session-filter"></div></div>
+      <div id="sidebar-session-list" class="sidebar-sessions"></div>
+    </nav>
+    <script src="/sidebar-bootstrap.js?v=__WOLFPACK_ASSET_VERSION__"></script>
+    <div id="sidebar-hover-edge" aria-hidden="true"></div>
+    <div id="drawer-backdrop" aria-hidden="true"></div>
+    <nav id="session-drawer" aria-label="Switch session" aria-hidden="true" inert>
+      <div id="drawer-list"></div>
+    </nav>
+
+    <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message">
+      <form id="app-dialog-form">
+        <h2 id="app-dialog-title"></h2>
+        <p id="app-dialog-message"></p>
+        <div id="app-dialog-fields"></div>
+        <div class="app-dialog-actions">
+          <button id="app-dialog-cancel" type="button">Cancel</button>
+          <button id="app-dialog-confirm" type="submit">Continue</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="session-inspector-dialog" class="session-inspector-dialog" aria-labelledby="session-inspector-title">
+      <div class="session-inspector-header">
+        <div>
+          <h2 id="session-inspector-title">Inspect session</h2>
+          <p>Read-only visible-screen snapshot. Not live.</p>
+        </div>
+        <button id="session-inspector-close" type="button" aria-label="Close inspection">close</button>
+      </div>
+      <div id="session-inspector-status" role="status" aria-live="polite"></div>
+      <div id="session-inspector-metadata"></div>
+      <pre id="session-inspector-output" tabindex="0"></pre>
+      <div class="session-inspector-actions">
+        <button id="session-inspector-retry" type="button">Retry snapshot</button>
+      </div>
+    </dialog>
+
+    <p id="workspace-dock-help" class="visually-hidden">Drag to a highlighted dock, or press Space then an arrow: Left, Right, Up for Main, Down for Bottom. Enter docks; Escape cancels.</p>
+    <p id="workspace-dock-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>
+
+    <main id="view-container">
+    <!-- Sessions view -->
+    <div id="sessions-view" class="view visible" role="region" aria-label="Sessions">
+      <div id="notification-prompt" class="notification-setting" hidden>
+        <span id="notification-prompt-message">Get notified when an agent needs you.</span>
+        <button id="notification-prompt-enable" type="button">Enable notifications</button>
+        <button id="notification-prompt-dismiss" type="button" aria-label="Dismiss notification prompt">Dismiss</button>
+      </div>
+      <div id="expanded-toolbar">
+        <div class="flex-row">
+          <img src="/wolfpack-icon.svg" alt="" class="wolfpack-icon">
+          <h1 class="expanded-title">Wolfpack</h1>
+        </div>
+        <label class="session-search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input id="dashboard-search" type="search" placeholder="Search sessions" aria-label="Search sessions"><kbd>⌘K</kbd></label>
+        <div class="expanded-controls">
+          <span id="online-machine-count"></span>
+          <button id="expanded-notifications" type="button" title="Notifications" aria-label="Notifications"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></svg></button>
+          <button id="expanded-settings-btn" type="button" title="Settings" aria-label="Settings"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg></button>
+          <button id="expanded-collapse-btn" type="button" title="Collapse sessions" aria-label="Collapse sessions"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 9-5-5M4 9V4h5M15 9l5-5M15 4h5v5M9 15l-5 5M4 15v5h5M15 15l5 5M20 15v5h-5"/></svg></button>
+        </div>
+      </div>
+      <div id="session-dashboard-controls" class="session-chooser-controls">
+        <div class="session-heading"><h1 class="visually-hidden">Sessions</h1><p id="session-summary"></p></div>
+        <div id="dashboard-session-filter"></div>
+        <details class="mobile-session-search"><summary aria-label="Search sessions"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></summary><label class="session-search"><input type="search" id="mobile-search" aria-label="Search sessions" placeholder="Search sessions"></label></details>
+      </div>
+      <div id="session-list" class="list"></div>
+    </div>
+    <p id="session-order-instructions" class="visually-hidden">Drag the card to reorder it within its attention tier, or press Alt with an up or down arrow. Delegation trees move together.</p>
+    <div id="session-order-status" class="visually-hidden" role="status" aria-live="polite"></div>
+
+    <!-- Project picker view -->
+    <div id="projects-view" class="view" role="region" aria-label="Projects" aria-hidden="true" inert>
+      <div id="project-picker-main" class="project-picker-panel">
+        <button class="picker-cancel-btn">← Cancel</button>
+        <label class="project-search-field" for="new-project-name">
+          <span>Projects</span>
+          <input
+            id="new-project-name"
+            type="search"
+            placeholder="Filter existing projects"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+          />
+        </label>
+        <div id="project-list" class="list"></div>
+        <div class="project-picker-actions" aria-label="Other project locations">
+          <button id="open-folder-action" class="project-picker-action" type="button">
+            <span class="project-picker-action-icon" aria-hidden="true">↗</span>
+            <span>
+              <strong>Open a folder</strong>
+              <small>Browse folders on <span class="project-machine-name">this machine</span></small>
+            </span>
+          </button>
+          <button id="create-project-action" class="project-picker-action" type="button">
+            <span class="project-picker-action-icon" aria-hidden="true">＋</span>
+            <span>
+              <strong>Create a project</strong>
+              <small>Choose its name and location on <span class="project-machine-name">this machine</span></small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <section id="directory-browser-panel" class="project-flow-panel" role="region" aria-labelledby="directory-browser-title" hidden inert>
+        <div class="project-flow-header">
+          <button id="directory-browser-back" class="project-flow-back" type="button">← Projects</button>
+          <div>
+            <h2 id="directory-browser-title">Choose folder on this machine</h2>
+            <p>These are folders on the Wolfpack host, not this browser device.</p>
+          </div>
+        </div>
+        <nav id="directory-browser-breadcrumbs" class="directory-browser-breadcrumbs" aria-label="Folder path"></nav>
+        <div id="directory-browser-current" class="directory-browser-current" tabindex="-1"></div>
+        <form id="directory-browser-path-form" class="directory-browser-path-form">
+          <label for="directory-browser-path">Path on <span id="directory-browser-path-machine">this machine</span></label>
+          <div>
+            <input
+              id="directory-browser-path"
+              type="text"
+              placeholder="/absolute/path/to/project"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+            <button type="submit" aria-label="Go to path">Go</button>
+          </div>
+        </form>
+        <div id="directory-browser-error" class="directory-browser-error" role="alert" aria-live="polite" tabindex="-1"></div>
+        <div id="directory-browser-list" class="directory-browser-list" aria-live="polite" tabindex="-1"></div>
+        <div class="directory-browser-actions">
+          <span id="directory-browser-selection-label"></span>
+          <button id="directory-browser-select" type="button" disabled>Select folder</button>
+        </div>
+      </section>
+
+      <section id="create-project-panel" class="project-flow-panel create-project-panel" role="region" aria-labelledby="create-project-title" hidden inert>
+        <div class="project-flow-header">
+          <button id="create-project-back" class="project-flow-back" type="button">← Projects</button>
+          <div>
+            <h2 id="create-project-title">Create project on this machine</h2>
+            <p>Name the project and choose where Wolfpack should create it.</p>
+          </div>
+        </div>
+        <div class="create-project-form">
+          <label for="new-project-create-name">
+            <span>Project name</span>
+            <input
+              id="new-project-create-name"
+              type="text"
+              placeholder="my-project"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+            />
+          </label>
+          <div class="create-project-parent">
+            <span>Parent folder</span>
+            <output id="directory-create-parent">Configured project directory</output>
+            <button id="directory-create-change-parent" type="button">Change parent folder</button>
+          </div>
+          <div id="directory-create-preview" class="create-project-preview" aria-live="polite"></div>
+          <button id="new-project-create" class="create-project-submit" type="button">Create project</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Agent picker view -->
+    <div id="agent-view" class="view" role="region" aria-label="Create session" aria-hidden="true" inert>
+      <button class="picker-cancel-btn">← Back</button>
+      <div class="session-name-block">
+        <label class="session-name-label" for="session-name-input">session name</label>
+        <input type="text" class="session-name-input" id="session-name-input"
+          spellcheck="false" autocomplete="off" autocapitalize="off"
+          aria-describedby="session-name-error" placeholder="session name...">
+        <div class="session-name-error" id="session-name-error"></div>
+        <div class="session-name-error" id="agent-create-error" role="alert"></div>
+      </div>
+      <div id="agent-list" class="list"></div>
+    </div>
+
+    <!-- Settings view -->
+    <div id="settings-view" class="view" role="region" aria-label="Settings" aria-hidden="true" inert>
+      <button id="settings-back-btn" class="settings-back-btn" type="button">← Back</button>
+      <nav id="settings-section-nav" class="settings-section-nav" aria-label="Settings sections">
+        <a href="#settings-effects">Effects</a>
+        <a href="#settings-terminal">Terminal</a>
+        <a href="#settings-extensions">Widgets</a>
+        <a href="#settings-input">Input</a>
+        <a href="#settings-machines">Machines</a>
+        <a href="#settings-agents">Agents</a>
+      </nav>
+      <div class="list">
+        <div class="settings-section" id="settings-machines">
+          <div class="settings-label">Machines</div>
+          <div id="machines-list"></div>
+          <button class="discover-btn">Discover Tailnet</button>
+          <div id="discover-status" class="discover-status" role="status" aria-live="polite"></div>
+        </div>
+        <div class="settings-section" id="settings-effects">
+          <div class="settings-label">Effects</div>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-animations" checked> Animations
+          </label>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-haptics" checked> Haptic feedback
+          </label>
+          <div class="notification-setting">
+            <div class="notification-setting-row">
+              <label class="settings-toggle">
+                <input type="checkbox" id="setting-notifications"> Notifications
+              </label>
+              <a id="phone-pwa-notifications-guide-link" class="notification-setting-help" target="_blank" rel="noopener noreferrer">Phone, PWA, and notification help</a>
+            </div>
+            <button id="notification-test" type="button" hidden>Send test notification</button>
+            <div id="notification-setting-status" class="notification-setting-status" role="status" aria-live="polite"></div>
+          </div>
+          <div class="quiet-alert-setting">
+            <div class="settings-sub-heading">Automatic idle alerts</div>
+            <p class="quiet-alert-setting-help">Host-wide. Needs input only alerts when the program waits on you. All modes follow new rendered terminal activity after a continuous idle interval; they do not signal completion.</p>
+            <label class="settings-toggle" for="setting-quiet-alert-mode">Mode
+              <select id="setting-quiet-alert-mode">
+                <option value="needs-input-only">Needs input only</option>
+                <option value="quiet-after-activity">After rendered activity becomes idle</option>
+                <option value="disabled">Disabled</option>
+              </select>
+            </label>
+            <label class="settings-toggle" for="setting-quiet-alert-duration">Idle duration (seconds)
+              <input id="setting-quiet-alert-duration" type="number" min="5" max="3600" step="1" inputmode="numeric" aria-describedby="quiet-alert-setting-status">
+            </label>
+            <div id="quiet-alert-setting-status" class="notification-setting-status" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="settings-section" id="settings-terminal">
+          <div class="settings-label">Terminal</div>
+          <label class="settings-toggle" for="workspace-terminal-layout">Terminal layout
+            <select id="workspace-terminal-layout"><option value="equal-grid">Equal grid</option><option value="lead-stack">Lead + stack</option><option value="vertical-stack">Vertical stack</option></select>
+          </label>
+          <div class="settings-subsection">
+            <div class="settings-sub-heading">Font size</div>
+            <div class="preset-row">
+              <button class="term-size-btn preset-btn" data-size="small">Small<br><span class="preset-hint">12px</span></button>
+              <button class="term-size-btn preset-btn" data-size="medium">Medium<br><span class="preset-hint">13px</span></button>
+              <button class="term-size-btn preset-btn" data-size="large">Large<br><span class="preset-hint">14px</span></button>
+              <button class="term-size-btn preset-btn" data-size="xlarge">Extra large<br><span class="preset-hint">18px</span></button>
+            </div>
+          </div>
+          <div class="settings-subsection">
+            <div class="settings-sub-heading">Font family</div>
+            <div class="preset-row">
+              <button class="term-font-btn preset-btn" data-font="default">System Mono</button>
+              <button class="term-font-btn preset-btn font-alt" data-font="alt">Alt Mono</button>
+            </div>
+          </div>
+        </div>
+        <div class="settings-section" id="settings-extensions">
+          <div class="settings-label">Widgets</div>
+          <p class="settings-description">Show or hide widgets from installed extensions in this browser. Hiding does not disable extension code, terminal layouts, or shared data.</p>
+          <button class="discover-btn" type="button" id="workspace-reset-layout">Reset workspace layout</button>
+          <p class="settings-description">Restore panel positions and sizes without changing terminal membership or the terminal layout recipe.</p>
+          <p class="settings-description" data-workspace-layout-status role="status" hidden></p>
+          <button class="discover-btn" type="button" data-widget-refresh>Refresh installed extensions</button>
+          <button class="discover-btn" type="button" id="workspace-reopen-widgets">Reopen closed widgets</button>
+          <p class="settings-description" data-widget-status role="status" aria-live="polite"></p>
+          <div data-widget-list></div>
+          <p class="settings-description">Install, update, enable, or remove trusted packages using the existing CLI: <code>wolfpack extensions --help</code>. Browser extensions run trusted code, not sandboxed content.</p>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-extensionSafeMode"> Safe mode (do not load browser extensions)
+          </label>
+          <p class="settings-description">Reload after enabling safe mode to recover from untrusted extension code that is already running.</p>
+        </div>
+        <div class="settings-section" id="settings-input">
+          <div class="settings-label">Input</div>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-enterSends"> Enter sends (off = newline)
+          </label>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-holdToSend"> Hold-to-send (large msgs)
+          </label>
+        </div>
+        <details class="settings-disclosure" id="settings-advanced">
+          <summary>Agents &amp; tools</summary>
+        <div class="settings-section" id="settings-agents">
+          <div class="settings-label">Agents</div>
+          <div class="settings-description">
+            Commands shown when creating a session. Toggle to enable or remove any command; built-ins can be re-added from provider readiness. If you disable everything, the picker falls back to <code>shell</code>.
+          </div>
+          <div class="provider-readiness-header">
+            <span>Provider readiness</span>
+            <button id="provider-refresh-btn" class="provider-refresh-btn">refresh</button>
+          </div>
+          <div id="provider-readiness-list" class="provider-readiness-list"></div>
+          <div class="configured-agents-label">Configured commands</div>
+          <div id="agents-list" class="agents-list"></div>
+          <div class="agent-add-row">
+            <input type="text" id="agent-add-input" class="agent-add-input" placeholder="e.g. claude, gemini --context…" autocomplete="off">
+            <button id="agent-add-btn" class="add-cmd-btn">+ Add</button>
+          </div>
+          <div id="agent-add-error" class="agent-add-error" role="alert"></div>
+          <div class="task-worker-extension-setting">
+            <div class="settings-sub-heading">Task workers</div>
+            <div id="task-worker-extension-policy-help" class="settings-description">Applies to new task workers only. Project and per-spawn overrides still win. Inherited extensions execute as the host user, while Pi project trust remains enforced.</div>
+            <label class="settings-toggle" for="task-worker-extension-policy">Task worker extension discovery
+              <select id="task-worker-extension-policy" aria-describedby="task-worker-extension-policy-help task-worker-extension-policy-status">
+                <option value="inherit">Inherit installed extensions</option>
+                <option value="isolated">Isolated (explicit extensions only)</option>
+              </select>
+            </label>
+            <div class="settings-description">Isolated disables discovery; mandatory Pi Tasks and explicitly configured optional files remain loaded.</div>
+            <div id="task-worker-extension-policy-status" class="notification-setting-status" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-label">Quick Commands</div>
+          <div id="quick-cmds-list" class="quick-cmds-list"></div>
+          <button id="add-quick-cmd-btn" class="add-cmd-btn">+ Add Command</button>
+        </div>
+        <div class="settings-section">
+          <div class="settings-label">Debug</div>
+          <label class="settings-toggle">
+            <input type="checkbox" id="setting-debugPanel"> Performance metrics
+          </label>
+          <div id="debug-panel" class="debug-panel">
+            <div class="debug-grid">
+              <span>Render p50</span><span id="dbg-p50" class="debug-val">—</span>
+              <span>Render p95</span><span id="dbg-p95" class="debug-val">—</span>
+              <span>Render avg</span><span id="dbg-avg" class="debug-val">—</span>
+              <span>Samples</span><span id="dbg-samples" class="debug-val">0</span>
+              <span>WS messages</span><span id="dbg-ws-msgs" class="debug-val">0</span>
+              <span>Reconnects</span><span id="dbg-reconnects" class="debug-val">0</span>
+              <span>Sends</span><span id="dbg-sends" class="debug-val">0</span>
+              <span>Send failures</span><span id="dbg-send-fails" class="debug-val danger">0</span>
+              <span>Session uptime</span><span id="dbg-uptime" class="debug-val">—</span>
+            </div>
+            <button class="debug-reset-btn">Reset</button>
+          </div>
+        </div>
+        </details>
+        <div class="settings-section settings-about">
+          <img src="/wolfpack-icon.svg" alt="wolfpack" class="about-icon">
+          <div class="settings-label">About</div>
+          <div id="settings-version" class="settings-version"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Terminal view -->
+    <div id="terminal-view" class="view" role="region" aria-label="Terminal" aria-hidden="true" inert>
+      <div
+        id="conn-status"
+        class="conn-status"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        Reconnecting...
+      </div>
+      <section id="workspace-extension-access" aria-label="Selected machine extension access" hidden></section>
+      <div id="workspace-shell" data-context-placement="right" data-full-view="none">
+        <aside id="workspace-context-region" aria-label="Context workspace">
+          <div id="workspace-mobile-header" class="workspace-context-header" hidden>
+            <strong>Widgets</strong><button id="workspace-context-back" type="button" hidden>Back to terminal</button>
+          </div>
+          <div id="workspace-context-container" aria-live="polite"></div>
+        </aside>
+        <div id="workspace-left-divider" class="workspace-divider" role="separator" tabindex="0" aria-label="Resize left panels" aria-controls="desktop-sidebar workspace-terminal-region workspace-context-region" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="560" aria-valuenow="272" hidden></div>
+        <div id="workspace-context-divider" class="workspace-divider" role="separator" tabindex="0" aria-label="Resize right panels" aria-controls="desktop-sidebar workspace-terminal-region workspace-context-region" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="560" aria-valuenow="320"></div>
+        <div id="workspace-bottom-divider" class="workspace-divider" role="separator" tabindex="0" aria-label="Resize bottom panels" aria-controls="desktop-sidebar workspace-terminal-region workspace-context-region" aria-orientation="horizontal" aria-valuemin="140" aria-valuemax="480" aria-valuenow="240" hidden></div>
+        <main id="workspace-terminal-region" class="workspace-native-panel" data-widget-area="main" aria-label="Terminal workspace">
+      <div id="delegation-focus-toolbar" class="delegation-focus-return">
+        <button id="delegation-focus-back" type="button">← Back to session grid</button>
+        <span id="delegation-focus-label"></span>
+      </div>
+      <section id="delegation-grid-shell" class="delegation-grid-shell" aria-label="Session grid">
+        <div id="delegation-collapsed-strip" class="delegation-collapsed-strip" aria-label="Collapsed sessions"></div>
+        <div id="delegation-grid-container"></div>
+      </section>
+      <div id="desktop-terminal-container"></div>
+      <div id="desktop-grid-container"></div>
+      <div id="cmd-palette"></div>
+      <div id="kb-accessory">
+        <button class="kb-key kb-enter" type="button" data-key="Enter" aria-label="Enter">&#9166;</button>
+        <button class="kb-key" type="button" data-key="Escape" aria-label="Escape">Esc</button>
+        <button class="kb-key" type="button" data-key="Up" aria-label="Arrow up">&#9650;</button>
+        <button class="kb-key" type="button" data-key="Down" aria-label="Arrow down">&#9660;</button>
+        <button class="kb-key" type="button" data-key="Left" aria-label="Arrow left">&#9664;</button>
+        <button class="kb-key" type="button" data-key="Right" aria-label="Arrow right">&#9654;</button>
+        <button class="kb-key" type="button" data-key="C-c" aria-label="Control C">^C</button>
+        <button class="kb-key kb-open" id="kb-open-btn" type="button" aria-label="Show keyboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2.5"/><line x1="6" y1="8" x2="6.01" y2="8"/><line x1="10" y1="8" x2="10.01" y2="8"/><line x1="14" y1="8" x2="14.01" y2="8"/><line x1="18" y1="8" x2="18.01" y2="8"/><line x1="6" y1="12" x2="6.01" y2="12"/><line x1="10" y1="12" x2="10.01" y2="12"/><line x1="14" y1="12" x2="14.01" y2="12"/><line x1="18" y1="12" x2="18.01" y2="12"/><line x1="8" y1="16" x2="16" y2="16"/></svg></button>
+      </div>
+        </main>
+      </div>
+      <div id="input-bar">
+        <textarea
+          id="msg-input"
+          rows="1"
+          placeholder="$ (⚡ to send)"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          spellcheck="false"
+        ></textarea>
+        <button id="send-btn" type="button" aria-label="Send message">&#9889;<span class="hold-ring" aria-hidden="true"></span></button>
+      </div>
+      <div id="msg-preview"></div>
+    </div>
+
+    </main><!-- /view-container -->
+    <div id="mobile-discover-status" class="discover-status" role="status" aria-live="polite" hidden></div>
+    <nav id="mobile-tab-bar" aria-label="Main navigation">
+      <button type="button" id="mobile-sessions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>Sessions</button>
+      <button type="button" id="mobile-discover" aria-label="Discover Tailnet" aria-describedby="mobile-discover-status" aria-busy="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 7-7"/></svg>Discover</button>
+      <a id="mobile-settings" href="#settings-terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M6 14v6"/></svg>Settings</a>
+    </nav>
+
+  </body>
+</html>

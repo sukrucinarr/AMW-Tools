@@ -1,0 +1,43 @@
+[package]
+name = "wolfpack-broker"
+version = "1.6.28"
+edition = "2021"
+publish = false
+description = "Wolfpack PTY broker daemon and protocol contract."
+license = "MIT"
+build = "build.rs"
+
+[dependencies]
+# `rc` serializes `Arc<Snapshot>` as the unchanged Snapshot wire shape.
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "io-util",
+    "signal",
+    "sync",
+    "time",
+] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+portable-pty = "0.8"
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+# Test-only virtual-time support for deterministic registry expiry coverage.
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

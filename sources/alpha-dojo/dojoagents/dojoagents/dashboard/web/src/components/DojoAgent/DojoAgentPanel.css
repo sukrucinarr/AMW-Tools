@@ -1,0 +1,2316 @@
+.dojo-agent-panel {
+  --dojo-agent-history-width: 240px;
+  --dojo-agent-history-rail-width: 48px;
+  --dojo-agent-content-max-width: 960px;
+  position: relative;
+  flex-shrink: 0;
+  width: 0;
+  min-width: 0;
+  max-width: 50%;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border-left: 1px solid transparent;
+  transition: none;
+}
+
+.dojo-agent-panel__inner {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dojo-agent-panel__workspace,
+.dojo-agent-panel__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dojo-agent-panel__history-rail {
+  display: none;
+}
+
+.dojo-agent-panel__resize-handle {
+  flex-shrink: 0;
+  width: 4px;
+  height: 100%;
+  margin-left: -2px;
+  cursor: col-resize;
+  touch-action: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+}
+
+.dojo-agent-panel__resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.15s ease;
+  opacity: 0.5;
+}
+
+.dojo-agent-panel__resize-handle:hover::after,
+.dojo-agent-panel--resizing .dojo-agent-panel__resize-handle::after {
+  background: var(--cyan);
+}
+
+.dojo-agent-panel--interactive {
+  transition:
+    width 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.dojo-agent-panel--interactive.dojo-agent-panel--resizing {
+  transition: none;
+  user-select: none;
+}
+
+.dojo-agent-panel--open {
+  border-left-color: var(--border-dim);
+}
+
+.dojo-agent-panel--maximized {
+  position: fixed;
+  top: var(--app-header-height);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  width: 100vw;
+  max-width: 100vw;
+  height: calc(100dvh - var(--app-header-height));
+  border-left-color: transparent;
+  border-top: 1px solid var(--border-dim);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.38);
+  background-color: var(--bg-deep);
+}
+
+.dojo-agent-panel--maximized .dojo-agent-panel__resize-handle {
+  display: none;
+}
+
+.dojo-agent-panel--interactive.dojo-agent-panel--maximized {
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+@media (min-width: 901px) {
+  .dojo-agent-panel--maximized .dojo-agent-panel__workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .dojo-agent-panel--maximized
+    .dojo-agent-panel__workspace--history-open {
+    grid-template-columns:
+      var(--dojo-agent-history-width)
+      minmax(0, 1fr);
+  }
+
+  .dojo-agent-panel--maximized
+    .dojo-agent-panel__workspace--history-collapsed {
+    grid-template-columns:
+      var(--dojo-agent-history-rail-width)
+      minmax(0, 1fr);
+  }
+
+  .dojo-agent-panel--maximized .dojo-agent-panel__history {
+    max-height: none;
+    height: 100%;
+    border-right: 1px solid var(--border-dim);
+    border-bottom: 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .dojo-agent-panel__history-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -2px;
+    width: 4px;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 10;
+  }
+
+  .dojo-agent-panel__history-resize-handle::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 1px;
+    width: 2px;
+    border-radius: 999px;
+    background: transparent;
+    transition: background 0.15s ease;
+    opacity: 0.5;
+  }
+
+  .dojo-agent-panel__history-resize-handle:hover::after,
+  .dojo-agent-panel__history--resizing .dojo-agent-panel__history-resize-handle::after {
+    background: var(--cyan);
+  }
+
+
+  .dojo-agent-panel--maximized .dojo-agent-panel__history-list {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .dojo-agent-panel--maximized
+    .dojo-agent-panel__workspace--history-collapsed
+    .dojo-agent-panel__history-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    border-right: 1px solid var(--border-dim);
+    background: rgba(0, 0, 0, 0.22);
+    box-sizing: border-box;
+  }
+
+  .dojo-agent-panel--maximized .dojo-agent-panel__messages,
+  .dojo-agent-panel--maximized .dojo-agent-panel__composer {
+    width: 100%;
+    max-width: var(--dojo-agent-content-max-width);
+    margin-inline: auto;
+    box-sizing: border-box;
+  }
+
+  .dojo-agent-panel--maximized .dojo-agent-panel__history-collapse {
+    display: inline-flex;
+  }
+
+  .dojo-agent-panel--maximized .agent-conversation-checkpoints {
+    display: block;
+  }
+}
+
+@media (max-width: 900px) {
+  .dojo-agent-panel--maximized .dojo-agent-panel__workspace,
+  .dojo-agent-panel--maximized .dojo-agent-panel__main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dojo-agent-panel--maximized .dojo-agent-panel__history-rail {
+    display: none;
+  }
+}
+
+@media (min-width: 1520px) and (max-width: 1600px)  {
+  .dojo-agent-panel:not(.dojo-agent-panel--maximized) {
+    max-width: 650px;
+  }
+}
+
+@media (min-width: 1100px) and (max-width: 1520px) { 
+  .dojo-agent-panel:not(.dojo-agent-panel--maximized) {
+    max-width: calc(80% - 600px);
+  }
+}
+
+.dojo-agent-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-dim);
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 24px;
+}
+
+.dojo-agent-panel__head-actions .mini-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dojo-agent-panel__history {
+  flex-shrink: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border-dim);
+  background: rgba(0, 0, 0, 0.22);
+  animation: dojo-agent-history-in 0.18s ease-out;
+}
+
+.dojo-agent-panel__history::-webkit-scrollbar {
+  width: 4px;
+}
+
+.dojo-agent-panel__history::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dojo-agent-panel__history::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.dojo-agent-panel__history::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+
+@keyframes dojo-agent-history-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dojo-agent-panel__history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 8px;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__history-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__history-collapse {
+  display: none;
+}
+
+.dojo-agent-panel__history-collapse svg,
+.dojo-agent-panel__history-rail svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dojo-agent-panel__history-search {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border-dim);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.dojo-agent-panel__history-search:focus {
+  outline: none;
+  border-color: var(--green);
+}
+
+.dojo-agent-panel__history-search::placeholder {
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__history-no-results {
+  padding: 24px 14px;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__history-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__history-count {
+  min-width: 20px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.dojo-agent-panel__history-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 20px 16px 24px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__history-empty svg {
+  opacity: 0.35;
+  width: 32px;
+  height: 32px;
+}
+
+.dojo-agent-panel__history-empty p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dojo-agent-panel__history-list {
+  margin: 0;
+  padding: 0 8px 8px;
+  list-style: none;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__history-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border-dim);
+  background: linear-gradient(360deg, rgba(255, 255, 255, 0.02) 0%, rgba(255, 255, 255, 0.002) 100%);
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.dojo-agent-panel__history-item:hover {
+  border-color: var(--border-hover);
+}
+
+.dojo-agent-panel__history-item--active,
+.dojo-agent-panel__history-item--active:hover {
+  background: rgba(0, 229, 255, 0.07);
+  border-color: var(--green);
+}
+
+.dojo-agent-panel__history-item--active .dojo-agent-panel__history-title {
+  color: var(--cyan);
+}
+
+.dojo-agent-panel__history-item--loading {
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.dojo-agent-panel__history-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dojo-agent-panel__history-select:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.dojo-agent-panel__history-select:disabled {
+  cursor: default;
+}
+
+.dojo-agent-panel__history-title {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.dojo-agent-panel__history-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__history-meta-sep {
+  opacity: 0.6;
+}
+
+.dojo-agent-panel__history-delete.dojo-agent-panel__history-delete {
+  border:none;
+  flex-shrink: 0;
+  width: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  margin-right: 4px;
+  color: var(--text-muted);
+  background-color: transparent;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+
+.dojo-agent-panel__history-delete.dojo-button--icon > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dojo-agent-panel__history-item:hover .dojo-agent-panel__history-delete,
+.dojo-agent-panel__history-item--active .dojo-agent-panel__history-delete {
+  opacity: 1;
+}
+
+.dojo-agent-panel__history-delete:hover:not(:disabled) {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.dojo-agent-panel__storage {
+  margin: 8px 0 0;
+  padding: 8px 10px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__storage-label {
+  margin-right: 6px;
+  color: var(--text-muted);
+}
+
+.dojo-agent-panel__storage-key {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--cyan-dim, var(--cyan));
+}
+
+.dojo-agent-panel__outputs {
+  margin: 8px 12px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 200px;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__outputs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__outputs-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dojo-agent-panel__outputs-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dojo-agent-panel__outputs-status {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  padding: 16px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.01);
+}
+
+.dojo-agent-panel__outputs-status--error {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.25);
+  background: rgba(248, 113, 113, 0.03);
+}
+
+.dojo-agent-panel__outputs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dojo-agent-panel__outputs-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.dojo-agent-panel__outputs-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dojo-agent-panel__outputs-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.dojo-agent-panel__outputs-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+
+.dojo-agent-output-file {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dojo-agent-output-file--list {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  padding: 5px 6px;
+  position: relative;
+}
+
+.dojo-agent-output-file--list:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.dojo-agent-output-file--list .dojo-agent-output-file__head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dojo-agent-output-file__title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dojo-agent-output-file--list .dojo-agent-output-file__filename {
+  font-weight: 500;
+}
+
+.dojo-agent-output-file--list .dojo-agent-output-file__actions {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  bottom: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 0 4px 0 16px;
+  background: linear-gradient(90deg, transparent 0%, rgba(13, 22, 34, 0.95) 25%, #0d1622 100%);
+  border-radius: 0 6px 6px 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+}
+
+.dojo-agent-output-file--list:hover .dojo-agent-output-file__actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dojo-agent-output-file__icon {
+  flex: 0 0 auto;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.dojo-agent-output-file__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dojo-agent-output-file__filename {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.dojo-agent-output-file__size {
+  font-size: 10px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.dojo-agent-output-file__path {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--cyan-dim, var(--cyan));
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dojo-agent-output-file__path:hover {
+  color: var(--cyan);
+  text-decoration: underline;
+}
+
+.dojo-agent-output-file__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dojo-agent-output-file__error {
+  margin: 0;
+  font-size: 10px;
+  color: #f87171;
+}
+
+.dojo-agent-tool-activity__main .dojo-agent-output-file {
+  margin-top: 6px;
+}
+
+.dojo-agent-panel__pending-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.dojo-agent-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  color: var(--text);
+}
+
+.dojo-agent-file-chip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.dojo-agent-file-chip__size {
+  color: var(--text-dim);
+}
+
+.dojo-agent-file-chip__remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.dojo-agent-panel__inputs {
+  margin-top: 8px;
+}
+
+.dojo-agent-panel__title {
+  margin: 0;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-primary);
+  /* background: linear-gradient(90deg, var(--text-primary), var(--cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent; */
+  /* background-clip: text; */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dojo-agent-panel__title .dojo-agent-panel__title-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.dojo-agent-panel__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(10, 20, 36, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.dojo-agent-panel__loading p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__loading-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(0, 229, 255, 0.18);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: dojo-agent-spin 0.75s linear infinite;
+}
+
+.dojo-agent-panel__messages--hidden {
+  visibility: hidden;
+}
+
+.dojo-agent-panel__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.dojo-agent-panel__messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-conversation-checkpoints {
+  position: absolute;
+  top: 50%;
+  left: max(
+    12px,
+    calc(50% - var(--dojo-agent-content-max-width) / 2 - 44px)
+  );
+  z-index: 3;
+  display: none;
+  transform: translateY(-50%);
+}
+
+.agent-conversation-checkpoints__list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-height: min(60vh, 520px);
+  margin: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.agent-conversation-checkpoints__list::-webkit-scrollbar {
+  display: none;
+}
+
+.agent-conversation-checkpoints__item {
+  position: relative;
+  flex-shrink: 0;
+  height: 12px;
+}
+
+.agent-conversation-checkpoints__tick {
+  width: 32px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--border-hover);
+  cursor: pointer;
+}
+
+.agent-conversation-checkpoints__tick-line {
+  display: block;
+  width: var(--checkpoint-tick-width, 9px);
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  transition:
+    width 0.15s ease,
+    color 0.15s ease;
+}
+
+.agent-conversation-checkpoints__item[data-interactive="true"]
+  .agent-conversation-checkpoints__tick,
+.agent-conversation-checkpoints:not([data-interacting])
+  .agent-conversation-checkpoints__tick[aria-current="location"] {
+  color: var(--cyan);
+}
+
+.agent-conversation-checkpoints__tick:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.agent-conversation-checkpoints__preview {
+  position: absolute;
+  top: 50%;
+  left: 36px;
+  width: min(280px, 32vw);
+  padding: 12px 14px;
+  border: 1px solid var(--border-dim);
+  border-radius: 10px;
+  background: var(--bg-deep);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.32);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: none;
+  transform: translate(0, -50%);
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease,
+    visibility 0.15s ease;
+}
+
+.agent-conversation-checkpoints__preview strong,
+.agent-conversation-checkpoints__preview span {
+  display: block;
+}
+
+.agent-conversation-checkpoints__preview strong {
+  margin-bottom: 5px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-conversation-checkpoints__preview span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.dojo-agent-panel--maximized .dojo-agent-panel__message {
+  scroll-margin-top: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-conversation-checkpoints__tick-line,
+  .agent-conversation-checkpoints__preview {
+    transition: none;
+  }
+}
+
+.dojo-agent-panel__empty-state {
+  margin: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dojo-agent-panel__empty {
+  margin: 0;
+  padding: 8px 4px 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__suggested {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dojo-agent-panel__suggested-hint {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dojo-agent-panel__suggested-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dojo-agent-panel__suggested-item {
+  width: 100%;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
+}
+
+.dojo-agent-panel__recovered {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fcd34d;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.dojo-agent-panel__message {
+  display: flex;
+}
+
+.dojo-agent-panel__message--user {
+  justify-content: flex-end;
+}
+
+.dojo-agent-panel__message--assistant {
+  justify-content: flex-start;
+}
+
+.dojo-agent-panel__bubble {
+  max-width: 100%;
+  padding: 8px 0;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.dojo-agent-panel__user-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.dojo-agent-panel__message--user .dojo-agent-panel__bubble {
+  /* background: linear-gradient(180deg, rgba(2, 175, 127, 0.18), rgba(2, 175, 127, 0.1)); */
+  background: var(--green);
+  border: 1px solid rgba(2, 175, 127, 0.34);
+  color: var(--text-primary);
+  padding: 8px 12px;
+}
+
+.dojo-agent-panel__message--assistant .dojo-agent-panel__bubble {
+  /* background: rgba(30, 58, 95, 0.45); */
+  /* background: #070F15; */
+  /* border: 1px solid var(--border-dim); */
+  color: var(--text-muted);
+}
+
+.dojo-agent-panel__bubble--pending {
+  opacity: 0.75;
+  font-style: italic;
+}
+
+.dojo-agent-md {
+  color: var(--text-muted);
+}
+
+.dojo-agent-md > :first-child {
+  margin-top: 0;
+}
+
+.dojo-agent-md > :last-child {
+  margin-bottom: 0;
+}
+
+.dojo-agent-md h1,
+.dojo-agent-md h2,
+.dojo-agent-md h3,
+.dojo-agent-md h4 {
+  margin: 0.85em 0 0.4em;
+  color: var(--text-primary);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.dojo-agent-md h3 {
+  font-size: 13px;
+}
+
+.dojo-agent-md p {
+  margin: 0.45em 0;
+}
+
+.dojo-agent-md ul,
+.dojo-agent-md ol {
+  margin: 0.45em 0;
+  padding-left: 1.2em;
+}
+
+.dojo-agent-md li {
+  margin: 0.25em 0;
+}
+
+.dojo-agent-md li > p {
+  margin: 0.15em 0;
+}
+
+.dojo-agent-md strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.dojo-agent-md code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 0.92em;
+}
+
+.dojo-agent-md pre {
+  margin: 0.6em 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.dojo-agent-md pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.dojo-agent-md blockquote {
+  margin: 0.6em 0;
+  padding-left: 10px;
+  border-left: 3px solid rgba(0, 229, 255, 0.35);
+  color: var(--text-dim);
+}
+
+.dojo-agent-md hr {
+  margin: 0.8em 0;
+  border: none;
+  border-top: 1px solid var(--border-dim);
+}
+
+.dojo-agent-md a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+.dojo-agent-md a:hover {
+  text-decoration: underline;
+}
+
+.dojo-agent-md--streaming > :last-child::after {
+  content: '▍';
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--cyan);
+  animation: dojo-agent-cursor 1s step-end infinite;
+}
+
+.dojo-agent-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dojo-agent-timeline .dojo-agent-eval,
+.dojo-agent-timeline .dojo-agent-thinking__block,
+.dojo-agent-timeline .dojo-agent-tool-activity__step {
+  margin: 0;
+}
+
+.dojo-agent-thinking {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.dojo-agent-thinking__block {
+  /* border: 1px solid rgba(255, 255, 255, 0.08); */
+  border-radius: 8px;
+  /* background: rgba(0, 0, 0, 0.18); */
+  overflow: hidden;
+}
+
+.dojo-agent-thinking__block--live {
+  border-color: rgba(0, 229, 255, 0.22);
+}
+
+.dojo-agent-thinking__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dojo-agent-thinking__toggle:hover {
+  color: var(--text-primary);
+}
+
+.dojo-agent-thinking__toggle-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  /* color: var(--cyan); */
+}
+
+.dojo-agent-thinking__toggle-label {
+  font-weight: 600;
+}
+
+.dojo-agent-thinking__toggle-meta {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-thinking__body {
+  margin: 0;
+  padding: 8px 8px 8px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-dim);
+  border: 1px solid var(--border-dim);
+  border-radius: 8px;
+}
+
+.dojo-agent-thinking__phase {
+  margin: 0;
+  padding: 4px 2px 0;
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.dojo-agent-thinking__phase--tools {
+  color: #86efac;
+}
+
+.dojo-agent-thinking__phase--answering {
+  color: #fcd34d;
+}
+
+.dojo-agent-thinking__phase--done {
+  color: #86efac;
+}
+
+.dojo-agent-thinking__phase-elapsed {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.dojo-agent-thinking__retry {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+  font-size: 11px;
+  color: #fcd34d;
+}
+
+.dojo-agent-panel__waiting {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.dojo-agent-tool-activity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.dojo-agent-tool-activity:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.dojo-agent-tool-activity__step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dojo-agent-tool-activity__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-left: 16px;
+}
+
+.dojo-agent-tool-activity__group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dojo-agent-tool-activity__group-toggle:hover {
+  color: var(--text-primary);
+}
+
+.dojo-agent-tool-activity__group-summary {
+  min-width: 0;
+  font-size: 10px;
+}
+
+.dojo-agent-tool-activity__group-meta {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-tool-activity__group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dojo-agent-tool-activity__results {
+  /* margin: 0 0 0 16px; */
+}
+
+.dojo-agent-tool-activity__results-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.dojo-agent-tool-activity__code-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dojo-agent-tool-activity__output-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dojo-agent-tool-activity__code-head {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.dojo-agent-tool-activity__output-head {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.dojo-agent-tool-activity__code-block {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  max-height: 260px;
+  border: 1px solid var(--border-dim);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.24);
+  color: #d8f3ff;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.dojo-agent-tool-activity__code-block code {
+  display: block;
+  min-width: max-content;
+}
+
+.dojo-agent-tool-activity__output-block {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  max-height: 220px;
+  border: 1px solid rgba(134, 239, 172, 0.18);
+  border-radius: 8px;
+  background: rgba(4, 24, 18, 0.52);
+  color: #d8ffe8;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.dojo-agent-tool-activity__output-block code {
+  display: block;
+}
+
+.dojo-agent-tool-activity__results-body .agent-viz-panel {
+  margin: 0;
+}
+
+.dojo-agent-tool-activity__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.dojo-agent-tool-activity__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dojo-agent-tool-activity__headline {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dojo-agent-tool-activity__headline:disabled {
+  cursor: default;
+}
+
+.dojo-agent-tool-activity__headline-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dojo-agent-tool-activity__headline:not(:disabled):hover .dojo-agent-tool-activity__results-chevron,
+.dojo-agent-tool-activity__headline[aria-expanded="true"] .dojo-agent-tool-activity__results-chevron {
+  color: var(--cyan);
+}
+
+.dojo-agent-tool-activity__results-chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.dojo-agent-tool-activity__detail {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  word-break: break-word;
+}
+
+.dojo-agent-tool-activity__detail--result {
+  color: #a5d8ff;
+}
+
+.dojo-agent-eval {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.dojo-agent-eval__title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fcd34d;
+}
+
+.dojo-agent-eval__list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #fde68a;
+}
+
+.dojo-agent-eval__list li + li {
+  margin-top: 4px;
+}
+
+.dojo-agent-tool-activity__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dojo-agent-tool-activity__row--thinking {
+  color: var(--cyan);
+}
+
+.dojo-agent-tool-activity__row--running {
+  color: var(--text-muted);
+}
+
+.dojo-agent-tool-activity__row--done {
+  color: var(--green);
+}
+
+.dojo-agent-tool-activity__row--done .dojo-agent-tool-activity__headline:hover {
+  color: var(--cyan);
+}
+
+.dojo-agent-tool-activity__row--error {
+  color: #797e84;
+}
+
+.dojo-agent-tool-activity__icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  text-align: center;
+  font-size: 10px;
+  margin-top: 1px;
+}
+
+.dojo-agent-tool-activity__icon--running {
+  box-sizing: border-box;
+  border: 1.5px solid rgba(0, 229, 255, 0.25);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: dojo-agent-spin 0.8s linear infinite;
+}
+
+.dojo-agent-tool-activity__icon--done {
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.dojo-agent-tool-activity__icon--error {
+  position: relative;
+}
+
+.dojo-agent-tool-activity__icon--error::before {
+  position: absolute;
+  inset: 1px;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: '';
+}
+
+.dojo-agent-tool-activity__icon--error::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 1px;
+  background: currentColor;
+  border-radius: 1px;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+.dojo-agent-tool-activity__meta {
+  flex-shrink: 0;
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.dojo-agent-tool-activity__meta--error {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dojo-agent-tool-activity__spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgba(0, 229, 255, 0.25);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: dojo-agent-spin 0.8s linear infinite;
+}
+
+@keyframes dojo-agent-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes dojo-agent-cursor {
+  50% {
+    opacity: 0;
+  }
+}
+
+.dojo-agent-panel__composer {
+  flex-shrink: 0;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border-dim);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.dojo-agent-command-palette,
+.dojo-agent-status {
+  margin-bottom: 8px;
+  border: 1px solid var(--border-dim);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+}
+
+.dojo-agent-command-palette {
+  padding: 6px;
+}
+
+.dojo-agent-command-palette__label {
+  margin: 0;
+  padding: 4px 7px 6px;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dojo-agent-command-palette__option {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dojo-agent-command-palette__option:hover,
+.dojo-agent-command-palette__option.is-selected {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.dojo-agent-command-palette__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(0, 229, 255, 0.09);
+  color: var(--cyan);
+  font-size: 16px;
+}
+
+.dojo-agent-command-palette__copy {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dojo-agent-command-palette__copy strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.dojo-agent-command-palette__copy span {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dojo-agent-command-palette kbd {
+  color: var(--text-dim);
+  font: 11px var(--font-mono);
+}
+
+.dojo-agent-status {
+  padding: 10px 12px 12px;
+}
+
+.dojo-agent-status__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.dojo-agent-status__head button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dojo-agent-status__head button:hover {
+  color: var(--text-primary);
+}
+
+.dojo-agent-status__notice,
+.dojo-agent-status__error {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.dojo-agent-status__error {
+  color: #f87171;
+}
+
+.dojo-agent-status__summary,
+.dojo-agent-status__details {
+  margin: 0;
+}
+
+.dojo-agent-status__summary > div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.dojo-agent-status dt {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.dojo-agent-status dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font: 11px var(--font-mono);
+}
+
+.dojo-agent-status__summary dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dojo-agent-status__summary dd span {
+  margin-left: 8px;
+  color: var(--green);
+}
+
+.dojo-agent-status--warning .dojo-agent-status__summary dd span {
+  color: #f59e0b;
+}
+
+.dojo-agent-status__meter {
+  position: relative;
+  height: 8px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dojo-agent-status__meter span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+
+.dojo-agent-status--warning .dojo-agent-status__meter span {
+  background: #f59e0b;
+}
+
+.dojo-agent-status__meter i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.dojo-agent-status__meter--segments {
+  display: flex;
+}
+
+.dojo-agent-status__meter--segments span {
+  flex: 0 0 auto;
+  min-width: 1px;
+}
+
+.dojo-agent-status__meter-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.dojo-agent-status__breakdown {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dojo-agent-status__breakdown li {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.dojo-agent-status__breakdown i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.dojo-agent-status__breakdown strong {
+  color: var(--text-primary);
+  font: 11px var(--font-mono);
+}
+
+.dojo-agent-status__details {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-dim);
+}
+
+.dojo-agent-status__details div {
+  min-width: 0;
+}
+
+.dojo-agent-status__details dd {
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 620px) {
+  .dojo-agent-status__details {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dojo-agent-command-palette__copy span {
+    display: none;
+  }
+}
+
+.dojo-agent-panel__hint,
+.dojo-agent-panel__error {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.dojo-agent-panel__hint {
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__error {
+  color: #f87171;
+}
+
+.dojo-agent-panel__input {
+  width: 100%;
+  min-height: 72px;
+  max-height: 160px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-dim);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+  transition: border-color 0.2s ease-in-out;
+}
+
+.dojo-agent-panel__input:focus {
+  outline: none;
+  border-color: var(--green);
+}
+
+.dojo-agent-panel__input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dojo-agent-panel__input::placeholder {
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.dojo-agent-panel__composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dojo-agent-panel__attach-btn {
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__attach-btn--active {
+  background: rgba(0, 229, 255, 0.12);
+}
+
+.dojo-agent-panel__send-btn {
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__composer-bar .dojo-agent-panel__send-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.dojo-agent-panel__composer-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__composer--drag-over {
+  outline: 1px dashed rgba(0, 229, 255, 0.45);
+  outline-offset: -4px;
+  background: rgba(0, 229, 255, 0.04);
+}
+
+.dojo-agent-panel__composer-drop-hint {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed rgba(0, 229, 255, 0.35);
+  background: rgba(0, 229, 255, 0.06);
+  font-size: 11px;
+  color: var(--cyan);
+  text-align: center;
+}
+
+.dojo-agent-panel__attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dojo-agent-panel__attachment {
+  position: relative;
+  width: 72px;
+  height: 72px;
+}
+
+.dojo-agent-panel__attachment-preview,
+.dojo-agent-panel__user-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dojo-agent-panel__user-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dojo-agent-panel__user-images .dojo-agent-panel__user-image-btn {
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+}
+
+.dojo-agent-panel__user-image {
+  width: 120px;
+  height: 120px;
+}
+
+.dojo-agent-panel__attachment--loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-style: dashed;
+  background: rgba(0, 229, 255, 0.04);
+}
+
+.dojo-agent-panel__attachment-loading-label {
+  max-width: 64px;
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-dim);
+}
+
+.dojo-agent-panel__attachment-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dojo-agent-panel__attachment--file {
+  width: auto;
+  min-width: 160px;
+  max-width: 220px;
+  height: auto;
+  min-height: 72px;
+}
+
+.dojo-agent-panel__attachment-file-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 28px 10px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dojo-agent-panel__attachment-file-icon {
+  flex-shrink: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.dojo-agent-panel__attachment-file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dojo-agent-panel__attachment-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.dojo-agent-panel__attachment-file-size {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-user-attachments {
+  margin-bottom: 8px;
+}
+
+.dojo-agent-user-attachments__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dojo-agent-user-attachments__image-btn {
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dojo-agent-user-attachments__image {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.dojo-agent-user-attachments__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dojo-agent-user-attachments__file-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.dojo-agent-user-attachments__file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dojo-agent-user-attachments__file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.dojo-agent-user-attachments__file-size {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.dojo-agent-user-attachments__file-action {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--cyan);
+}
+
+.dojo-agent-user-attachments__toggle {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--cyan);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dojo-agent-panel__send {
+  flex-shrink: 0;
+  min-width: 72px;
+  padding: 7px 14px;
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(0, 229, 255, 0.1);
+  color: var(--cyan);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    opacity 0.15s;
+}
+
+.dojo-agent-panel__send:hover:not(:disabled) {
+  background: rgba(0, 229, 255, 0.18);
+  border-color: rgba(0, 229, 255, 0.55);
+}
+
+.dojo-agent-panel__send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dojo-agent-panel__stop {
+  flex-shrink: 0;
+  min-width: 72px;
+  padding: 7px 14px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 6px;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.dojo-agent-panel__stop:hover {
+  background: rgba(248, 113, 113, 0.2);
+  border-color: rgba(248, 113, 113, 0.65);
+}
+
+.dojo-agent-panel__files-sidebar {
+  padding-bottom: 8px;
+}

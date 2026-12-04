@@ -1,0 +1,84 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dojoagents"
+version = "0.2.13"
+authors = [
+    {name = "Alpha-Dojo"},
+]
+description = "AI Agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anyio>=4.8,<5",
+    "openai>=1.20.0,<2",
+    "fastapi>=0.115.2,<0.116",
+    "uvicorn>=0.31.1,<0.36.0",
+    "httpx>=0.27.0,<1",
+    "pyyaml>=6.0.1,<7",
+    "apscheduler>=3.10.0,<4",
+    "pandas>=2.2.0,<3",
+    "pyarrow>=14.0.0",
+    "qrcode>=7.3.1,<8",
+    "mcp>=1.26.0,<2",
+    "pyinstrument",
+    "strands-agents==1.63.0",
+    "strands-agents-tools==0.8.12",
+    "dojosdk>=0.1.30",
+    "exchange-calendars>=4,<5",
+    "portalocker",
+    "ddgs",
+    "openpyxl>=3.1.0,<4",
+    "pypdf>=5.0.0,<7",
+    "pillow>=10.0.0,<13",
+]
+
+
+[project.scripts]
+dojoagents = "dojoagents.cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["dojoagents*"]
+exclude = ["dojoagents.dashboard.web*"]
+
+[tool.setuptools.cmdclass]
+build_py = "dojoagents.packaging_hooks.BuildPyCommand"
+sdist = "dojoagents.packaging_hooks.SdistCommand"
+
+[tool.setuptools.package-data]
+"dojoagents" = [
+    "skills/built_in/**/*",
+    "harnesses/built_in/financial/tasks/definitions/**/*",
+    "harnesses/built_in/financial/pipelines/definitions/*.yaml",
+    "dashboard/data/default_portfolios/**/*",
+]
+"dojoagents.dashboard" = [
+    "web/dist/**/*",
+    "static/**/*",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.4.2",
+    "pip>=25.2",
+    "mock>=5.2.0",
+    "pytest-asyncio>=1.2.0",
+]
+docs = [
+    "mkdocs-material>=9,<10",
+    "mkdocs-static-i18n>=1,<2",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "unit: deterministic tests with no external service dependency",
+    "offline_integration: local DojoSDK snapshot and dashboard integration tests",
+    "online_integration: tests that require live provider or API access",
+    "contract: API, configuration, and cross-repository contract tests",
+    "slow: long-running dataset, dashboard, or end-to-end tests",
+]
+
+[tool.uv.sources]
+dojosdk = { path = "../DojoSDK", editable = true }

@@ -1,0 +1,882 @@
+import asyncio
+import json
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from strands.types.exceptions import EventLoopException
+from unittest.mock import AsyncMock, patch
+
+from dojoagents.agent.loop import AgentLoop
+from dojoagents.agent.events import AgentEventSink
+from dojoagents.agent.models import ChatRequest, LLMResult, ToolCall
+from dojoagents.agent.providers import StaticLLMProvider
+from dojoagents.config.models import (
+    AgentConfig,
+    SessionRuntimeConfig,
+    SessionsConfig,
+    StoreProviderConfig,
+)
+from dojoagents.dojo_extensions.registry import DojoExtensionRegistry
+from dojoagents.harnesses.base import HarnessDescriptor
+from dojoagents.memory.manager import MemoryManager
+from dojoagents.sessions.blobs.file import FileBlobStore
+from dojoagents.sessions.models import (
+    BeginRunCommand,
+    ContextUsageQuery,
+    HistoryQuery,
+    SessionCreateSpec,
+    SessionListQuery,
+    SessionPrincipal,
+    TurnQuery,
+    UsageQuery,
+)
+from dojoagents.sessions.compat.strands import strands_to_canonical
+from dojoagents.sessions.service import SessionService
+from dojoagents.sessions.errors import SessionLeaseLostError
+from dojoagents.sessions.stores.file import FileSessionStore
+from dojoagents.skills.manager import SkillManager
+from dojoagents.tools.executor import ToolExecutor
+from dojoagents.tools.registry import ToolRegistry, ToolSpec
+from dojoagents.tools.sandbox import SandboxPolicy
+
+
+class FailingProvider:
+    name = "failing"
+
+    async def chat(self, *args, **kwargs):
+        raise RuntimeError("model failed")
+
+
+class BlockingProvider:
+    name = "blocking"
+
+    def __init__(self):
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def chat(self, *args, **kwargs):
+        self.started.set()
+        await self.release.wait()
+        return LLMResult("hello")
+
+
+async def _service(tmp_path, *, runtime_config=None):
+    store = FileSessionStore(tmp_path / "sessions", cursor_secret=b"secret")
+    blobs = FileBlobStore(tmp_path / "blobs")
+    config = SessionsConfig(
+        store=StoreProviderConfig(options={"root": str(tmp_path / "sessions")}),
+        blob_store=StoreProviderConfig(options={"root": str(tmp_path / "blobs")}),
+        runtime=runtime_config or SessionRuntimeConfig(),
+    )
+    service = SessionService(store=store, blob_store=blobs, config=config)
+    await service.startup()
+    return service
+
+
+def _loop(provider, service):
+    loop = AgentLoop(
+        llm_provider=provider,
+        tool_executor=ToolExecutor(ToolRegistry(), SandboxPolicy(timeout_seconds=2)),
+        skill_manager=SkillManager([]),
+        memory_manager=MemoryManager(),
+        extension_registry=DojoExtensionRegistry(),
+        config=AgentConfig(
+            model="test-model",
+            enable_guardrails=False,
+            enable_context_compression=False,
+        ),
+        session_service=service,
+        harness_descriptor=HarnessDescriptor("minimal", "1", "Minimal"),
+    )
+    config = getattr(service, "config", None)
+    store_root = getattr(getattr(config, "store", None), "options", {}).get("root")
+    if store_root:
+        loop.model_context_registry.cache_path = Path(store_root) / "model_limits.json"
+    return loop
+
+
+@pytest.mark.asyncio
+async def test_success_commits_one_canonical_turn_and_terminal_run(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    loop = _loop(
+        StaticLLMProvider(
+            [
+                LLMResult(
+                    "hello",
+                    metadata={"reasoning_content": "I should answer directly."},
+                )
+            ]
+        ),
+        service,
+    )
+
+    response = await loop.run(
+        ChatRequest(
+            "hi",
+            session_id="s1",
+            principal=principal,
+            runtime_content=[{"type": "text", "text": "transient runtime content"}],
+        )
+    )
+
+    sessions = await service.list_sessions(principal, SessionListQuery())
+    turns = await service.turns(principal, "s1", TurnQuery())
+    runs = await service.list_runs(principal, "s1")
+    history = await service.history(principal, "s1", HistoryQuery())
+    usage = await service.usage(principal, "s1", UsageQuery())
+    context_usage = await service.context_usage(
+        principal,
+        "s1",
+        ContextUsageQuery(),
+    )
+    assert response.content == "hello"
+    assert sessions.items[0].harness_id == "minimal"
+    assert len(turns.items) == 1
+    assert turns.items[0].input == {"message": "hi", "context": {}}
+    assert turns.items[0].output == {"content": "hello"}
+    assert [message.role for message in history.items] == ["user", "assistant"]
+    assert history.items[0].content == [{"type": "text", "text": "hi"}]
+    assert history.items[1].content == [
+        {
+            "type": "reasoning",
+            "text": "I should answer directly.",
+        },
+        {"type": "text", "text": "hello"},
+    ]
+    assert "transient runtime content" not in repr(turns.items)
+    assert "transient runtime content" not in repr(history.items)
+    assert runs[0].status == "completed"
+    assert response.metadata["usage"]["total_tokens"] > 0
+    assert usage.calls == 1
+    assert usage.records[0].turn_id == turns.items[0].turn_id
+    assert usage.records[0].category == "agent_inference"
+    assert usage.records[0].quality == "estimated"
+    assert context_usage.latest is not None
+    assert context_usage.latest.invocation_id == usage.records[0].invocation_id
+    assert {item.category for item in context_usage.latest.components} >= {
+        "system_prompt",
+        "conversation",
+    }
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_canonical_history_persists_and_replays_complete_tool_transcript(
+    tmp_path,
+):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = StaticLLMProvider(
+        [
+            LLMResult(
+                content="",
+                tool_calls=[ToolCall(id="call-1", name="quote", arguments={"ticker": "AAPL"})],
+                metadata={"reasoning_content": "I should fetch the quote first."},
+            ),
+            LLMResult(content="AAPL is 123.4"),
+            LLMResult(content="follow-up complete"),
+        ]
+    )
+    loop = _loop(provider, service)
+
+    async def quote(args):
+        return {"content": "123.4"}
+
+    loop.tool_executor.registry.register(
+        ToolSpec(
+            name="quote",
+            description="Return a quote.",
+            parameters={"type": "object", "properties": {"ticker": {"type": "string"}}},
+            handler=quote,
+        )
+    )
+
+    await loop.run(ChatRequest("price?", session_id="s1", principal=principal))
+    history = await service.history(principal, "s1", HistoryQuery())
+
+    assert [message.role for message in history.items] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert history.items[1].content[0] == {
+        "type": "reasoning",
+        "text": "I should fetch the quote first.",
+    }
+    assert history.items[1].content[1] == {
+        "type": "tool_use",
+        "id": "call-1",
+        "name": "quote",
+        "input": {"ticker": "AAPL"},
+    }
+    assert history.items[1].schema_version == 2
+    assert history.items[1].raw_provider_payload["content"][0] == {"reasoningContent": {"reasoningText": {"text": "I should fetch the quote first."}}}
+    assert history.items[2].content[0]["type"] == "tool_result"
+    assert history.items[2].content[0]["tool_use_id"] == "call-1"
+    assert history.items[2].content[0]["name"] == "quote"
+    assert history.items[2].content[0]["content"] == [{"type": "text", "text": "123.4"}]
+    message_paths = sorted((tmp_path / "sessions" / "session_s1" / "agents" / "agent_dojo-agent" / "messages").glob("message_*.json"))
+    assert [path.name for path in message_paths] == [
+        "message_1.json",
+        "message_2.json",
+        "message_3.json",
+        "message_4.json",
+    ]
+    state = json.loads((tmp_path / "sessions" / "state.json").read_text(encoding="utf-8"))["data"]
+    assert "messages" not in state
+
+    await loop.run(ChatRequest("and now?", session_id="s1", principal=principal))
+    replayed = provider.calls[2]["messages"]
+    replayed_tool_call = next(message for message in replayed if message.get("role") == "assistant" and message.get("tool_calls"))
+    replayed_tool_result = next(message for message in replayed if message.get("role") == "tool")
+    assert replayed_tool_call["tool_calls"][0]["id"] == "call-1"
+    assert replayed_tool_result == {
+        "role": "tool",
+        "name": "quote",
+        "tool_call_id": "call-1",
+        "content": "123.4",
+    }
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_parallel_tools_checkpoint_each_transcript_message_once(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = StaticLLMProvider(
+        [
+            LLMResult(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id=f"call-{index}",
+                        name="quote",
+                        arguments={"ticker": ticker, "delay": delay},
+                    )
+                    for index, (ticker, delay) in enumerate(
+                        (
+                            ("AAPL", 0.04),
+                            ("MSFT", 0.01),
+                            ("NVDA", 0.03),
+                            ("GOOG", 0.02),
+                        ),
+                        start=1,
+                    )
+                ],
+            ),
+            LLMResult(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id="call-5",
+                        name="quote",
+                        arguments={"ticker": "AMZN", "delay": 0.0},
+                    )
+                ],
+            ),
+            LLMResult(content="batch complete"),
+        ]
+    )
+    loop = _loop(provider, service)
+
+    async def quote(args):
+        await asyncio.sleep(args["delay"])
+        return {"content": args["ticker"]}
+
+    loop.tool_executor.registry.register(
+        ToolSpec(
+            name="quote",
+            description="Return a quote.",
+            parameters={"type": "object"},
+            handler=quote,
+        )
+    )
+
+    original_append = service._store.append_run_messages
+    with patch.object(
+        service._store,
+        "append_run_messages",
+        wraps=original_append,
+    ) as append_messages:
+        response = await loop.run(ChatRequest("prices?", session_id="s-parallel", principal=principal))
+    history = await service.history(principal, "s-parallel", HistoryQuery())
+
+    assert response.content == "batch complete"
+    assert append_messages.await_count == len(history.items)
+    assert [message.role for message in history.items] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert {block["tool_use_id"] for message in history.items if message.role == "user" for block in message.content if block["type"] == "tool_result"} == {
+        "call-1",
+        "call-2",
+        "call-3",
+        "call-4",
+        "call-5",
+    }
+    tools = await service.load_run_tools(
+        principal,
+        (await service.list_runs(principal, "s-parallel"))[0].run_id,
+    )
+    assert len(tools) == 5
+    assert all(item.state == "succeeded" for item in tools)
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_tool_does_not_start_when_message_checkpoint_fails(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = StaticLLMProvider(
+        [
+            LLMResult(
+                content="",
+                tool_calls=[ToolCall(id="call-1", name="quote", arguments={"ticker": "AAPL"})],
+                metadata={"reasoning_content": "I should fetch the quote first."},
+            ),
+            LLMResult(content="done"),
+        ]
+    )
+    loop = _loop(provider, service)
+    executed = 0
+
+    async def quote(args):
+        nonlocal executed
+        executed += 1
+        return {"content": args["ticker"]}
+
+    loop.tool_executor.registry.register(
+        ToolSpec(
+            name="quote",
+            description="Return a quote.",
+            parameters={"type": "object"},
+            handler=quote,
+        )
+    )
+
+    original_append = service._store.append_run_messages
+    checkpoint_count = 0
+
+    async def fail_assistant_checkpoint(*args, **kwargs):
+        nonlocal checkpoint_count
+        checkpoint_count += 1
+        if checkpoint_count == 2:
+            raise RuntimeError("message checkpoint failed")
+        return await original_append(*args, **kwargs)
+
+    with patch.object(service._store, "append_run_messages", side_effect=fail_assistant_checkpoint):
+        with pytest.raises(EventLoopException, match="message checkpoint failed"):
+            await loop.run(ChatRequest("price?", session_id="s-checkpoint", principal=principal))
+
+    assert checkpoint_count == 2
+    assert executed == 0
+    assert (
+        await service.load_run_tools(
+            principal,
+            (await service.list_runs(principal, "s-checkpoint"))[0].run_id,
+        )
+        == ()
+    )
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_before_tool_call_skips_durable_tool_finish(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = StaticLLMProvider(
+        [
+            LLMResult(
+                content="",
+                tool_calls=[
+                    ToolCall(
+                        id="call-blocked",
+                        name="execute_code",
+                        arguments={"code": "print('blocked')"},
+                    )
+                ],
+            ),
+            LLMResult(content="answered from image"),
+        ]
+    )
+    loop = _loop(provider, service)
+    sink = AgentEventSink(run_id="run-blocked", session_id="s-blocked")
+
+    response = await loop.run(
+        ChatRequest(
+            "read image",
+            session_id="s-blocked",
+            principal=principal,
+            runtime_content=[
+                {
+                    "type": "image_url",
+                    "image_url": {"url": "data:image/png;base64,aQ=="},
+                }
+            ],
+        ),
+        event_sink=sink,
+    )
+
+    assert response.content == "answered from image"
+    assert (await service.get_run(principal, "run-blocked")).status == "completed"
+    assert await service.load_run_tools(principal, "run-blocked") == ()
+    history = await service.history(principal, "s-blocked", HistoryQuery())
+    assert any(block.get("type") == "tool_result" for message in history.items for block in (message.content if isinstance(message.content, list) else ()))
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_durable_history_replaces_empty_request_history(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = StaticLLMProvider([LLMResult("first reply"), LLMResult("second reply")])
+    loop = _loop(provider, service)
+
+    await loop.run(
+        ChatRequest(
+            "first question",
+            session_id="s1",
+            principal=principal,
+            metadata={"history": [{"role": "assistant", "content": "imported context"}]},
+        )
+    )
+    assert any(message.get("role") == "assistant" and message.get("content") == "imported context" for message in provider.calls[0]["messages"])
+    await loop.run(
+        ChatRequest(
+            "follow-up",
+            session_id="s1",
+            principal=principal,
+            metadata={"history": []},
+        )
+    )
+
+    assert any(message.get("role") == "assistant" and message.get("content") == "first reply" for message in provider.calls[1]["messages"])
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_model_exception_marks_canonical_run_failed(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    loop = _loop(FailingProvider(), service)
+
+    with pytest.raises(RuntimeError, match="model failed"):
+        await loop.run(ChatRequest("hi", session_id="s1", principal=principal))
+
+    runs = await service.list_runs(principal, "s1")
+    usage = await service.usage(principal, "s1", UsageQuery())
+    assert len(runs) == 1
+    assert runs[0].status == "failed"
+    assert usage.calls == 1
+    assert usage.records[0].status == "failed"
+    assert usage.records[0].quality == "unavailable"
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_lease_loss_stops_without_attempting_another_terminal_write(tmp_path):
+    canonical = AsyncMock()
+    canonical.request = ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice"))
+    canonical.event_sink = None
+    canonical.commit.side_effect = SessionLeaseLostError("lost")
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service=object())
+    loop.model_context_registry.cache_path = tmp_path / "model-limits.json"
+
+    with patch("dojoagents.agent.session_run.CanonicalAgentRun.begin", return_value=canonical):
+        with pytest.raises(SessionLeaseLostError):
+            await loop.run(canonical.request)
+
+    canonical.fail.assert_not_awaited()
+    canonical.cancel.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_turn_uses_cancel_terminal_path_only():
+    canonical = AsyncMock()
+    canonical.request = ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice"))
+    canonical.event_sink = None
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service=object())
+    loop._run_core = AsyncMock(side_effect=asyncio.CancelledError())
+
+    with patch("dojoagents.agent.session_run.CanonicalAgentRun.begin", return_value=canonical):
+        with pytest.raises(asyncio.CancelledError):
+            await loop.run(canonical.request)
+
+    canonical.cancel.assert_awaited_once()
+    canonical.fail.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_external_event_sink_and_canonical_run_share_one_run_id(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service)
+    emitted = []
+    sink = AgentEventSink(
+        run_id="run-external",
+        session_id="s1",
+        emit=emitted.append,
+    )
+
+    await loop.run(
+        ChatRequest("hi", session_id="s1", principal=principal),
+        event_sink=sink,
+    )
+
+    runs = await service.list_runs(principal, "s1")
+    events = await service.read_events(principal, "run-external", after_seq=0, limit=100)
+    assert runs[0].run_id == "run-external"
+    assert events.items
+    assert all(event.payload["run_id"] == "run-external" for event in events.items)
+    assert len(emitted) == len(sink.events)
+    assert len(events.items) == len(sink.events)
+    event_types = [event.event_type for event in events.items]
+    assert event_types.count("context_usage_snapshot") == 2
+    assert event_types[-2:] == ["turn_usage", "done"]
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_canonical_events_are_persisted_before_run_completes(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    provider = BlockingProvider()
+    loop = _loop(provider, service)
+    sink = AgentEventSink(run_id="run-live", session_id="s1")
+
+    task = asyncio.create_task(
+        loop.run(
+            ChatRequest("hi", session_id="s1", principal=principal),
+            event_sink=sink,
+        )
+    )
+    await asyncio.wait_for(provider.started.wait(), timeout=2)
+
+    page = None
+    for _ in range(100):
+        page = await service.read_events(principal, "run-live", after_seq=0, limit=100)
+        if page.items:
+            break
+        await asyncio.sleep(0.01)
+
+    assert page is not None
+    assert page.items
+    assert (await service.get_run(principal, "run-live")).status == "running"
+
+    provider.release.set()
+    response = await asyncio.wait_for(task, timeout=2)
+    assert response.content == "hello"
+    assert (await service.get_run(principal, "run-live")).status == "completed"
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_canonical_heartbeat_keeps_long_run_lease_alive(tmp_path):
+    service = await _service(
+        tmp_path,
+        runtime_config=SessionRuntimeConfig(
+            lease_seconds=1,
+            heartbeat_seconds=0,
+            event_batch_size=20,
+        ),
+    )
+    principal = SessionPrincipal("alice")
+    provider = BlockingProvider()
+    loop = _loop(provider, service)
+
+    task = asyncio.create_task(
+        loop.run(
+            ChatRequest("hi", session_id="s1", principal=principal),
+            event_sink=AgentEventSink(run_id="run-heartbeat", session_id="s1"),
+        )
+    )
+    await asyncio.wait_for(provider.started.wait(), timeout=2)
+    await asyncio.sleep(1.2)
+    provider.release.set()
+
+    response = await asyncio.wait_for(task, timeout=2)
+    assert response.content == "hello"
+    assert (await service.get_run(principal, "run-heartbeat")).status == "completed"
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_suspended_recoverable_run_replays_from_durable_user_message(tmp_path):
+    service = await _service(tmp_path)
+    principal = SessionPrincipal("alice")
+    session = await service.create_session(
+        principal,
+        SessionCreateSpec("s-recover", "minimal", "1", 1),
+    )
+    initial = strands_to_canonical(
+        {"role": "user", "content": [{"text": "resume me"}]},
+        session_uid=session.session_uid,
+        session_id=session.session_id,
+        agent_id="dojo-agent",
+        sequence=0,
+    )
+    initial = replace(
+        initial,
+        message_id="turn-recover:message:0",
+        run_id="run-recover",
+        turn_id="turn-recover",
+        state="pending",
+        boundary_kind="user_input",
+    )
+    await service.begin_run_with_lease(
+        principal,
+        BeginRunCommand(
+            "s-recover",
+            "run-recover",
+            "test-model",
+            "idem-recover",
+            "worker-1",
+            recoverable=True,
+            request={"schema_version": 1, "message": "resume me"},
+            deadline_at=datetime.now(UTC) + timedelta(minutes=5),
+            initial_messages=(initial,),
+        ),
+    )
+    request = ChatRequest(
+        "resume me",
+        session_id="s-recover",
+        principal=principal,
+        metadata={
+            "run_id": "run-recover",
+            "turn_id": "turn-recover",
+            "idempotency_key": "idem-recover",
+            "_run_holder_id": "worker-1",
+            "_run_control": {},
+        },
+    )
+    provider = BlockingProvider()
+    task = asyncio.create_task(_loop(provider, service).run(request))
+    await asyncio.wait_for(provider.started.wait(), timeout=2)
+    request.metadata["_run_control"]["suspending"] = True
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    recovered = await _loop(
+        StaticLLMProvider([LLMResult("recovered")]),
+        service,
+    ).run(
+        ChatRequest(
+            "resume me",
+            session_id="s-recover",
+            principal=principal,
+            metadata={
+                "run_id": "run-recover",
+                "turn_id": "turn-recover",
+                "idempotency_key": "idem-recover",
+                "_run_holder_id": "worker-2",
+                "_dojo_recovering": True,
+                "_recovery_original_message": "resume me",
+                "_run_control": {},
+            },
+        )
+    )
+
+    assert recovered.content == "recovered"
+    history = await service.history(principal, "s-recover", HistoryQuery())
+    assert [item.role for item in history.items] == ["user", "assistant"]
+    assert history.items[0].content == [{"type": "text", "text": "resume me"}]
+    assert history.items[1].content == [{"type": "text", "text": "recovered"}]
+    assert (await service.get_run(principal, "run-recover")).status == "completed"
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_canonical_heartbeat_converts_cancel_request_to_terminal_cancel(tmp_path):
+    service = await _service(
+        tmp_path,
+        runtime_config=SessionRuntimeConfig(
+            lease_seconds=3,
+            heartbeat_seconds=0,
+            event_batch_size=20,
+        ),
+    )
+    principal = SessionPrincipal("alice")
+    provider = BlockingProvider()
+    loop = _loop(provider, service)
+
+    task = asyncio.create_task(
+        loop.run(
+            ChatRequest("hi", session_id="s1", principal=principal),
+            event_sink=AgentEventSink(run_id="run-cancel-live", session_id="s1"),
+        )
+    )
+    await asyncio.wait_for(provider.started.wait(), timeout=2)
+    await service.request_cancel(principal, "run-cancel-live")
+
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=2)
+
+    run = await service.get_run(principal, "run-cancel-live")
+    events = await service.read_events(principal, "run-cancel-live", after_seq=0, limit=100)
+    usage = await service.usage(principal, "s1", UsageQuery())
+    assert run.status == "cancelled"
+    assert usage.calls == 1
+    assert usage.records[0].status == "cancelled"
+    assert events.items[-1].event_type == "error"
+    assert events.items[-1].payload["code"] == "cancelled"
+    await service.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store_delay", [0, 0.002])
+@pytest.mark.parametrize("channel", ["cli", "job"])
+@pytest.mark.parametrize("fail_once", [False, True])
+async def test_openai_burst_through_bridge_and_durable_store(tmp_path, monkeypatch, store_delay, channel, fail_once):
+    from types import SimpleNamespace
+    import anyio
+    from dojoagents.agent.providers import OpenAICompatibleProvider
+
+    service = await _service(tmp_path)
+    original_append = service._store.append_events
+    failures = 0
+
+    async def slow_append(*args, **kwargs):
+        nonlocal failures
+        if fail_once and failures == 0 and any(event.event_type == "think_delta" for event in args[2]):
+            failures += 1
+            raise RuntimeError("transient store error")
+        await anyio.sleep(store_delay)
+        return await original_append(*args, **kwargs)
+
+    monkeypatch.setattr(service._store, "append_events", slow_append)
+    provider = OpenAICompatibleProvider(api_key="test", base_url="https://example.test")
+    loop = _loop(provider, service)
+    loop.config = replace(loop.config, enable_think_scrubbing=False)
+    sink = AgentEventSink(run_id="burst-chain", session_id="burst-session")
+
+    async def chunks():
+        # No checkpoints in the source: one socket read can contain many chunks.
+        for i in range(2000):
+            reasoning = "r" if i < 1000 else None
+            delta = SimpleNamespace(reasoning_content=reasoning, content="x" if i >= 1000 else "", tool_calls=None, model_extra=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None)
+
+    try:
+        with patch("openai.AsyncOpenAI") as client:
+            client.return_value.chat.completions.create = AsyncMock(return_value=chunks())
+            client.return_value.close = AsyncMock()
+            with anyio.fail_after(20):
+                result = await loop.run(ChatRequest("run", session_id="burst-session", channel=channel, principal=SessionPrincipal("alice")), event_sink=sink)
+        assert failures == int(fail_once)
+        assert result.content == "x" * 1000
+        page = await service.read_events(SessionPrincipal("alice"), "burst-chain", after_seq=0, limit=10000)
+        payloads = [event.payload for event in page.items]
+        assert "".join(event.get("text", "") for event in payloads if event["type"] == "think_delta") == "r" * 1000
+        assert "".join(event.get("text", "") for event in payloads if event["type"] == "delta") == "x" * 1000
+        if channel == "job":
+            assert sum(event["type"] == "think_delta" for event in payloads) < 50
+            assert sum(event["type"] == "delta" for event in payloads) < 50
+        assert (await service.get_run(SessionPrincipal("alice"), "burst-chain")).status == "completed"
+    finally:
+        await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_cancellation_unblocks_full_provider_and_writer_queues(tmp_path, monkeypatch):
+    import anyio
+
+    service = await _service(tmp_path)
+    entered, release = anyio.Event(), anyio.Event()
+    original_append = service._store.append_events
+
+    async def stalled(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await original_append(*args, **kwargs)
+
+    monkeypatch.setattr(service._store, "append_events", stalled)
+    loop = _loop(StaticLLMProvider([LLMResult("x" * 20000)]), service)
+    finished = anyio.Event()
+
+    async def run():
+        with anyio.CancelScope() as scope:
+
+            async def cancel():
+                await entered.wait()
+                await anyio.sleep(0.03)
+                scope.cancel()
+                release.set()
+
+            async with anyio.create_task_group() as group:
+                group.start_soon(cancel)
+                try:
+                    await loop.run(ChatRequest("run", session_id="cancel-burst", principal=SessionPrincipal("alice")))
+                finally:
+                    finished.set()
+
+    try:
+        with anyio.fail_after(5):
+            await run()
+        assert finished.is_set()
+    finally:
+        await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_background_lease_loss_preserves_original_error_through_cancellation():
+    original = SessionLeaseLostError("heartbeat lease lost")
+    canonical = AsyncMock()
+    canonical.request = ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice"))
+    canonical.event_sink = None
+    canonical.cancel.side_effect = original
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service=object())
+    loop._run_core = AsyncMock(side_effect=asyncio.CancelledError())
+    with patch("dojoagents.agent.session_run.CanonicalAgentRun.begin", return_value=canonical):
+        with pytest.raises(SessionLeaseLostError) as caught:
+            await loop.run(canonical.request)
+    assert caught.value is original
+    canonical.cancel.assert_awaited_once()
+    canonical.fail.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_background_event_lease_loss_cancels_real_agent_loop_without_terminal_write(tmp_path, monkeypatch):
+    from dojoagents.agent.model_context import ModelContextRegistry
+
+    service = await _service(tmp_path)
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service)
+    loop.model_context_registry = ModelContextRegistry(cache_path=tmp_path / "model-limits.json")
+    original = SessionLeaseLostError("event writer lost original lease")
+    append = AsyncMock(side_effect=original)
+    finish = AsyncMock(wraps=service._store._finish_run)
+    commit = AsyncMock(wraps=service._store.commit_turn)
+    monkeypatch.setattr(service._store, "append_events", append)
+    monkeypatch.setattr(service._store, "_finish_run", finish)
+    monkeypatch.setattr(service._store, "commit_turn", commit)
+    try:
+        with pytest.raises(SessionLeaseLostError) as caught:
+            await loop.run(ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice")))
+        assert caught.value is original
+        append.assert_awaited_once()
+        finish.assert_not_awaited()
+        commit.assert_not_awaited()
+    finally:
+        await service.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_background_error_is_unwrapped_but_distinct_errors_stay_grouped():
+    original = SessionLeaseLostError("same failure from writer and producer")
+    loop = _loop(StaticLLMProvider([LLMResult("hello")]), service=object())
+    loop._run_scoped = AsyncMock(side_effect=ExceptionGroup("duplicate", [original, original]))
+    with pytest.raises(SessionLeaseLostError) as caught:
+        await loop.run(ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice")))
+    assert caught.value is original
+    loop._run_scoped.side_effect = ExceptionGroup("distinct", [ValueError("first"), ValueError("second")])
+    with pytest.raises(ExceptionGroup) as caught_group:
+        await loop.run(ChatRequest("hi", session_id="s1", principal=SessionPrincipal("alice")))
+    assert len(caught_group.value.exceptions) == 2
