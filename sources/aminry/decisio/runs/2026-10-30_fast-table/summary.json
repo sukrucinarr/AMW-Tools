@@ -1,0 +1,158 @@
+{
+ "what": "the fast table on ten public sets at 1,000 labels (Gemma 4 31B; the 12B passes the same four)",
+ "unit": "percent; table share and error among them on the test items; milliseconds per request, decisio alone and with the table in front; saving is the reduction in mean time; passes = the table answers at least 30%, is wrong on at most 5% of those, costs no accuracy, and saves at least 25%; table_ms_* are the table's own time per request (encoder and classifier, host CPU, batch of one) over 200 timed texts",
+ "assistant_command_sets": [
+  "clinc150",
+  "massive",
+  "snips"
+ ],
+ "sets": [
+  {
+   "set": "clinc150",
+   "table_share": 92.3,
+   "table_error": 3.1,
+   "decisio_ms": 384,
+   "cascade_ms": 71,
+   "saving": 82,
+   "passes": true,
+   "table_ms_median": 20.7,
+   "table_ms_mean": 21.1,
+   "table_ms_p95": 26.0
+  },
+  {
+   "set": "massive",
+   "table_share": 45.2,
+   "table_error": 2.2,
+   "decisio_ms": 310,
+   "cascade_ms": 190,
+   "saving": 39,
+   "passes": true,
+   "table_ms_median": 20.6,
+   "table_ms_mean": 20.5,
+   "table_ms_p95": 26.6
+  },
+  {
+   "set": "cfpb",
+   "table_share": 0.0,
+   "table_error": null,
+   "decisio_ms": 154,
+   "cascade_ms": 315,
+   "saving": -104,
+   "passes": false,
+   "table_ms_median": 134.1,
+   "table_ms_mean": 160.3,
+   "table_ms_p95": 356.7
+  },
+  {
+   "set": "arxiv",
+   "table_share": 0.0,
+   "table_error": null,
+   "decisio_ms": 184,
+   "cascade_ms": 370,
+   "saving": -101,
+   "passes": false,
+   "table_ms_median": 182.5,
+   "table_ms_mean": 185.5,
+   "table_ms_p95": 291.7
+  },
+  {
+   "set": "civil_comments",
+   "table_share": 69.8,
+   "table_error": 3.7,
+   "decisio_ms": 65,
+   "cascade_ms": 74,
+   "saving": -13,
+   "passes": false,
+   "table_ms_median": 48.6,
+   "table_ms_mean": 59.3,
+   "table_ms_p95": 131.9
+  },
+  {
+   "set": "sms_spam",
+   "table_share": 99.8,
+   "table_error": 1.4,
+   "decisio_ms": 62,
+   "cascade_ms": 32,
+   "saving": 49,
+   "passes": true,
+   "table_ms_median": 29.7,
+   "table_ms_mean": 31.6,
+   "table_ms_p95": 48.7
+  },
+  {
+   "set": "snips",
+   "table_share": 100.0,
+   "table_error": 2.1,
+   "decisio_ms": 62,
+   "cascade_ms": 24,
+   "saving": 62,
+   "passes": true,
+   "table_ms_median": 23.0,
+   "table_ms_mean": 23.6,
+   "table_ms_p95": 29.6
+  },
+  {
+   "set": "scicite",
+   "table_share": 0.0,
+   "table_error": null,
+   "decisio_ms": 65,
+   "cascade_ms": 113,
+   "saving": -74,
+   "passes": false,
+   "table_ms_median": 44.4,
+   "table_ms_mean": 47.8,
+   "table_ms_p95": 72.5
+  },
+  {
+   "set": "brand",
+   "table_share": 0.0,
+   "table_error": null,
+   "decisio_ms": 63,
+   "cascade_ms": 95,
+   "saving": -53,
+   "passes": false,
+   "table_ms_median": 31.5,
+   "table_ms_mean": 32.9,
+   "table_ms_p95": 50.2
+  },
+  {
+   "set": "entity",
+   "table_share": 0.0,
+   "table_error": null,
+   "decisio_ms": 73,
+   "cascade_ms": 162,
+   "saving": -120,
+   "passes": false,
+   "table_ms_median": 91.2,
+   "table_ms_mean": 88.2,
+   "table_ms_p95": 103.6
+  }
+ ],
+ "passed": 4,
+ "of": 10,
+ "passed_without_assistant_command_sets": 1,
+ "of_without_assistant_command_sets": 7,
+ "clinc150_timed": {
+  "n": 200,
+  "deferred": 26,
+  "decisio_ms_per_deferred_request": 384,
+  "table_ms_mean": 21.1,
+  "mean_ms_with_table": 71,
+  "table_answers_whole_test_set_pct": 92.3,
+  "cpu": "AMD EPYC 9755, 4 threads"
+ },
+ "onnx_encoder": {
+  "what": "the encoder through ONNX Runtime fp32 against torch fp32, batch of one, 4 threads, short texts (1,000 texts over five short-text sets), median milliseconds per request for the whole table path",
+  "host": "Apple M5 Pro (the x86 server CPUs were not measured)",
+  "torch_p50_ms": 11.6,
+  "onnx_p50_ms": 4.6,
+  "speedup": 2.5,
+  "encoder_share_of_table_path_pct": 99,
+  "embedding_max_abs_difference": 1.5e-06,
+  "source": "fast table speed study",
+  "served_confidence_shift_max_0_37_table": 2e-06,
+  "refit_threshold_shift_max": 0.0015,
+  "refit_share_shift_max_points": 0.3,
+  "refit_cells": "eight sets, both bases, two draws; accuracy identical in every cell"
+ }
+}

@@ -1,0 +1,161 @@
+/* Docs-site chrome only. Not part of the kit. */
+/* !important: Storybook's docs styles are injected after ours and would otherwise keep the page white. */
+body,
+.sbdocs.sbdocs-wrapper {
+  background: var(--cr-gradient-horizon), var(--cr-gradient-canvas), var(--cr-color-bg-canvas) !important;
+  background-attachment: fixed !important;
+  color: var(--cr-color-text-default);
+  font-family: var(--cr-font-family-sans);
+}
+
+.sbdocs-wrapper :is(h1, h2, h3, p, li, td, th, strong) {
+  color: var(--cr-color-text-default) !important;
+}
+
+.tk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--cr-space-3);
+  margin-block: var(--cr-space-4) var(--cr-space-8);
+}
+
+.tk-swatch {
+  border: 1px solid var(--cr-color-border-default);
+  border-radius: var(--cr-radius-md);
+  overflow: hidden;
+  background: var(--cr-color-glass-surface);
+}
+
+.tk-swatch__chip {
+  height: 48px;
+  border-bottom: 1px solid var(--cr-color-border-default);
+}
+
+.tk-swatch__label {
+  padding: var(--cr-space-2);
+  font-size: var(--cr-font-size-xs);
+  line-height: var(--cr-font-line-height-normal);
+}
+
+.sbdocs .tk-name,
+.tk-name {
+  font-family: var(--cr-font-family-mono);
+  font-size: var(--cr-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.sbdocs .tk-value,
+.tk-value {
+  color: var(--cr-color-text-muted);
+  font-family: var(--cr-font-family-mono);
+  font-size: var(--cr-font-size-xs);
+}
+
+.tk-rows {
+  display: grid;
+  gap: var(--cr-space-3);
+  margin-block: var(--cr-space-4) var(--cr-space-8);
+}
+
+.tk-row {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  align-items: center;
+  gap: var(--cr-space-4);
+}
+
+.tk-bar {
+  height: var(--cr-space-4);
+  background: var(--cr-color-accent-bg);
+  border-radius: var(--cr-radius-sm);
+}
+
+.tk-box {
+  width: 64px;
+  height: 64px;
+  background: var(--cr-color-accent-subtle);
+  border: 2px solid var(--cr-color-accent-bg);
+}
+
+.live {
+  display: grid;
+  gap: var(--cr-space-4);
+}
+
+.live__bar {
+  background: var(--cr-color-glass-surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-2);
+  padding: var(--cr-space-2) var(--cr-space-3);
+  border: 1px dashed var(--cr-color-border-strong);
+  border-radius: var(--cr-radius-full);
+  color: var(--cr-color-text-muted);
+  font-size: var(--cr-font-size-sm);
+}
+
+.live__controls {
+  display: flex;
+  gap: var(--cr-space-2);
+}
+
+.live__empty {
+  margin: 0;
+  color: var(--cr-color-text-muted);
+  font-size: var(--cr-font-size-sm);
+}
+
+.stack {
+  display: grid;
+  gap: var(--cr-space-3);
+  max-width: 640px;
+}
+
+.dodont {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--cr-space-4);
+  margin-block: var(--cr-space-4);
+}
+
+.dodont__item {
+  margin: 0;
+  background: var(--cr-color-glass-surface);
+  border: 1px solid var(--cr-color-border-default);
+  border-top: 4px solid var(--cr-color-status-done-fg);
+  border-radius: var(--cr-radius-md);
+  overflow: hidden;
+}
+
+.dodont__item[data-kind='dont'] {
+  border-top-color: var(--cr-color-status-failed-fg);
+}
+
+.dodont__example {
+  padding: var(--cr-space-4);
+  background: var(--cr-gradient-canvas), var(--cr-color-bg-canvas);
+}
+
+.dodont__item figcaption {
+  padding: var(--cr-space-3);
+  border-top: 1px solid var(--cr-color-border-default);
+  font-size: var(--cr-font-size-sm);
+}
+
+
+/* See preview.ts: story tests render measurable glass. Translucency stays (axe blends it);
+   blur and gradients go, because axe can't measure contrast through them. */
+:root[data-a11y-test] {
+  --cr-glass-filter-window: none;
+  --cr-glass-filter-sheet: none;
+  --cr-gradient-canvas: none;
+  --cr-gradient-horizon: none;
+}
+
+/* "none, none" still counts as an image to axe, so give the page a single solid layer. */
+:root[data-a11y-test] body,
+:root[data-a11y-test] .cr-sky {
+  background: var(--cr-color-bg-canvas) !important;
+}

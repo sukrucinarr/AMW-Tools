@@ -1,0 +1,3218 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "decisio",
+    "version": "0.60.0",
+    "description": "The HTTP API of a decisio server: TypeSafe's System One wire on `POST /v1/systemone`, with routes for tasks, abstention, health and metrics. Generated from the server's code; `docs/api.md` is the prose.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "What the server is serving",
+        "operationId": "health_route_health_get",
+        "responses": {
+          "200": {
+            "description": "What the server is serving.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine has died.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadEngine"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/answer": {
+      "post": {
+        "summary": "The engine's own route (conformance gates and benchmarks)",
+        "operationId": "answer_v1_answer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/models": {
+      "get": {
+        "summary": "The served model, in System One's format",
+        "operationId": "models_v1_models_get",
+        "responses": {
+          "200": {
+            "description": "The served model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/systemone": {
+      "post": {
+        "summary": "TypeSafe's System One wire: answer typed questions about a state",
+        "operationId": "system_one_v1_systemone_post",
+        "responses": {
+          "200": {
+            "description": "The answers, by the request's question names.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOneResponse"
+                }
+              }
+            },
+            "headers": {
+              "x-decisio-server-ms": {
+                "description": "The server's time for the request, in milliseconds: from the route receiving it to the response, reading and validating the body, loading its images and every read included (a certified task's questions and the intent head's too).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-route": {
+                "description": "The route that served it: `text` or `image`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-tasks": {
+                "description": "The registered tasks applied, when any were.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-warning": {
+                "description": "Something in the request is likely a mistake, though it was served as sent: `state starts with the task's context; send only the varying part`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-note": {
+                "description": "How the request was read, where that has a cost a client can avoid or a limit to know. On every text request read under the header layout: a later request with other questions about the same state reads the whole state again, so send all the questions about a state in one request, the same `header_questions` on every request about it, or `\"layout\": \"plain\"`. With `header_questions`: the cache is shared, and the accuracy of a header that lists questions the request does not ask is not measured yet.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-calculator": {
+                "description": "The calculator block (docs/calculator.md): `shown; lines=N; version=V`, or `none; reason=R` (why there is none); absent when the server shows no block and the request asked for none.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-adapter": {
+                "description": "The adapter that answered, when one did.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-think-ms": {
+                "description": "The milliseconds spent on reasoning and the second reads, when thinking was on for the request.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-think-tokens": {
+                "description": "The reasoning tokens generated, when thinking was on for the request.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-state-truncated": {
+                "description": "`kept=N; of=M; part=start`, when the state was cut (`over_limit`).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-layout": {
+                "description": "`header; listed=K; of=N; reason=context`, or `plain; ...`, when the header listed only some of the request's questions (`--header-limit`).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-stages": {
+                "description": "Where the engine's time went, e.g. `prepare=1.2;warm=0.0;questions=52.1;readout=0.1;engine=53.6`: `engine` is the request's own engine call (`prepare` to `readout` are its parts), `context` a task context's warm-up or prefix when the request was read with one, summed over the reads that read it (within `engine`, `task` or `head`), `task` the questions of a certified task, read one at a time or answered by its fast table, `head` the intent head's read, `think` the reasoning pass, `wait` the time spent waiting for the engine.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-box": {
+                "description": "`calibrated=false; tokens=19; flags=none`, on a request with Box questions: whether their confidences went through a fitted calibration, the tokens they wrote, and the readout's flags (`clipped`, `swapped_x`, `swapped_y`, `degenerate_x`, `degenerate_y`).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-decisio-wait-behind": {
+                "description": "`registration` when a boundary registration was running when the request arrived.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unusable asset (`api_usage_error`) or a request the engine cannot answer (`detail` string).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ImageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorDetail"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An adapter that is not loaded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A request body over 32 MiB, refused before it is parsed, or a placeholder name over 1,024 bytes of UTF-8 (65,536 bytes for all of them): `api_usage_error`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A POST that is not JSON (or a multipart request with none of `x-decisio-client`, `x-typesafe-sdk` and `typesafe-danger-zone-images`)."
+          },
+          "422": {
+            "description": "A request that does not validate (for example a choice with more than 255 options), or whose task cannot be found as asked (`task`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The model's arithmetic produced a non-finite probability (not the request's fault).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine has died; the server is exiting.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "description": "A state and typed questions (`noul`, `choice`, `score`), answered with probabilities and System One's confidence. Images go in `assets` (placeholders in the texts), in `images` (imajev), as `data:image` URIs in the state, or in a multipart request; they are served by the image engine (a server started with `--image-model`).",
+        "parameters": [
+          {
+            "name": "x-decisio-route",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "text",
+                "image"
+              ]
+            },
+            "description": "Choose the route explicitly; `image` sends a text request to the image engine (the paired check)."
+          },
+          {
+            "name": "x-decisio-debug",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "readout",
+                "hidden"
+              ]
+            },
+            "description": "Add the raw readout to the response; only on a server started with `--debug-readout` (verification, never production)."
+          },
+          {
+            "name": "x-decisio-client",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "On a `multipart/form-data` request, one of this header, `x-typesafe-sdk` or `typesafe-danger-zone-images` is required, with any value (a request a browser can send without a preflight is refused with 415)."
+          },
+          {
+            "name": "typesafe-danger-zone-images",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "System One's images header: accepted with any value and never required. On a `multipart/form-data` request it also lets the request through."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemOneRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "request"
+                ],
+                "properties": {
+                  "request": {
+                    "description": "The JSON request, first.",
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/SystemOneRequest"
+                    }
+                  },
+                  "image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "imajev's encoding: an image file (also `images`, `image[]`)."
+                  }
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "format": "binary",
+                  "description": "An image part named by the `part` of an asset (System One's encoding)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/abstention/tasks": {
+      "get": {
+        "summary": "List per-task abstention thresholds",
+        "description": "Every abstention task, in the form `POST /v1/abstention/tasks/import` and `--abstention-tasks` load.",
+        "operationId": "tasks_v1_abstention_tasks_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Register an abstention threshold from labelled examples",
+        "operationId": "register_v1_abstention_tasks_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbstentionRegistration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/abstention/tasks/import": {
+      "post": {
+        "summary": "Import Abstention Tasks",
+        "description": "Load abstention tasks as `GET /v1/abstention/tasks` returns them (no re-scoring); refused when fitted for\nanother served model. A task of either layout loads, and applies to the requests of its layout.",
+        "operationId": "import_abstention_tasks_v1_abstention_tasks_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/abstention/tasks/{task_id}": {
+      "delete": {
+        "summary": "Remove Abstention Task",
+        "operationId": "remove_abstention_task_v1_abstention_tasks__task_id__delete",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks": {
+      "post": {
+        "summary": "Register a recurring question from labelled examples (calibration, intent head, certificate), or from its question alone for a fast table that learns from traffic",
+        "operationId": "register_readout_v1_tasks_post",
+        "responses": {
+          "200": {
+            "description": "The task's record: what was fitted, what is applied, the certificate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRegistration"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "List the registered tasks (`full=1` for the form `/v1/tasks/import` takes)",
+        "description": "Every registered task; `?full=1` includes the heads' arrays, the form `--tasks-file` loads. A certified task\nalso carries its `status` (ok, traffic_changed or suspended).",
+        "operationId": "readout_tasks_v1_tasks_get",
+        "parameters": [
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Full"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/fast_table/rollback": {
+      "post": {
+        "summary": "Serve a kept version of a task's learned fast table again",
+        "description": "Serve a kept version of a learning task's fast table again: `{\"version\": n}`.",
+        "operationId": "rollback_fast_table_v1_tasks__task_id__fast_table_rollback_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The task, with its status: the restored version is live.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A read-only replica of a shared task store (`--task-store-readonly`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a learning task, no such version, or one this server cannot compute.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The shared task store cannot be reached; nothing changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}": {
+      "get": {
+        "summary": "One task with its status",
+        "description": "One task, with its status and the answer-mix monitor's facts when it is certified.",
+        "operationId": "readout_task_one_v1_tasks__task_id__get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a task",
+        "operationId": "remove_readout_task_v1_tasks__task_id__delete",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/certify": {
+      "post": {
+        "summary": "Make a task's certificate again under the current serving stack",
+        "operationId": "certify_readout_v1_tasks__task_id__certify_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The new certificate.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertifyRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels": {
+      "post": {
+        "summary": "Post Labels",
+        "operationId": "post_labels_v1_tasks__task_id__labels_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Erase Labels Before",
+        "description": "Erase every answer served, and every label received, before `before` (seconds since the epoch).",
+        "operationId": "erase_labels_before_v1_tasks__task_id__labels_delete",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/queue": {
+      "get": {
+        "summary": "Labels Queue",
+        "description": "The drawn answers still to label, oldest first: request ids, never the text.",
+        "operationId": "labels_queue_v1_tasks__task_id__labels_queue_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/status": {
+      "get": {
+        "summary": "Labels Status",
+        "description": "Counts by state and slice, and the label need per alpha (0.05, 0.10, 0.01, 0.005).",
+        "operationId": "labels_status_v1_tasks__task_id__labels_status_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/decline": {
+      "post": {
+        "summary": "Decline Labels",
+        "operationId": "decline_labels_v1_tasks__task_id__labels_decline_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/settings": {
+      "put": {
+        "summary": "Put Label Settings",
+        "description": "Change the label settings: a new epoch (the rows drawn before keep theirs).",
+        "operationId": "put_label_settings_v1_tasks__task_id__labels_settings_put",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/callback": {
+      "put": {
+        "summary": "Put Callback",
+        "description": "Set or change the marks callback's URL: a new secret, shown once in the answer.",
+        "operationId": "put_callback_v1_tasks__task_id__labels_callback_put",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Callback",
+        "description": "Turn the marks callback off (the marks stay in the status and the export).",
+        "operationId": "delete_callback_v1_tasks__task_id__labels_callback_delete",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/callback/rotate": {
+      "post": {
+        "summary": "Rotate Callback",
+        "description": "A new secret for the marks callback, shown once; the old one stops signing at once.",
+        "operationId": "rotate_callback_v1_tasks__task_id__labels_callback_rotate_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/{request_id}": {
+      "delete": {
+        "summary": "Erase Label",
+        "description": "Erase one request's logged answers and labels: `erased` at once, `purged` once the bytes are gone.",
+        "operationId": "erase_label_v1_tasks__task_id__labels__request_id__delete",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/{task_id}/labels/export": {
+      "get": {
+        "summary": "Labels Export",
+        "description": "The label table as JSON lines. `view`: `table` (every logged question with every stored field, its draws,\nstate and label), `eval` (the rows an evaluation slice drew: certificates and tests only), `fit` (the rows a\nfit may use, with their weights), or `cohort` (the evaluation rows drawn by `cutoff`, default now - due_days,\neach closed: labelled, expired or declined).",
+        "operationId": "labels_export_v1_tasks__task_id__labels_export_get",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "table",
+              "title": "View"
+            }
+          },
+          {
+            "name": "cutoff",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cutoff"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus metrics (including the traffic monitor's)",
+        "description": "Per certified task, in Prometheus text format: state, answers, certified answers, answer-mix distance.",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tasks/import": {
+      "post": {
+        "summary": "Load tasks exported with `GET /v1/tasks?full=1`",
+        "description": "Load tasks as `GET /v1/tasks?full=1` returns them (no re-scoring); refused when fitted under another model or\nrendering (re-register those from their examples). A task of either layout loads, and applies to the requests\nof its layout.",
+        "operationId": "import_readout_tasks_v1_tasks_import_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskImport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Asset": {
+        "description": "System One's image asset: an image that replaces its placeholder, with its bytes in `data_base64` (and their\n`format`), or, in a multipart request, the name of the image part that holds them.",
+        "properties": {
+          "type": {
+            "const": "image",
+            "default": "image",
+            "title": "Type",
+            "type": "string"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "png",
+                  "jpg",
+                  "jpeg"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Format"
+          },
+          "data_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data Base64"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Part"
+          }
+        },
+        "title": "Asset",
+        "type": "object"
+      },
+      "BoxQuestion": {
+        "description": "Where one target is in an image. No criteria; extra fields are ignored like the other question types.\n\nServed on the `--images on` route of the Gemma bases and Qwen3.5-4B; a request with a Box and no image is refused.",
+        "properties": {
+          "type": {
+            "const": "box",
+            "title": "Type",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "BoxQuestion",
+        "type": "object"
+      },
+      "ChoiceQuestion": {
+        "properties": {
+          "type": {
+            "const": "choice",
+            "title": "Type",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          },
+          "criteria": {
+            "additionalProperties": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 255,
+            "minProperties": 1,
+            "title": "Criteria",
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "criteria"
+        ],
+        "title": "ChoiceQuestion",
+        "type": "object"
+      },
+      "NoulCriteria": {
+        "properties": {
+          "true": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "True"
+          },
+          "false": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "False"
+          }
+        },
+        "title": "NoulCriteria",
+        "type": "object"
+      },
+      "NoulQuestion": {
+        "properties": {
+          "type": {
+            "const": "noul",
+            "title": "Type",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          },
+          "criteria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoulCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "NoulQuestion",
+        "type": "object"
+      },
+      "ScoreQuestion": {
+        "properties": {
+          "type": {
+            "const": "score",
+            "title": "Type",
+            "type": "string"
+          },
+          "instructions": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instructions"
+          },
+          "criteria": {
+            "items": {},
+            "minItems": 1,
+            "title": "Criteria",
+            "type": "array"
+          }
+        },
+        "required": [
+          "type",
+          "criteria"
+        ],
+        "title": "ScoreQuestion",
+        "type": "object"
+      },
+      "SystemOneRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "items": {},
+                "type": "array"
+              }
+            ],
+            "title": "State"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "questions": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "box": "#/components/schemas/BoxQuestion",
+                  "choice": "#/components/schemas/ChoiceQuestion",
+                  "noul": "#/components/schemas/NoulQuestion",
+                  "score": "#/components/schemas/ScoreQuestion"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NoulQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/ChoiceQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/ScoreQuestion"
+                },
+                {
+                  "$ref": "#/components/schemas/BoxQuestion"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Questions",
+            "type": "object"
+          },
+          "assets": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Asset"
+                },
+                "minProperties": 1,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Assets"
+          }
+        },
+        "required": [
+          "state",
+          "questions"
+        ],
+        "title": "SystemOneRequest",
+        "type": "object"
+      },
+      "BoxAnswer": {
+        "additionalProperties": true,
+        "properties": {
+          "certified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present when a registered certified task applies: whether this answer carries the promise.",
+            "title": "Certified"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The certificate's id, with `certified`.",
+            "title": "Certificate"
+          },
+          "certificate_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gold",
+                  "agreement"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `certified`: `gold` for a certificate made on labelled examples (at most alpha of the certified answers are wrong), `agreement` for a fast table learned from traffic (at most alpha of its answers differ from decisio's).",
+            "title": "Certificate Kind"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "table",
+                  "decisio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For a task with a fast table: whether the table or decisio's model answered.",
+            "title": "Answered By"
+          },
+          "certified_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "below_threshold",
+                  "nothing_certified",
+                  "serving_stack_changed",
+                  "traffic_changed",
+                  "state_truncated",
+                  "header_limited",
+                  "orders_changed",
+                  "think_mode_changed",
+                  "concurrency_changed",
+                  "layout_mismatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why `certified` is false.",
+            "title": "Certified Reason"
+          },
+          "unknown_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension (its encodings only): the probability of an unknown outcome.",
+            "title": "Unknown Probability"
+          },
+          "abstained": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension, and abstention tasks: whether the server abstained.",
+            "title": "Abstained"
+          },
+          "type": {
+            "const": "box",
+            "title": "Type",
+            "type": "string"
+          },
+          "box": {
+            "$ref": "#/components/schemas/BoxAnswerEdges",
+            "description": "The one box the model reads for the question, in the image's own fractions."
+          },
+          "confidence": {
+            "description": "How much to trust the box, from 0 to 1: the probability the target is in the picture times how sure the edges are. Not calibrated until a calibration for the served model is loaded (`--box-confidence`).",
+            "title": "Confidence",
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "box",
+          "confidence"
+        ],
+        "title": "BoxAnswer",
+        "type": "object"
+      },
+      "BoxAnswerEdges": {
+        "properties": {
+          "top": {
+            "description": "The box's top edge, a fraction of the image's height from the top, two decimals.",
+            "title": "Top",
+            "type": "number"
+          },
+          "bottom": {
+            "description": "The bottom edge, a fraction of the height; larger than `top`.",
+            "title": "Bottom",
+            "type": "number"
+          },
+          "left": {
+            "description": "The left edge, a fraction of the image's width from the left.",
+            "title": "Left",
+            "type": "number"
+          },
+          "right": {
+            "description": "The right edge, a fraction of the width; larger than `left`.",
+            "title": "Right",
+            "type": "number"
+          }
+        },
+        "required": [
+          "top",
+          "bottom",
+          "left",
+          "right"
+        ],
+        "title": "BoxAnswerEdges",
+        "type": "object"
+      },
+      "ChoiceAnswer": {
+        "additionalProperties": true,
+        "properties": {
+          "certified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present when a registered certified task applies: whether this answer carries the promise.",
+            "title": "Certified"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The certificate's id, with `certified`.",
+            "title": "Certificate"
+          },
+          "certificate_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gold",
+                  "agreement"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `certified`: `gold` for a certificate made on labelled examples (at most alpha of the certified answers are wrong), `agreement` for a fast table learned from traffic (at most alpha of its answers differ from decisio's).",
+            "title": "Certificate Kind"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "table",
+                  "decisio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For a task with a fast table: whether the table or decisio's model answered.",
+            "title": "Answered By"
+          },
+          "certified_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "below_threshold",
+                  "nothing_certified",
+                  "serving_stack_changed",
+                  "traffic_changed",
+                  "state_truncated",
+                  "header_limited",
+                  "orders_changed",
+                  "think_mode_changed",
+                  "concurrency_changed",
+                  "layout_mismatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why `certified` is false.",
+            "title": "Certified Reason"
+          },
+          "unknown_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension (its encodings only): the probability of an unknown outcome.",
+            "title": "Unknown Probability"
+          },
+          "abstained": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension, and abstention tasks: whether the server abstained.",
+            "title": "Abstained"
+          },
+          "type": {
+            "const": "choice",
+            "title": "Type",
+            "type": "string"
+          },
+          "choice": {
+            "description": "The most probable option's key; among tied options the key that sorts first.",
+            "title": "Choice",
+            "type": "string"
+          },
+          "confidence": {
+            "description": "System One's: the top probability rescaled from uniform.",
+            "title": "Confidence",
+            "type": "number"
+          },
+          "probabilities": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The distribution over the options, by key.",
+            "title": "Probabilities",
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "choice",
+          "confidence",
+          "probabilities"
+        ],
+        "title": "ChoiceAnswer",
+        "type": "object"
+      },
+      "NoulAnswer": {
+        "additionalProperties": true,
+        "properties": {
+          "certified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present when a registered certified task applies: whether this answer carries the promise.",
+            "title": "Certified"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The certificate's id, with `certified`.",
+            "title": "Certificate"
+          },
+          "certificate_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gold",
+                  "agreement"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `certified`: `gold` for a certificate made on labelled examples (at most alpha of the certified answers are wrong), `agreement` for a fast table learned from traffic (at most alpha of its answers differ from decisio's).",
+            "title": "Certificate Kind"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "table",
+                  "decisio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For a task with a fast table: whether the table or decisio's model answered.",
+            "title": "Answered By"
+          },
+          "certified_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "below_threshold",
+                  "nothing_certified",
+                  "serving_stack_changed",
+                  "traffic_changed",
+                  "state_truncated",
+                  "header_limited",
+                  "orders_changed",
+                  "think_mode_changed",
+                  "concurrency_changed",
+                  "layout_mismatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why `certified` is false.",
+            "title": "Certified Reason"
+          },
+          "unknown_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension (its encodings only): the probability of an unknown outcome.",
+            "title": "Unknown Probability"
+          },
+          "abstained": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension, and abstention tasks: whether the server abstained.",
+            "title": "Abstained"
+          },
+          "type": {
+            "const": "noul",
+            "title": "Type",
+            "type": "string"
+          },
+          "noul": {
+            "description": "The probability of yes.",
+            "title": "Noul",
+            "type": "number"
+          }
+        },
+        "required": [
+          "type",
+          "noul"
+        ],
+        "title": "NoulAnswer",
+        "type": "object"
+      },
+      "ScoreAnswer": {
+        "additionalProperties": true,
+        "properties": {
+          "certified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Present when a registered certified task applies: whether this answer carries the promise.",
+            "title": "Certified"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The certificate's id, with `certified`.",
+            "title": "Certificate"
+          },
+          "certificate_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gold",
+                  "agreement"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `certified`: `gold` for a certificate made on labelled examples (at most alpha of the certified answers are wrong), `agreement` for a fast table learned from traffic (at most alpha of its answers differ from decisio's).",
+            "title": "Certificate Kind"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "table",
+                  "decisio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For a task with a fast table: whether the table or decisio's model answered.",
+            "title": "Answered By"
+          },
+          "certified_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "below_threshold",
+                  "nothing_certified",
+                  "serving_stack_changed",
+                  "traffic_changed",
+                  "state_truncated",
+                  "header_limited",
+                  "orders_changed",
+                  "think_mode_changed",
+                  "concurrency_changed",
+                  "layout_mismatch"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why `certified` is false.",
+            "title": "Certified Reason"
+          },
+          "unknown_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension (its encodings only): the probability of an unknown outcome.",
+            "title": "Unknown Probability"
+          },
+          "abstained": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imajev's extension, and abstention tasks: whether the server abstained.",
+            "title": "Abstained"
+          },
+          "type": {
+            "const": "score",
+            "title": "Type",
+            "type": "string"
+          },
+          "score": {
+            "description": "The probability-weighted mean level.",
+            "title": "Score",
+            "type": "number"
+          },
+          "confidence": {
+            "description": "System One's: the concentration at the mode.",
+            "title": "Confidence",
+            "type": "number"
+          },
+          "legend": {
+            "additionalProperties": true,
+            "description": "Each level's index and description, as the request wrote it.",
+            "title": "Legend",
+            "type": "object"
+          },
+          "probabilities": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The distribution over the levels, by index.",
+            "title": "Probabilities",
+            "type": "object"
+          }
+        },
+        "required": [
+          "type",
+          "score",
+          "confidence",
+          "legend",
+          "probabilities"
+        ],
+        "title": "ScoreAnswer",
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "input_tokens": {
+            "description": "The state and each question's own text in the served tokenizer, plus the image tokens.",
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "description": "One per question, plus the reasoning tokens of the questions that thought (`thinking_tokens`); a Box question counts the tokens it wrote.",
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "thinking_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The reasoning tokens generated for the request; present when thinking was on for it.",
+            "title": "Thinking Tokens"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "SystemOneResponse": {
+        "properties": {
+          "model": {
+            "description": "The model name the request sent, or the served model's name when it sent none.",
+            "title": "Model",
+            "type": "string"
+          },
+          "answers": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "box": "#/components/schemas/BoxAnswer",
+                  "choice": "#/components/schemas/ChoiceAnswer",
+                  "noul": "#/components/schemas/NoulAnswer",
+                  "score": "#/components/schemas/ScoreAnswer"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NoulAnswer"
+                },
+                {
+                  "$ref": "#/components/schemas/ChoiceAnswer"
+                },
+                {
+                  "$ref": "#/components/schemas/ScoreAnswer"
+                },
+                {
+                  "$ref": "#/components/schemas/BoxAnswer"
+                }
+              ]
+            },
+            "description": "By the request's question names.",
+            "title": "Answers",
+            "type": "object"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The adapter that answered, when the request named one.",
+            "title": "Adapter"
+          },
+          "layout_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the request was served under another layout than what answered was trained or fitted under (an adapter, a tuned repository, the temperatures file, a flavor): which, and under which layout.",
+            "title": "Layout Note"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When thinking was on for the request (`think`): `questions` that thought, `of`, `tokens`, `ms`, the `factor` and `budget`, and per question `thought` with its `tokens`, or why it did not.",
+            "title": "Thinking"
+          },
+          "state_truncated": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the state was cut (`over_limit: truncate`): `kept_tokens`, `of_tokens`, `part` (`start`) and `limit`. No answer of a truncated state is certified.",
+            "title": "State Truncated"
+          },
+          "header_limited": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "When the header listed only some of the request's questions because the whole would not fit the context: `layout` (`header`, or `plain` when no line fit), `listed` of `of` lines, `header_tokens` and `of_header_tokens`, `row_limit`, `allowed_tokens` and `reason` (`context`, or `cap` for a --header-limit number). No answer of a certified task is certified.",
+            "title": "Header Limited"
+          }
+        },
+        "required": [
+          "model",
+          "answers",
+          "usage"
+        ],
+        "title": "SystemOneResponse",
+        "type": "object"
+      },
+      "ModelEntry": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Date"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "ModelEntry",
+        "type": "object"
+      },
+      "ModelList": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelEntry"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ModelList",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "engine": {
+            "default": null,
+            "description": "The engine's facts (vLLM version, GPU, mode, padding, quantization); the string `dead` once it has died.",
+            "title": "Engine"
+          },
+          "base": {
+            "default": null,
+            "description": "The base, the checkpoint and its revision, `engine_process`, the temperatures and the prompt.",
+            "title": "Base"
+          },
+          "systemone": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The System One route's settings: rendering, `noul_commit`, abstention, `orders`, tasks, temperatures.",
+            "title": "Systemone"
+          },
+          "image_engine": {
+            "default": null,
+            "description": "The image engine's facts (including `max_images`), when `--image-model` is set.",
+            "title": "Image Engine"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "DeadEngine": {
+        "properties": {
+          "ok": {
+            "const": false,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "engine": {
+            "const": "dead",
+            "title": "Engine",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Exit Code"
+          }
+        },
+        "required": [
+          "ok",
+          "engine",
+          "reason"
+        ],
+        "title": "DeadEngine",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "detail": {
+            "description": "What is wrong.",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "Detail": {
+        "properties": {
+          "error_type": {
+            "const": "api_usage_error",
+            "title": "Error Type",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_type",
+          "message"
+        ],
+        "title": "Detail",
+        "type": "object"
+      },
+      "ImageError": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ImageError",
+        "type": "object"
+      },
+      "TaskExample": {
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/SystemOneRequest",
+            "description": "A /v1/systemone request with exactly one question (text only for POST /v1/tasks)."
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The option key; null for an unanswerable example (abstention tasks).",
+            "title": "Answer"
+          }
+        },
+        "required": [
+          "request",
+          "answer"
+        ],
+        "title": "TaskExample",
+        "type": "object"
+      },
+      "CertifyBlock": {
+        "properties": {
+          "alpha": {
+            "default": 0.05,
+            "description": "At most this share of the certified answers is wrong.",
+            "title": "Alpha",
+            "type": "number"
+          },
+          "delta": {
+            "default": 0.1,
+            "description": "The promise fails with at most this probability.",
+            "title": "Delta",
+            "type": "number"
+          },
+          "min_examples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Fewest held-out examples to accept; never fewer than alpha and delta need (59 at the defaults).",
+            "title": "Min Examples"
+          },
+          "holdout": {
+            "default": 0.5,
+            "description": "The share of the task's examples held out when `examples` is not given.",
+            "title": "Holdout",
+            "type": "number"
+          },
+          "suspend_on_alert": {
+            "default": true,
+            "description": "Stop certifying while the traffic monitor's confidence alert is on.",
+            "title": "Suspend On Alert",
+            "type": "boolean"
+          },
+          "examples": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaskExample"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Labelled like the task's own; never fitted on.",
+            "title": "Examples"
+          }
+        },
+        "title": "CertifyBlock",
+        "type": "object"
+      },
+      "FastTableBlock": {
+        "properties": {
+          "learn": {
+            "default": false,
+            "description": "Learn the table from the task's own traffic (decisio's answers).",
+            "title": "Learn",
+            "type": "boolean"
+          },
+          "kind": {
+            "default": "static",
+            "description": "The student.",
+            "enum": [
+              "static",
+              "encoder",
+              "auto"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "static_model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "base",
+                  "multilingual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The static student's model, for `static` and `auto` (default `base`).",
+            "title": "Static Model"
+          },
+          "explore": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `learn`: the share of requests decisio answers anyway, for the certificate (0.02).",
+            "title": "Explore"
+          },
+          "max_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With `learn`: the logged rows kept for the task (200000).",
+            "title": "Max Rows"
+          },
+          "min_saving": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The share of the expected time per request the table must save to be kept, and to stay on under load, from 0.01 to 0.9 (0.1).",
+            "title": "Min Saving"
+          }
+        },
+        "title": "FastTableBlock",
+        "type": "object"
+      },
+      "TaskRegistration": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "examples": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaskExample"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Labelled examples; none for a task that learns its fast table from traffic.",
+            "title": "Examples"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's wire question (a choice or a yes/no), for a task registered without examples.",
+            "title": "Question"
+          },
+          "certify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CertifyBlock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "fast_table": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "$ref": "#/components/schemas/FastTableBlock"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A fast table in front of decisio: `true`, or the student and whether it learns.",
+            "title": "Fast Table"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plain",
+                  "header"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The layout the task is fitted under, and whose requests it applies to (default: the server's).",
+            "title": "Layout"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A fixed text read before every state of the task (an object or array as compact JSON): requests send only the part that changes. Its sha256 is part of the task's identity.",
+            "title": "Context"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "TaskRegistration",
+        "type": "object"
+      },
+      "CertifyRequest": {
+        "properties": {
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/TaskExample"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "alpha": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Alpha"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delta"
+          },
+          "min_examples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Examples"
+          },
+          "suspend_on_alert": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Suspend On Alert"
+          }
+        },
+        "required": [
+          "examples"
+        ],
+        "title": "CertifyRequest",
+        "type": "object"
+      },
+      "RollbackRequest": {
+        "properties": {
+          "version": {
+            "description": "The number of a kept version of the task's learned fast table.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RollbackRequest",
+        "type": "object"
+      },
+      "TaskImport": {
+        "properties": {
+          "tasks": {
+            "description": "Tasks as `GET /v1/tasks?full=1` returns them.",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "title": "TaskImport",
+        "type": "object"
+      },
+      "AbstentionRegistration": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "option": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "`{\"key\": \"<the request's own abstain key>\"}` or `{\"append\": \"<text of an option the server adds>\"}`.",
+            "title": "Option",
+            "type": "object"
+          },
+          "match": {
+            "enum": [
+              "option_set",
+              "option_keys",
+              "imajev_extension"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/TaskExample"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plain",
+                  "header"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The layout the task is fitted under, and whose requests it applies to (default: the server's).",
+            "title": "Layout"
+          }
+        },
+        "required": [
+          "id",
+          "option",
+          "match",
+          "examples"
+        ],
+        "title": "AbstentionRegistration",
+        "type": "object"
+      },
+      "TaskRecord": {
+        "additionalProperties": true,
+        "properties": {
+          "format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Format"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Type"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Options"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fingerprint"
+          },
+          "calibration": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Calibration"
+          },
+          "head": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Head"
+          },
+          "certificate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Certificate"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The task's context: `sha256`, `chars` and `tokens`; its `text` only in the export (`GET /v1/tasks?full=1`).",
+            "title": "Context"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          }
+        },
+        "title": "TaskRecord",
+        "type": "object"
+      },
+      "AnswerRequest": {
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            ],
+            "title": "State"
+          },
+          "questions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "adapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "plain",
+                  "header"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "header_questions": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "questions"
+        ],
+        "title": "AnswerRequest"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8000",
+      "description": "The default host and port (`--host`, `--port`)"
+    }
+  ]
+}

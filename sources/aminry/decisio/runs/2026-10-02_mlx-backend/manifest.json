@@ -1,0 +1,640 @@
+{
+ "id": "2026-10-02_mlx-backend",
+ "title": "The MLX engine (--backend mlx) on a Mac: the served default's gates at 4, 6 and 8 bits against the FP8 records",
+ "date": "2026-10-02",
+ "submitted": false,
+ "typesafe_api_calls": 0,
+ "hardware": "Apple M5 Pro, 64 GB unified memory (one Mac)",
+ "software": {
+  "mlx": "0.32.3",
+  "mlx-lm": "0.32.0",
+  "python": "3.12.13",
+  "transformers": "5.18.0"
+ },
+ "code": {
+  "branch": "feat/mlx-backend",
+  "commit": "8a92acd",
+  "engine": "src/decisio/serve/mlx_engine.py",
+  "note": "the engine files every gate run loaded are byte for byte those of the commit",
+  "rebased": [
+   {
+    "onto": "5461e0e (--multi-question, --pad-policy, stage timings)",
+    "check": "6-bit: serving gates pass (G2 bit for bit); the 1,400 suite answers bit-identical to the gated run, 1,400 of 1,400",
+    "record": "rebase_check/"
+   },
+   {
+    "onto": "f2d936e (--describe-options, off by default); the PR's base is 877a431, which changes no source file (REUSE compliance)",
+    "check": "6-bit, on the PR's code: serving gates pass (G2 bit for bit); the 1,400 suite answers bit-identical to the gated run, 1,400 of 1,400",
+    "record": "rebase_check_f2d936e/"
+   },
+   {
+    "onto": "c6a4847 (#38: --multi-question sequential and --describe-options on are the served defaults); the merged source (merge f3c5026) is identical to this checked code in src/, tests/, pyproject.toml and uv.lock",
+    "check": "6-bit, with the new defaults (describe_options on): serving gates pass (G2 bit for bit); the 1,400 suite answers bit-identical to the gated run, 1,400 of 1,400. No suite or round-12 item carries an option description, so the new rendering default changes none of their prompts; --multi-question does not apply to the MLX engine",
+    "record": "rebase_check_c6a4847/"
+   }
+  ]
+ },
+ "models": {
+  "4bit": "mlx-community/Qwen3.6-35B-A3B-4bit @ 38740b847e4cb78f352aba30aa41c76e08e6eb46",
+  "6bit": "mlx-community/Qwen3.6-35B-A3B-6bit @ cb7e092ef8efe540bc3672c8929c4adbe5f4f759",
+  "8bit": "mlx-community/Qwen3.6-35B-A3B-8bit @ e06a74e6236a60c8367e1a3214e83d8b61b637b0",
+  "licence": "Apache-2.0 (all three)",
+  "tokenizer": "Qwen/Qwen3.6-35B-A3B @ 995ad96 (tokenizer files identical to Qwen/Qwen3.6-35B-A3B-FP8; tokenizer.json sha256 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42)"
+ },
+ "servers": "python -m decisio.serve.vllm_engine --backend mlx --model <snapshot> --tokenizer <official tokenizer> --debug-readout --port 23456 (every other flag the served default: front padding to 1,056, T = 1.307, tasks, abstention, the head from the same forward)",
+ "reference": "runs/2026-09-30_plugin-verification (FP8 served default, server H): conformance_H.json.gz C4 rows for the suite; intent_heads/ for the heads",
+ "pre_registration": "our private records of 2026-10-02 (PLAN.md, PREREG.md), written before any gate measurement; G1 reported, not gated, for the reason stated there",
+ "gates": {
+  "8bit": {
+   "P_prompts": "pass, 1400 of 1400 rows identical",
+   "C1_cpu_and_G2_isolation": "pass",
+   "G1_reported_max_abs_dp": 0.004760840571489511,
+   "C2_C4_conformance": "pass",
+   "S1_accuracy": {
+    "pass": true,
+    "mlx": 0.765,
+    "fp8": 0.7621428571428571,
+    "mlx_minus_fp8": [
+     0.0028571428571428914,
+     -0.005714285714285783,
+     0.012142857142857122
+    ]
+   },
+   "S2_flips": 56,
+   "S3_ece": {
+    "pass": false,
+    "mlx": 0.03011858575269731,
+    "fp8": 0.02005403296685407,
+    "difference": 0.010064552785843242,
+    "interval": [
+     -0.008678061430935233,
+     0.02249267352827022
+    ]
+   },
+   "H": {
+    "banking77": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.8466666666666667,
+      0.8466666666666667,
+      0.8333333333333334
+     ],
+     "mlx_mean": 0.8422222222222221,
+     "fp8_mean": 0.8466666666666666,
+     "mlx_minus_fp8": [
+      -0.004444444444444473,
+      -0.026666666666666616,
+      0.015555555555555767
+     ]
+    },
+    "v3_clinc": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.9,
+      0.93,
+      0.93
+     ],
+     "mlx_mean": 0.92,
+     "fp8_mean": 0.8933333333333334,
+     "mlx_minus_fp8": [
+      0.026666666666666616,
+      -0.010000000000000009,
+      0.06666666666666654
+     ]
+    }
+   }
+  },
+  "6bit": {
+   "P_prompts": "pass, 1400 of 1400 rows identical",
+   "C1_cpu_and_G2_isolation": "pass",
+   "G1_reported_max_abs_dp": 0.011185372043555561,
+   "C2_C4_conformance": "pass",
+   "S1_accuracy": {
+    "pass": true,
+    "mlx": 0.7657142857142857,
+    "fp8": 0.7621428571428571,
+    "mlx_minus_fp8": [
+     0.0035714285714285587,
+     -0.0050000000000000044,
+     0.012142857142857122
+    ]
+   },
+   "S2_flips": 56,
+   "S3_ece": {
+    "pass": true,
+    "mlx": 0.025239799199751844,
+    "fp8": 0.02005403296685407,
+    "difference": 0.005185766232897775,
+    "interval": [
+     -0.010660066456937598,
+     0.018604252608647173
+    ]
+   },
+   "H": {
+    "banking77": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.8533333333333334,
+      0.8266666666666667,
+      0.82
+     ],
+     "mlx_mean": 0.8333333333333333,
+     "fp8_mean": 0.8466666666666666,
+     "mlx_minus_fp8": [
+      -0.013333333333333308,
+      -0.040000000000000036,
+      0.0133333333333332
+     ]
+    },
+    "v3_clinc": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.89,
+      0.92,
+      0.93
+     ],
+     "mlx_mean": 0.9133333333333334,
+     "fp8_mean": 0.8933333333333334,
+     "mlx_minus_fp8": [
+      0.020000000000000018,
+      -0.01333333333333342,
+      0.056666666666666754
+     ]
+    }
+   }
+  },
+  "4bit": {
+   "P_prompts": "pass, 1400 of 1400 rows identical",
+   "C1_cpu_and_G2_isolation": "pass",
+   "G1_reported_max_abs_dp": 0.04147659568477591,
+   "C2_C4_conformance": "pass",
+   "S1_accuracy": {
+    "pass": true,
+    "mlx": 0.7521428571428571,
+    "fp8": 0.7621428571428571,
+    "mlx_minus_fp8": [
+     -0.010000000000000009,
+     -0.02285714285714291,
+     0.0028571428571428914
+    ]
+   },
+   "S2_flips": 128,
+   "S3_ece": {
+    "pass": true,
+    "mlx": 0.02084246985611196,
+    "fp8": 0.02005403296685407,
+    "difference": 0.000788436889257893,
+    "interval": [
+     -0.015380229603292161,
+     0.017352836549806846
+    ]
+   },
+   "H": {
+    "banking77": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.8533333333333334,
+      0.8266666666666667,
+      0.8133333333333334
+     ],
+     "mlx_mean": 0.831111111111111,
+     "fp8_mean": 0.8466666666666666,
+     "mlx_minus_fp8": [
+      -0.015555555555555545,
+      -0.04222222222222227,
+      0.006666666666666821
+     ]
+    },
+    "v3_clinc": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.91,
+      0.94,
+      0.93
+     ],
+     "mlx_mean": 0.9266666666666665,
+     "fp8_mean": 0.8933333333333334,
+     "mlx_minus_fp8": [
+      0.033333333333333104,
+      0.0,
+      0.07333333333333347
+     ]
+    }
+   }
+  }
+ },
+ "latency_server_ms_p50_p95": {
+  "8bit": {
+   "1q": [
+    484.65,
+    494.495
+   ],
+   "10q": [
+    1163.9,
+    1182.925
+   ],
+   "100q": [
+    9828.8,
+    10779.355
+   ],
+   "100q_8k": [
+    14716.25,
+    14873.664999999999
+   ]
+  },
+  "6bit": {
+   "1q": [
+    482.05,
+    489.82
+   ],
+   "10q": [
+    1148.1,
+    1158.6399999999999
+   ],
+   "100q": [
+    9747.05,
+    10593.665
+   ],
+   "100q_8k": [
+    14488.95,
+    14619.49
+   ]
+  },
+  "4bit": {
+   "1q": [
+    430.45,
+    436.085
+   ],
+   "10q": [
+    957.6500000000001,
+    967.79
+   ],
+   "100q": [
+    7403.5,
+    7480.86
+   ],
+   "100q_8k": [
+    11239.8,
+    11476.595
+   ]
+  }
+ },
+ "latency_idle_rule_met": {
+  "8bit": false,
+  "6bit": false,
+  "4bit": false
+ },
+ "memory_peak_gb": {
+  "8bit": {
+   "8192x1": 38.89,
+   "8192x10": 38.89,
+   "16384x1": 39.06,
+   "16384x10": 39.06,
+   "32768x1": 39.37,
+   "32768x10": 39.37
+  },
+  "6bit": {
+   "8192x1": 30.23,
+   "8192x10": 30.23,
+   "16384x1": 30.4,
+   "16384x10": 30.4,
+   "32768x1": 30.71,
+   "32768x10": 30.71
+  },
+  "4bit": {
+   "8192x1": 21.58,
+   "8192x10": 21.58,
+   "16384x1": 21.74,
+   "16384x10": 21.74,
+   "32768x1": 22.05,
+   "32768x10": 22.05
+  }
+ },
+ "memory_all_fit": {
+  "8bit": true,
+  "6bit": true,
+  "4bit": true
+ },
+ "excluded": [
+  "the registrations' example hidden states (r12/*_examples.npz, 83 MB) and the server logs: kept in the private record",
+  "the 1,400 suite items and the round-12 items: private (our records); the records here carry answers, labels and probabilities, no item text"
+ ],
+ "cost": "this Mac's time only (16 h of wall clock for the chain)",
+ "deviations": [
+  "the 8-bit memory stage failed on a code error in the memory script (JSON-object states joined as text) and ran after the chain with the fixed script; no number was produced before the fix",
+  "the idle rule for latency was not met at any quantisation; the third pass is reported with its load (latency.json)"
+ ],
+ "decisions": "Amin, 2026-10-02: 6-bit is the Mac default; 4-bit the documented option for 32 GB machines; 8-bit not shipped, its ECE miss reported as pre-registered",
+ "pad_policy_shared": {
+  "decision": "Amin, 2026-10-02: gate --pad-policy shared on the MLX backend at 6 bits with the backend's full gate set; if it passes, make it the MLX default. It passed, and is the MLX default (resolve_pad_policy)",
+  "code": "decisio f3c5026 (as merged), --pad-policy shared; records in 6bit_shared/",
+  "pre_registration": "our private records of 2026-10-02, PREREG.md addendum A, written before the run",
+  "gates": {
+   "P_prompts": "1,400 of 1,400 single-question rows equal the default rows minus their front padding; multi-question rows unchanged",
+   "C1_cpu_and_G2": "pass (16 fillers and repeat bit for bit); a question alone vs inside a request differs by design: max 0.021, 0 flips (reported)",
+   "C2_C4": "pass",
+   "S1_accuracy": {
+    "pass": true,
+    "mlx": 0.7607142857142857,
+    "fp8": 0.7621428571428571,
+    "mlx_minus_fp8": [
+     -0.0014285714285714457,
+     -0.013571428571428568,
+     0.010714285714285787
+    ]
+   },
+   "S2_flips": 98,
+   "S3_ece": {
+    "pass": true,
+    "mlx": 0.029725181457521385,
+    "fp8": 0.02005403296685407,
+    "difference": 0.009671148490667317
+   },
+   "brier_reported": {
+    "mlx": 0.34011703325016374,
+    "mlx_minus_fp8": [
+     0.011325633398747148,
+     0.0044662967179830105,
+     0.018445540278874847
+    ]
+   },
+   "H": {
+    "banking77": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.84,
+      0.8533333333333334,
+      0.8466666666666667
+     ],
+     "mlx_minus_fp8": [
+      1.1102230246251565e-16,
+      -0.028888888888888964,
+      0.03111111111111109
+     ]
+    },
+    "v3_clinc": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.92,
+      0.93,
+      0.93
+     ],
+     "mlx_minus_fp8": [
+      0.033333333333333104,
+      0.0,
+      0.07666666666666655
+     ]
+    }
+   },
+   "H3_reported": "a head question inside a two-question (padded) request: BANKING77 0.840 and CLINC150 0.920, 0 items changed against the same draw served alone"
+  },
+  "latency_server_ms_p50_p95": {
+   "1q": [
+    230.85000000000002,
+    306.47999999999996
+   ],
+   "10q": [
+    1157.4,
+    1167.82
+   ],
+   "100q": [
+    9787.55,
+    10696.02
+   ],
+   "100q_8k": [
+    14784.849999999999,
+    15389.545
+   ]
+  },
+  "latency_idle_rule_met": false,
+  "superseded_by": "pad_policy_none: no padding gated and adopted as the MLX default instead (Amin, 2026-10-02)"
+ },
+ "pad_policy_none": {
+  "decision": "Amin, 2026-10-02: gate no padding on MLX at 6 bits with the shared run's gate set plus the alone-vs-in-request check bit for bit and H3; if it passes, it replaces shared as the MLX default. It passed",
+  "code": "decisio f3c5026 (as merged), --pad-to none (the rows --pad-policy none builds); records in 6bit_none/",
+  "pre_registration": "our private records of 2026-10-02, PREREG.md addendum C, written before the run",
+  "gates": {
+   "P_prompts": "1,400 of 1,400 suite rows and the multi-question rows equal the default rows minus their front padding",
+   "C1_cpu_and_G2": "pass: 16 fillers, repeat, and each question alone against inside the request, all bit for bit",
+   "C2_C4": "pass",
+   "S1_accuracy": {
+    "pass": true,
+    "mlx": 0.7607142857142857,
+    "fp8": 0.7621428571428571,
+    "mlx_minus_fp8": [
+     -0.0014285714285714457,
+     -0.013571428571428568,
+     0.010714285714285787
+    ]
+   },
+   "S2_flips": 98,
+   "S3_ece": {
+    "pass": true,
+    "mlx": 0.029725181457521385,
+    "fp8": 0.02005403296685407,
+    "difference": 0.009671148490667317
+   },
+   "brier_reported": {
+    "mlx": 0.34011703325016374,
+    "mlx_minus_fp8": [
+     0.011325633398747148,
+     0.0044662967179830105,
+     0.018445540278874847
+    ]
+   },
+   "suite_bit_identical_to_shared": "1,400 of 1,400 (single-question prompts are the same under shared and none)",
+   "H": {
+    "banking77": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.84,
+      0.8533333333333334,
+      0.8466666666666667
+     ],
+     "mlx_minus_fp8": [
+      1.1102230246251565e-16,
+      -0.028888888888888964,
+      0.03111111111111109
+     ]
+    },
+    "v3_clinc": {
+     "H1_pass": true,
+     "H2_pass": true,
+     "mlx_per_draw": [
+      0.92,
+      0.93,
+      0.93
+     ],
+     "mlx_minus_fp8": [
+      0.033333333333333104,
+      0.0,
+      0.07666666666666655
+     ]
+    }
+   },
+   "H3_gated": {
+    "banking77": {
+     "served_equal_alone": "150 of 150",
+     "accuracy": 0.84
+    },
+    "v3_clinc": {
+     "served_equal_alone": "100 of 100",
+     "accuracy": 0.92
+    }
+   }
+  },
+  "latency_server_ms_p50_p95": {
+   "1q": [
+    231.8,
+    307.21999999999997
+   ],
+   "10q": [
+    944.5,
+    1031.455
+   ],
+   "100q": [
+    10974.3,
+    11361.615
+   ],
+   "100q_8k": [
+    15031.15,
+    15159.74
+   ]
+  },
+  "latency_idle_rule_met": false,
+  "latency_note": "every pass ran beside heavy foreign load (up to 265% CPU) and the passes differed by up to 2.6x; the multi-question cells are not a measurement of the policy",
+  "rebased_check": {
+   "code": "this PR's commit on 35d112c (with #44, #45, #50: their options off by default)",
+   "check": "6-bit with default flags (the server resolves --pad-policy to none): gate P'' and the serving gates pass; the 1,400 suite answers bit-identical to the gated 6bit_none run, 1,400 of 1,400",
+   "record": "6bit_none/rebased_check/"
+  },
+  "latency_quiet": {
+   "why": "every latency pass of the gate run ran under heavy foreign load (up to 265% CPU), passes differing by up to 2.6x; re-measured on main (8e3f54f) with every flag the default except --prefix-cache-mb 0 (latency.py reuses its states across cells, which the cache would turn into hits), pre-registered (PREREG addendum D, in our private records)",
+   "start": "the quiet-wait start condition did not reach 5 quiet minutes in an hour; started at Amin's request, the per-pass idle rule applied",
+   "server_ms_p50_p95": {
+    "1q": [
+     230.10000000000002,
+     306.185
+    ],
+    "10q": [
+     891.8499999999999,
+     967.8299999999999
+    ],
+    "100q": [
+     9483.5,
+     10158.099999999999
+    ],
+    "100q_8k": [
+     14288.05,
+     14442.164999999999
+    ]
+   },
+   "per_question_p50_ms": {
+    "1q": 230.10000000000002,
+    "10q": 89.18499999999999,
+    "100q": 94.835,
+    "100q_8k": 142.88049999999998
+   },
+   "passes": [
+    {
+     "attempt": 1,
+     "max_foreign_cpu": 209.1,
+     "max_foreign_process": "Frameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd",
+     "idle": false,
+     "p50_ms": {
+      "1q": 228,
+      "10q": 875,
+      "100q": 8999,
+      "100q_8k": 13950
+     }
+    },
+    {
+     "attempt": 2,
+     "max_foreign_cpu": 192.1,
+     "max_foreign_process": "meworks/Metadata.framework/Versions/A/Support/corespotlightd",
+     "idle": false,
+     "p50_ms": {
+      "1q": 227,
+      "10q": 875,
+      "100q": 9427,
+      "100q_8k": 14439
+     }
+    },
+    {
+     "attempt": 3,
+     "max_foreign_cpu": 98.4,
+     "max_foreign_process": "<a local virtualenv>/bin/python",
+     "idle": false,
+     "p50_ms": {
+      "1q": 230,
+      "10q": 892,
+      "100q": 9484,
+      "100q_8k": 14288
+     }
+    }
+   ],
+   "idle_rule_met": false,
+   "record": "6bit_none/latency_quiet/"
+  }
+ },
+ "prefix_cache": {
+  "decision": "Amin, 2026-10-02: a cross-request prefix cache, exact by construction, with a test that answers are bit-identical with and without it and a latency table for repeated states",
+  "code": "decisio feat/mlx-prefix-cache, stacked on #46 (no padding the MLX default); every flag the default (--pad-policy none, --prefix-cache-mb 2048); records in 6bit_prefix_cache/",
+  "E1_unit_tests": "pass: answers and hidden readouts bit-identical with and without the cache on a miss and a hit; least-recent eviction; a hash collision never returns another prefix's cache",
+  "E2_suite": "pass: the 1,400 suite answers with the cache on are bit-identical to 6bit_none/suite.json.gz, 1,400 of 1,400",
+  "E3_repeated_states": {
+   "1q": {
+    "requests": 30,
+    "questions": 1,
+    "hit_answers_equal_miss": "30 of 30",
+    "miss_ms_p50": 264.25,
+    "miss_ms_p95": 402.4849999999999,
+    "hit_ms_p50": 85.05,
+    "hit_ms_p95": 92.53999999999999,
+    "miss_per_q_p50": 264.25,
+    "hit_per_q_p50": 85.05
+   },
+   "10q": {
+    "requests": 30,
+    "questions": 10,
+    "hit_answers_equal_miss": "30 of 30",
+    "miss_ms_p50": 939.15,
+    "miss_ms_p95": 992.25,
+    "hit_ms_p50": 734.25,
+    "hit_ms_p95": 814.56,
+    "miss_per_q_p50": 93.91499999999999,
+    "hit_per_q_p50": 73.425
+   },
+   "100q": {
+    "requests": 30,
+    "questions": 100,
+    "hit_answers_equal_miss": "30 of 30",
+    "miss_ms_p50": 10697.3,
+    "miss_ms_p95": 11060.2,
+    "hit_ms_p50": 10556.25,
+    "hit_ms_p95": 10921.75,
+    "miss_per_q_p50": 106.973,
+    "hit_per_q_p50": 105.5625
+   }
+  },
+  "E3_exact": true,
+  "E3_note": "the 1-question cell ran first on an empty cache (prefix_cache_latency.json); its 10- and 100-question cells were hits already under no padding (the same prefix as the 1-question request), so those two cells were re-measured with a fresh server each (prefix_cache_latency_cell10.json, _cell100.json)",
+  "E3_idle_rule_met": false,
+  "cache_after_first_run": {
+   "max_mb": 2048.0,
+   "entries": 30,
+   "mb": 1997.2,
+   "hits": 153,
+   "misses": 1429
+  }
+ }
+}
