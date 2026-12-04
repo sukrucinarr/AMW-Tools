@@ -1,0 +1,92 @@
+{
+  "metric_scores": {
+    "faithfulness": 1.0,
+    "answer_relevancy": 0.8779755588125685,
+    "context_precision": 0.37499999998125,
+    "context_recall": 1.0
+  },
+  "threshold_results": {
+    "faithfulness": {
+      "score": 1.0,
+      "threshold": 0.75,
+      "status": "PASS"
+    },
+    "answer_relevancy": {
+      "score": 0.878,
+      "threshold": 0.75,
+      "status": "PASS"
+    },
+    "context_precision": {
+      "score": 0.375,
+      "threshold": 0.7,
+      "status": "FAIL"
+    },
+    "context_recall": {
+      "score": 1.0,
+      "threshold": 0.7,
+      "status": "PASS"
+    }
+  },
+  "samples": [
+    {
+      "question": "What is the Transformer model?",
+      "answer": "Relevant sources for this question:\n\n- SOURCE 1: Figure 1 - This source describes the overall architecture of the Transformer model.\n- SOURCE 2: This source provides information about the Transformer being a transduction model relying entirely on self-attention.\n- SOURCE 4: This source explains the use of multi-head attention in the Transformer model.\n\nAnswer:\nThe Transformer model is a transduction model [SOURCE 2] that follows an overall architecture using stacked self-attention and point-wise, fully connected layers for both the encoder and decoder [SOURCE 1]. It utilizes multi-head attention in three different ways: \"encoder-decoder attention\" layers, where the queries come from the previous decoder layer [SOURCE 4].",
+      "contexts": [
+        "Figure 1: The Transformer - model architecture.\nThe Transformer follows this overall architecture using stacked self-attention and point-wise, fully\nconnected layers for both the encoder and decoder, shown in the left and right halves of Figure 1,",
+        "language modeling tasks [34].\nTo the best of our knowledge, however, the Transformer is the first transduction model relying\nentirely on self-attention to compute representations of its input and output without using sequence-",
+        "previous state-of-the-art model. The Transformer (big) model trained for English-to-French used\ndropout rate Pdrop = 0.1, instead of 0.3.\nFor the base models, we used a single model obtained by averaging the last 5 checkpoints, which",
+        "3.2.3\nApplications of Attention in our Model\nThe Transformer uses multi-head attention in three different ways:\n\u2022 In \"encoder-decoder attention\" layers, the queries come from the previous decoder layer,",
+        "Table 3: Variations on the Transformer architecture. Unlisted values are identical to those of the base\nmodel. All metrics are on the English-to-German translation development set, newstest2013. Listed"
+      ],
+      "ground_truth": "The Transformer is a model architecture based solely on attention mechanisms, dispensing with recurrence and convolutions entirely."
+    },
+    {
+      "question": "What is self-attention?",
+      "answer": "Relevant sources: \n- [SOURCE 1]\n- [SOURCE 2]\n- [SOURCE 3]\n- [SOURCE 4]\n\nSelf-attention is an attention mechanism relating different positions of a single sequence in order to compute a representation of the sequence [SOURCE 1]. It has been used successfully in a variety of tasks including reading comprehension, abstractive summarization [SOURCE 2].\n\nIn the context of the provided sources, self-attention is described as relating different positions of a single sequence [SOURCE 1].",
+      "contexts": [
+        "described in section 3.2.\nSelf-attention, sometimes called intra-attention is an attention mechanism relating different positions\nof a single sequence in order to compute a representation of the sequence. Self-attention has been",
+        "of a single sequence in order to compute a representation of the sequence. Self-attention has been\nused successfully in a variety of tasks including reading comprehension, abstractive summarization,",
+        "the approach we take in our model.\nAs side benefit, self-attention could yield more interpretable models. We inspect attention distributions\nfrom our models and present and discuss examples in the appendix. Not only do individual attention",
+        "Self-Attention\nO(n2 \u00b7 d)\nO(1)\nO(1)\nRecurrent\nO(n \u00b7 d2)\nO(n)\nO(n)\nConvolutional\nO(k \u00b7 n \u00b7 d2)\nO(1)\nO(logk(n))\nSelf-Attention (restricted)\nO(r \u00b7 n \u00b7 d)\nO(1)\nO(n/r)\n3.5\nPositional Encoding",
+        "during training.\n4\nWhy Self-Attention\nIn this section we compare various aspects of self-attention layers to the recurrent and convolu-\ntional layers commonly used for mapping one variable-length sequence of symbol representations"
+      ],
+      "ground_truth": "Self-attention is an attention mechanism that relates different positions of a single sequence to compute a representation of that sequence."
+    },
+    {
+      "question": "How many attention heads did the authors use?",
+      "answer": "Relevant sources: \n- [SOURCE 1]\n- [SOURCE 3]\n\nThe authors used h = 8 parallel attention layers, or heads [SOURCE 1].",
+      "contexts": [
+        "In this work we employ h = 8 parallel attention layers, or heads. For each of these we use\ndk = dv = dmodel/h = 64. Due to the reduced dimension of each head, the total computational cost",
+        "Full attentions for head 5. Bottom: Isolated attentions from just the word \u2018its\u2019 for attention heads 5\nand 6. Note that the attentions are very sharp for this word.\n14",
+        "keeping the amount of computation constant, as described in Section 3.2.2. While single-head\nattention is 0.9 BLEU worse than the best setting, quality also drops off with too many heads.",
+        "Figure 5: Many of the attention heads exhibit behaviour that seems related to the structure of the\nsentence. We give two such examples above, from two different heads from the encoder self-attention",
+        "3.2.3\nApplications of Attention in our Model\nThe Transformer uses multi-head attention in three different ways:\n\u2022 In \"encoder-decoder attention\" layers, the queries come from the previous decoder layer,"
+      ],
+      "ground_truth": "The authors used 8 parallel attention heads."
+    },
+    {
+      "question": "What optimizer was used to train the Transformer?",
+      "answer": "Relevant sources: [SOURCE 1], [SOURCE 2], [SOURCE 4], [SOURCE 5]\n\nThe Adam optimizer was used to train the Transformer [SOURCE 1] [SOURCE 2] [SOURCE 4].",
+      "contexts": [
+        "bottom line of table 3), step time was 1.0 seconds. The big models were trained for 300,000 steps\n(3.5 days).\n5.3\nOptimizer\nWe used the Adam optimizer [20] with \u03b21 = 0.9, \u03b22 = 0.98 and \u03f5 = 10\u22129. We varied the learning",
+        "previous state-of-the-art model. The Transformer (big) model trained for English-to-French used\ndropout rate Pdrop = 0.1, instead of 0.3.\nFor the base models, we used a single model obtained by averaging the last 5 checkpoints, which",
+        "We trained a 4-layer transformer with dmodel = 1024 on the Wall Street Journal (WSJ) portion of the\nPenn Treebank [25], about 40K training sentences. We also trained it in a semi-supervised setting,",
+        "We used the Adam optimizer [20] with \u03b21 = 0.9, \u03b22 = 0.98 and \u03f5 = 10\u22129. We varied the learning\nrate over the course of training, according to the formula:\nlrate = d\u22120.5\nmodel \u00b7 min(step_num\u22120.5, step_num \u00b7 warmup_steps\u22121.5)\n(3)",
+        "large and limited training data.\n\u2217Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started\nthe effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and"
+      ],
+      "ground_truth": "The Adam optimizer was used with custom learning rate scheduling."
+    },
+    {
+      "question": "What tasks was the Transformer evaluated on?",
+      "answer": "Relevant sources to the question: \n- [SOURCE 1]\n- [SOURCE 2]\n- [SOURCE 3]\n\nAnswer: The Transformer was evaluated on English constituency parsing [SOURCE 1, SOURCE 2, SOURCE 3].",
+      "contexts": [
+        "To evaluate if the Transformer can generalize to other tasks we performed experiments on English\nconstituency parsing. This task presents specific challenges: the output is subject to strong structural",
+        "best models from the literature. We show that the Transformer generalizes well to\nother tasks by applying it successfully to English constituency parsing both with\nlarge and limited training data.",
+        "results to the base model.\n6.3\nEnglish Constituency Parsing\nTo evaluate if the Transformer can generalize to other tasks we performed experiments on English",
+        "language modeling tasks [34].\nTo the best of our knowledge, however, the Transformer is the first transduction model relying\nentirely on self-attention to compute representations of its input and output without using sequence-",
+        "To evaluate the importance of different components of the Transformer, we varied our base model\nin different ways, measuring the change in performance on English-to-German translation on the"
+      ],
+      "ground_truth": "The Transformer was evaluated on English-to-German and English-to-French translation tasks."
+    }
+  ]
+}
