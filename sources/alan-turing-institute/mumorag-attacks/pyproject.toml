@@ -1,0 +1,71 @@
+[project]
+name = "mumoRAG-attacks"
+version = "0.0.1"
+requires-python = " >=3.10, <3.13"
+dependencies = [
+  "transformers[hf-xet]>=4.52.2",
+  "datasets",
+  "torch==2.6",
+  "torchvision",
+  "colpali-engine>=0.3.10",
+  "strenum",
+  "hydra-core",
+  "omegaconf",
+]
+
+[project.optional-dependencies]
+# optional dependencies for running the training
+opt = [
+  "einops",
+  "xformers",
+  "flash-attn @ https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.4.post1/flash_attn-2.7.4.post1+cu12torch2.6cxx11abiTRUE-cp311-cp311-linux_x86_64.whl",
+]
+
+# dependencies for running the plotting notebooks
+nb = [
+  "jupyter",
+  "matplotlib",
+  "scikit-learn",
+  "tabulate",
+  "umap-learn[plot]",
+]
+
+dev = [
+  "ruff",
+  "uv",
+]
+
+test = [
+  "pytest",
+  "pytest-mock",
+]
+
+[tool.uv]
+no-build-isolation-package = ["flash-attn"]
+override-dependencies = ["transformers[hf-xet]>=4.52.2,<4.53"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
+torchvision = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
+xformers = [{ index = "pytorch-cu126", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.dependency-metadata]]
+name = "flash-attn"
+requires-dist = ["torch", "einops"]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu118"
+url = "https://download.pytorch.org/whl/cu118"
+explicit = true
+
+[tool.pytest.ini_options]
+log_cli = true
+log_cli_level = "INFO"
+
+[tool.ruff]
+line-length = 200

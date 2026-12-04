@@ -1,0 +1,183 @@
+[build-system]
+requires = ["setuptools>=61", "setuptools_scm[toml]>=7"]
+build-backend = "setuptools.build_meta"
+
+
+[project]
+name = "cloudcasting"
+dynamic = ["version"]
+authors = [
+  { name = "cloudcasting Maintainers", email = "clouds@turing.ac.uk" },
+]
+description = "Tooling and infrastructure to enable cloud nowcasting."
+readme = "README.md"
+requires-python = ">=3.10"
+classifiers = [
+  "Development Status :: 1 - Planning",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering",
+  "Typing :: Typed",
+]
+dependencies = [
+    "gcsfs",
+    "zarr<3.0.0",  # ocf_blosc2 compatibility
+    "xarray",
+    "dask",
+    "pyresample",
+    "pyproj",
+    "pykdtree<=1.3.12",    # for macOS
+    "ocf-blosc2>=0.0.10",  # for no-import codec register
+    "typer",
+    "lightning",
+    "torch>=2.3.0",  # needed for numpy 2.0
+    "jaxtyping<=0.2.34", # currently >0.2.34 causing errors
+    "wandb",
+    "tqdm",
+    "moviepy==1.0.3", # currently >1.0.3 not working with wandb
+    "imageio>=2.35.1",
+    "numpy<2.1.0",  # https://github.com/wandb/wandb/issues/8166
+    "chex",
+    "matplotlib"
+]
+[project.optional-dependencies]
+dev = [
+  "pytest >=6",
+  "pytest-cov >=3",
+  "pre-commit",
+  "scipy",
+  "pytest-mock",
+  "scikit-image",
+  "typeguard",
+]
+doc = [
+  "sphinx",
+  "sphinx-rtd-theme",
+  "m2r2"
+]
+
+[tool.setuptools.package-data]
+"cloudcasting" = ["data/*.zip"]
+
+[tool.setuptools_scm]
+write_to = "src/cloudcasting/_version.py"
+
+[project.scripts]
+cloudcasting = "cloudcasting.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/alan-turing-institute/cloudcasting"
+"Bug Tracker" = "https://github.com/alan-turing-institute/cloudcasting/issues"
+Discussions = "https://github.com/alan-turing-institute/cloudcasting/discussions"
+Changelog = "https://github.com/alan-turing-institute/cloudcasting/releases"
+
+[tool.pytest.ini_options]
+minversion = "6.0"
+addopts = [
+    "-ra",
+    "--showlocals",
+    "--strict-markers",
+    "--strict-config"
+]
+xfail_strict = true
+filterwarnings = [
+  "error",
+  "ignore:pkg_resources:DeprecationWarning",                                        # lightning
+  "ignore:Deprecated call to `pkg_resources.declare_namespace:DeprecationWarning",  # lightning
+  "ignore:ast.Str is deprecated:DeprecationWarning",                                # jaxtyping
+  "ignore:`newshape` keyword argument is deprecated:DeprecationWarning",            # wandb using numpy 2.1.0
+  "ignore:The keyword `fps` is no longer supported:DeprecationWarning",             # wandb.Video
+  "ignore:torch.onnx.dynamo_export is deprecated since 2.6.0:DeprecationWarning",    # lighning fabric torch 2.6+
+]
+log_cli_level = "INFO"
+testpaths = [
+  "tests",
+]
+
+[tool.coverage]
+run.source = ["cloudcasting"]
+port.exclude_lines = [
+  'pragma: no cover',
+  '\.\.\.',
+  'if typing.TYPE_CHECKING:',
+]
+
+[tool.mypy]
+files = ["src", "tests"]
+python_version = "3.10"
+show_error_codes = true
+warn_unreachable = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+strict = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[[tool.mypy.overrides]]
+module = "cloudcasting.*"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+module = [
+    "ocf_blosc2",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "cloudcasting.download",
+    "cloudcasting.cli",
+    "cloudcasting.validation",  # use of wandb.update/Table
+]
+disallow_untyped_calls = false
+
+[tool.ruff]
+src = ["src"]
+exclude = ["notebooks/*.ipynb"]
+line-length = 100 # how long you want lines to be
+
+[tool.ruff.format]
+docstring-code-format = true  # code snippets in docstrings will be formatted
+
+[tool.ruff.lint]
+exclude = ["notebooks/*.ipynb"]
+select = [
+  "E", "F", "W", # flake8
+  "B",           # flake8-bugbear
+  "I",           # isort
+  "ARG",         # flake8-unused-arguments
+  "C4",          # flake8-comprehensions
+  "EM",          # flake8-errmsg
+  "ICN",         # flake8-import-conventions
+  "ISC",         # flake8-implicit-str-concat
+  "G",           # flake8-logging-format
+  "PGH",         # pygrep-hooks
+  "PIE",         # flake8-pie
+  "PL",          # pylint
+  "PT",          # flake8-pytest-style
+  "RET",         # flake8-return
+  "RUF",         # Ruff-specific
+  "SIM",         # flake8-simplify
+  "UP",          # pyupgrade
+  "YTT",         # flake8-2020
+  "EXE",         # flake8-executable
+]
+ignore = [
+  "PLR",    # Design related pylint codes
+  "ISC001", # Conflicts with formatter
+  "F722"    # Marks jaxtyping syntax annotations as incorrect
+]
+unfixable = [
+  "F401",   # Would remove unused imports
+  "F841",   # Would remove unused variables
+]
+flake8-unused-arguments.ignore-variadic-names = true  # allow unused *args/**kwargs

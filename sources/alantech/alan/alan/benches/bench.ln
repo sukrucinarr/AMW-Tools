@@ -1,0 +1,101 @@
+// The benchmark in this directory is based on this file. That version unfortunately includes the
+// time it takes for `filled` to run, so the effective performance of `parmap` is underestimated
+fn double(x: i32) -> i32 = x * 2.i32;
+
+fn bench(l: i64) {
+  let v = filled(2.i32, l);
+  v.len.print;
+  let t1 = now();
+  let v1 = v.map(double);
+  v1[0];
+  t1.elapsed.print;
+  let t2 = now();
+  let v2 = v.parmap(double);
+  v2[0];
+  t2.elapsed.print;
+  let t3 = now();
+  // My laptop GPU can't handle a billion i32s in a single buffer, so that case is split in two
+  if(l <= 100_000_000, fn {
+    let b = GBuffer(storageBuffer(), v)!!;
+    let plan = GPGPU(
+      "
+      @group(0)
+      @binding(0)
+      var<storage, read_write> vals: array<i32>;
+
+      @compute
+      @workgroup_size(1)
+      fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+        let i = id.x + 65535 * id.y + 4294836225 * id.z;
+        let l = arrayLength(&vals);
+        if i > l { return; }
+        vals[id.x + 65535 * id.y + 4294836225 * id.z] = vals[id.x + 65535 * id.y + 4294836225 * id.z] * 2;
+      }
+    ",
+      b,
+      {i64[3]}(1, 1, 1)
+    );
+    plan.run;
+    let v3 = b.read{i32};
+    v3[0];
+  }, fn {
+    let v2 = filled(2.i32, 500_000_000);
+    let b = GBuffer(storageBuffer(), v2)!!;
+    let plan = GPGPU(
+      "
+      @group(0)
+      @binding(0)
+      var<storage, read_write> vals: array<i32>;
+
+      @compute
+      @workgroup_size(1)
+      fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+        let i = id.x + 65535 * id.y + 4294836225 * id.z;
+        let l = arrayLength(&vals);
+        if i > l { return; }
+        vals[id.x + 65535 * id.y + 4294836225 * id.z] = vals[id.x + 65535 * id.y + 4294836225 * id.z] * 2;
+      }
+    ",
+      b,
+      {i64[3]}(1, 1, 1)
+    );
+    plan.run;
+    b.read{i32};
+    let b = GBuffer(storageBuffer(), v2)!!;
+    let plan = GPGPU(
+      "
+      @group(0)
+      @binding(0)
+      var<storage, read_write> vals: array<i32>;
+
+      @compute
+      @workgroup_size(1)
+      fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+        let i = id.x + 65535 * id.y + 4294836225 * id.z;
+        let l = arrayLength(&vals);
+        if i > l { return; }
+        vals[id.x + 65535 * id.y + 4294836225 * id.z] = vals[id.x + 65535 * id.y + 4294836225 * id.z] * 2;
+      }
+    ",
+      b,
+      {i64[3]}(1, 1, 1)
+    );
+    plan.run;
+    let v3 = b.read{i32};
+    v3[0];
+  });
+  t3.elapsed.print;
+}
+
+export fn main {
+  bench(1);
+  bench(10);
+  bench(100);
+  bench(1_000);
+  bench(10_000);
+  bench(100_000);
+  bench(1_000_000);
+  bench(10_000_000);
+  bench(100_000_000);
+  bench(1_000_000_000);
+}
