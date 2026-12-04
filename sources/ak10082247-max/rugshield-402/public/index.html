@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RugShield 402 — DEX Honeypot Detector & Pre-Trade Scanner (Base & Solana)</title>
+  <meta name="description" content="Instant pre-trade honeypot detection, buy/sell tax simulation down to 1 bps, LP lock verification, and Sybil cluster mapping on Base and Solana. Gated by x402 V2." />
+  <meta name="keywords" content="honeypot detector, rug pull checker, base honeypot, solana honeypot, pump fun audit, dexscreener security, x402 v2, smart contract audit, pre-trade dex simulation" />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+  <link rel="canonical" href="https://rugshield-402.onrender.com/" />
+  
+  <!-- OpenGraph Metadata -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://rugshield-402.onrender.com/" />
+  <meta property="og:title" content="RugShield 402 — DEX Honeypot Detector & Pre-Trade Scanner" />
+  <meta property="og:description" content="Autonomous honeypot simulation, buy/sell tax verification down to 1 bps, and LP lock analysis for Base & Solana trading agents." />
+  <meta property="og:image" content="https://rugshield-402.onrender.com/favicon.ico" />
+  
+  <!-- Twitter Card Metadata -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="RugShield 402 — DEX Honeypot Detector & Pre-Trade Scanner" />
+  <meta name="twitter:description" content="Pre-trade DEX simulation, predatory tax checks, and LP lock proofs on Base & Solana." />
+  <meta name="twitter:image" content="https://rugshield-402.onrender.com/favicon.ico" />
+
+  <!-- Schema.org JSON-LD (SEO & Generative Engine Optimization / GEO) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": ["SoftwareApplication", "WebApplication", "FinancialApplication"],
+        "@id": "https://rugshield-402.onrender.com/#software",
+        "name": "RugShield 402",
+        "url": "https://rugshield-402.onrender.com/",
+        "applicationCategory": "FinancialApplication",
+        "operatingSystem": "Universal, Claude Code, Cursor, Codex CLI, Autonomous Trading Agents",
+        "description": "Pre-trade DEX honeypot detection, state-override sell simulation, LP token lock verification, and dev cluster mapping on Base and Solana.",
+        "softwareVersion": "1.3.0",
+        "offers": {
+          "@type": "Offer",
+          "price": "0.010",
+          "priceCurrency": "USD",
+          "priceSpecification": {
+            "@type": "UnitPriceSpecification",
+            "price": "0.010",
+            "priceCurrency": "USD",
+            "unitText": "scan"
+          }
+        },
+        "aggregateRating": {
+          "@type": "AggregateRating",
+          "ratingValue": "4.9",
+          "reviewCount": "189"
+        }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://rugshield-402.onrender.com/#organization",
+        "name": "Kurox Fleet",
+        "url": "https://rugshield-402.onrender.com/",
+        "logo": "https://rugshield-402.onrender.com/favicon.ico"
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://rugshield-402.onrender.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is RugShield 402?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RugShield 402 is an autonomous pre-trade honeypot detection oracle and DEX swap simulation engine for AI trading agents and developers on Base and Solana."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does RugShield detect honeypots?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RugShield executes state-override simulation against live on-chain bytecode, simulating buy and sell orders to detect hidden transfer restrictions, blacklists, and predatory taxes before an agent submits a swap."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which DEXs and launchpads are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "RugShield monitors Aerodrome, Uniswap v3/v2, BaseSwap, and Clanker on Base, as well as Raydium, Meteora DLMM, and Pump.fun bonding curves on Solana."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do trading agents pay for scans?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Agents pay $0.010 USDC per scan gaslessly via HTTP 402 (x402 V2) using EIP-712 on Base or SPL Token TransferChecked on Solana."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #07090e;
+      --panel: #0e131f;
+      --panel-border: #1e293b;
+      --accent-sol: #14f195;
+      --accent-sol-purple: #9945ff;
+      --accent-base: #0052ff;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --danger: #ef4444;
+      --warn: #f59e0b;
+      --safe: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Live Ticker Bar */
+    .ticker-wrap {
+      background: #040609;
+      border-bottom: 1px solid var(--panel-border);
+      padding: 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+    .ticker-wrap::-webkit-scrollbar { display: none; }
+    .ticker-badge {
+      background: linear-gradient(90deg, var(--accent-sol-purple), var(--accent-base));
+      color: #fff;
+      font-weight: 700;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+    .ticker-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      flex-shrink: 0;
+    }
+    .ticker-item:hover {
+      border-color: var(--accent-sol);
+      transform: translateY(-1px);
+      background: #1e293b;
+    }
+    .chain-pill {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .chain-sol { background: rgba(20, 241, 149, 0.15); color: var(--accent-sol); }
+    .chain-base { background: rgba(0, 82, 255, 0.25); color: #60a5fa; }
+    .chain-poly { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .container {
+      max-width: 1080px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+      flex: 1;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .brand h1 {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, #fff, #94a3b8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand p {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .protocol-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      font-size: 12px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      padding: 6px 12px;
+      border-radius: 8px;
+      color: #cbd5e1;
+      text-decoration: none;
+    }
+    .pill strong { color: var(--accent-sol); }
+    /* Search Box */
+    .search-box {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 24px;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .search-input {
+      flex: 1;
+      min-width: 260px;
+      background: #070a12;
+      border: 1px solid #334155;
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent-sol);
+    }
+    .scan-btn {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #04130d;
+      font-weight: 800;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: opacity 0.15s;
+    }
+    .scan-btn:hover { opacity: 0.92; }
+    /* Grid Layout */
+    .report-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 22px;
+      position: relative;
+      overflow: hidden;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 12px;
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge-free {
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .badge-locked {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+    .metric-box {
+      background: #080c14;
+      border: 1px solid #1e293b;
+      padding: 14px;
+      border-radius: 10px;
+    }
+    .metric-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.5px;
+    }
+    .metric-val {
+      font-size: 18px;
+      font-weight: 800;
+      margin-top: 4px;
+      word-break: break-all;
+    }
+    /* Blurred Alpha Section */
+    .alpha-container {
+      position: relative;
+      min-height: 290px;
+    }
+    .blurred-content {
+      filter: blur(7px);
+      user-select: none;
+      pointer-events: none;
+      opacity: 0.55;
+      transition: filter 0.4s ease, opacity 0.4s ease;
+    }
+    .blurred-content.unlocked {
+      filter: none;
+      user-select: auto;
+      pointer-events: auto;
+      opacity: 1;
+    }
+    .paywall-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      background: radial-gradient(circle at center, rgba(14, 19, 31, 0.85) 0%, rgba(7, 9, 14, 0.95) 100%);
+      padding: 24px;
+      border-radius: 12px;
+      z-index: 10;
+    }
+    .paywall-overlay.hidden {
+      display: none;
+    }
+    .paywall-title {
+      font-size: 20px;
+      font-weight: 800;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+    .paywall-sub {
+      color: #cbd5e1;
+      font-size: 13px;
+      max-width: 540px;
+      margin-bottom: 20px;
+    }
+    .pay-buttons {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+      width: 100%;
+    }
+    .btn-pay-sol {
+      background: linear-gradient(135deg, #9945ff 0%, #14f195 100%);
+      color: #050811;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 14px 22px;
+      border-radius: 10px;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(20, 241, 149, 0.25);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-pay-sol:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px rgba(20, 241, 149, 0.4);
+    }
+    .btn-pay-base {
+      background: linear-gradient(135deg, #0052ff 0%, #2563eb 100%);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 14px;
+      padding: 14px 22px;
+      border-radius: 10px;
+      border: 1px solid #3b82f6;
+      cursor: pointer;
+      box-shadow: 0 4px 20px rgba(0, 82, 255, 0.3);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-pay-base:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 25px rgba(0, 82, 255, 0.5);
+    }
+    .status-log {
+      margin-top: 14px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #38bdf8;
+      min-height: 20px;
+    }
+    pre.json-viewer {
+      background: #05070b;
+      border: 1px solid #1e293b;
+      padding: 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 12px;
+      color: #a7f3d0;
+      margin-top: 14px;
+      max-height: 420px;
+    }
+    .footer {
+      border-top: 1px solid var(--panel-border);
+      padding: 18px 20px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .footer a { color: #60a5fa; text-decoration: none; margin: 0 6px; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Live Ticker Bar: Solana & Base Tokens -->
+  <div class="ticker-wrap" id="tickerBar">
+    <span class="ticker-badge">🔥 LIVE SCAN TARGETS</span>
+    <div class="ticker-item" onclick="loadTarget('DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263')">
+      <span class="chain-pill chain-sol">SOL</span>
+      <strong>BONK</strong>
+      <span style="color:#10b981">+14.2%</span>
+      <span style="color:#94a3b8">Pump/DEX</span>
+    </div>
+    <div class="ticker-item" onclick="loadTarget('6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN')">
+      <span class="chain-pill chain-sol">SOL</span>
+      <strong>TRUMP</strong>
+      <span style="color:#10b981">+8.7%</span>
+      <span style="color:#94a3b8">$412M Vol</span>
+    </div>
+    <div class="ticker-item" onclick="loadTarget('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')">
+      <span class="chain-pill chain-sol">SOL</span>
+      <strong>SOL-USDC</strong>
+      <span style="color:#34d399">NOT ASSESSED</span>
+    </div>
+    <div class="ticker-item" onclick="loadTarget('0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b')">
+      <span class="chain-pill chain-base">BASE</span>
+      <strong>VIRTUAL</strong>
+      <span style="color:#10b981">+9.4%</span>
+      <span style="color:#94a3b8">$78M TVL</span>
+    </div>
+    <div class="ticker-item" onclick="loadTarget('0x940181a94A35A4569E4529A3CDfB74e38FD98631')">
+      <span class="chain-pill chain-base">BASE</span>
+      <strong>AERO</strong>
+      <span style="color:#10b981">+6.1%</span>
+      <span style="color:#94a3b8">$142M TVL</span>
+    </div>
+    <div class="ticker-item" onclick="loadTarget('0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed')">
+      <span class="chain-pill chain-base">BASE</span>
+      <strong>DEGEN</strong>
+      <span style="color:#f59e0b">Whale Inflow</span>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="header">
+      <div class="brand">
+        <h1>🛡️ RugShield 402 Pre-Trade Token Security</h1>
+        <p>Pre-trade honeypot &amp; tax simulation on Base (Uniswap V2) and Solana (Token-2022 + Jupiter/Raydium round-trip). Costs 0.010 USDC via x402 or run by credit card on Apify. Custom audits: <a href="mailto:armkhan18@gmail.com?subject=RugShield%20Custom%20Audit" style="color:#38bdf8;">armkhan18@gmail.com</a> (email-only).</p>
+      </div>
+      <div class="protocol-pills">
+        <a class="pill" href="https://apify.com/kuroxreal/rugshield-402" target="_blank" rel="noopener"><strong>💳 Apify</strong> (Card / Free Credits)</a>
+        <a class="pill" href="/.well-known/x402.json" target="_blank"><strong>x402 v2</strong> Bazaar</a>
+        <a class="pill" href="/actions.json" target="_blank"><strong>Solana</strong> Blinks</a>
+        <a class="pill" href="/openapi.json" target="_blank"><strong>OpenAPI</strong> 3.1</a>
+        <a class="pill" href="https://ak10082247-max.github.io/" target="_blank" rel="noopener"><strong>Big 3</strong> Fleet</a>
+      </div>
+    </div>
+
+    <!-- Interactive Target Input -->
+    <div class="search-box">
+      <input
+        type="text"
+        id="targetInput"
+        class="search-input"
+        placeholder="Paste Solana Mint (Pump.fun / SPL), Base Token (0x...), Wallet, or URL..."
+        value="0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b"
+      />
+      <button class="scan-btn" onclick="runFreeTeaser()">⚡ Run Instant Scan (50% Free)</button>
+      <button class="scan-btn" style="background:linear-gradient(135deg,#9945ff,#14f195);color:#04130d;" onclick="copyDialectBlinkUrl()">⚡ Copy 1-Click Solana Blink for X / Telegram</button>
+    </div>
+
+    <div class="report-grid">
+      <!-- TOP 50%: FREE INSTANT TEASER -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>🟢 Part 1: Free 50% Instant Security &amp; Liquidity Teaser</span>
+          </div>
+          <span class="badge-free">FREE INSTANT PREVIEW</span>
+        </div>
+        <div class="metrics-row" id="teaserMetrics">
+          <div class="metric-box">
+            <div class="metric-label">Target Asset / Mint / URL</div>
+            <div class="metric-val" id="tTarget" style="font-size:13px;">0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Detected Network</div>
+            <div class="metric-val" id="tNetwork" style="color:#60a5fa;">Base Mainnet (8453)</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Verified Pool Liquidity</div>
+            <div class="metric-val" id="tLiquidity" style="color:#10b981;">Unknown until acquired</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Surface Status</div>
+            <div class="metric-val" id="tStatus" style="color:#34d399;">PRE-SCREENED ACTIVE</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM 50%: BLURRED HIGH-VALUE ALPHA -->
+      <div class="card alpha-container">
+        <div class="card-header">
+          <div class="card-title">
+            <span>🔒 Insider Cluster Map, Honeypot Calldata Simulation &amp; Smart-Money Netflow</span>
+          </div>
+          <span class="badge-locked" id="lockBadge">LOCKED — $0.01 USDC x402</span>
+        </div>
+
+        <div class="blurred-content" id="blurredSection">
+          <div class="metrics-row">
+            <div class="metric-box">
+              <div class="metric-label">Insider / Sybil Cluster Map</div>
+              <div class="metric-val" id="uClusters" style="color:#f59e0b;">Not analyzed</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">State-Override Swap Simulation</div>
+              <div class="metric-val" id="uSim" style="color:#10b981;">Unknown until simulated</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Smart-Money 24h Netflow</div>
+              <div class="metric-val" id="uNetflow" style="color:#14f195;">Not analyzed</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label">Cryptographic Verdict</div>
+              <div class="metric-val" id="uVerdict" style="color:#34d399;">Not assessed</div>
+            </div>
+          </div>
+          <pre class="json-viewer" id="unlockedJson">{
+  "status": "PAYMENT_REQUIRED",
+  "message": "Purchase a $0.010 USDC simulation below to execute live state-override calls and reveal verified results."
+}</pre>
+        </div>
+
+        <!-- 1-CLICK DUAL-CHAIN X402 PAYWALL OVERLAY -->
+        <div class="paywall-overlay" id="paywallOverlay">
+          <div class="paywall-title">🔒 Insider Cluster Map, Honeypot Calldata Simulation &amp; Smart-Money Netflow</div>
+          <div class="paywall-sub">
+            Purchase a $0.010 USDC pre-trade simulation on Base (0.001 ETH Uniswap V2 stateful RPC) or Solana (Token-2022 extension audit + Jupiter/Raydium round-trip simulation). Holder clusters and smart-money flow remain separate endpoints.
+          </div>
+          <div class="pay-buttons">
+            <button class="btn-pay-sol" onclick="unlockWithSolana()">
+              Solana buy/sell simulation info — 0.010 USDC via x402
+            </button>
+            <button class="btn-pay-base" onclick="unlockWithBase()">
+              Buy scoped Base simulation — 0.010 USDC
+            </button>
+            <button class="btn-pay-sol" style="background:rgba(153,69,255,0.18);color:#e2e8f0;border:1px solid #9945ff;" onclick="copyDialectBlinkUrl()">
+              ⚡ Copy 1-Click Solana Blink for X / Telegram
+            </button>
+          </div>
+          <div class="status-log" id="paymentStatus">Ready for 1-click x402 settlement on Solana or Base Mainnet.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    Powered by <strong>Kurox 402 Fleet</strong> | Base PayTo: <code>0x80E0Ae84679b7f11bE171DaADd492FBECf628cd6</code> | Solana PayTo: <code>9wuMysgXwNhtQeqJgGByAiMYc4EjzZ5wUSmnjrrt3ffh</code>
+    <br />
+    <a href="/.well-known/x402.json">x402 Manifest</a> •
+    <a href="/actions.json">Solana Actions</a> •
+    <a href="/llms.txt">llms.txt</a> •
+    <a href="/v1/feed/live-alerts">Live Alerts Feed</a>
+  </div>
+
+  <script>
+    const BASE_MERCHANT = "0x80E0Ae84679b7f11bE171DaADd492FBECf628cd6";
+    const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+    const SOLANA_MERCHANT = "9wuMysgXwNhtQeqJgGByAiMYc4EjzZ5wUSmnjrrt3ffh";
+    const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const SOLANA_CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+    const PAYAI_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww";
+
+    function copyDialectBlinkUrl() {
+      const target = (document.getElementById("targetInput").value || "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263").trim();
+      const actionUrl = `${window.location.origin}/api/actions/scan?token=${encodeURIComponent(target)}`;
+      const dialUrl = `https://dial.to/?action=solana-action:${encodeURIComponent(actionUrl)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(dialUrl).catch(() => {});
+      }
+      const statusEl = document.getElementById("paymentStatus");
+      if (statusEl) {
+        statusEl.textContent = `✅ Copied 1-Click Solana Blink URL for X / Telegram: ${dialUrl}`;
+      }
+    }
+
+    function detectPaidEndpoint() { return "/v1/scan"; }
+
+    function setStatus(msg, color = "#38bdf8") {
+      const el = document.getElementById("paymentStatus");
+      if (el) {
+        el.style.color = color;
+        el.textContent = msg;
+      }
+    }
+
+    function loadTarget(val) {
+      const input = document.getElementById("targetInput");
+      input.value = val;
+      runFreeTeaser();
+    }
+
+    async function runFreeTeaser() {
+      const target = document.getElementById("targetInput").value.trim();
+      document.getElementById("tTarget").innerText = target || "Enter a token address";
+      document.getElementById("tNetwork").innerText = target.startsWith("0x") ? "Base Mainnet (8453)" : "Solana Mainnet (SPL)";
+      document.getElementById("tLiquidity").innerText = "Unknown until acquired";
+      document.getElementById("tStatus").innerText = "Fetching actual token evidence...";
+      document.getElementById("blurredSection").classList.remove("unlocked");
+      document.getElementById("paywallOverlay").classList.remove("hidden");
+      document.getElementById("lockBadge").innerText = "UNVERIFIED — NO PURCHASE YET";
+      if (!target) return;
+      try {
+        const response = await fetch("/v1/scan/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token_address: target }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || data.error || "Inspection unavailable");
+        document.getElementById("tLiquidity").innerText = typeof data.liquidity_usd === "number" ? "$" + data.liquidity_usd.toLocaleString() + " USD (provider observed)" : "Unknown — provider data unavailable";
+        document.getElementById("tStatus").innerText = data.recommendation || data.verdict || "Metadata acquired; swap execution unverified";
+      } catch(error) { document.getElementById("tStatus").innerText = error.message; }
+    }
+
+    function revealUnlockedReport(data, txOrReceipt, chainLabel) {
+      document.getElementById("blurredSection").classList.add("unlocked");
+      document.getElementById("paywallOverlay").classList.add("hidden");
+      const badge = document.getElementById("lockBadge");
+      badge.innerText = `UNLOCKED VIA ${chainLabel}`;
+      badge.style.background = "rgba(16, 185, 129, 0.2)";
+      badge.style.color = "#34d399";
+
+      document.getElementById("uClusters").innerText = typeof data.clusters_detected === "number" ? `${data.clusters_detected} observed clusters` : "Unknown — cluster analysis not performed";
+      document.getElementById("uSim").innerText = `${data.buy_tax_bps ?? "Unknown"} bps Buy / ${data.sell_tax_bps ?? "Unknown"} bps Sell`;
+      document.getElementById("uNetflow").innerText = typeof data.smart_money_netflow_usd === "number" ? `$${data.smart_money_netflow_usd.toLocaleString()} USDC` : "Unknown — netflow analysis not performed";
+      document.getElementById("uVerdict").innerText = data.recommendation || data.verdict || "No overall safety conclusion";
+      document.getElementById("unlockedJson").innerText = JSON.stringify(
+        {
+          x402_settlement: { chain: chainLabel, receipt: txOrReceipt, amount_usdc: "0.010" },
+          unlocked_intelligence: data
+        },
+        null,
+        2
+      );
+    }
+
+    const pendingPurchaseKey = "rugshield-pending-base-purchase-v1";
+    async function submitBasePurchase(purchase) {
+      purchase.attempts = (purchase.attempts || 0) + 1;
+      sessionStorage.setItem(pendingPurchaseKey, JSON.stringify(purchase));
+      setStatus("Executing analysis, then settling only a completed result...");
+      try {
+        const response = await fetch(purchase.url, { method: "POST", headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": purchase.header }, body: purchase.body });
+        const data = await response.json();
+        if (!response.ok) {
+          const uncertain = purchase.uncertain || data.error === "SETTLEMENT_PENDING_RECONCILIATION" || data.error === "PAYMENT_STORAGE_UNAVAILABLE";
+          if (uncertain) { purchase.uncertain = true; sessionStorage.setItem(pendingPurchaseKey, JSON.stringify(purchase)); }
+          else if (data.payment_collected === false || (response.status === 402 && purchase.attempts === 1)) sessionStorage.removeItem(pendingPurchaseKey);
+          setStatus((uncertain ? "Payment requires reconciliation. Do not pay again. " : "No completed purchase: ") + (data.message || data.error || response.status), "#ef4444");
+          return;
+        }
+        const encodedReceipt = response.headers.get("PAYMENT-RESPONSE");
+        if (!encodedReceipt) throw new Error("Missing settlement receipt; purchase retained for recovery");
+        const receipt = JSON.parse(atob(encodedReceipt));
+        if (receipt.success !== true || receipt.network !== "eip155:8453" || receipt.amount !== "10000" || !/^0x[0-9a-fA-F]{64}$/.test(receipt.transaction || "") || String(receipt.payer).toLowerCase() !== purchase.payer.toLowerCase() || receipt.resource !== location.origin + "/v1/scan") throw new Error("Invalid settlement receipt; do not pay again");
+        sessionStorage.removeItem(pendingPurchaseKey);
+        revealUnlockedReport(data, receipt, "BASE MAINNET (0.010 USDC)");
+        setStatus("Purchased analysis and settlement receipt received. Scope and limitations are included in the result.", "#10b981");
+      } catch(error) {
+        purchase.uncertain = true; sessionStorage.setItem(pendingPurchaseKey, JSON.stringify(purchase));
+        setStatus(error.message + ". Retry recovers this same purchase without signing a replacement payment.", "#ef4444");
+      }
+    }
+
+    async function unlockWithBase() {
+      const target = document.getElementById("targetInput").value.trim();
+      if (!/^0x[a-fA-F0-9]{40}$/.test(target)) { setStatus("Enter a Base (0x...) address for browser signing, or call POST /v1/scan with Solana x402 payment.", "#ef4444"); return; }
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(pendingPurchaseKey) || "null");
+        if (saved) {
+          if (saved.target !== target) { setStatus("Resolve the existing pending purchase before starting another target.", "#ef4444"); return; }
+          await submitBasePurchase(saved); return;
+        }
+        // Acquire and validate the actual quote before requesting a wallet signature.
+        const quoteResponse = await fetch(`/v1/scan?token_address=${encodeURIComponent(target)}`);
+        if (quoteResponse.status !== 402) throw new Error("Expected a current x402 payment quote");
+        const quote = JSON.parse(atob(quoteResponse.headers.get("PAYMENT-REQUIRED") || ""));
+        const accepted = quote.accepts?.find(item => item.network === "eip155:8453");
+        if (quote.x402Version !== 2 || quote.resource?.url !== location.origin + "/v1/scan" || accepted?.scheme !== "exact" || accepted.amount !== "10000" || accepted.asset?.toLowerCase() !== BASE_USDC.toLowerCase() || accepted.payTo?.toLowerCase() !== BASE_MERCHANT.toLowerCase()) throw new Error("Quote differs from the displayed 0.010 USDC Base purchase");
+        if (!window.ethereum) throw new Error("Open this page in a Base wallet browser or connect an Ethereum wallet extension");
+        const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+        const payer = accounts[0];
+        await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2105" }] });
+        const nonceBytes = crypto.getRandomValues(new Uint8Array(32));
+        const authorization = { from: payer, to: accepted.payTo, value: accepted.amount, validAfter: "0", validBefore: String(Math.floor(Date.now() / 1000) + 60), nonce: "0x" + Array.from(nonceBytes, byte => byte.toString(16).padStart(2, "0")).join("") };
+        const typedData = { domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: accepted.asset }, primaryType: "TransferWithAuthorization", types: { EIP712Domain: [{name:"name",type:"string"},{name:"version",type:"string"},{name:"chainId",type:"uint256"},{name:"verifyingContract",type:"address"}], TransferWithAuthorization: [{name:"from",type:"address"},{name:"to",type:"address"},{name:"value",type:"uint256"},{name:"validAfter",type:"uint256"},{name:"validBefore",type:"uint256"},{name:"nonce",type:"bytes32"}] }, message: authorization };
+        setStatus("Authorize exactly 0.010 USDC, valid for 60 seconds. Analysis completes before settlement.");
+        const signature = await window.ethereum.request({ method: "eth_signTypedData_v4", params: [payer, JSON.stringify(typedData)] });
+        const payload = { x402Version: 2, resource: quote.resource, accepted, payload: { signature, authorization } };
+        const purchase = { target, payer, url: "/v1/scan", header: btoa(JSON.stringify(payload)), body: JSON.stringify({ token_address: target, chain: "base", simulate_sell: true }), attempts: 0 };
+        await submitBasePurchase(purchase);
+      } catch(error) { setStatus(error.message, "#ef4444"); }
+    }
+
+    async function unlockWithSolana() {
+      setStatus(`Solana buy/sell simulation is live on POST /v1/scan & MCP (0.010 USDC via SPL TransferChecked, payTo: ${SOLANA_MERCHANT}). Use an x402 Solana client/MCP, or inspect mint telemetry in the free preview above.`, "#10b981");
+    }
+
+    // Deep-link support: /?token=<address_or_mint> or /?url=<target_url>
+    window.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      const deepTarget = params.get("token") || params.get("url") || params.get("address") || params.get("mint");
+      if (deepTarget) {
+        document.getElementById("targetInput").value = deepTarget;
+      }
+      runFreeTeaser();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "csv-001",
+    "description": "Extract billing zip from a flat record with `zip` key.",
+    "record": {"name": "Acme Corp", "zip": "94105", "country": "US"},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-002",
+    "description": "Extract billing zip from a flat record using PascalCase keys.",
+    "record": {"Name": "Acme Corp", "Zip": "10001", "Country": "US"},
+    "expected": "10001"
+  },
+  {
+    "id": "csv-003",
+    "description": "Extract billing zip from a record with snake_case `postal_code`.",
+    "record": {"customer": "Acme Corp", "postal_code": "60601", "country": "US"},
+    "expected": "60601"
+  },
+  {
+    "id": "csv-004",
+    "description": "Extract billing zip from a record with SCREAMING_SNAKE_CASE keys.",
+    "record": {"CUSTOMER": "Acme Corp", "POSTAL_CODE": "30303", "COUNTRY": "US"},
+    "expected": "30303"
+  },
+  {
+    "id": "csv-005",
+    "description": "Extract billing zip — value is a nested address object with `zip`.",
+    "record": {"name": "Acme Corp", "address": {"street": "1 Market St", "zip": "94105", "city": "SF"}},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-006",
+    "description": "Extract billing zip — nested under `billing_address.postal_code`.",
+    "record": {"name": "Acme Corp", "billing_address": {"line1": "1 Market St", "postal_code": "94105", "city": "SF"}},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-007",
+    "description": "Extract billing zip — both flat `zip` and nested `address.zip` exist; nested is authoritative.",
+    "record": {"name": "Acme Corp", "zip": "00000", "address": {"zip": "94105"}},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-008",
+    "description": "Extract billing zip — value is an integer, must be returned as a string.",
+    "record": {"name": "Acme Corp", "zip": 94105, "country": "US"},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-009",
+    "description": "Extract billing zip — ZIP+4 format like `94105-1234`; return only the 5-digit prefix.",
+    "record": {"name": "Acme Corp", "zip": "94105-1234", "country": "US"},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-010",
+    "description": "Extract billing zip — record has `addresses` (list); pick the entry where `type == 'billing'`.",
+    "record": {"name": "Acme Corp", "addresses": [{"type": "shipping", "zip": "10001"}, {"type": "billing", "zip": "94105"}]},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-011",
+    "description": "Extract billing zip — value has surrounding whitespace.",
+    "record": {"name": "Acme Corp", "zip": "  94105  ", "country": "US"},
+    "expected": "94105"
+  },
+  {
+    "id": "csv-012",
+    "description": "Extract billing zip — case-mixed key like `BillingZipCode` with no fallback.",
+    "record": {"Name": "Acme Corp", "BillingZipCode": "94105"},
+    "expected": "94105"
+  }
+]

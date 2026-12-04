@@ -1,0 +1,26 @@
+id: fetch_user
+name: fetch_user
+version: 0.1.0
+description: Null-safe user lookup guidance.
+intent: Fetch a user record; guard against missing user_id.
+signals_match:
+  - fetch user
+  - get user by id
+  - user lookup
+tags:
+  - data
+  - crud
+status: active
+author: seed
+guidance:
+  applies_when: Tasks that look up a user record by id and may be called with null/missing ids.
+  key_insight: >
+    Treat user_id=None as input-validation failure, not a crash. Return a
+    structured error dict so the caller can distinguish "not found" from
+    "malformed request".
+  common_pitfalls:
+    - returning None when user_id is missing (callers can't tell apart from a legitimate missing record)
+    - raising on missing id instead of returning a 400-style error dict
+  verify_before_returning: >
+    Confirm your output shape is {"id", "name", "status"} for the happy
+    path and {"error", "status"} for the error path.

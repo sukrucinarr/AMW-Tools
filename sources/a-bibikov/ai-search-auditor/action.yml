@@ -1,0 +1,52 @@
+name: AI search audit
+description: Check that ChatGPT, Claude and Perplexity can read, understand and cite your site (GEO, AI SEO, llms.txt)
+author: Aleksandr Bibikov
+branding:
+  icon: search
+  color: green
+inputs:
+  url:
+    description: URL to audit, e.g. http://127.0.0.1:3000 for a build started in an earlier step
+    required: true
+  base:
+    description: Public origin of the site when auditing a local build, e.g. https://example.com
+    required: false
+  fail-on:
+    description: Fail the step on error (default), warn or never
+    required: false
+    default: error
+  lang:
+    description: Report language, en (default) or ru
+    required: false
+    default: en
+  pages:
+    description: Pages to audit, a number sampled across templates or "all" for every page in the sitemap
+    required: false
+    default: "20"
+  badge:
+    description: Also write a score badge to this file, .svg for a README or .json for a shields.io endpoint
+    required: false
+  max-pages:
+    description: Old name of pages, kept for existing workflows; when set, it is used instead of pages
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    # The action runs from its own checkout, which has no node_modules: install what the CLI imports (auditor-engine).
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+    - shell: bash
+      run: |
+        node "$GITHUB_ACTION_PATH/src/cli.ts" "$URL" ${BASE:+--base "$BASE"} --fail-on "$FAIL_ON" --pages "${MAX_PAGES:-$PAGES}" --lang "$LANG_CODE" ${BADGE:+--badge "$BADGE"}
+      env:
+        URL: ${{ inputs.url }}
+        BASE: ${{ inputs.base }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        PAGES: ${{ inputs.pages }}
+        MAX_PAGES: ${{ inputs.max-pages }}
+        LANG_CODE: ${{ inputs.lang }}
+        BADGE: ${{ inputs.badge }}

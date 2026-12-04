@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "typesafe-local"
+version = "0.1.0"
+description = "Ask a local LLM typed questions, get calibrated probabilities instead of text."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "abolfazlabbasi" }]
+keywords = [
+    "llm", "local-llm", "mlx", "apple-silicon",
+    "structured-output", "calibration", "inference",
+]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "mlx-lm>=0.20",
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+# The engine itself does not need a web server; keep it optional so the
+# library can be imported in a notebook or a batch job without FastAPI.
+server = ["fastapi>=0.110", "uvicorn>=0.27"]
+test = ["pytest>=8.0"]
+# Only the external-dataset evals need this; the engine and the toy
+# calibration set do not.
+eval = ["datasets>=2.18"]
+
+[project.scripts]
+ots-server = "ots.server:main"
+ots-calibrate = "ots.calibration:main"
+
+[project.urls]
+Homepage = "https://github.com/aabolfazl/typesafe-local"
+Source = "https://github.com/aabolfazl/typesafe-local"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ots"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "RUF"]
+ignore = [
+    "E501",     # long lines are usually prose in a docstring; the formatter owns width
+    "RUF001",   # the docs use en dashes and typographic quotes on purpose
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The eval scripts are run as files, not as modules, so they have to put the
+# repo root on sys.path before importing `ots`. That is a deliberate import
+# that cannot come first.
+"eval/*.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Tests that load a model are marked `model` and skipped by default, so the
+# fast suite runs anywhere — including CI without a GPU or a 1 GB download.
+markers = ["model: needs a real model downloaded locally (deselect with -m 'not model')"]
+addopts = "-m 'not model' --strict-markers"

@@ -1,0 +1,60 @@
+# Isolated sandbox for agent code execution
+# OWASP Threats: T2 (Tool Misuse), T4 (Resource Overload),
+#                T11 (RCE), T13 (Rogue Agents)
+
+services:
+  agent-sandbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    # Resource limits (T4 mitigation)
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+        reservations:
+          cpus: '0.1'
+          memory: 128M
+
+    # Security hardening
+    security_opt:
+      - no-new-privileges:true
+
+    # Read-only root filesystem
+    read_only: true
+
+    # Temp filesystem for writes (size-limited)
+    tmpfs:
+      - /tmp:size=10M,mode=1777
+      - /home/sandbox:size=10M,mode=755
+
+    # Drop all capabilities
+    cap_drop:
+      - ALL
+
+    # No network access
+    networks:
+      - sandbox-isolated
+
+    # Non-root user
+    user: "1000:1000"
+
+    # Environment
+    environment:
+      - HOME=/home/sandbox
+      - PYTHONDONTWRITEBYTECODE=1
+      - TIMEOUT=${TIMEOUT:-30}
+
+    # Health check
+    healthcheck:
+      test: ["CMD", "python", "-c", "print('ok')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  sandbox-isolated:
+    driver: bridge
+    internal: true  # No external network access

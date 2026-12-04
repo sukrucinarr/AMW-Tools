@@ -1,0 +1,242 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <tab id="angeo" translate="label" sortOrder="200">
+            <label>Angeo AEO</label>
+        </tab>
+        <section id="angeo_aeo" translate="label" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1">
+            <class>separator-top</class>
+            <label>AEO Audit</label>
+            <tab>angeo</tab>
+            <resource>Angeo_AeoAudit::config</resource>
+
+            <!-- ───────────────────────── Signals (enable/disable each check) ───────────────────────── -->
+            <group id="signals" translate="label comment" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Signals (Checks)</label>
+                <comment>
+                    <![CDATA[
+                    Enable or disable each AEO signal. Disabled signals are skipped during the
+                    audit and excluded from the score entirely (they neither help nor hurt it).
+                    All signals are enabled by default.
+                    ]]>
+                </comment>
+
+                <field id="robots_txt" translate="label" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>robots.txt — AI bot access</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="llms_txt" translate="label" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>llms.txt</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="llms_jsonl" translate="label" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>llms.jsonl — machine-readable catalog</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="sitemap" translate="label" sortOrder="40" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>sitemap.xml — AI crawler discovery</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="product_schema" translate="label" sortOrder="50" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Product JSON-LD schema</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="merchant_policies" translate="label" sortOrder="60" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Merchant return &amp; shipping policies</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="organization_schema" translate="label" sortOrder="70" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Organization JSON-LD schema</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="ucp_profile" translate="label" sortOrder="80" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>UCP profile (/.well-known/ucp)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="ai_product_feed" translate="label" sortOrder="90" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>AI product feed</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="jsonld_quality" translate="label" sortOrder="100" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>JSON-LD quality</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="canonical" translate="label" sortOrder="110" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Canonical &amp; hreflang</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="open_graph" translate="label" sortOrder="120" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Open Graph tags</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="faq_schema" translate="label" sortOrder="130" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>FAQPage schema</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="well_known" translate="label" sortOrder="140" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>well-known endpoint matrix</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+                <field id="core_web_vitals" translate="label comment" sortOrder="150" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Core Web Vitals (CrUX)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Requires a CrUX API key (see the Core Web Vitals group below).</comment>
+                </field>
+                <field id="agent_card" translate="label comment" sortOrder="155" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>A2A Agent Card</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Checks /.well-known/agent-card.json. Required only when the UCP profile declares an a2a transport; otherwise informational. Also flags cards left at the pre-0.3 /.well-known/agent.json path, where current A2A clients never look.</comment>
+                </field>
+                <field id="waf_reality" translate="label comment" sortOrder="160" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Edge vs robots.txt consistency (WAF reality)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Probes the homepage with AI crawler user agents and flags bots that robots.txt allows but the WAF/CDN blocks.</comment>
+                </field>
+                <field id="ai_crawler_activity" translate="label comment" sortOrder="170" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>AI crawler activity (observed)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Reports which AI crawlers actually visited the store, from the evidence sources configured in the Live Signal group below.</comment>
+                </field>
+                <field id="webmcp" translate="label comment" sortOrder="180" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>WebMCP tools (informational)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Looks for WebMCP tools on the home page and reads the Chrome origin trial token. Weight 0: shown, never scored.</comment>
+                </field>
+                <field id="web_bot_auth" translate="label comment" sortOrder="190" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Web Bot Auth — signed AI agents (informational)</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Checks that the store can verify signed agents such as ChatGPT: angeo/module-ai-bots enabled and ChatGPT's key directory readable. Weight 0: shown, never scored.</comment>
+                </field>
+            </group>
+
+            <!-- ───────────────────────── General ───────────────────────── -->
+            <group id="general" translate="label" sortOrder="5" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>General</label>
+                <field id="show_fix_suggestions" translate="label comment" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Show fix suggestions</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Show example module suggestions next to failed signals in CLI and admin output. Disable for a fully vendor-neutral report.</comment>
+                </field>
+            </group>
+
+            <!-- ───────────────────────── Live Signal (evidence sources) ───────────────────────── -->
+            <group id="live_signal" translate="label comment" sortOrder="15" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Live Signal (Observed Crawler Activity)</label>
+                <comment>
+                    <![CDATA[
+                    Evidence sources for the <strong>AI crawler activity</strong> signal.
+                    Only aggregated counters (bot, class, date, count) are ever stored —
+                    never IPs, URLs, or raw log lines.
+                    ]]>
+                </comment>
+
+                <field id="instrumentation_enabled" translate="label comment" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Built-in instrumentation</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>
+                        <![CDATA[
+                        Counts AI crawler requests at the PHP layer. Works on every hosting model
+                        with zero configuration. Requests served entirely from full-page cache are
+                        not visible to this source.
+                        ]]>
+                    </comment>
+                </field>
+                <field id="access_log_path" translate="label comment" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1" type="text">
+                    <label>Webserver access log path (optional)</label>
+                    <comment>
+                        <![CDATA[
+                        Absolute path to an nginx/apache access log readable by the PHP user
+                        (combined or JSON format; only the trailing 8&nbsp;MB are read).
+                        Leave empty to disable. <strong>Do not chmod the live log</strong> —
+                        grant targeted read access instead, e.g.
+                        <code>setfacl -m u:www-data:r /var/log/nginx/access.log</code>,
+                        or copy bot-filtered lines via a logrotate hook. Behind a CDN this
+                        source under-counts (cache hits never reach the origin).
+                        ]]>
+                    </comment>
+                </field>
+                <field id="window_days" translate="label comment" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="1" type="text">
+                    <label>Evidence window (days)</label>
+                    <validate>validate-digits</validate>
+                    <comment>Trailing window the activity signal evaluates. Default 30.</comment>
+                </field>
+                <field id="retention_days" translate="label comment" sortOrder="40" showInDefault="1" type="text">
+                    <label>Counter retention (days)</label>
+                    <validate>validate-digits</validate>
+                    <comment>Bot-hit counters older than this are pruned by the scheduled cron. Default 90.</comment>
+                </field>
+            </group>
+
+            <!-- ───────────────────────── Scheduled audit ───────────────────────── -->
+            <group id="cron" translate="label" sortOrder="18" showInDefault="1">
+                <label>Scheduled Audit</label>
+                <field id="schedule" translate="label comment" sortOrder="10" showInDefault="1" type="text">
+                    <label>Cron schedule</label>
+                    <comment>
+                        <![CDATA[
+                        Cron expression for the scheduled audit. Default <code>0 3 * * 1</code>
+                        (Mondays at 03:00, off-peak).
+                        ]]>
+                    </comment>
+                </field>
+            </group>
+
+            <!-- ───────────────────────── Sitemap checker tuning ───────────────────────── -->
+            <group id="sitemap" translate="label comment" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Sitemap Checker</label>
+                <comment>
+                    <![CDATA[
+                    Fine-tune how the sitemap.xml check treats "placeholder" product slugs
+                    (e.g. <em>test2.html</em>, <em>product-name.html</em>) that carry no meaning
+                    for an AI engine.
+                    ]]>
+                </comment>
+
+                <field id="placeholder_slug_mode" translate="label comment" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1" type="select">
+                    <label>Placeholder slug handling</label>
+                    <source_model>Angeo\AeoAudit\Model\Config\Source\SlugMode</source_model>
+                    <comment>
+                        <![CDATA[
+                        <strong>Affect score</strong>: placeholder slugs lower the sitemap score
+                        once the threshold below is reached (PASS → WARN).<br/>
+                        <strong>Ignore</strong>: placeholder slugs are still listed in the report
+                        details, but never change the result status or score.
+                        ]]>
+                    </comment>
+                </field>
+                <field id="placeholder_slug_threshold" translate="label comment" sortOrder="20" showInDefault="1" showInWebsite="1" showInStore="1" type="text">
+                    <label>Placeholder slug threshold</label>
+                    <validate>validate-digits</validate>
+                    <comment>
+                        <![CDATA[
+                        Number of placeholder slugs tolerated before the score is affected.
+                        For example, <strong>5</strong> means up to 4 legacy slugs are ignored and
+                        the 5th triggers a warning. Minimum 1.
+                        ]]>
+                    </comment>
+                    <depends>
+                        <field id="placeholder_slug_mode">score</field>
+                    </depends>
+                </field>
+            </group>
+
+            <!-- ───────────────────────── Core Web Vitals (CrUX API) ───────────────────────── -->
+            <group id="crux" translate="label" sortOrder="30" showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Core Web Vitals (CrUX API)</label>
+                <field id="api_key" translate="label comment" sortOrder="10" showInDefault="1" showInWebsite="1" showInStore="1" type="obscure">
+                    <label>CrUX API Key</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                    <comment>
+                        <![CDATA[
+                        Required for the Core Web Vitals checker. Get a free key
+                        at <a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a>
+                        and enable the <strong>Chrome UX Report API</strong>.
+                        Stored encrypted.
+                        ]]>
+                    </comment>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

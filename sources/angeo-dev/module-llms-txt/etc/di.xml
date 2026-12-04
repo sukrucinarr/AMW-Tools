@@ -1,0 +1,130 @@
+<?xml version="1.0"?>
+<!--
+  ~ Angeo LLMs.txt — Magento 2 module
+  ~ @license MIT
+  -->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+
+    <!-- ─── SPI bindings ─────────────────────────────────────────────── -->
+    <preference for="Angeo\LlmsTxt\Api\SanitizerInterface"
+                type="Angeo\LlmsTxt\Model\Sanitizer\Sanitizer"/>
+    <preference for="Angeo\LlmsTxt\Api\UrlResolverInterface"
+                type="Angeo\LlmsTxt\Model\Url\UrlResolver"/>
+    <preference for="Angeo\LlmsTxt\Api\GenerationStatusRepositoryInterface"
+                type="Angeo\LlmsTxt\Model\Repository\GenerationStatusRepository"/>
+    <preference for="Angeo\LlmsTxt\Api\Data\GenerationStatusInterface"
+                type="Angeo\LlmsTxt\Model\Data\GenerationStatus"/>
+
+    <!-- ─── CLI commands ─────────────────────────────────────────────── -->
+    <type name="Magento\Framework\Console\CommandList">
+        <arguments>
+            <argument name="commands" xsi:type="array">
+                <item name="angeo_llms_generate" xsi:type="object">Angeo\LlmsTxt\Console\Command\GenerateCommand</item>
+                <item name="angeo_llms_status"   xsi:type="object">Angeo\LlmsTxt\Console\Command\StatusCommand</item>
+                <item name="angeo_llms_validate" xsi:type="object">Angeo\LlmsTxt\Console\Command\ValidateCommand</item>
+                <item name="angeo_llms_clean"    xsi:type="object">Angeo\LlmsTxt\Console\Command\CleanCommand</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- ─── Sanitizer pipeline ────────────────────────────────────────
+         Run order matters:
+           1. CMS directives must resolve BEFORE Page Builder filtering (some
+              Page Builder blocks contain {{widget}} directives).
+           2. Page Builder removal must run BEFORE strip_tags so we can use the
+              data-content-type attribute to identify elements.
+           3. HTML stripping last.
+           4. Whitespace normalization at the end.
+      ── -->
+    <type name="Angeo\LlmsTxt\Model\Sanitizer\Sanitizer">
+        <arguments>
+            <argument name="filters" xsi:type="array">
+                <item name="cms_directive" xsi:type="object">Angeo\LlmsTxt\Model\Sanitizer\Filter\CmsDirectiveFilter</item>
+                <item name="page_builder"  xsi:type="object">Angeo\LlmsTxt\Model\Sanitizer\Filter\PageBuilderFilter</item>
+                <item name="html"          xsi:type="object">Angeo\LlmsTxt\Model\Sanitizer\Filter\HtmlFilter</item>
+                <item name="whitespace"    xsi:type="object">Angeo\LlmsTxt\Model\Sanitizer\Filter\WhitespaceFilter</item>
+            </argument>
+        </arguments>
+    </type>
+
+    <!-- ─── Generation pipeline ───────────────────────────────────────
+         One catalog pass per store renders every enabled format.
+         Entity providers stream format-agnostic records (order matters:
+         store record first — it carries the H1/blockquote); renderers are
+         keyed by the FORMAT_* code they serialize. Third-party modules add
+         their own sections by implementing Api\EntityProviderInterface and
+         appending an item to entityProviders below.
+      ── -->
+    <type name="Angeo\LlmsTxt\Model\Pipeline\SinglePassGenerator">
+        <arguments>
+            <argument name="entityProviders" xsi:type="array">
+                <item name="store"    xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Provider\StoreEntityProvider</item>
+                <item name="category" xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Provider\CategoryEntityProvider</item>
+                <item name="cms"      xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Provider\CmsPageEntityProvider</item>
+                <item name="product"  xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Provider\ProductEntityProvider</item>
+            </argument>
+            <argument name="renderers" xsi:type="array">
+                <item name="llms_txt"      xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Renderer\LlmsTxtRenderer</item>
+                <item name="llms_full_txt" xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Renderer\LlmsFullTxtRenderer</item>
+                <item name="jsonl"         xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\Renderer\JsonlRenderer</item>
+            </argument>
+            <!-- Explicit: optional params get their defaults (null) unless configured. -->
+            <argument name="signature" xsi:type="object">Angeo\LlmsTxt\Model\Output\Signature</argument>
+            <argument name="surfacesBlock" xsi:type="object">Angeo\LlmsTxt\Model\Output\AgentSurfacesBlock</argument>
+            <argument name="surfaceRegistry" xsi:type="object">Angeo\LlmsTxt\Model\Output\SurfaceRegistry</argument>
+            <argument name="changeDetector" xsi:type="object">Angeo\LlmsTxt\Model\Pipeline\ChangeDetector</argument>
+        </arguments>
+    </type>
+
+    <!-- ─── agents.md sitemap line (4.3.0) ────────────────────────────
+         Optional param, so wire it explicitly. -->
+    <type name="Angeo\LlmsTxt\Model\Generator\AgentsMdGenerator">
+        <arguments>
+            <argument name="sitemapUrlResolver" xsi:type="object">Angeo\LlmsTxt\Model\Output\SitemapUrlResolver</argument>
+            <!-- 5.2.0 -->
+            <argument name="policyPageFinder" xsi:type="object">Angeo\LlmsTxt\Model\Output\PolicyPageFinder</argument>
+        </arguments>
+    </type>
+
+    <!-- ─── Salable status (4.2.0) ────────────────────────────────────
+         Optional param so the module still compiles where MSI is removed. -->
+    <type name="Angeo\LlmsTxt\Model\Pipeline\Provider\ProductEntityProvider">
+        <arguments>
+            <argument name="salableResolver" xsi:type="object">Angeo\LlmsTxt\Model\Stock\SalableStatusResolver</argument>
+        </arguments>
+    </type>
+
+    <!-- ─── Markdown mirror cache key (4.1.0) ─────────────────────────
+         Shared by the controller that fills the cache and the observer that
+         invalidates it — a duplicated hashing rule would mean invalidation
+         silently missing. Optional param, so wire it explicitly. -->
+    <type name="Angeo\LlmsTxt\Controller\Index\MdMirror">
+        <arguments>
+            <argument name="mdCacheKey" xsi:type="object">Angeo\LlmsTxt\Model\Cache\MdMirrorCacheKey</argument>
+        </arguments>
+    </type>
+
+    <!-- ─── Renderers ─────────────────────────────────────────────────
+         The Config/MarkdownUrl pair drives the llms.txt v2 rule that links
+         should point at the markdown version of a page. Both are optional
+         constructor params, so they must be wired explicitly. -->
+    <type name="Angeo\LlmsTxt\Model\Pipeline\Renderer\LlmsTxtRenderer">
+        <arguments>
+            <argument name="markdownUrl" xsi:type="object">Angeo\LlmsTxt\Model\Output\MarkdownUrl</argument>
+        </arguments>
+    </type>
+    <type name="Angeo\LlmsTxt\Model\Pipeline\Renderer\LlmsFullTxtRenderer">
+        <arguments>
+            <argument name="config" xsi:type="object">Angeo\LlmsTxt\Model\Config</argument>
+            <argument name="markdownUrl" xsi:type="object">Angeo\LlmsTxt\Model\Output\MarkdownUrl</argument>
+        </arguments>
+    </type>
+    <type name="Angeo\LlmsTxt\Model\Pipeline\Renderer\JsonlRenderer">
+        <arguments>
+            <argument name="linkConfig" xsi:type="object">Angeo\LlmsTxt\Model\Config</argument>
+            <argument name="markdownUrl" xsi:type="object">Angeo\LlmsTxt\Model\Output\MarkdownUrl</argument>
+        </arguments>
+    </type>
+
+</config>

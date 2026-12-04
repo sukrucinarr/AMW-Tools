@@ -1,0 +1,39 @@
+<?php
+/**
+ * Generate / Schedule buttons — POST with CSRF protection.
+ *
+ * NOTE: must NOT use <form> elements here. This template renders INSIDE the
+ * admin system-config form (#config-edit-form); nested forms are invalid HTML,
+ * get re-parented by the browser, and break jQuery.validate on Save
+ * ("Cannot read properties of undefined (reading 'settings')"). We POST via a
+ * dynamically-built form in JS instead (view/adminhtml/web/js/post-buttons.js).
+ *
+ * 5.2.1: the script moved from an inline heredoc to post-buttons.js and starts
+ * via data-mage-init.
+ *
+ * @var \Angeo\LlmsTxt\Block\Adminhtml\System\Config\GenerateButton $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+declare(strict_types=1);
+?>
+<div class="angeo-llms-actions" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;"
+     data-mage-init="<?= $escaper->escapeHtmlAttr($block->getMageInitJson()) ?>">
+    <button type="button"
+            class="action-default scalable primary"
+            data-angeo-post-url="<?= $escaper->escapeUrl($block->getGenerateNowUrl()) ?>">
+        <span><?= $escaper->escapeHtml(__('Generate Now')) ?></span>
+    </button>
+
+    <button type="button"
+            class="action-default scalable"
+            data-angeo-post-url="<?= $escaper->escapeUrl($block->getScheduleUrl()) ?>">
+        <span><?= $escaper->escapeHtml(__('Schedule (Async)')) ?></span>
+    </button>
+
+    <p class="note" style="margin:0;">
+        <span>
+            <?= $escaper->escapeHtml(__('"Generate Now" runs synchronously — suitable for small/medium catalogs.')) ?><br/>
+            <?= $escaper->escapeHtml(__('"Schedule (Async)" queues an immediate cron run — recommended for large catalogs.')) ?>
+        </span>
+    </p>
+</div>

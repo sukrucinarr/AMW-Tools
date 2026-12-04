@@ -1,0 +1,59 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check --output-format=github
+
+  test:
+    # Apple Silicon: mlx runs nowhere else, and this is the platform the
+    # project targets, so CI exercises what actually ships.
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[server,test]'
+
+      # The 0.6B default weighs ~1.1 GB. Cached on the model id, so it is
+      # fetched once and reused until the default changes.
+      - name: Cache model weights
+        uses: actions/cache@v4
+        with:
+          path: .hf_cache
+          key: hf-${{ runner.os }}-qwen3-0.6b-bf16
+
+      - name: Fast suite — no model needed
+        run: pytest -q
+
+      # The claims worth protecting live here: that an answer does not move
+      # when other questions join the request, that every label is one token at
+      # the real answer boundary, and that the budget admits many cheap
+      # questions. They are worth a model download to keep honest.
+      - name: Model suite
+        run: pytest -q -m model
+        env:
+          OTS_MEMORY_LIMIT_GB: "6"
+
+      - name: Server imports without a model present
+        run: python -c "import ots.server; print(ots.server.app.title)"

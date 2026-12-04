@@ -1,0 +1,41 @@
+<?php
+/**
+ * Live status panel for generated files. Polls /angeo_llms/status/index every
+ * minute.
+ *
+ * 5.2.1: the script lives in view/adminhtml/web/js/status-panel.js and starts
+ * via data-mage-init. No inline script, so nothing for the template minifier
+ * to break and no CSP nonce needed.
+ *
+ * @var \Angeo\LlmsTxt\Block\Adminhtml\System\Config\StatusPanel $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+declare(strict_types=1);
+?>
+<div class="angeo-llms-status-panel"
+     data-mage-init="<?= $escaper->escapeHtmlAttr($block->getMageInitJson()) ?>">
+    <table class="admin__table-primary" style="width:100%; border-collapse: collapse;">
+        <thead>
+            <tr>
+                <th style="text-align:left; padding:6px;"><?= $escaper->escapeHtml(__('Store')) ?></th>
+                <th style="text-align:left; padding:6px;"><?= $escaper->escapeHtml(__('Format')) ?></th>
+                <th style="text-align:left; padding:6px;"><?= $escaper->escapeHtml(__('Status')) ?></th>
+                <th style="text-align:left; padding:6px;"><?= $escaper->escapeHtml(__('Last Success (UTC)')) ?></th>
+                <th style="text-align:right; padding:6px;"><?= $escaper->escapeHtml(__('Size')) ?></th>
+                <th style="text-align:right; padding:6px;"><?= $escaper->escapeHtml(__('Items')) ?></th>
+                <th style="text-align:right; padding:6px;"><?= $escaper->escapeHtml(__('Duration')) ?></th>
+            </tr>
+        </thead>
+        <tbody data-role="rows">
+            <tr><td colspan="7" style="padding:12px; text-align:center; color:#666;"><?= $escaper->escapeHtml(__('Loading status…')) ?></td></tr>
+        </tbody>
+    </table>
+    <p style="margin:10px 0 0; padding:8px 10px; background:#f8f8f8; border-left:3px solid #4690BF; color:#41362f;">
+        <strong><?= $escaper->escapeHtml(__('Next step:')) ?></strong>
+        <?= $escaper->escapeHtml(__('generated files tell AI engines about your store — now check how they actually see it.')) ?>
+        <a href="<?= $escaper->escapeUrl($block->getScanUrl()) ?>" target="_blank" rel="noopener">
+            <?= $escaper->escapeHtml(__('Run a free AEO scan')) ?></a>.
+        <?= $escaper->escapeHtml(__('Large catalog or custom setup?')) ?>
+        <a href="mailto:<?= $escaper->escapeHtmlAttr($block->getSupportEmail()) ?>"><?= $escaper->escapeHtml($block->getSupportEmail()) ?></a>
+    </p>
+</div>

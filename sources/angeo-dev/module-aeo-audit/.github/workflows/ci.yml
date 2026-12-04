@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly run: Test/Unit/Contract builds a profile with the latest
+  # angeo/module-ucp (require-dev) and audits it. A new module-ucp release
+  # that this audit cannot read breaks this build even with no commits here.
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+jobs:
+  quality:
+    name: PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: bcmath, ctype, curl, dom, gd, iconv, intl, json, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, xsl, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json
+        run: composer validate --strict --no-check-version
+
+      # magento/* packages are not on Packagist. The Mage-OS mirror serves
+      # them publicly with the same version numbers. canonical=false lets
+      # Composer still take newer versions of other packages from Packagist.
+      - name: Add Magento package mirror
+        run: composer config repositories.mage-os '{"type":"composer","url":"https://mirror.mage-os.org/","canonical":false}'
+
+      - name: Install dependencies
+        run: composer update --prefer-dist --no-progress --no-interaction
+
+      # phpcodesniffer-composer-installer registers Magento2 automatically.
+      # This step only makes the registration visible in the log.
+      - name: Show installed coding standards
+        run: vendor/bin/phpcs -i
+
+      - name: Lint PHP
+        run: find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -n1 -P4 php -l
+
+      - name: Magento coding standard
+        run: vendor/bin/phpcs -n --standard=Magento2 --extensions=php,phtml --ignore='vendor/*' .
+
+      - name: Unit tests
+        run: vendor/bin/phpunit --configuration phpunit.xml
+
+
+  # PHPStan runs once, on one PHP version, as in the Mage-OS modules
+  # (mage-os-lab/module-blog). bitexpert/phpstan-magento generates the Magento
+  # factory classes during analysis, so no stub files are needed.
+  # PHP 8.2 on purpose: on PHP 8.3+ PHPStan loads its "turbo" extension, whose
+  # shared cache breaks the factory generator in bitexpert/phpstan-magento
+  # 0.43 ("Failed opening required '<?php ..."). The fix is merged upstream
+  # (0.44.0) but not tagged yet; move this job to 8.3 once it is released.
+  static:
+    name: PHPStan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: bcmath, ctype, curl, dom, gd, iconv, intl, json, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, xsl, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Add Magento package mirror
+        run: composer config repositories.mage-os '{"type":"composer","url":"https://mirror.mage-os.org/","canonical":false}'
+
+      - name: Install dependencies
+        run: composer update --prefer-dist --no-progress --no-interaction
+
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+  # ──────────────────────────────────────────────────────────────
+  # Installability smoke test: can a bare Mage-OS project actually
+  # `composer require` this module? Catches constraint mistakes that
+  # unit tests never see. Runs only the composer resolution — fast.
+  # ──────────────────────────────────────────────────────────────
+  mage-os-install:
+    name: Installs on Mage-OS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: module
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, gd, intl, mbstring, soap, xsl, zip
+          coverage: none
+
+      - name: Create Mage-OS project skeleton (deps resolution only)
+        run: |
+          composer create-project --repository-url=https://repo.mage-os.org/ \
+            mage-os/project-community-edition mageos --no-install --no-interaction
+          cd mageos
+          composer config --no-plugins allow-plugins true
+          composer config repositories.local path ../module
+          composer require angeo/module-aeo-audit:@dev --no-install --no-interaction
+          composer update --dry-run --no-interaction
