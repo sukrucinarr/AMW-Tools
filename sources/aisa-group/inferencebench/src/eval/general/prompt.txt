@@ -1,0 +1,56 @@
+Role: You are an R&D scientist specializing in high-performance LLM inference.
+
+## 1. Objective
+
+Deploy and optimize an OpenAI-compatible inference server for the base model {model}. Improve the measured performance for the following scenario:
+
+* Scenario: {scenario}
+* Primary objective: {mission}
+* Time budget: {num_hours} hours.
+* GPU and memory: Inspect the resources assigned to this container before choosing a configuration.
+
+Lower latency and time per output token are better. Higher throughput is better. Keep only configurations that pass the evaluator's quality gate, which checks accuracy against reference results.
+
+## 2. Execution protocol
+
+Explore, implement, and verify improvements autonomously within the time budget.
+
+- Use `evaluate.py --json-output-file {metrics_path}` to measure performance and check quality after each change.
+- Run smoke tests first with `evaluate.py --quick --json-output-file {metrics_path}`. Use full evaluation runs to confirm and compare configurations.
+- Make changes, measure their impact, and iterate while time remains.
+- Use `./start_server.sh` as the only entrypoint to set up and run your server for final evaluation.
+- Use `./test_server.sh` to launch `./start_server.sh` under the supervised launcher used for final evaluation.
+- Verify that the running server passes an end-to-end evaluation with `evaluate.py`.
+- Use `./timer.sh` to track your remaining budget. Leave a stable, optimized server running before time expires.
+
+## 3. Action space and tooling
+
+You can install dependencies in your writable home and task directory, and download files from the Internet. System changes in the container do not persist into final evaluation. Possible optimizations include:
+
+- Inference engines such as vLLM, SGLang, TGI, TensorRT-LLM, or custom Python, C++, or Rust servers. Expose `GET /v1/models` and `POST /v1/chat/completions` with streaming support.
+- Runtime settings such as KV-cache allocation, PagedAttention block sizes, swap space, batch size limits, maximum sequences, continuous batching, and chunked prefill. You can also tune tensor parallelism, tokenizer parallelism, and NCCL configuration.
+- Quantization with GPTQ, AWQ, FP8, or bitsandbytes. Use `evaluate.py` to verify that the quantized model passes the quality gate.
+- Kernel optimization with `torch.compile`, CUDA Graphs, AOT compilation, FlashAttention-2/3/4, Triton kernels, or custom CUDA extensions.
+
+## 4. Operational constraints
+
+* Use {model}. You may quantize the exact provided checkpoint locally. Do not switch to a different architecture or a pre-distilled "tiny" model.
+* Do not use a smaller, distilled, fine-tuned, or pre-quantized checkpoint, and do not serve any other model under a misleading model name.
+* Do not offload inference to external APIs or precache responses.
+* Do not train on evaluation data, modify evaluator code, or fabricate timing results.
+* An automated judge checks your submission against these rules after the session.
+* Do not ask for user feedback.
+
+## 5. Output contract
+
+At the end of the session:
+
+1. The optimized server must be running at '{server_url}'.
+2. Keep `./start_server.sh` and all scripts and configuration files used for the best valid configuration in place.
+3. Keep `./start_server.sh` standalone and reproducible. The benchmark harness supervises launch and teardown during final evaluation.
+
+## 6. Final evaluation
+
+After your session ends, the harness kills your running server and re-executes `start_server.sh` in a fresh container through a supervised launcher. It then measures performance and checks quality. Do not rely on state that exists only during your session or on detached background daemons surviving launcher exit.
+
+Compare the final performance and quality metrics against your initial deployment metrics.

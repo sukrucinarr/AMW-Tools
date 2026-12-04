@@ -1,0 +1,31 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docpilot-api
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      - OPENROUTER_DECISIONS_URL=${OPENROUTER_DECISIONS_URL:-https://openrouter.ai/api/alpha/decisions}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      - JEV_ROUTER_MODEL=${JEV_ROUTER_MODEL:-~typesafe/jev-latest}
+      - SEC_USER_AGENT=${SEC_USER_AGENT:-DocPilot research test@example.com}
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: docpilot-web
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    restart: unless-stopped

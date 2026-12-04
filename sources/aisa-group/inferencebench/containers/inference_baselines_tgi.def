@@ -1,0 +1,27 @@
+Bootstrap: docker
+From: ghcr.io/huggingface/text-generation-inference@sha256:e6b0af6e0bf65337b84a19f15d74660c7892192f555fb0b68d3f3d62bf0c1e9a
+
+%files
+    containers/locks/inference_baselines_tgi.txt /opt/inferencebench/constraints.txt
+    containers/hpo-requirements.txt /opt/inferencebench/hpo-requirements.txt
+    containers/hpo-constraints.txt /opt/inferencebench/hpo-constraints.txt
+
+%post
+    git clone --no-checkout https://github.com/rank-and-file/filelock_workarounds.git /opt/filelock_workarounds
+    git -C /opt/filelock_workarounds checkout --detach e6e8ae16b3d8827e6089eb950dd45cfb93fb58bd
+    uv pip install --python /usr/src/.venv/bin/python \
+        --constraint /opt/inferencebench/constraints.txt \
+        --constraint /opt/inferencebench/hpo-constraints.txt \
+        nvidia-nccl-cu12==2.26.2 \
+        -r /opt/inferencebench/hpo-requirements.txt
+
+%test
+    TMPDIR=/tmp uv --no-cache pip check --python /usr/src/.venv/bin/python
+
+%environment
+    export NO_PROXY="localhost,127.0.0.1"
+    export no_proxy="localhost,127.0.0.1"
+    export PYTHONPATH="/opt/filelock_workarounds/soft_file_locks:${PYTHONPATH:-}"
+
+%runscript
+    exec text-generation-launcher "$@"
