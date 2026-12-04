@@ -1,0 +1,101 @@
+version: 2
+
+project_name: rtspeek
+
+builds:
+  - id: rtspeek
+    main: ./cmd/rtspeek
+    binary: rtspeek
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - id: rtspeek
+    ids:
+      - rtspeek
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+dockers:
+  - id: rtspeek-amd64
+    ids: [rtspeek]
+    goos: linux
+    goarch: amd64
+    use: buildx
+    dockerfile: Dockerfile
+    image_templates:
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-amd64"
+    build_flag_templates:
+      - "--platform=linux/amd64"
+      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.source={{ .GitURL }}"
+      - "--label=org.opencontainers.image.licenses=MIT"
+  - id: rtspeek-arm64
+    ids: [rtspeek]
+    goos: linux
+    goarch: arm64
+    use: buildx
+    dockerfile: Dockerfile
+    image_templates:
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-arm64"
+    build_flag_templates:
+      - "--platform=linux/arm64"
+      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
+      - "--label=org.opencontainers.image.version={{ .Version }}"
+      - "--label=org.opencontainers.image.source={{ .GitURL }}"
+      - "--label=org.opencontainers.image.licenses=MIT"
+
+docker_manifests:
+  - name_template: "ghcr.io/0x524a/rtspeek:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-amd64"
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/0x524a/rtspeek:latest"
+    image_templates:
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-amd64"
+      - "ghcr.io/0x524a/rtspeek:{{ .Version }}-arm64"
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  format: "{{ .Message }} ({{ .AbbrevSHA }})"
+  filters:
+    exclude:
+      - '^Merge (pull request|branch|remote-tracking branch|main)'
+  groups:
+    - title: Features
+      regexp: '^feat(\(.+\))?!?:'
+      order: 0
+    - title: Bug Fixes
+      regexp: '^fix(\(.+\))?!?:'
+      order: 1
+    - title: Documentation
+      regexp: '^docs(\(.+\))?!?:'
+      order: 2
+    - title: CI / Tooling
+      regexp: '^(ci|chore|build)(\(.+\))?!?:'
+      order: 3
+    - title: Tests and refactoring
+      regexp: '^(test|refactor)(\(.+\))?!?:'
+      order: 4
+    - title: Other
+      order: 999
+
+release:
+  draft: false
