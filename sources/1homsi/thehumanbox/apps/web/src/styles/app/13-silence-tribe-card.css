@@ -1,0 +1,611 @@
+/* ── The world has fallen silent ───────────────────────────────────── */
+.world-silent-stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 12px 0 0;
+}
+
+.world-silent-stats dt {
+  opacity: 0.7;
+}
+
+.world-silent-stats dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.world-silent-forsaken {
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+/* First-prayer hint: bottom-left, clear of the update toast. */
+.update-toast.prayer-hint {
+  right: auto;
+  left: calc(20px + var(--safe-left));
+}
+
+/* ── Focused tribe card ────────────────────────────────────────────── */
+.tribe-card {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(260px, calc(100vw - 32px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  background: var(--px-wood, #2c231f);
+  color: var(--px-text, #f2e6cc);
+  border: 2px solid var(--px-ink, #140e0a);
+  box-shadow: var(--px-frame-shadow, 0 4px 16px rgba(0, 0, 0, 0.5));
+  font-size: 11px;
+  pointer-events: auto;
+}
+.tribe-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tribe-card-name {
+  flex: 1;
+  font-weight: 700;
+  color: #ffe0a0;
+}
+/* The star and the ×: plain glyphs on the wood, not grey browser buttons. */
+.tribe-card-follow,
+.tribe-card-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.tribe-card-follow {
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+  opacity: 0.75;
+}
+.tribe-card-follow.on {
+  color: #ffd27a;
+  opacity: 1;
+}
+/* The × was a bare 14px glyph right beside the star: presses aimed at it landed on the card, or on the star,
+ * and players pressed again and again (#952). It now takes the card's top-right corner, 28px square (36px for
+ * a finger), with the extra reaching into the card's padding so the head row keeps its height, and a gap
+ * that keeps it clear of the star. */
+.tribe-card-close {
+  width: 28px;
+  height: 28px;
+  margin: -6px -10px -6px 4px;
+  font-size: 16px;
+  opacity: 0.7;
+}
+.tribe-card-follow:hover,
+.tribe-card-close:hover {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .tribe-card-close {
+    width: 36px;
+    height: 36px;
+    margin: -8px -10px -8px 4px;
+  }
+}
+.tribe-card-sub {
+  margin: 2px 0 6px;
+  opacity: 0.7;
+}
+.tribe-need {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+.tribe-need-bar {
+  height: 5px;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+.tribe-need-bar > span {
+  display: block;
+  height: 100%;
+  background: #7fb04e;
+}
+.tribe-need.low .tribe-need-bar > span {
+  background: #d0453a;
+}
+.tribe-need.low > span:first-child {
+  color: #ffb4a8;
+}
+.tribe-card-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.tribe-faith {
+  color: #d9b45a;
+}
+.tribe-faith.blessed {
+  color: #ffe08a;
+  text-shadow: 0 0 4px rgba(255, 214, 110, 0.75);
+}
+.tribe-faith.despair {
+  color: #9a8f86;
+}
+.tribe-sick {
+  color: #ffb4a8;
+}
+.tribe-card-prayer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 5px 6px;
+  border: 1px solid #6a5340;
+  background: rgba(255, 228, 160, 0.08);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.tribe-card-prayer:hover {
+  background: rgba(255, 228, 160, 0.16);
+}
+.tribe-card-help {
+  margin-left: auto;
+  color: #ffe0a0;
+  font-weight: 700;
+}
+
+/* Rows about prayers stand out in the event log. */
+.event-row.godly {
+  box-shadow: inset 2px 0 0 #d9b45a;
+  background: rgba(217, 180, 90, 0.06);
+}
+
+.tribe-next {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tribe-next-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  color: #ccaaff;
+}
+.tribe-next .tribe-need-bar {
+  display: block;
+}
+.tribe-next .tribe-need-bar > span {
+  background: #a98ce0;
+}
+.tribe-next-missing {
+  margin-top: 3px;
+  opacity: 0.75;
+  font-size: 10px;
+}
+.tribe-next-actions {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+.tribe-inspire {
+  white-space: nowrap;
+  border: 1px solid #6a5340;
+  background: rgba(124, 200, 255, 0.08);
+  color: #9fd4ff;
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.tribe-inspire:hover {
+  background: rgba(124, 200, 255, 0.18);
+}
+.tribe-next-note {
+  flex-basis: 100%;
+  margin-top: 3px;
+  color: #9fd4ff;
+  font-size: 10px;
+  text-align: right;
+}
+.tribe-peril {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 4px 6px;
+  border: 1px solid #8a3b2e;
+  background: rgba(200, 60, 40, 0.14);
+  color: #ffb3a3;
+  font-size: 10px;
+  line-height: 1.3;
+}
+.tribe-spark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 4px;
+  font-size: 9px;
+  color: #9aa38c;
+}
+.tribe-spark polyline {
+  stroke: currentColor;
+}
+.tribe-spark.up {
+  color: #8fd18a;
+}
+.tribe-spark.down {
+  color: #ff9f8c;
+}
+.tribe-card-rename {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+  text-align: left;
+}
+.tribe-card-rename:hover span {
+  color: #ffd28a;
+}
+.tribe-card-name-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: #fff6d2;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid #8a7a52;
+  padding: 0 3px;
+}
+.tribe-card-relations {
+  margin-top: 3px;
+  font-size: 9px;
+  color: #9ac6a6;
+}
+/* A few of the tribe's customs: what its people do most readily, and what they have learned to avoid. */
+.tribe-card-ways {
+  margin-top: 3px;
+  font-size: 9px;
+  color: #9ac6a6;
+}
+.tribe-card-ways-head {
+  margin-top: 2px;
+  opacity: 0.75;
+}
+.tribe-card-ways ul {
+  margin: 1px 0 0;
+  padding-left: 10px;
+}
+.tribe-card-ways-avoided {
+  color: #c6a69a;
+}
+/* A tribe's own history: its newest lines, newest first; a line with a place is a button that takes the camera there. */
+.tribe-history {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #e9dcb0;
+}
+/* Why the tribe acts: what it is guided to, what it needs most, what its people are doing and what it tries next. */
+.tribe-why {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-left: 2px solid #8a7a52;
+  font-size: 10px;
+  line-height: 1.35;
+  color: #e9dcb0;
+}
+.tribe-history-title {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c9b97e;
+}
+.tribe-why p {
+  margin: 2px 0 0;
+}
+.tribe-why-title {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c9b97e;
+}
+.tribe-history-list {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tribe-history-list li + li {
+  margin-top: 2px;
+}
+.tribe-history-go {
+  display: block;
+  width: 100%;
+  padding: 1px 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.tribe-history-go:hover,
+.tribe-history-go:focus-visible {
+  color: #ffd98a;
+  text-decoration: underline;
+}
+.tribe-history-plain {
+  display: block;
+  padding: 1px 0;
+}
+.tribe-history-when {
+  color: #c9b97e;
+  font-variant-numeric: tabular-nums;
+}
+.tribe-history-empty {
+  margin: 2px 0 0;
+  opacity: 0.7;
+}
+/* The tribe's timeline: three small charts on one time axis, with its major events as markers under them. */
+.tribe-timeline {
+  margin: 6px 0 2px;
+}
+.tribe-timeline-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 40px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.tribe-timeline-label,
+.tribe-timeline-value {
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.tribe-timeline-value {
+  text-align: right;
+}
+.tribe-timeline-chart {
+  width: 100%;
+  height: 22px;
+  overflow: visible;
+}
+.tribe-timeline-chart polyline {
+  stroke: #cfe3a4;
+}
+.tribe-timeline-chart.food polyline {
+  stroke: #e8b86a;
+}
+.tribe-timeline-chart.health polyline {
+  stroke: #9fc8e8;
+}
+.tribe-timeline-track {
+  position: relative;
+  height: 14px;
+  margin: 4px 0 0 58px;
+  margin-right: 46px;
+  border-top: 1px solid rgba(216, 178, 112, 0.25);
+}
+.tribe-timeline-marker {
+  position: absolute;
+  top: 1px;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: #ffb27a;
+  cursor: pointer;
+}
+.tribe-timeline-marker.plain {
+  background: #7a7166;
+  cursor: default;
+}
+.tribe-timeline-marker:focus-visible,
+.tribe-timeline-marker:hover {
+  outline: 2px solid #fff0b8;
+  outline-offset: 1px;
+}
+.tribe-timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0 0 58px;
+  margin-right: 46px;
+  font-size: 10px;
+  opacity: 0.6;
+}
+/* A fallen tribe's card: the end summary's tags. A recorded cause is the only line in amber; context stays quiet. */
+.tribe-end-tag {
+  display: inline-block;
+  min-width: 52px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.tribe-end-tag.cause {
+  color: #ffb27a;
+  opacity: 1;
+}
+.tribe-card-fallen .tribe-card-name {
+  font-weight: 600;
+}
+.tribe-why-next {
+  color: #ffd98a;
+}
+/* The about-to-try line is a button while the tribe is somewhere on the map; it looks like the line it is. */
+button.tribe-why-next {
+  display: block;
+  width: 100%;
+  margin: 2px 0 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+button.tribe-why-next:hover {
+  color: #ffe9b0;
+  text-decoration: underline dotted;
+}
+button.tribe-why-next:focus-visible {
+  color: #ffe9b0;
+  outline: 2px solid #fff0b8;
+  outline-offset: 1px;
+}
+.tribe-card-festival {
+  font-size: 9px;
+  color: #ffd98a;
+  margin-bottom: 2px;
+}
+.tribe-card-leader {
+  font-size: 9px;
+  color: #d9c48a;
+  margin-bottom: 2px;
+}
+.tribe-leader-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #ffe3a0;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+.all-lineages-row {
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.all-lineages-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.lineage-facts {
+  flex-basis: 100%;
+  padding-left: 14px;
+  font-size: 9px;
+  color: #9c9684;
+}
+.tribe-card-losses {
+  margin-top: 3px;
+  font-size: 9px;
+  color: #c9a89a;
+}
+.tribe-war {
+  border-color: #8a5a2e;
+  background: rgba(200, 120, 40, 0.14);
+  color: #ffd2a3;
+}
+.tribe-peril-help {
+  flex: none;
+  border: 1px solid #b0503d;
+  background: rgba(255, 140, 110, 0.12);
+  color: #ffd2c6;
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.tribe-peril-help:hover {
+  background: rgba(255, 140, 110, 0.24);
+}
+.tribe-urgency {
+  --urgency: #e0a030;
+  margin: 4px 0 6px;
+  padding: 4px 6px 5px;
+  border: 1px solid var(--urgency);
+  background: rgba(120, 40, 20, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+  font-size: 10px;
+  line-height: 1.3;
+  cursor: help;
+  transition: border-color 600ms linear;
+}
+.tribe-urgency:focus-visible {
+  outline: 1px solid var(--urgency);
+  outline-offset: 1px;
+}
+.tribe-urgency-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+.tribe-urgency-kind {
+  color: var(--urgency);
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  transition: color 600ms linear;
+}
+.tribe-urgency-count {
+  color: #ffd9c9;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tribe-urgency-trend {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 8px;
+  color: #c9c09a;
+}
+.tribe-urgency-trend.rising {
+  color: #ff6b55;
+}
+.tribe-urgency-trend.easing {
+  color: #8fd06a;
+}
+.tribe-urgency-gauge {
+  display: block;
+  height: 6px;
+  padding: 1px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.tribe-urgency-gauge > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background-color: var(--urgency);
+  background-image: repeating-linear-gradient(90deg, transparent 0 5px, rgba(0, 0, 0, 0.45) 5px 6px);
+  transition:
+    width 600ms steps(6, end),
+    background-color 600ms linear;
+}
+.tribe-urgency.grave .tribe-urgency-kind {
+  animation: tribe-urgency-pulse 1.2s steps(2, jump-none) infinite;
+}
+@keyframes tribe-urgency-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tribe-urgency,
+  .tribe-urgency-kind,
+  .tribe-urgency-gauge > span {
+    transition: none;
+  }
+  .tribe-urgency.grave .tribe-urgency-kind {
+    animation: none;
+  }
+}

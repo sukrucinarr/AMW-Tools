@@ -1,0 +1,521 @@
+from comfy_api.latest import io
+import math
+import torch
+import torch.nn.functional as F
+
+from ...utils._image_ops import (
+    pad_to_rgb,
+    parse_pad_color,
+)
+
+
+class ImageResizeJimeng(io.ComfyNode):
+    PRESET_RESOLUTIONS = [
+        # 1k_ratios
+        ("[1k] 2016×864 (21:9)", 2016, 864),
+        ("[1k] 1664×936 (16:9)", 1664, 936),
+        ("[1k] 1584×1056 (3:2)", 1584, 1056),
+        ("[1k] 1472×1104 (4:3)", 1472, 1104),
+        ("[1k] 1328×1328 (1:1)", 1328, 1328),
+        ("[1k] 1104×1472 (3:4)", 1104, 1472),
+        ("[1k] 1056×1584 (2:3)", 1056, 1584),
+        ("[1k] 936×1664 (9:16)", 936, 1664),
+        # 2k_ratios
+        ("[2k] 3024×1296 (21:9)", 3024, 1296),
+        ("[2k] 2560×1440 (16:9)", 2560, 1440),
+        ("[2k] 2496×1664 (3:2)", 2496, 1664),
+        ("[2k] 2304×1728 (4:3)", 2304, 1728),
+        ("[2k] 2048×2048 (1:1)", 2048, 2048),
+        ("[2k] 1728×2304 (3:4)", 1728, 2304),
+        ("[2k] 1664×2496 (2:3)", 1664, 2496),
+        ("[2k] 1440×2560 (9:16)", 1440, 2560),
+        # 4k_ratios
+        ("[4k] 6197×2656 (21:9)", 6197, 2656),
+        ("[4k] 5404×3040 (16:9)", 5404, 3040),
+        ("[4k] 4992×3328 (3:2)", 4992, 3328),
+        ("[4k] 4693×3520 (4:3)", 4693, 3520),
+        ("[4k] 4096×4096 (1:1)", 4096, 4096),
+        ("[4k] 3520×4693 (3:4)", 3520, 4693),
+        ("[4k] 3328×4992 (2:3)", 3328, 4992),
+        ("[4k] 3040×5404 (9:16)", 3040, 5404),
+        # 2.0_pro_ratios
+        ("[2.0_pro] 1195×512 (21:9)", 1195, 512),
+        ("[2.0_pro] 1024×576 (16:9)", 1024, 576),
+        ("[2.0_pro] 1024×682 (3:2)", 1024, 682),
+        ("[2.0_pro] 1024×768 (4:3)", 1024, 768),
+        ("[2.0_pro] 1024×1024 (1:1)", 1024, 1024),
+        ("[2.0_pro] 768×1024 (3:4)", 768, 1024),
+        ("[2.0_pro] 682×1024 (2:3)", 682, 1024),
+        ("[2.0_pro] 576×1024 (9:16)", 576, 1024),
+    ]
+    PRESET_OPTIONS = [
+        "auto",
+        "auto (1k)",
+        "auto (2k)",
+        "auto (4k)",
+        "auto (1k | 2k)",
+        "auto (2k | 4k)",
+    ] + [name for name, _, _ in PRESET_RESOLUTIONS]
+    MAX_EDGE = 3840
+    NATIVE_OUTPUTS = True
+    TARGET_PIXELS = {
+        "1k": 1328 * 1328,
+        "2k": 2048 * 2048,
+        "4k": 4096 * 4096,
+    }
+
+    @classmethod
+    def define_schema(cls) -> io.Schema:
+        return io.Schema(
+            node_id="1hew_ImageResizeJimeng",
+            display_name="Image Resize Jimeng",
+            category="1hewNodes/image/resize",
+            inputs=[
+                io.Combo.Input("preset_size", options=cls.PRESET_OPTIONS, default="auto (2k | 4k)"),
+                io.Combo.Input("fit", options=["crop", "pad", "stretch"], default="crop"),
+                io.String.Input("pad_color", default="1.0"),
+                io.Image.Input("image", optional=True),
+                io.Mask.Input("mask", optional=True),
+            ],
+            outputs=[
+                io.Image.Output(display_name="image"),
+                io.Mask.Output(display_name="mask"),
+                io.Image.Output(display_name="native_image"),
+                io.Mask.Output(display_name="native_mask"),
+            ],
+        )
+
+    @classmethod
+    def _normalize_preset_size(cls, preset_size) -> str:
+        if isinstance(preset_size, (list, tuple)):
+            preset_size = preset_size[0] if len(preset_size) > 0 else ""
+        return "" if preset_size is None else str(preset_size).strip()
+
+    @staticmethod
+    def _is_prompt_link(value) -> bool:
+        if value is None:
+            return True
+        if (
+            isinstance(value, (list, tuple))
+            and len(value) == 2
+            and isinstance(value[1], int)
+        ):
+            return True
+        if isinstance(value, str) and value.strip() in ("*", "STRING", "COMBO"):
+            return True
+        return False
+
+    @classmethod
+    def validate_inputs(
+        cls,
+        preset_size: str,
+        fit: str,
+        pad_color: str,
+        image: torch.Tensor | None = None,
+        mask: torch.Tensor | None = None,
+    ):
+        if not cls._is_prompt_link(preset_size) and cls._normalize_preset_size(preset_size) not in cls.PRESET_OPTIONS:
+            return f"invalid preset_size: {preset_size!r}"
+        if fit not in ("crop", "pad", "stretch"):
+            return "invalid fit"
+        return True
+
+    @classmethod
+    def fingerprint_inputs(
+        cls,
+        preset_size: str,
+        fit: str,
+        pad_color: str,
+        image: torch.Tensor | None = None,
+        mask: torch.Tensor | None = None,
+    ):
+        preset_size = cls._normalize_preset_size(preset_size)
+        ib = int(image.shape[0]) if isinstance(image, torch.Tensor) else 0
+        ih = int(image.shape[1]) if isinstance(image, torch.Tensor) else 0
+        iw = int(image.shape[2]) if isinstance(image, torch.Tensor) else 0
+        mb = int(mask.shape[0]) if isinstance(mask, torch.Tensor) else 0
+        mh = int(mask.shape[1]) if isinstance(mask, torch.Tensor) else 0
+        mw = int(mask.shape[2]) if isinstance(mask, torch.Tensor) else 0
+        return f"{preset_size}|fit={fit}|pad={pad_color}|img={ib}x{ih}x{iw}|mask={mb}x{mh}x{mw}"
+
+    @classmethod
+    def _find_best_resolution(cls, iw: int, ih: int, candidates: list) -> tuple[int, int]:
+        ar = iw / ih
+        
+        # Calculate aspect ratio difference in log space
+        ar_candidates = []
+        for _, w, h in candidates:
+            ar_diff = abs(math.log(ar) - math.log(w / h))
+            ar_candidates.append((ar_diff, w, h))
+        
+        # Find best aspect ratio matches within tolerance
+        min_ar_diff = min(c[0] for c in ar_candidates)
+        TOLERANCE = 0.02  # Allow small tolerance for aspect ratio matching
+        best_ar_candidates = [c for c in ar_candidates if c[0] <= min_ar_diff + TOLERANCE]
+        
+        # Among best AR matches, find closest area
+        area_in = iw * ih
+        best_match = min(best_ar_candidates, key=lambda x: abs(math.log(area_in) - math.log(x[1] * x[2])))
+        return best_match[1], best_match[2]
+
+    @classmethod
+    def _auto_tier(cls, iw: int, ih: int) -> str:
+        area = max(int(iw), 1) * max(int(ih), 1)
+        return min(
+            cls.TARGET_PIXELS.keys(),
+            key=lambda key: abs(math.log(max(area, 1)) - math.log(cls.TARGET_PIXELS[key])),
+        )
+
+    @classmethod
+    def _auto_candidates(cls, iw: int, ih: int, preset_size: str) -> list:
+        # bare auto 只在 1k/2k/4k 三档内定档，不涉及 [2.0_pro]。
+        if preset_size == "auto":
+            prefix = f"[{cls._auto_tier(iw, ih)}]"
+            return [r for r in cls.PRESET_RESOLUTIONS if r[0].startswith(prefix)]
+        prefixes = {
+            "auto (1k)": ("[1k]",),
+            "auto (2k)": ("[2k]",),
+            "auto (4k)": ("[4k]",),
+            "auto (1k | 2k)": ("[1k]", "[2k]"),
+            "auto (2k | 4k)": ("[2k]", "[4k]"),
+        }
+        p = prefixes.get(preset_size)
+        if p is not None:
+            return [r for r in cls.PRESET_RESOLUTIONS if r[0].startswith(p)]
+        return list(cls.PRESET_RESOLUTIONS)
+
+    @classmethod
+    async def execute(
+        cls,
+        preset_size: str,
+        fit: str,
+        pad_color: str,
+        image: torch.Tensor | None = None,
+        mask: torch.Tensor | None = None,
+    ) -> io.NodeOutput:
+        preset_size = cls._normalize_preset_size(preset_size)
+        if preset_size not in cls.PRESET_OPTIONS:
+            raise ValueError(f"invalid preset_size: {preset_size!r}")
+        if preset_size in (
+            "auto",
+            "auto (1k)",
+            "auto (2k)",
+            "auto (4k)",
+            "auto (1k | 2k)",
+            "auto (2k | 4k)",
+        ):
+            if isinstance(image, torch.Tensor):
+                iw = max(int(image.shape[2]), 1)
+                ih = max(int(image.shape[1]), 1)
+                resolutions = cls._auto_candidates(iw, ih, preset_size)
+                width, height = cls._find_best_resolution(iw, ih, resolutions)
+
+            elif isinstance(mask, torch.Tensor):
+                iw = max(int(mask.shape[2]), 1)
+                ih = max(int(mask.shape[1]), 1)
+                resolutions = cls._auto_candidates(iw, ih, preset_size)
+                width, height = cls._find_best_resolution(iw, ih, resolutions)
+            else:
+                width, height = 1328, 1328
+        else:
+            found = [p for p in cls.PRESET_RESOLUTIONS if p[0] == preset_size]
+            if found:
+                _, width, height = found[0]
+            else:
+                width, height = 1328, 1328
+
+        device = None
+        if isinstance(image, torch.Tensor):
+            device = image.device
+        elif isinstance(mask, torch.Tensor):
+            device = mask.device
+
+        tw, th = int(width), int(height)
+        pc = parse_pad_color(pad_color)
+
+        if not isinstance(image, torch.Tensor) and not isinstance(mask, torch.Tensor):
+            rgb = (1.0, 1.0, 1.0) if isinstance(pc, str) else pc
+            base = torch.ones((1, th, tw, 3), dtype=torch.float32)
+            color_t = torch.tensor(rgb, dtype=torch.float32)
+            out_img = base * color_t.view(1, 1, 1, 3)
+            out_msk = torch.ones((1, th, tw), dtype=torch.float32)
+            if device is not None:
+                out_img = out_img.to(device)
+                out_msk = out_msk.to(device)
+            return cls._output(out_img, out_msk, out_img, out_msk)
+
+        # native source (image + mask at their original resolution)
+        if isinstance(image, torch.Tensor):
+            nat_img_src = image
+            nb = int(image.shape[0])
+            nh = int(image.shape[1])
+            nw = int(image.shape[2])
+            if isinstance(mask, torch.Tensor):
+                nat_msk_src = cls._ensure_mask_3d(mask)
+            else:
+                nat_msk_src = torch.ones((nb, nh, nw), dtype=torch.float32, device=image.device)
+        else:
+            nat_msk_src = cls._ensure_mask_3d(mask)
+            nb = int(nat_msk_src.shape[0])
+            nh = int(nat_msk_src.shape[1])
+            nw = int(nat_msk_src.shape[2])
+            nat_img_src = cls._blank_image(nb, nh, nw, pc, device)
+        native_img, native_msk = cls._native_pair(nat_img_src, nat_msk_src, tw, th, fit, pc)
+
+        if isinstance(image, torch.Tensor) and (not isinstance(mask, torch.Tensor)):
+            b, h, w, _ = image.shape
+            if fit == "stretch":
+                img_nchw = image.permute(0, 3, 1, 2)
+                resized = F.interpolate(img_nchw, size=(th, tw), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+                out_img = torch.clamp(resized, 0.0, 1.0).to(torch.float32)
+                out_msk = torch.ones((b, th, tw), dtype=torch.float32, device=image.device)
+                return cls._output(out_img, out_msk, native_img, native_msk)
+            if fit == "pad":
+                sw = tw / max(w, 1)
+                sh = th / max(h, 1)
+                scale = min(sw, sh)
+                new_w = max(int(round(w * scale)), 1)
+                new_h = max(int(round(h * scale)), 1)
+                img_nchw = image.permute(0, 3, 1, 2)
+                resized = F.interpolate(img_nchw, size=(new_h, new_w), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+                out_img = pad_to_rgb(resized, th, tw, pc)
+                top = max((th - new_h) // 2, 0)
+                left = max((tw - new_w) // 2, 0)
+                out_msk = torch.zeros((b, th, tw), dtype=torch.float32, device=out_img.device)
+                out_msk[:, top : top + new_h, left : left + new_w] = 1.0
+                return cls._output(out_img, out_msk, native_img, native_msk)
+            ta = tw / max(th, 1)
+            oa = w / max(h, 1)
+            if oa > ta:
+                cw = max(int(round(h * ta)), 1)
+                ch = h
+            else:
+                ch = max(int(round(w / ta)), 1)
+                cw = w
+            left = max((w - cw) // 2, 0)
+            top = max((h - ch) // 2, 0)
+            cropped = image[:, top : top + ch, left : left + cw, :]
+            img_nchw = cropped.permute(0, 3, 1, 2)
+            resized = F.interpolate(img_nchw, size=(th, tw), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+            out_img = torch.clamp(resized, 0.0, 1.0).to(torch.float32)
+            out_msk = torch.zeros((b, h, w), dtype=torch.float32, device=image.device)
+            out_msk[:, top : top + ch, left : left + cw] = 1.0
+            return cls._output(out_img, out_msk, native_img, native_msk)
+
+        if (not isinstance(image, torch.Tensor)) and isinstance(mask, torch.Tensor):
+            mb, mh, mw = int(mask.shape[0]), int(mask.shape[1]), int(mask.shape[2])
+            if fit == "stretch":
+                m4 = mask.unsqueeze(1)
+                out_msk = F.interpolate(m4, size=(th, tw), mode="nearest").squeeze(1)
+                out_msk = torch.clamp(out_msk, 0.0, 1.0).to(torch.float32)
+                rgb = (1.0, 1.0, 1.0) if isinstance(pc, str) else pc
+                base = torch.ones((1, th, tw, 3), dtype=torch.float32)
+                color_t = torch.tensor(rgb, dtype=torch.float32)
+                out_img = base * color_t.view(1, 1, 1, 3)
+                if device is not None:
+                    out_img = out_img.to(device)
+                    out_msk = out_msk.to(device)
+                return cls._output(out_img, out_msk, native_img, native_msk)
+            if fit == "pad":
+                sw = tw / max(mw, 1)
+                sh = th / max(mh, 1)
+                scale = min(sw, sh)
+                new_w = max(int(round(mw * scale)), 1)
+                new_h = max(int(round(mh * scale)), 1)
+                m4 = mask.unsqueeze(1)
+                resized_m = F.interpolate(m4, size=(new_h, new_w), mode="nearest").squeeze(1)
+                top = max((th - new_h) // 2, 0)
+                left = max((tw - new_w) // 2, 0)
+                out_msk = torch.zeros((mb, th, tw), dtype=torch.float32, device=resized_m.device)
+                out_msk[:, top : top + new_h, left : left + new_w] = torch.clamp(resized_m, 0.0, 1.0)
+                rgb = (1.0, 1.0, 1.0) if isinstance(pc, str) else pc
+                base = torch.ones((1, th, tw, 3), dtype=torch.float32)
+                color_t = torch.tensor(rgb, dtype=torch.float32)
+                out_img = base * color_t.view(1, 1, 1, 3)
+                if device is not None:
+                    out_img = out_img.to(device)
+                    out_msk = out_msk.to(device)
+                return cls._output(out_img, out_msk, native_img, native_msk)
+            ta = tw / max(th, 1)
+            oa = mw / max(mh, 1)
+            if oa > ta:
+                cw = max(int(round(mh * ta)), 1)
+                ch = mh
+            else:
+                ch = max(int(round(mw / ta)), 1)
+                cw = mw
+            left = max((mw - cw) // 2, 0)
+            top = max((mh - ch) // 2, 0)
+            rgb = (1.0, 1.0, 1.0) if isinstance(pc, str) else pc
+            base = torch.ones((1, th, tw, 3), dtype=torch.float32)
+            color_t = torch.tensor(rgb, dtype=torch.float32)
+            out_img = base * color_t.view(1, 1, 1, 3)
+            cropped_m = mask[:, top : top + ch, left : left + cw]
+            m4 = cropped_m.unsqueeze(1)
+            out_msk = F.interpolate(m4, size=(th, tw), mode="nearest").squeeze(1)
+            out_msk = torch.clamp(out_msk, 0.0, 1.0).to(torch.float32)
+            if device is not None:
+                out_img = out_img.to(device)
+                out_msk = out_msk.to(device)
+            return cls._output(out_img, out_msk, native_img, native_msk)
+
+        b, h, w, _ = image.shape
+        m = cls._ensure_mask_3d(mask)
+        if fit == "stretch":
+            img_nchw = image.permute(0, 3, 1, 2)
+            out_img = F.interpolate(img_nchw, size=(th, tw), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+            out_img = torch.clamp(out_img, 0.0, 1.0).to(torch.float32)
+            if isinstance(m, torch.Tensor):
+                m4 = m.unsqueeze(1)
+                out_msk = F.interpolate(m4, size=(th, tw), mode="nearest").squeeze(1)
+                out_msk = torch.clamp(out_msk, 0.0, 1.0).to(torch.float32)
+            else:
+                out_msk = torch.ones((b, th, tw), dtype=torch.float32, device=image.device)
+            return cls._output(out_img, out_msk, native_img, native_msk)
+        if fit == "pad":
+            sw = tw / max(w, 1)
+            sh = th / max(h, 1)
+            scale = min(sw, sh)
+            new_w = max(int(round(w * scale)), 1)
+            new_h = max(int(round(h * scale)), 1)
+            img_nchw = image.permute(0, 3, 1, 2)
+            resized = F.interpolate(img_nchw, size=(new_h, new_w), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+            out_img = pad_to_rgb(resized, th, tw, pc)
+            top = max((th - new_h) // 2, 0)
+            left = max((tw - new_w) // 2, 0)
+            out_msk = torch.zeros((b, th, tw), dtype=torch.float32, device=out_img.device)
+            if isinstance(m, torch.Tensor):
+                m4 = m.unsqueeze(1)
+                m_res = F.interpolate(m4, size=(new_h, new_w), mode="nearest").squeeze(1)
+                out_msk[:, top : top + new_h, left : left + new_w] = torch.clamp(m_res, 0.0, 1.0)
+            else:
+                out_msk[:, top : top + new_h, left : left + new_w] = 1.0
+            return cls._output(out_img, out_msk, native_img, native_msk)
+        ta = tw / max(th, 1)
+        oa = w / max(h, 1)
+        if oa > ta:
+            cw = max(int(round(h * ta)), 1)
+            ch = h
+        else:
+            ch = max(int(round(w / ta)), 1)
+            cw = w
+        left = max((w - cw) // 2, 0)
+        top = max((h - ch) // 2, 0)
+        cropped_img = image[:, top : top + ch, left : left + cw, :]
+        img_nchw = cropped_img.permute(0, 3, 1, 2)
+        out_img = F.interpolate(img_nchw, size=(th, tw), mode="bicubic", align_corners=False).permute(0, 2, 3, 1)
+        out_img = torch.clamp(out_img, 0.0, 1.0).to(torch.float32)
+        if isinstance(m, torch.Tensor):
+            cropped_m = m[:, top : top + ch, left : left + cw]
+            m4 = cropped_m.unsqueeze(1)
+            out_msk = F.interpolate(m4, size=(th, tw), mode="nearest").squeeze(1)
+            out_msk = torch.clamp(out_msk, 0.0, 1.0).to(torch.float32)
+        else:
+            out_msk = torch.ones((b, th, tw), dtype=torch.float32, device=image.device)
+        return cls._output(out_img, out_msk, native_img, native_msk)
+
+    @staticmethod
+    def _ensure_mask_3d(mask):
+        if mask is None:
+            return None
+        if mask.dim() == 4:
+            if mask.shape[1] == 1:
+                return mask.squeeze(1)
+            return mask[:, 0, :, :]
+        if mask.dim() == 2:
+            return mask.unsqueeze(0)
+        return mask
+
+
+
+    @classmethod
+    def _blank_image(cls, batch, height, width, pad_color, device):
+        rgb = (1.0, 1.0, 1.0) if isinstance(pad_color, str) else pad_color
+        base = torch.ones((int(batch), int(height), int(width), 3), dtype=torch.float32, device=device)
+        color_t = torch.tensor(rgb, dtype=torch.float32, device=device)
+        return base * color_t.view(1, 1, 1, 3)
+
+    @staticmethod
+    def _round_to_multiple_of_16(value: int) -> int:
+        return max(16, int(round(float(value) / 16.0)) * 16)
+
+    @staticmethod
+    def _ceil_to_multiple_of_16(value: int) -> int:
+        return max(16, ((int(value) + 15) // 16) * 16)
+
+    @staticmethod
+    def _resize_image(image: torch.Tensor, target_h: int, target_w: int) -> torch.Tensor:
+        img_nchw = image.permute(0, 3, 1, 2)
+        resized = F.interpolate(img_nchw, size=(int(target_h), int(target_w)), mode="bicubic", align_corners=False)
+        return torch.clamp(resized.permute(0, 2, 3, 1), 0.0, 1.0).to(torch.float32)
+
+    @staticmethod
+    def _resize_mask(mask: torch.Tensor, target_h: int, target_w: int) -> torch.Tensor:
+        m4 = mask.unsqueeze(1)
+        resized = F.interpolate(m4, size=(int(target_h), int(target_w)), mode="nearest").squeeze(1)
+        return torch.clamp(resized, 0.0, 1.0).to(torch.float32)
+
+    @classmethod
+    def _native_pair(cls, image, mask, target_w, target_h, fit, pad_color):
+        """Second output: same aspect ratio as the main output, anchored to the source scale."""
+        b, h, w, _ = image.shape
+        ratio = float(target_w) / float(max(target_h, 1))
+        source_aspect = float(w) / float(max(h, 1))
+
+        if fit == "pad":
+            if source_aspect > ratio:
+                cw, ch = w, max(h, int(math.ceil(w / ratio)))
+            else:
+                cw, ch = max(w, int(math.ceil(h * ratio))), h
+            native_img = pad_to_rgb(image, ch, cw, pad_color)
+            top = max((ch - h) // 2, 0)
+            left = max((cw - w) // 2, 0)
+            native_msk = torch.zeros((b, ch, cw), dtype=torch.float32, device=mask.device)
+            native_msk[:, top : top + h, left : left + w] = mask
+            return cls._cap_native(native_img, native_msk)
+
+        if fit == "crop":
+            if source_aspect > ratio:
+                cw, ch = max(1, int(math.floor(h * ratio))), h
+            else:
+                cw, ch = w, max(1, int(math.floor(w / ratio)))
+            cw = max(1, min(int(cw), w))
+            ch = max(1, min(int(ch), h))
+            left = max((w - cw) // 2, 0)
+            top = max((h - ch) // 2, 0)
+            native_img = image[:, top : top + ch, left : left + cw, :].contiguous()
+            native_msk = mask[:, top : top + ch, left : left + cw].contiguous()
+            return cls._cap_native(native_img, native_msk)
+
+        area = float(w * h)
+        cw = max(int(round((area * ratio) ** 0.5)), 1)
+        ch = max(int(round((area / ratio) ** 0.5)), 1)
+        native_img = cls._resize_image(image, ch, cw)
+        native_msk = cls._resize_mask(mask, ch, cw)
+        return cls._cap_native(native_img, native_msk)
+
+    @classmethod
+    def _output(cls, out_img, out_msk, native_img=None, native_msk=None):
+        # Native is a proportional copy of the final main output, so its
+        # content/crop/padding are identical and only the resolution differs.
+        main_h, main_w = int(out_img.shape[1]), int(out_img.shape[2])
+        hint_h = int(native_img.shape[1]) if native_img is not None else main_h
+        hint_w = int(native_img.shape[2]) if native_img is not None else main_w
+        gcd = math.gcd(main_w, main_h)
+        ratio_w, ratio_h = main_w // gcd, main_h // gcd
+        scale = max(1, int(round(math.sqrt((hint_w * hint_h) / float(ratio_w * ratio_h)))))
+        native_w, native_h = ratio_w * scale, ratio_h * scale
+        native_img = cls._resize_image(out_img, native_h, native_w)
+        native_msk = cls._resize_mask(out_msk, native_h, native_w)
+        return io.NodeOutput(out_img, out_msk, native_img, native_msk)
+
+    @classmethod
+    def _cap_native(cls, native_img, native_msk):
+        hh, ww = int(native_img.shape[1]), int(native_img.shape[2])
+        longest = max(hh, ww)
+        if longest <= cls.MAX_EDGE:
+            return native_img, native_msk
+        scale = float(cls.MAX_EDGE) / float(longest)
+        nw = max(1, int(round(ww * scale)))
+        nh = max(1, int(round(hh * scale)))
+        return cls._resize_image(native_img, nh, nw), cls._resize_mask(native_msk, nh, nw)

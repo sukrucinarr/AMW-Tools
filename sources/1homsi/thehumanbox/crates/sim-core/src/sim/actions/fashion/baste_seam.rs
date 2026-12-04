@@ -1,0 +1,12 @@
+use super::super::ctx::ActionCtx;
+
+pub fn apply(ctx: &mut ActionCtx) -> f32 {
+    if ctx.good("piece") == 0 {
+        ctx.think("nothing to baste");
+        return 0.005;
+    }
+    ctx.add_literacy(0.003);
+    ctx.think("baste seam");
+    ctx.event("chore", "basted a seam");
+    0.03
+}

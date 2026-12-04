@@ -1,0 +1,730 @@
+/* ── World dock: the quiet bar ────────────────────────────────────────────
+ * One slim bar across the bottom of the window, under the map (the map and its drawers end above
+ * it). Line one holds the category words and the open category's group chips; line two holds the
+ * open group's tools as small raised tiles in one row that scrolls sideways, and one time control at
+ * its right end. The bar is part of the page, not over the map, so nothing needs to clear it there:
+ * --dock-lift and --dock-over-map stay 0. Toasts still clear it through --dock-h (00-base.css).
+ * It is drawn in the pixel style of the rest of the game: a grained wood plank under an ink and
+ * brass edge, bevelled tiles and plates, carved dividers, and notched corners (--px-notch). */
+:root:has(.sandbox-bar) {
+  --dock-lift: 0px;
+  --dock-over-map: 0px;
+}
+.sandbox-bar {
+  --bar-dim: #9c8b66;
+  --bar-cream: #e8d7ab;
+  --bar-parchment: #ebdfbd;
+  --bar-ink: #2b2117;
+  --bar-tool: 36px;
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px calc(12px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  background: var(--px-grain);
+  border-top: 2px solid var(--px-ink);
+  box-shadow:
+    inset 0 2px 0 var(--px-brass),
+    inset 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: var(--bar-cream);
+  font-family: inherit;
+}
+.sandbox-bar button {
+  font: inherit;
+  cursor: pointer;
+}
+.sandbox-bar button:focus-visible {
+  outline: 2px solid var(--px-gold);
+  outline-offset: 1px;
+}
+
+/* Line one: category words, a thin divider, then the open category's groups. It scrolls sideways,
+ * which clips it top and bottom too, so it leaves room for the dot under a word (4 px below it). */
+.dock-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 2px 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.dock-nav::-webkit-scrollbar {
+  display: none;
+}
+.dock-tabs,
+.dock-groups {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.dock-tabs {
+  gap: 14px;
+}
+.dock-groups {
+  gap: 4px;
+  padding-left: 14px;
+  border-left: 2px solid var(--px-ink);
+  box-shadow: inset 2px 0 0 var(--px-groove);
+}
+.dock-tab {
+  position: relative;
+  padding: 2px 0 1px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--bar-dim);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+.dock-tab:hover {
+  color: var(--bar-cream);
+}
+.dock-tab.active {
+  color: var(--px-gold-text);
+  border-bottom-color: var(--px-gold);
+}
+.dock-group-chip {
+  position: relative;
+  padding: 3px 9px;
+  background: none;
+  border: 0;
+  color: var(--bar-cream);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  opacity: 0.7;
+}
+.dock-group-chip:hover {
+  opacity: 1;
+}
+/* The open group: a raised plate. */
+.dock-group-chip.active {
+  background: var(--px-raised);
+  box-shadow: var(--px-raised-shadow);
+  clip-path: var(--px-notch);
+  color: var(--px-gold-text);
+  opacity: 1;
+}
+/* A tool or map layer is on in a category or group the player is not looking at. */
+.dock-tab.engaged:not(.active)::before,
+.dock-group-chip.engaged:not(.active)::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  background: var(--px-gold);
+}
+/* Holds a tool the player has not seen yet (see NEW_TOOL_IDS in dock-tabs.ts). */
+.dock-new {
+  position: absolute;
+  top: 0;
+  right: -5px;
+  width: 4px;
+  height: 4px;
+  background: #f0c24c;
+  box-shadow: 0 0 0 1px var(--px-ink);
+  pointer-events: none;
+}
+.dock-group-chip .dock-new {
+  right: -1px;
+}
+
+/* Line two: the open group's tools, as raised tiles in one row that scrolls sideways; then the
+ * brush sizes while an area tool is held, and the time control. */
+.dock-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: calc(var(--bar-tool) * 2 + 3px);
+}
+.dock-tools {
+  display: grid;
+  grid-template-columns: repeat(var(--dock-cols, 1), max-content);
+  grid-auto-rows: max-content;
+  align-content: center;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.dock-tools::-webkit-scrollbar {
+  display: none;
+}
+/* The row fades out at an edge that has more tools past it. */
+.dock-tools.more-after {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+}
+.dock-tools.more-before {
+  mask-image: linear-gradient(90deg, transparent, #000 32px);
+}
+.dock-tools.more-before.more-after {
+  mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+.dock-tile {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--bar-tool);
+  height: var(--bar-tool);
+  padding: 0;
+  background: var(--px-raised);
+  border: 2px solid var(--px-ink);
+  box-shadow: var(--px-raised-shadow);
+  clip-path: var(--px-notch);
+  transition: background 90ms ease;
+}
+.dock-tile svg {
+  filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.5));
+}
+.dock-tile:hover {
+  background: var(--px-raised-hover);
+}
+.dock-tile:active {
+  box-shadow: var(--px-pressed-shadow);
+}
+.dock-tile:active svg {
+  transform: translateY(1px);
+}
+/* With the setting on, each tool's name sits under its icon. */
+.dock-tile.named {
+  grid-template-rows: 1fr auto;
+  width: auto;
+  min-width: var(--bar-tool);
+  height: auto;
+  min-height: var(--bar-tool);
+  padding: 2px 3px 1px;
+}
+.dock-tile-name {
+  max-width: 64px;
+  overflow: hidden;
+  color: var(--bar-dim);
+  font-size: 9px;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A world tool tapped once on a touch screen: its name over it, waiting for the tap that starts it. */
+.dock-tile.confirming {
+  border-color: var(--px-gold);
+}
+.dock-tile-confirm {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 8px;
+  transform: translate(-50%, -100%);
+  background: var(--px-ink);
+  border: 2px solid var(--px-gold);
+  color: var(--px-gold-text);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+/* The held tool: pressed in, with a gold rim. */
+.dock-tile.active {
+  background: var(--px-active);
+  border-color: var(--px-gold);
+  box-shadow: var(--px-pressed-shadow);
+}
+.sandbox-bar .dock-tile:focus-visible {
+  outline-offset: -2px;
+}
+/* The one tool the first game's opening suggests: it glows, and the rest of the row steps back until the player acts. */
+.sandbox-bar.suggesting .dock-tile:not(.suggested, .active) {
+  opacity: 0.45;
+  filter: saturate(0.5);
+}
+.dock-tile.suggested {
+  border-color: var(--px-gold);
+  animation: dock-suggested 1.6s ease-in-out infinite;
+}
+@keyframes dock-suggested {
+  50% {
+    box-shadow:
+      0 0 0 2px var(--px-gold),
+      0 0 12px 2px rgba(243, 209, 122, 0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-tile.suggested {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--px-gold);
+  }
+}
+
+.dock-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.dock-size {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  height: calc(var(--bar-tool) - 4px);
+  padding: 2px 6px;
+}
+.dock-size::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--px-inset);
+  border: 2px solid var(--px-ink);
+  box-shadow: var(--px-sunken-shadow);
+  clip-path: var(--px-notch);
+}
+.dock-size.idle {
+  visibility: hidden;
+}
+.dock-size-step {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 18px;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  clip-path: var(--px-notch);
+  color: var(--bar-dim);
+}
+.dock-size-step:hover {
+  background: rgba(233, 196, 90, 0.12);
+  color: var(--bar-cream);
+}
+.dock-size-step.active {
+  background: var(--px-active);
+  box-shadow: var(--px-pressed-shadow);
+  color: var(--px-gold-text);
+}
+.dock-size-disc {
+  display: block;
+  fill: currentColor;
+}
+.dock-size-nudge {
+  display: none;
+}
+.dock-size-more {
+  flex: 0 0 auto;
+  min-width: 16px;
+  color: var(--bar-cream);
+  font-size: 13px;
+}
+.dock-size-more.on {
+  color: var(--px-gold-text);
+}
+.dock-count .dock-size-nudge {
+  display: block;
+  min-width: 16px;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--bar-cream);
+  font-size: 14px;
+}
+.dock-count .dock-size-nudge:disabled {
+  opacity: 0.35;
+}
+.dock-count-value {
+  min-width: 22px;
+  color: var(--px-gold-text);
+  font-size: 12px;
+  text-align: center;
+}
+.dock-count-pick {
+  font-size: 10px;
+}
+
+/* The held tool's name, on a parchment tag above its icon (kept inside the bar near its ends; see
+ * measureRow in SandboxToolbar.tsx). */
+.dock-held {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  background: var(--bar-parchment);
+  border: 2px solid var(--px-ink);
+  box-shadow: inset 0 -2px 0 #c9b78c;
+  clip-path: var(--px-notch);
+  color: var(--bar-ink);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dock-held.detached {
+  left: 14px;
+  transform: none;
+}
+
+/* Status: what a tool or a save just did, above the bar's right end. */
+.dock-hint {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 10px;
+  max-width: 55%;
+  font-size: 11px;
+  color: var(--bar-cream);
+  pointer-events: none;
+}
+.dock-hint > span {
+  display: block;
+  padding: 4px 9px;
+  background: rgba(17, 12, 8, 0.88);
+  clip-path: var(--px-notch);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dock-hint:empty {
+  display: none;
+}
+
+/* ── Time control: pause or play, then ‹ speed › ───────────────────────── */
+/* A sunken, ink-framed slot. The frame is drawn on ::before so its notched corners don't clip the
+ * speed list, which opens above the control. */
+.time-control {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: var(--bar-tool);
+  padding: 2px;
+  color: var(--bar-cream);
+}
+.time-control::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--px-inset);
+  border: 2px solid var(--px-ink);
+  box-shadow: var(--px-sunken-shadow);
+  clip-path: var(--px-notch);
+}
+.time-pause {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 100%;
+  padding: 0;
+  background: var(--px-raised);
+  border: 0;
+  border-right: 2px solid var(--px-ink);
+  box-shadow: var(--px-raised-shadow);
+}
+.time-pause:hover {
+  background: var(--px-raised-hover);
+}
+.time-control.paused .time-pause {
+  background: var(--px-active);
+  box-shadow: var(--px-pressed-shadow);
+}
+.time-step {
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--bar-dim);
+  font-size: 16px;
+  line-height: 1;
+}
+.time-step:hover:not(:disabled) {
+  color: var(--px-gold-text);
+}
+.time-step:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+/* Faster while the world is already behind: dimmed, since a press cannot speed it up. */
+.time-step.maxed {
+  cursor: default;
+  opacity: 0.35;
+}
+.time-step.maxed:hover {
+  color: var(--bar-dim);
+}
+.time-step:last-of-type {
+  margin-right: 6px;
+}
+.time-speed-value {
+  position: relative;
+  min-width: 46px;
+  height: 24px;
+  padding: 0 4px;
+  background: none;
+  border: 0;
+  clip-path: var(--px-notch);
+  color: var(--px-gold-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.time-speed-value:hover,
+.time-speed-value[aria-expanded='true'] {
+  background: rgba(233, 196, 90, 0.12);
+}
+.time-control.paused .time-speed-value {
+  color: var(--bar-dim);
+}
+/* A new speed lights up for a moment, so a press always shows. */
+.time-speed-number {
+  display: inline-block;
+  animation: time-speed-changed 0.6s ease-out;
+}
+@keyframes time-speed-changed {
+  0% {
+    color: #fff3c4;
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .time-speed-number {
+    animation: none;
+  }
+}
+/* Asked for more speed than this computer can give: the speed it really reaches, in ember, under the asked one. */
+.time-speed-value:has(.time-actual) {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1;
+}
+.time-actual {
+  color: #e0894a;
+  font-size: 9px;
+  font-weight: 700;
+}
+/* A held-back press of faster flashes the real speed, so the press still answers. */
+.time-actual.nudged {
+  animation: time-actual-nudged 0.6s ease-out;
+}
+@keyframes time-actual-nudged {
+  0% {
+    color: #ffd2a8;
+    transform: scale(1.4);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* The speeds, in a framed wood panel like the header's ⋯ menu. */
+.time-speed-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 168px;
+  padding: 8px;
+  background: var(--px-wood);
+  border: 2px solid var(--px-ink);
+  box-shadow: var(--px-frame-shadow);
+  color: var(--px-text);
+}
+.time-speed-list button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 3px 8px;
+  background: none;
+  border: 0;
+  clip-path: var(--px-notch);
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.time-speed-list button:hover {
+  background: var(--px-raised);
+}
+.time-speed-list button.active {
+  background: var(--px-active);
+  box-shadow: var(--px-pressed-shadow);
+  color: var(--px-gold-text);
+  font-weight: 700;
+}
+.time-speed-list small {
+  color: var(--px-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.sandbox-bar .time-speed-list button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Phones: the same bar with taller hit areas, the categories and groups on lines of their own. Both
+ * lines and the tool row scroll sideways; the time control stays in view at the right end. */
+@media (max-width: 767px) {
+  .sandbox-bar {
+    --bar-tool: 40px;
+    gap: 0;
+    padding: 0 calc(8px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(10px + var(--safe-left));
+  }
+  /* Categories and groups each get a line of their own, so the groups never hide off the edge. */
+  .dock-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    overflow: visible;
+  }
+  .dock-tabs,
+  .dock-groups {
+    padding-bottom: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .dock-tabs::-webkit-scrollbar,
+  .dock-groups::-webkit-scrollbar {
+    display: none;
+  }
+  .dock-tabs {
+    gap: 12px;
+  }
+  .dock-groups {
+    gap: 4px;
+    padding-left: 0;
+    border-left: 0;
+    box-shadow: none;
+  }
+  /* Taller hit areas for thumbs, without making the words any bigger. */
+  .dock-row {
+    gap: 6px;
+    min-height: 0;
+  }
+  .dock-tools {
+    display: flex;
+  }
+  .dock-tab {
+    padding: 9px 0 6px;
+    border-bottom-width: 0;
+    background: linear-gradient(var(--px-gold), var(--px-gold)) no-repeat center bottom 4px / 0 2px;
+  }
+  .dock-tab.active {
+    background-size: 100% 2px;
+  }
+  .dock-group-chip {
+    padding: 4px 8px;
+  }
+  .dock-tab .dock-new {
+    top: 8px;
+  }
+  .dock-held,
+  .dock-hint {
+    bottom: calc(100% + 8px);
+  }
+  .dock-hint {
+    max-width: 70%;
+  }
+  .dock-corner {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .dock-size {
+    height: var(--bar-tool);
+    padding: 2px 4px;
+  }
+  .dock-size.idle {
+    display: none;
+  }
+  .dock-size-step:not(.active) {
+    display: none;
+  }
+  .dock-size-step {
+    min-width: 28px;
+  }
+  .dock-size-nudge {
+    display: block;
+    min-width: 26px;
+    height: 100%;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--bar-cream);
+    font-size: 16px;
+  }
+  .dock-size-nudge:disabled {
+    opacity: 0.35;
+  }
+  .dock-size-more,
+  .dock-count-pick {
+    display: none;
+  }
+  .time-step {
+    width: 20px;
+  }
+  .time-speed-value {
+    min-width: 40px;
+  }
+  .time-speed-list {
+    width: 190px;
+  }
+  .time-speed-list button {
+    padding: 7px 10px;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-tile {
+    transition: none;
+  }
+}
+
+.thb-modal.hotkey-help-modal {
+  width: min(420px, calc(100vw - 24px));
+}
+.hotkey-help-list {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.hotkey-help-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px;
+  font-size: 12px;
+}
+.hotkey-help-row dt {
+  color: #f3d17a;
+  font-weight: 700;
+}
+.hotkey-help-row dd {
+  margin: 0;
+}
+
+/* Read out by screen readers, not shown: the time control's lag note. */
+.time-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

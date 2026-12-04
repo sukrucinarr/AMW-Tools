@@ -1,0 +1,91 @@
+/* Where a tribe that died out lost its last member: a small grave mark, outlined in the tribe's colour. */
+.fallen-marker {
+  position: absolute;
+  z-index: 10;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid;
+  border-radius: 50%;
+  background: rgba(30, 25, 20, 0.86);
+  color: #f0e6d2;
+  font-size: 11px;
+  line-height: 15px;
+  text-align: center;
+  cursor: pointer;
+}
+.fallen-marker:hover,
+.fallen-marker:focus-visible {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.map2d-brush {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  z-index: 11;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff0b8;
+  border-radius: 50%;
+  background: #ffed9c20;
+  box-shadow: 0 0 0 1px #203b40a0;
+}
+.map2d-world::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 100px #092b3426;
+}
+.map2d-world:focus-visible {
+  outline: 2px solid #e9d4a0;
+  outline-offset: -2px;
+}
+
+/* ── God-tool effects ────────────────────────────────────────────────── */
+.sky-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 5;
+  transition: opacity 250ms linear;
+}
+.sky-overlay-eclipse {
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(0, 0, 0, 0) 0 20%,
+    rgba(6, 5, 16, 0.62) 32%,
+    rgba(3, 2, 10, 0.88) 100%
+  );
+}
+.sky-overlay-eclipse::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: min(12vmin, 120px);
+  height: min(12vmin, 120px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #05040c;
+  box-shadow: 0 0 36px 16px rgba(255, 236, 190, 0.32);
+}
+.sky-overlay-aurora {
+  background: linear-gradient(180deg, rgba(90, 255, 170, 0.2), rgba(120, 90, 255, 0.12) 45%, transparent 75%);
+  animation: sky-aurora-sway 7s ease-in-out infinite alternate;
+}
+@keyframes sky-aurora-sway {
+  from {
+    filter: hue-rotate(0deg);
+  }
+  to {
+    filter: hue-rotate(50deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-overlay-aurora {
+    animation: none;
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "name": "thehumanbox-desktop",
+  "productName": "The Human Box",
+  "version": "0.9.40",
+  "private": true,
+  "description": "The Human Box — desktop app. Runs a local simulation or connects to thehumanbox.com.",
+  "homepage": "https://thehumanbox.com",
+  "author": {
+    "name": "The Human Box",
+    "email": "voxire.tech@gmail.com"
+  },
+  "main": "dist/main/index.js",
+  "scripts": {
+    "build:main": "tsc -p tsconfig.json",
+    "test:main": "pnpm run build:main && node --test dist/main/*.test.js",
+    "build:renderer": "cd ../web && cross-env VITE_DESKTOP=1 pnpm run build",
+    "build": "pnpm run build:main && pnpm run build:renderer && pnpm run copy:renderer",
+    "copy:renderer": "rm -rf dist/renderer && cp -R ../web/dist dist/renderer",
+    "dev": "pnpm run build:main && electron .",
+    "pack": "pnpm run build && electron-builder --publish never",
+    "release": "pnpm run build && electron-builder --publish always",
+    "clean": "rm -rf dist out",
+    "pack:steam": "pnpm run build && node steam/pack.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "steamworks.js": "0.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "cross-env": "^10.1.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-builder-squirrel-windows": "26.18.0",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,0 +1,517 @@
+use crate::organism::organism::Organism;
+use crate::sim::simulation::Simulation;
+use crate::sim::spatial::SpatialIndex;
+use crate::sim::world_events::push_event;
+use crate::world::grid::WorldGrid;
+use crate::world::tiles::Tile;
+
+pub struct ActionCtx<'a> {
+    pub sim: &'a mut Simulation,
+    pub idx: usize,
+    pub ix: i32,
+    pub iy: i32,
+    pub tile: Tile,
+    pub fidx: usize,
+    pub rock_near: bool,
+    pub water_near: bool,
+    pub fire_near: bool,
+    pub kin: Vec<usize>,
+    pub near: Vec<usize>,
+    pub lid: String,
+    pub tick: u64,
+    pub sx: f32,
+    pub sy: f32,
+}
+
+pub fn near_and_kin(organisms: &[Organism], idx: usize, spatial: &SpatialIndex) -> (Vec<usize>, Vec<usize>) {
+    let me = &organisms[idx];
+    let (sx, sy) = (me.x, me.y);
+    let mut cand: Vec<usize> = Vec::with_capacity(16);
+    spatial.query_into(sx as i32, sy as i32, 6, &mut cand);
+    let mut near: Vec<usize> = Vec::with_capacity(cand.len());
+    let mut kin: Vec<usize> = Vec::with_capacity(cand.len() / 2);
+    for &i in &cand {
+        if i == idx {
+            continue;
+        }
+        let o = &organisms[i];
+        if !o.alive {
+            continue;
+        }
+        if (o.x - sx).abs() + (o.y - sy).abs() > 6.0 {
+            continue;
+        }
+        near.push(i);
+        if o.lineage_id == me.lineage_id {
+            kin.push(i);
+        }
+    }
+    (near, kin)
+}
+
+impl<'a> ActionCtx<'a> {
+    pub fn new(sim: &'a mut Simulation, idx: usize, ix: i32, iy: i32, spatial: &SpatialIndex) -> Self {
+        Self::with_neighbours(sim, idx, ix, iy, spatial, None)
+    }
+
+    pub fn with_neighbours(
+        sim: &'a mut Simulation,
+        idx: usize,
+        ix: i32,
+        iy: i32,
+        spatial: &SpatialIndex,
+        neighbours: Option<(Vec<usize>, Vec<usize>)>,
+    ) -> Self {
+        let tick = sim.tick_count;
+        let (sx, sy) = (sim.organisms[idx].x, sim.organisms[idx].y);
+        let lid = sim.organisms[idx].lineage_id;
+        let tile = sim.grid.get(ix, iy);
+        let (near, kin) = neighbours.unwrap_or_else(|| near_and_kin(&sim.organisms, idx, spatial));
+        let rock_near = [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (1, -1),
+            (-1, 1),
+            (1, 1),
+        ]
+        .iter()
+        .any(|&(dx, dy)| matches!(sim.grid.get(ix + dx, iy + dy), Tile::Rock | Tile::Mineral));
+        let water_near =
+            (-2i32..=2).any(|dx| (-2i32..=2).any(|dy| matches!(sim.grid.get(ix + dx, iy + dy), Tile::Water)));
+        let fire_near = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+            .iter()
+            .any(|&(dx, dy)| matches!(sim.grid.get(ix + dx, iy + dy), Tile::Campfire | Tile::Fire));
+        let fidx = WorldGrid::idx(ix, iy);
+
+        Self {
+            sim,
+            idx,
+            ix,
+            iy,
+            tile,
+            fidx,
+            rock_near,
+            water_near,
+            fire_near,
+            kin,
+            near,
+            lid: lid.to_string(),
+            tick,
+            sx,
+            sy,
+        }
+    }
+
+    pub fn org(&self) -> &Organism {
+        &self.sim.organisms[self.idx]
+    }
+    pub fn org_mut(&mut self) -> &mut Organism {
+        &mut self.sim.organisms[self.idx]
+    }
+
+    pub fn think(&mut self, t: &str) {
+        let tick = self.tick;
+        self.sim.organisms[self.idx].think(t, tick);
+    }
+
+    pub fn discover(&mut self, what: &str, msg: &str) {
+        let tick = self.tick;
+        let nm = self.sim.organisms[self.idx].name.clone();
+        if self.sim.organisms[self.idx].discover(what) {
+            push_event(&mut self.sim.events, tick, "build", &nm, msg);
+        }
+    }
+
+    pub fn event(&mut self, kind: &str, msg: &str) {
+        let tick = self.tick;
+        let nm = self.sim.organisms[self.idx].name.clone();
+        push_event(&mut self.sim.events, tick, kind, &nm, msg);
+        if kind == "life" || kind == "build" {
+            self.sim.organisms[self.idx].log_life(tick, kind, msg.to_string());
+        }
+    }
+
+    /// Gather one wild food tile within `radius`, nearest first; the tile
+    /// goes back to grass. Food has to come from somewhere: before this,
+    /// foraging, herb-gathering and stockpile raids made it from nothing.
+    pub fn take_wild_food(&mut self, radius: i32) -> bool {
+        let (ix, iy) = (self.ix, self.iy);
+        let mut best: Option<(i32, i32, i32)> = None;
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                let d = dx.abs() + dy.abs();
+                if d > radius || self.sim.grid.get(ix + dx, iy + dy) != Tile::Food {
+                    continue;
+                }
+                if best.is_none_or(|(_, _, bd)| d < bd) {
+                    best = Some((ix + dx, iy + dy, d));
+                }
+            }
+        }
+        let Some((x, y, _)) = best else {
+            return false;
+        };
+        self.sim.grid.set(x, y, Tile::Grass);
+        self.sim.grid.reduce_fertility(x, y, 0.02);
+        let o = &mut self.sim.organisms[self.idx];
+        o.inv_food = o.inv_food.saturating_add(1);
+        true
+    }
+
+    /// Catch a small wild animal within `radius`: it dies and feeds the
+    /// hunter. Returns the food gained, 0 when nothing was in reach.
+    pub fn catch_small_prey(&mut self, radius: f32) -> u8 {
+        use crate::organism::animal::AnimalKind;
+        let (x, y) = (self.sx, self.sy);
+        let prey = self
+            .sim
+            .animals
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.alive && a.bonded_org.is_none() && !a.sleeping && !a.away)
+            .filter(|(_, a)| {
+                matches!(
+                    a.kind,
+                    AnimalKind::Rabbit
+                        | AnimalKind::Chicken
+                        | AnimalKind::Bird
+                        | AnimalKind::Boar
+                        | AnimalKind::Deer
+                )
+            })
+            .map(|(i, a)| (i, (a.x - x).abs() + (a.y - y).abs()))
+            .filter(|&(_, d)| d <= radius)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((i, _)) = prey else {
+            return 0;
+        };
+        // Game hunted here before is quicker to bolt.
+        let (ax, ay) = (self.sim.animals[i].x, self.sim.animals[i].y);
+        let wary = self.sim.game_wariness(ax, ay);
+        if wary > 0.0 && self.chance(crate::sim::simulation::wary_game::ESCAPE_AT_FULL * wary) {
+            return 0;
+        }
+        self.sim.spook_game(ax, ay, self.idx);
+        let food = match self.sim.animals[i].kind {
+            AnimalKind::Deer | AnimalKind::Boar => 3,
+            _ => 1,
+        };
+        self.sim.animals[i].alive = false;
+        let cold = matches!(
+            self.sim.grid.biome_at(self.ix, self.iy),
+            crate::world::tiles::Biome::Tundra | crate::world::tiles::Biome::Taiga
+        );
+        let o = &mut self.sim.organisms[self.idx];
+        o.inv_food = o.inv_food.saturating_add(food);
+        if cold {
+            // The hide of a kill in the cold is a good: furs are traded south.
+            o.add_land_good("fur", 1);
+        }
+        food
+    }
+
+    pub fn consume_material(&mut self) {
+        let o = &mut self.sim.organisms[self.idx];
+        if o.inv_stone > 0 {
+            o.inv_stone -= 1;
+        } else if o.inv_wood > 0 {
+            o.inv_wood -= 1;
+        }
+    }
+
+    pub fn craft(&mut self, what: &str, base: f32) -> f32 {
+        self.practised(crate::organism::skills::Skill::Crafting, true);
+        let tick = self.tick;
+        let nm = self.sim.organisms[self.idx].name.clone();
+        if self.sim.organisms[self.idx].discover(what) {
+            push_event(
+                &mut self.sim.events,
+                tick,
+                "build",
+                &nm,
+                &format!("crafted {} for the first time", what),
+            );
+            base
+        } else {
+            base * 0.3
+        }
+    }
+
+    /// Whether the person's tribe has reached `era` (Stone when unknown).
+    pub fn lineage_era_at_least(&self, era: crate::sim::era::Era) -> bool {
+        self.sim
+            .lineage_eras
+            .get(self.lid.as_str())
+            .is_some_and(|&lineage_era| lineage_era >= era)
+    }
+
+    /// The biome under the person.
+    pub fn biome(&self) -> crate::world::tiles::Biome {
+        self.sim.grid.biome_at(self.ix, self.iy)
+    }
+
+    /// Lets the land give one unit of a land good to the person, with chance `p`.
+    pub fn yield_land_good(&mut self, good: &str, p: f32) -> bool {
+        // A tribe known for this good (see trade_routes::specialty) finds more of it.
+        let known_for =
+            crate::sim::civ::society::trade_routes::specialty_good_of(self.sim, &self.lid) == Some(good);
+        let p = if known_for {
+            (p * crate::sim::civ::society::trade_routes::SPECIALTY_BONUS).min(1.0)
+        } else {
+            p
+        };
+        if !self.chance(p) {
+            return false;
+        }
+        self.org_mut().add_land_good(good, 1) > 0
+    }
+
+    /// A skilled attempt at base odds `base_p`: practice raises the odds, and
+    /// the attempt teaches the worker and any kin or friends watching. Returns
+    /// whether it worked and the extra units a practised hand gets out of it.
+    pub fn attempt(&mut self, skill: crate::organism::skills::Skill, base_p: f32) -> (bool, u8) {
+        let level = self.org().skills.level(skill);
+        let ok = self.chance(crate::organism::skills::success_chance(base_p, level));
+        (ok, self.practised(skill, ok))
+    }
+
+    /// Record an attempt at `skill` whose outcome the action decided itself.
+    /// Returns the extra units a practised hand gets from a success.
+    pub fn practised(&mut self, skill: crate::organism::skills::Skill, succeeded: bool) -> u8 {
+        let near = std::mem::take(&mut self.near);
+        let extra = self.sim.practise_skill(self.idx, skill, succeeded, &near);
+        self.near = near;
+        extra
+    }
+
+    pub fn chance(&mut self, p: f32) -> bool {
+        use rand::RngExt;
+        self.sim.rng.random::<f32>() < p
+    }
+
+    pub fn is_night(&self) -> bool {
+        self.sim.is_night()
+    }
+
+    pub fn good(&self, key: &str) -> u8 {
+        self.org().tools.get(key).copied().unwrap_or(0)
+    }
+
+    pub fn add_good(&mut self, key: &str, n: u8) {
+        let cur = self.good(key);
+        let next = (cur as u32 + n as u32).min(8) as u8;
+        self.org_mut().tools.insert(key.into(), next);
+    }
+
+    pub fn take_good(&mut self, key: &str, n: u8) -> bool {
+        let cur = self.good(key);
+        if cur < n {
+            return false;
+        }
+        let next = cur - n;
+        if next == 0 {
+            self.org_mut().tools.remove(key);
+        } else {
+            self.org_mut().tools.insert(key.into(), next);
+        }
+        true
+    }
+
+    pub fn comfort_kin(&mut self, amount: f32) -> usize {
+        let kin = self.kin.clone();
+        let mut n = 0;
+        for &i in &kin {
+            let o = &mut self.sim.organisms[i];
+            if !o.alive {
+                continue;
+            }
+            o.comfort = (o.comfort + amount).min(1.0);
+            n += 1;
+        }
+        n
+    }
+
+    pub fn literacy_kin(&mut self, amount: f32) -> usize {
+        let kin = self.kin.clone();
+        let mut n = 0;
+        for &i in &kin {
+            let o = &mut self.sim.organisms[i];
+            if !o.alive {
+                continue;
+            }
+            o.literacy = (o.literacy + amount).min(1.0);
+            n += 1;
+        }
+        n
+    }
+
+    pub fn add_literacy(&mut self, amount: f32) {
+        let o = self.org_mut();
+        o.literacy = (o.literacy + amount).min(1.0);
+    }
+
+    pub fn add_comfort(&mut self, amount: f32) {
+        let o = self.org_mut();
+        o.comfort = (o.comfort + amount).min(1.0);
+    }
+
+    pub fn add_piety(&mut self, amount: f32) {
+        let o = self.org_mut();
+        o.piety = (o.piety + amount).min(1.0);
+    }
+
+    pub fn add_energy(&mut self, amount: f32) {
+        let o = self.org_mut();
+        o.energy = (o.energy + amount).min(1.0);
+    }
+
+    pub fn add_wealth(&mut self, n: u32) {
+        let o = self.org_mut();
+        o.wealth = o.wealth.saturating_add(n);
+    }
+}
+
+/// Declarative spec for the canonical "build a thing on the current
+/// tile" action shape. Most of the construction/ folder followed this
+/// shape with cut-and-paste boilerplate; the helper below turns each
+/// action into a single declarative call.
+///
+/// All fields default to "off" / zero so callers only fill what they
+/// need. The result of `ActionCtx::build_one` is the reward to return
+/// from the action `apply` function.
+#[derive(Default)]
+pub struct BuildSpec<'a> {
+    /// Skip unless `ctx.water_near` is true.
+    pub need_water_near: bool,
+    /// Skip unless the organism has ≥1 stone. Consumed on success.
+    pub need_stone: bool,
+    /// Skip unless the organism has ≥1 wood. Consumed on success.
+    pub need_wood: bool,
+    /// Skip unless the organism has ≥1 stone OR ≥1 wood. The cheaper
+    /// "consume_material" rule applies (stone first, then wood).
+    pub need_either_material: bool,
+    /// How much structural integrity to add at (ix, iy).
+    pub structure_add: f32,
+    /// If true, registers (ix, iy) as an active structure tile.
+    pub mark_active: bool,
+    /// Optional trail to leave at (ix, iy).
+    pub trail: Option<(crate::world::grid::TrailKind, f32)>,
+    /// Thought to record on success.
+    pub thought: &'a str,
+    /// Discovery key + event message; passed to `ctx.discover`.
+    pub discovery: &'a str,
+    pub event_msg: &'a str,
+    /// Reward returned from the action on success.
+    pub reward: f32,
+}
+
+impl<'a> ActionCtx<'a> {
+    /// Apply a canonical build action. Returns `spec.reward` on
+    /// success, `0.0` if any guard fails. The caller's `apply` fn
+    /// just needs `ctx.build_one(BuildSpec { … })`.
+    pub fn build_one(&mut self, spec: BuildSpec) -> f32 {
+        if matches!(self.tile, Tile::Water | Tile::Flooded | Tile::Void) {
+            return 0.0;
+        }
+        if spec.need_water_near && !self.water_near {
+            return 0.0;
+        }
+        if spec.need_stone && self.sim.organisms[self.idx].inv_stone == 0 {
+            return 0.0;
+        }
+        if spec.need_wood && self.sim.organisms[self.idx].inv_wood == 0 {
+            return 0.0;
+        }
+        if spec.need_either_material
+            && self.sim.organisms[self.idx].inv_stone == 0
+            && self.sim.organisms[self.idx].inv_wood == 0
+        {
+            return 0.0;
+        }
+        // Consume resources up-front so a guard failure later doesn't
+        // half-pay.
+        if spec.need_stone {
+            self.sim.organisms[self.idx].inv_stone -= 1;
+        }
+        if spec.need_wood {
+            self.sim.organisms[self.idx].inv_wood -= 1;
+        }
+        if spec.need_either_material {
+            self.consume_material();
+        }
+        let (ix, iy) = (self.ix, self.iy);
+        if spec.structure_add > 0.0 {
+            self.sim.grid.add_structure(ix, iy, spec.structure_add);
+        }
+        if spec.mark_active {
+            self.sim.active_structure_tiles.insert((ix, iy));
+        }
+        if let Some((kind, strength)) = spec.trail {
+            self.sim.grid.leave_trail(ix, iy, kind, strength);
+        }
+        if !spec.thought.is_empty() {
+            self.think(spec.thought);
+        }
+        if !spec.discovery.is_empty() {
+            self.discover(spec.discovery, spec.event_msg);
+        }
+        self.practised(crate::organism::skills::Skill::Building, true);
+        spec.reward
+    }
+}
+
+#[cfg(test)]
+mod food_tests {
+    use super::*;
+    use crate::organism::animal::{Animal, AnimalKind};
+    use crate::sim::spatial::SpatialIndex;
+
+    fn world() -> Simulation {
+        let mut sim = Simulation::new(81);
+        sim.animals.clear();
+        for y in 90..110 {
+            for x in 90..110 {
+                sim.grid.set(x, y, Tile::Grass);
+            }
+        }
+        let o = &mut sim.organisms[0];
+        o.alive = true;
+        o.x = 100.0;
+        o.y = 100.0;
+        o.inv_food = 0;
+        sim
+    }
+
+    fn ctx(sim: &mut Simulation) -> ActionCtx<'_> {
+        let spatial = SpatialIndex::build(&sim.organisms, 10);
+        ActionCtx::new(sim, 0, 100, 100, &spatial)
+    }
+
+    #[test]
+    fn foraging_takes_a_real_food_tile_and_finds_nothing_on_bare_grass() {
+        let mut sim = world();
+        assert!(!ctx(&mut sim).take_wild_food(2), "food from bare grass");
+        sim.grid.set(101, 100, Tile::Food);
+        assert!(ctx(&mut sim).take_wild_food(2));
+        assert_eq!(sim.organisms[0].inv_food, 1);
+        assert_eq!(sim.grid.get(101, 100), Tile::Grass, "the patch was not used up");
+    }
+
+    #[test]
+    fn hunting_needs_a_real_animal_and_kills_it() {
+        let mut sim = world();
+        assert_eq!(ctx(&mut sim).catch_small_prey(5.0), 0, "game from nowhere");
+        sim.animals.push(Animal::new(1, 102.0, 100.0, AnimalKind::Rabbit));
+        assert_eq!(ctx(&mut sim).catch_small_prey(5.0), 1);
+        assert!(!sim.animals[0].alive);
+        assert_eq!(sim.organisms[0].inv_food, 1);
+        // A tame animal is not game.
+        let mut pet = Animal::new(2, 101.0, 100.0, AnimalKind::Chicken);
+        pet.bonded_org = Some("someone".into());
+        sim.animals.push(pet);
+        assert_eq!(ctx(&mut sim).catch_small_prey(5.0), 0);
+    }
+}

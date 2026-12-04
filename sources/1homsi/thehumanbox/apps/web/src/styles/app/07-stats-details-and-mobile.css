@@ -1,0 +1,449 @@
+/* Age pyramid */
+.age-pyramid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.age-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+}
+.age-label {
+  flex: 0 0 40px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-size: 9px;
+}
+.age-bar-pair {
+  display: flex;
+  flex: 1;
+  height: 14px;
+  gap: 2px;
+}
+.age-bar {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  color: #1a1a1a;
+  font-weight: 600;
+  border-radius: 2px;
+  min-width: 0;
+}
+.age-bar-m {
+  background: #7faec8;
+}
+.age-bar-f {
+  background: #e2a4b6;
+}
+
+/* Trait averages */
+.trait-avgs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.trait-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+}
+.trait-label {
+  flex: 0 0 90px;
+  color: #888;
+  text-transform: capitalize;
+}
+.trait-bar-wrap {
+  flex: 1;
+  height: 6px;
+  background: #1c1c1c;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.trait-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #4a6e3a, #7fce7f);
+}
+.trait-val {
+  flex: 0 0 36px;
+  color: #ccc;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: 10px;
+}
+
+/* Discovery rollup */
+.disc-rollup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+.disc-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #888;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.disc-toggle {
+  background: rgba(170, 255, 221, 0.1);
+  border: 1px solid rgba(170, 255, 221, 0.3);
+  color: #aaffdd;
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: inherit;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+.disc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* When showAll is on, list can grow tall - constrain + scroll so
+     it doesn't push the rest of the stats grid around. */
+  max-height: 320px;
+  overflow-y: auto;
+}
+.disc-row {
+  display: grid;
+  grid-template-columns: 1fr auto 40px;
+  gap: 8px;
+  font-size: 11px;
+  align-items: baseline;
+}
+.disc-name {
+  color: #ddd;
+  text-transform: lowercase;
+}
+.disc-count {
+  color: #aaffdd;
+  font-variant-numeric: tabular-nums;
+}
+.disc-pct {
+  color: #666;
+  font-size: 10px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Notable orgs */
+.notable-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.notable-row {
+  display: flex;
+  gap: 8px;
+  font-size: 10px;
+  align-items: baseline;
+}
+.notable-label {
+  flex: 0 0 80px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-size: 9px;
+}
+.notable-list {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.notable-entry {
+  font-size: 10px;
+}
+
+.tree-zoom-btn {
+  background: #32271f;
+  border: 1px solid #443329;
+  border-radius: 4px;
+  padding: 2px 10px;
+  color: #aaa;
+  font-family: monospace;
+  font-size: 13px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.tree-zoom-btn:hover {
+  background: #3b2d22;
+  border-color: #444;
+  color: #eee;
+}
+.tree-legend {
+  display: flex;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid #372a21;
+  font-size: 10px;
+  color: #666;
+  flex-shrink: 0;
+}
+
+/* ── Mobile responsiveness ───────────────────────────────────────────── */
+
+@media (max-width: 767px) {
+  body {
+    overflow: hidden;
+  }
+
+  .header {
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: nowrap;
+    overflow: visible;
+    align-items: center;
+    background: #181410;
+    border-bottom: 1px solid #2a221b;
+    min-height: 44px;
+  }
+
+  .header h1 {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    font-weight: 700;
+    color: #d8c8a8;
+    white-space: nowrap;
+    flex-shrink: 0;
+    text-transform: uppercase;
+  }
+
+  /* Minimal mobile: hide chrome except the brand, a live dot, and the star button. */
+  .tick,
+  .header-actions,
+  .fullscreen-btn,
+  .panel-toggle-btn {
+    display: none !important;
+  }
+  /* Phones keep one readout, the time tag (year, season, time of day), so the brand
+   * drops its word and keeps its sprite to leave room for the tag. */
+  .header h1 > span {
+    display: none;
+  }
+  .header-badges {
+    display: flex !important;
+    justify-content: flex-end;
+  }
+  .header-badges > :not(.time-tag) {
+    display: none !important;
+  }
+
+  .header-left {
+    flex: 1 1 auto;
+    gap: 8px;
+    min-width: 0;
+    align-items: center;
+  }
+  .header-left .status {
+    font-size: 0;
+    padding: 0;
+    background: transparent;
+    border: none;
+    flex-shrink: 0;
+    color: transparent;
+  }
+  .header-left .status .status-dot {
+    margin-right: 0;
+    width: 8px;
+    height: 8px;
+  }
+
+  .panel-toggle-btn {
+    display: flex;
+    align-items: center;
+    border-radius: 4px;
+    border: 1px solid #513d2e;
+    background: #32271f;
+    color: #aaa;
+    cursor: pointer;
+    font-family: monospace;
+    flex-shrink: 0;
+  }
+  .panel-toggle-btn:hover {
+    background: #3b2d22;
+    color: #eee;
+  }
+
+  .layout {
+    position: relative;
+  }
+
+  .panel-left {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 80vw;
+    max-width: 320px;
+    height: 100vh;
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 70;
+    border-right: 1px solid #443329;
+    background: #28201a;
+    padding: calc(14px + var(--safe-top)) 12px calc(24px + var(--safe-bottom)) calc(12px + var(--safe-left));
+    overflow-y: auto;
+  }
+  .panel-left.open {
+    width: 80vw;
+    max-width: 320px;
+    transform: translateX(0);
+    padding: calc(14px + var(--safe-top)) 12px calc(24px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  }
+
+  .panel-overlay,
+  .panel-overlay-left {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 69;
+    display: block;
+  }
+
+  /* Right panel becomes bottom sheet drawer on mobile */
+  .panel-right {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: 68vh;
+    height: 68dvh;
+    transform: translateY(100%);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    z-index: 70;
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid #443329;
+    border-radius: 14px 14px 0 0;
+    background: #28201a;
+    padding: 14px calc(14px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  }
+  .panel-right::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 3px;
+    background: #513d2e;
+    border-radius: 2px;
+    margin: 0 auto 12px;
+    flex-shrink: 0;
+  }
+  .panel-right.open {
+    width: 100%;
+    transform: translateY(0);
+    padding: 14px calc(14px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(14px + var(--safe-left));
+    border-left: none;
+  }
+
+  /* Modals as bottom sheets */
+  .lang-modal-backdrop {
+    align-items: flex-end;
+    padding: 0 var(--safe-right) 0 var(--safe-left);
+  }
+
+  /* `[class]` + `--sheet` keep this above the per-modal widths in pixel-theme.css without !important. */
+  .thb-modal[class].thb-modal--sheet {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    transform: none;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 0;
+    max-height: 90vh;
+    max-height: min(90dvh, calc(100dvh - 12px - var(--safe-top)));
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    transition: transform 0.15s ease-out;
+  }
+  /* Low specificity on purpose: a modal with its own padding rule (.civ-modal) keeps it. */
+  .thb-modal--sheet {
+    padding-bottom: var(--safe-bottom);
+  }
+
+  /* Org search: the list is the page; picking a person swaps it for their details (with a way back). */
+  .org-search-body {
+    flex-direction: column;
+  }
+  .org-search-list {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    border-right: none;
+  }
+  .org-search-detail {
+    display: none;
+  }
+  .org-search-body.has-selection .org-search-list {
+    display: none;
+  }
+  .org-search-body.has-selection .org-search-detail {
+    display: block;
+    flex: 1;
+    min-height: 0;
+  }
+  .org-search-toolbar--behind-detail {
+    display: none;
+  }
+  /* Sticky within the detail pane, so the way back stays put while a long person scrolls under it. */
+  .org-search-back {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 14px;
+    background: #28201a;
+    border: none;
+    border-bottom: 1px solid #372a21;
+    color: #d8b270;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  /* The chips scroll on one line instead of wrapping onto four. */
+  .org-search-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .org-search-filters > * {
+    flex: 0 0 auto;
+  }
+  /* The dot before the tribe dropdown would dangle at the end of the scrolled row. */
+  .org-search-filters > .filter-sep:last-child {
+    display: none;
+  }
+  .org-search-modal .filter-chip,
+  .org-search-modal .tribe-dropdown-btn {
+    min-height: 44px;
+  }
+
+  /* Family/tree modal: touch-friendly */
+  .tree-modal {
+    height: 90vh;
+    height: 90dvh;
+  }
+}

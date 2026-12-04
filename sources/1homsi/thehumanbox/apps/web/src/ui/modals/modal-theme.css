@@ -1,0 +1,171 @@
+.lang-modal-backdrop {
+  background: var(--dialog-backdrop);
+}
+
+/* One surface language for shared dialogs; each body retains its own layout. */
+.thb-modal[class] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 101;
+  background: var(--dialog-surface);
+  color: var(--dialog-text);
+  border: 2px solid var(--px-ink);
+  border-radius: 0;
+  font-family: var(--dialog-font);
+  max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+  max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
+  box-shadow: var(--px-frame-shadow);
+  scrollbar-color: var(--px-brass) var(--dialog-inset);
+  scrollbar-width: thin;
+}
+:where(.thb-modal) {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.thb-modal .lang-modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 8px 10px 8px 16px;
+  background: var(--px-grain);
+  border-bottom: 2px solid var(--px-ink);
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--px-brass);
+}
+.thb-modal .lang-modal-title {
+  color: var(--px-gold-text);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 #000;
+  overflow-wrap: anywhere;
+}
+.thb-modal-header > .thb-modal-title {
+  margin-right: auto;
+}
+.thb-modal .thb-modal-header > .thb-modal-close {
+  margin-left: 0;
+}
+.thb-modal .lang-modal-header .tree-modal-sub {
+  min-width: 0;
+}
+.thb-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+}
+.thb-modal :is(.reload-btn, .tree-zoom-btn) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--px-ink);
+  clip-path: var(--px-notch);
+  background: var(--px-raised);
+  box-shadow: var(--px-raised-shadow);
+  color: var(--px-text);
+  font-family: var(--dialog-font);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.thb-modal :is(.reload-btn, .tree-zoom-btn):hover {
+  background: var(--px-raised-hover);
+  color: #fff3d6;
+  border-color: var(--px-ink);
+}
+.thb-modal :is(.reload-btn, .tree-zoom-btn):active {
+  box-shadow: var(--px-pressed-shadow);
+}
+@media (pointer: coarse) {
+  .thb-modal :is(.lang-btn, .filter-chip, .reload-btn, .tree-zoom-btn, .settings-tab) {
+    min-height: 40px;
+  }
+  .thb-modal :is(.reload-btn, .tree-zoom-btn) {
+    min-width: 40px;
+  }
+}
+.thb-modal :is(.lang-modal-sub, .tree-modal-sub) {
+  color: var(--dialog-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.thb-modal :is(.lang-modal-body, .cv-modal-body) {
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.thb-modal .close-btn {
+  min-width: 32px;
+  min-height: 32px;
+  color: var(--dialog-text);
+  border-radius: 0;
+}
+.thb-modal .close-btn:hover {
+  color: #ffd9cf;
+  background: #6a2d24;
+}
+.thb-modal :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--px-gold);
+  outline-offset: -4px;
+}
+
+.thb-modal .filter-chip {
+  color: var(--dialog-muted);
+  border-radius: 0;
+}
+.thb-modal .filter-chip.active {
+  background: var(--px-active);
+  border-color: var(--px-gold);
+  color: var(--dialog-accent);
+}
+.thb-modal .org-search-entry.selected {
+  background: var(--dialog-hover);
+}
+.thb-modal :is(.org-search-thought, .org-search-placeholder, .org-search-empty) {
+  color: var(--dialog-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.thb-modal .org-search-placeholder {
+  padding: 24px;
+  text-align: center;
+}
+
+/* Phone sheets (`thb-modal--sheet`, see the media block in 07-stats-details-and-mobile.css) get a grabber to drag down. */
+.thb-modal-grabber {
+  display: none;
+}
+@media (max-width: 767px) {
+  .thb-modal[class].thb-modal--sheet > .thb-modal-grabber {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    width: 120px;
+    height: 32px;
+    margin: 0 auto -32px;
+    flex-shrink: 0;
+    touch-action: none;
+    cursor: grab;
+  }
+  .thb-modal-grabber::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    background: var(--px-brass);
+    opacity: 0.8;
+  }
+}
