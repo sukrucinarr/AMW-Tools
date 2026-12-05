@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>SMS Launcher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="shell" class="shell">
+    <header class="topbar">
+      <div class="brand"><img class="brand-mark" src="assets/brand-mark.png" alt=""><div class="brand-copy"><span>SMS <strong>Launcher</strong></span><span id="version-summary" class="version-summary" aria-label="Versions">Checking versions…</span></div></div>
+      <button id="open-changelog" class="topbar-chip" title="Launcher and game updates"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.8h7.2L15.5 6v11.2H5z"/><path d="M12 2.8V6h3.5M7.6 9.2h5.3M7.6 11.9h5.3M7.6 14.6h3.4"/></svg><span>What's new</span><i id="changelog-new" class="topbar-dot" role="img" aria-label="New" hidden></i></button>
+      <span class="online-pill" id="online-count" hidden><i aria-hidden="true"></i><span id="online-number"></span></span>
+      <span class="platform-pill" id="platform">Loading…</span>
+      <button id="discord" class="topbar-discord" aria-label="Join our Discord server (opens in your browser)" title="Join our Discord server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.11 13.11 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .079.009c.12.099.246.198.373.292a.077.077 0 0 1-.007.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.029 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></button>
+      <div class="window-controls" aria-label="Window controls">
+        <button id="window-minimize" class="window-control" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+        <button id="window-maximize" class="window-control" data-state="normal" aria-label="Maximize window" title="Maximize (F11: full screen)"><svg class="icon-maximize" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="1"/></svg><svg class="icon-restore" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="7" width="9" height="9" rx="1"/><path d="M7 7V5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-2"/></svg><svg class="icon-leave-full-screen" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4v4H4m8-4v4h4m0 4h-4v4m-4 0v-4H4"/></svg></button>
+        <button id="window-close" class="window-control close-control" aria-label="Close window" title="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+      </div>
+    </header>
+
+    <div id="message" class="message" role="status" hidden><span id="message-text"></span><button id="message-view-log" class="message-log-button" hidden>View activity</button><button id="message-close" class="message-close" aria-label="Dismiss message">×</button></div>
+    <nav class="nav-bar" aria-label="Launcher">
+      <button id="nav-play" class="nav-tab active" aria-current="page"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span>Play</span></button>
+      <button id="open-multiplayer" class="nav-tab" title="Host a game or join one"><span class="nav-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7.2" cy="6.6" r="2.6"/><path d="M2.6 16.4c.4-3 2.2-4.7 4.6-4.7s4.2 1.7 4.6 4.7"/><circle cx="13.8" cy="7.4" r="2.2"/><path d="M12.6 11.9c.4-.1.8-.2 1.2-.2 2 0 3.5 1.4 3.8 4"/></svg><em id="mp-online" class="nav-online" hidden><span id="mp-online-count"></span></em></span><span>Online</span><em class="nav-badge">Beta</em></button>
+      <button id="customize-mario" class="nav-tab" title="Who you play as, and Mario's colours" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7h2A4.5 4.5 0 0 0 21 10.7C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7" r="1.1"/><circle cx="15" cy="7.4" r="1.1"/></svg><span>Character</span></button>
+      <button id="nav-world" class="nav-tab" title="World editor" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14.5 10 18l7-3.5v-9L10 2 3 5.5z"/><path d="M3 5.5 10 9l7-3.5M10 9v9"/></svg><span>World</span><em class="nav-badge">Beta</em></button>
+      <button id="nav-achievements" class="nav-tab"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3h8v4.5a4 4 0 0 1-8 0z"/><path d="M6 4.5H3.5v1.2A2.8 2.8 0 0 0 6.3 8.5M14 4.5h2.5v1.2a2.8 2.8 0 0 1-2.8 2.8M10 11.5V14M6.8 17h6.4M7.8 14h4.4l.6 3H7.2z"/></svg><span>Achievements</span><em id="achievements-new" class="nav-badge nav-new" hidden>New</em></button>
+      <button id="nav-saves" class="nav-tab" title="Saves &amp; states"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h10l3 3v11H4z"/><path d="M7 3v4h6V3M7 17v-5h7v5"/></svg><span>Saves</span></button>
+      <span class="nav-spacer" aria-hidden="true"></span>
+      <button id="settings-cog" class="nav-tab" aria-label="Settings" title="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.7 2.8h2.6l.4 1.8 1.6.7 1.6-1 1.8 1.8-1 1.6.7 1.6 1.8.4v2.6l-1.8.4-.7 1.6 1 1.6-1.8 1.8-1.6-1-1.6.7-.4 1.8H8.7l-.4-1.8-1.6-.7-1.6 1-1.8-1.8 1-1.6-.7-1.6-1.8-.4V8.7l1.8-.4.7-1.6-1-1.6 1.8-1.8 1.6 1 1.6-.7z"/><circle cx="10" cy="10" r="2.3"/></svg><i id="settings-mods-new" class="nav-dot" title="New mods" hidden></i><span>Settings</span></button>
+    </nav>
+    <main class="viewport">
+      <section id="page-home" class="page home-page" aria-label="Launch game">
+        <div class="intro"><div><p class="eyebrow">SUPER MARIO SUNSHINE</p><h1 id="home-title">Set up your game</h1><p id="home-description">A few quick steps, then you're ready to play.</p><p id="eclipse-disclaimer" class="eclipse-disclaimer" hidden>Super Mario Eclipse is a fan project. This launcher isn't affiliated with its official team.</p></div><div class="intro-banners"><button id="eclipse-banner" class="discord-banner eclipse-banner" hidden aria-label="Super Mario Eclipse was created by the Eclipse team. View it on GitHub (opens in your browser)"><span class="discord-logo eclipse-logo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></span><span class="discord-copy"><strong>Created by the Eclipse team</strong><small>Super Mario Eclipse on GitHub</small></span><span class="discord-arrow" aria-hidden="true">↗</span></button><button id="add-to-steam" class="discord-banner steam-banner" hidden aria-label="Add the launcher to your Steam library"><span class="discord-logo steam-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg></span><span class="discord-copy"><strong id="steam-banner-title">Add to Steam</strong><small id="steam-banner-detail">Play from your Steam library or Steam Deck, with artwork</small></span><span id="steam-banner-mark" class="discord-arrow" aria-hidden="true">+</span></button></div></div>
+
+        <div id="setup-flow" class="setup-flow">
+          <div class="setup-progress" role="group" aria-label="Setup progress"><span id="step-count">Step 1 of 3</span><div class="setup-progress-track" aria-hidden="true"><i></i><i></i><i></i></div></div>
+          <section id="setup-step-1" class="panel setup-step" aria-label="Download setup files and tools">
+            <h2 id="setup-download-title">Download setup files</h2><p id="setup-download-description">We'll get the files and tools needed to prepare your own disc. The game is not included.</p>
+            <div id="repo-location" class="setup-file"><span>Install location</span><strong id="repo-path"></strong></div>
+            <div class="actions"><button id="choose-location" class="subtle">Change location</button></div>
+            <p id="tool-location-note" class="helper">Build tools (a few GB) download to the launcher's own folder.</p>
+            <button id="mac-setup-help" class="subtle" hidden>Mac setup help</button>
+          </section>
+          <section id="setup-step-2" class="panel setup-step" aria-label="Choose disc image" hidden>
+            <div class="setup-step-heading"><h2>Choose your disc image</h2><button class="setup-back" data-setup-back>← Back</button></div>
+            <p>Select a file from your own North American Super Mario Sunshine disc.</p>
+            <div class="setup-file"><span>Selected file</span><strong id="rom-path">No file selected</strong></div>
+            <div class="actions"><button id="choose-rom" class="subtle" hidden>Change file</button><span class="helper">Your disc image stays on your computer.</span></div>
+          </section>
+          <section id="setup-step-3" class="panel setup-step" aria-label="Begin installation" hidden>
+            <div class="setup-step-heading"><h2>Install your game</h2><button class="setup-back" data-setup-back>← Back</button></div>
+            <p id="setup-install-description">We'll prepare a playable copy using your disc image. This can take a while.</p>
+            <div class="setup-ready-note">Your saved games stay safe and separate from this install.</div>
+          </section>
+        </div>
+
+        <div class="hero-spacer" aria-hidden="true"></div>
+
+        <section class="launch-panel" aria-label="Play game">
+          <div class="launch-primary"><button id="play" class="play">Continue</button><button id="play-more" class="play-more" popovertarget="play-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More ways to play" title="More ways to play" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 8l4.5 4.5L14.5 8"/></svg></button></div>
+          
+          <button id="play-source" class="play-source" title="Change it under Settings → Manage → Game source" hidden><span class="play-source-dot" aria-hidden="true"></span><strong>Custom Game Source</strong><span id="play-source-detail"></span></button><button id="play-renderer" class="play-source play-renderer" hidden><span class="play-source-dot" aria-hidden="true"></span><strong>Drawing with OpenGL</strong><span id="play-renderer-detail"></span></button><p id="play-more-hint" class="play-more-hint" hidden></p><p id="play-room" class="play-room" role="status" hidden><span class="play-room-dot" aria-hidden="true"></span>Hosting room <code id="play-room-code"></code><button id="play-room-copy" class="play-room-copy" aria-label="Copy room code">Copy</button></p><div id="play-menu" class="play-menu" popover role="menu" aria-label="Ways to play"><button id="menu-default" class="play-menu-item" role="menuitem" data-kind="update"><svg viewBox="0 0 20 20" aria-hidden="true" class="for-update"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-play"><path d="M6.5 4.5v11l9-5.5z"/></svg><svg viewBox="0 0 20 20" aria-hidden="true" class="for-hd"><rect x="2.8" y="4.5" width="14.4" height="11" rx="2"/><path d="M6 8v4M9 8v4M6 10h3M11.5 8v4h1.3a2 2 0 0 0 0-4z"/></svg><span><strong id="menu-default-label">Update &amp; play</strong><small id="menu-default-detail"></small></span><em>Default</em></button><button id="menu-update-play" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 8.5A6 6 0 0 0 4.6 6.2M4.5 3v3.4h3.4M4.5 11.5a6 6 0 0 0 10.9 2.3M15.5 17v-3.4h-3.4"/></svg><span><strong>Update &amp; play</strong><small id="menu-update-play-detail"></small></span></button><button id="menu-update-only" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9.5M6 8.8l4 4 4-4M4 16.5h12"/></svg><span><strong id="menu-update-only-label">Update only</strong><small id="menu-update-only-detail"></small></span></button><button id="menu-play-now" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11l9-5.5z"/></svg><span><strong>Play now</strong><small id="menu-play-now-detail"></small></span></button><button id="menu-coop" class="play-menu-item" role="menuitem"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6.5" cy="6.5" r="2.4"/><circle cx="13.5" cy="6.5" r="2.4"/><path d="M2.5 16c.4-3 2-4.6 4-4.6s3.6 1.6 4 4.6M9.5 16c.4-3 2-4.6 4-4.6s3.6 1.6 4 4.6"/></svg><span><strong>Play co-op</strong><small id="menu-coop-detail"></small></span></button><p id="play-menu-note">The default follows <b>Update automatically</b> in Settings.</p></div><div class="task-progress" id="task-progress" role="status" hidden><div class="progress-summary"><span class="spinner" aria-hidden="true"></span><strong id="progress-title">Working…</strong><span id="progress-time"></span><span id="progress-percent"></span></div><p id="progress-detail">Starting…</p><div class="progress-track" id="progress-track" role="progressbar" aria-label="Task progress"><span id="progress-fill"></span></div><button id="view-build-log" class="progress-log-button">View build log</button></div>
+        </section>
+
+      </section>
+      <section id="multiplayer" class="page sheet multiplayer-page" aria-labelledby="multiplayer-title" hidden>
+      <div class="modal-head"><div><h1 id="multiplayer-title">Online</h1><p>Up to 8 players share the host's save and play the host's level together.</p></div></div>
+      <div class="modal-body mp-body">
+        <section id="mp-room" class="mp-section mp-room" aria-labelledby="mp-room-title" hidden><div class="mp-room-text"><h2 id="mp-room-title">Your room</h2><p class="helper">Send this code to friends. It's on the game's pause screen too.</p></div><code id="mp-room-code" class="mp-room-code"></code><button id="mp-room-copy" class="solid">Copy</button></section>
+        <p id="mp-result" class="mp-result" role="status" aria-live="polite"></p>
+        <div class="mp-columns"><div class="mp-column">
+        <div class="settings-group">
+          <label class="field"><span>Your name<small>The others see it in their player list.</small></span><input id="mp-name" class="mp-input" type="text" maxlength="23" spellcheck="false" autocomplete="off" placeholder="Player"></label>
+          <label class="switch mp-public-switch"><span><strong>Earn achievements online</strong><small>Off: achievements don't unlock while you host or join a game, as the others can get them for you. Playing alone or split-screen still unlocks them.</small></span><input id="mp-achievements" type="checkbox"><i></i></label>
+        </div>
+        <section class="mp-section mp-network" aria-labelledby="mp-network-title">
+          <div class="mp-network-head"><h2 id="mp-network-title">Your network</h2><span id="mp-nat-badge" class="mp-nat-badge">Checking…</span><button id="mp-nat-check" class="text-button">Check again</button></div>
+          <p id="mp-nat-text" class="helper" role="status" aria-live="polite">Checking whether you can host and join from this network…</p>
+          <div id="mp-share" class="mp-share" hidden>
+            <p id="mp-share-note" class="helper"></p>
+            <div id="mp-invite-row" class="mp-share-row"><span class="mp-share-label">Invite code</span><code id="mp-invite" class="mp-share-value"></code><button class="text-button mp-copy" data-copy="mp-invite" aria-label="Copy invite code">Copy</button></div>
+            <div class="mp-share-row"><span class="mp-share-label">Address</span><code id="mp-public" class="mp-share-value"></code><button class="text-button mp-copy" data-copy="mp-public" aria-label="Copy public address">Copy</button></div>
+            <div id="mp-lan-row" class="mp-share-row"><span class="mp-share-label">Same Wi-Fi</span><code id="mp-lan" class="mp-share-value"></code><button class="text-button mp-copy" data-copy="mp-lan" aria-label="Copy address for the same Wi-Fi">Copy</button></div>
+          </div>
+          <p class="helper mp-stun-note">The check asks public STUN servers (Google, Cloudflare and stunprotocol.org) how your network looks from outside; like any website, they see your IP address.</p>
+        </section>
+        <section class="mp-section" aria-labelledby="mp-host-title">
+          <h2 id="mp-host-title">Host a game</h2>
+          <p class="helper">You play as Mario on your own save; players who join add to it. When your game starts, its room code is copied for you to send to friends, and shows here, under Play and on the game's pause screen. No port forwarding needed. (Friends joining with your address instead need UDP port <strong id="mp-host-port-note">24002</strong> forwarded to this computer.)</p>
+          <label class="switch mp-public-switch"><span><strong>List my game publicly</strong><small>Anyone can see your name and where you are in the game, and join you on your save. Your address isn't shown.</small></span><input id="mp-list-public" type="checkbox"><i></i></label>
+          <label class="switch mp-public-switch"><span><strong>Players collide</strong><small>Players bump into each other and bounce off heads. You can change it in the game's settings while you host.</small></span><input id="mp-collision" type="checkbox"><i></i></label>
+          <div class="mp-row"><label class="mp-field mp-port">Port<input id="mp-host-port" class="mp-input" type="text" inputmode="numeric" maxlength="5" spellcheck="false" autocomplete="off"></label><label class="mp-field mp-max">Max players<select id="mp-max-players" class="mp-input"><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8" selected>8</option></select></label><button id="mp-host" class="solid mp-go">Host Game</button></div>
+        </section>
+        </div><div class="mp-column">
+        <section class="mp-section" aria-labelledby="mp-join-title">
+          <h2 id="mp-join-title">Join a game</h2>
+          <p class="helper">The host presses Host Game first and sends you their room code. You join as Luigi, Wario, Metal Mario or a Mario in his own colours, and go straight to wherever the host is.</p>
+          <div id="mp-recent" class="mp-recent" hidden><span class="mp-recent-label">Recent</span><div id="mp-recent-list" class="mp-recent-list"></div></div>
+          <div class="mp-row"><label class="mp-field mp-address">Room code, invite code or IP address<input id="mp-address" class="mp-input" type="text" spellcheck="false" autocomplete="off" placeholder="KQ7-M2D" aria-describedby="mp-result"></label><label class="mp-field mp-port">Port<input id="mp-join-port" class="mp-input" type="text" inputmode="numeric" maxlength="5" spellcheck="false" autocomplete="off" aria-describedby="mp-result"></label><button id="mp-ping" class="subtle mp-ping" title="How long the host's game takes to answer">Ping</button><button id="mp-join" class="solid mp-go">Join</button></div>
+        </section>
+        <section class="mp-section" aria-labelledby="mp-browser-title">
+          <div class="mp-browser-head"><h2 id="mp-browser-title">Public games</h2><button id="mp-browser-refresh" class="text-button">Refresh</button></div>
+          <p id="mp-browser-note" class="helper" role="status" aria-live="polite">Looking for public games…</p>
+          <ul id="mp-browser-list" class="mp-browser-list" aria-labelledby="mp-browser-title"></ul>
+        </section>
+        </div></div>
+        <p class="helper mp-rules">Shines, blue coins, red coins, coins and lives are shared, and everyone sees the host's enemies and each other's water. Only the host can take everyone to another area. A Shine collected by anyone takes everyone back out together. Out of lives, you watch the others until everyone is out, then the level starts again. Save states are off while playing together.</p>
+      </div>
+      </section>
+      <section id="page-characters" class="page sheet characters-page" aria-label="Characters" hidden>
+      <div class="modal-head"><div><h1 id="characters-title">Character</h1><p id="characters-intro"></p></div><button id="characters-mode" class="subtle">Animations</button></div>
+      <div class="characters-body">
+        <div class="characters-side">
+          <div id="characters-list" class="characters-list" aria-label="Characters"></div>
+        </div>
+        <div id="outfits" class="outfits" role="tablist" aria-label="Outfits"></div>
+        <div id="mario-look" class="mario-stage-wrap" aria-label="Mario's colours" hidden><canvas id="mario-stage" class="mario-stage" tabindex="0" aria-label="Mario, drag or use the arrow keys to turn him"></canvas><div id="mario-status" class="mario-status" role="status" hidden><span class="mario-loader" aria-hidden="true"></span><span id="mario-status-text"></span><span id="mario-status-actions" class="actions mario-status-actions" hidden><button id="mario-retry" class="solid">Try again</button><button id="mario-relaunch" class="subtle">Restart launcher</button></span></div><p id="mario-preview-note" class="mario-preview-note">Your colours show in the game the next time it starts.</p></div>
+        <div id="characters-stage-wrap" class="characters-stage-wrap">
+          <canvas id="characters-stage" class="characters-stage" tabindex="0" aria-label="The character, drag or use the arrow keys to turn it"></canvas>
+          <div id="characters-status" class="mario-status" role="status" hidden><span class="mario-loader" aria-hidden="true"></span><span id="characters-status-text"></span></div>
+          <div class="characters-views" role="group" aria-label="Views"><button id="characters-view-front">Front</button><button id="characters-view-side">Side</button><button id="characters-view-back">Back</button><button id="characters-view-above">Above</button></div>
+          <div class="characters-transport">
+            <button id="characters-play" class="solid">Pause</button>
+            <button id="characters-step-back" title="Previous frame (,)" aria-label="Previous frame">&#8249;</button>
+            <input id="characters-frame" type="range" min="0" max="0" step="0.01" value="0" aria-label="Frame">
+            <button id="characters-step-ahead" title="Next frame (.)" aria-label="Next frame">&#8250;</button>
+            <span id="characters-frame-label" class="characters-frame-label"></span>
+            <select id="characters-speed" aria-label="Speed"><option value="0.25">&#188;&#215;</option><option value="0.5">&#189;&#215;</option><option value="1" selected>1&#215;</option></select>
+          </div>
+        </div>
+        <div id="outfit-panel" class="mario-panel outfit-panel">
+          <div class="outfit-character"><span id="outfit-character-icon" class="outfit-icon"></span><span><small>Character</small><strong id="outfit-character-name"></strong></span><button id="outfit-character-change" type="button" class="subtle" aria-haspopup="dialog">Change</button></div>
+          <p class="outfit-note"><i aria-hidden="true"></i><span id="outfit-note-text"></span><button id="outfit-delete" type="button" class="text-button">Delete</button></p>
+          <p id="outfit-coop" class="outfit-coop"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="6.5" cy="6.5" r="2.4"/><circle cx="13.5" cy="6.5" r="2.4"/><path d="M2.5 16c.4-3 2-4.6 4-4.6s3.6 1.6 4 4.6M9.5 16c.4-3 2-4.6 4-4.6s3.6 1.6 4 4.6"/></svg><span id="outfit-coop-text"></span><button id="outfit-coop-toggle" type="button" class="subtle"></button></p>
+          <div id="mario-colours" hidden><label class="switch mario-in-game"><span><strong>Use in the game</strong><small>Off: the game shows Mario as usual. Your colours stay here.</small></span><input id="mario-in-game" type="checkbox" checked><i></i></label><div id="mario-presets" class="mario-presets" role="group" aria-label="Presets"></div><div id="mario-regions"></div></div>
+          <p id="outfit-about" class="outfit-about"></p>
+        </div>
+        <div id="outfit-picker" class="outfit-picker" role="dialog" aria-labelledby="outfit-picker-title" hidden><p id="outfit-picker-title"></p><div id="outfit-picker-list" class="outfit-picker-list"></div><div class="outfit-picker-own"><small>Character packs of your own show here too: a folder with its model.szs and a name.txt.</small><button type="button" class="subtle" id="open-characters-folder">Open characters folder</button></div></div>
+        <div class="characters-panel">
+          <label class="characters-compare">FLUDD <input id="characters-fludd" type="checkbox" checked></label>
+          <label class="characters-compare">Mario <select id="characters-compare"><option value="off">hidden</option><option value="beside">beside</option><option value="over">see-through, over</option></select></label>
+          <input id="characters-filter" type="search" placeholder="Find an animation" aria-label="Find an animation">
+          <div id="characters-animations" class="characters-animations" aria-label="Animations"></div>
+        </div>
+      </div>
+      </section>
+      <section id="world-editor" class="page sheet world-page" aria-label="World editor" hidden>
+      <div class="world-toolbar">
+        <label class="world-level-picker"><span>Stage</span><select id="world-level" aria-label="Stage to edit"></select></label>
+        <input id="world-name" class="world-name" type="text" maxlength="60" spellcheck="false" aria-label="Level name">
+        <div class="world-tools" role="group" aria-label="Tools">
+          <button class="world-tool" data-world-tool="select" title="Select and move (V). Drag to move along the ground, Shift-drag to raise or lower, R to turn.">Select</button>
+          <button class="world-tool" data-world-tool="paint" title="Paint the stage's ground with textures or ground types (B)">Paint</button>
+          <button class="world-tool" data-world-tool="build" title="Build floors, walls, stairs and houses (N)">Build</button>
+          <button class="world-tool" data-world-tool="walk" title="Walk around as Mario (P)">Walk</button>
+        </div>
+        <span class="world-toolbar-spacer"></span>
+        <button id="world-undo" class="world-icon-button" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 5 4 8.5 7.5 12M4.5 8.5h7a4.5 4.5 0 0 1 0 9H9"/></svg></button>
+        <button id="world-redo" class="world-icon-button" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 5 16 8.5 12.5 12M15.5 8.5h-7a4.5 4.5 0 0 0 0 9H11"/></svg></button>
+        <button id="world-open" class="subtle">Open</button>
+        <button id="world-save" class="subtle" title="Save (Ctrl+S)">Save</button>
+        <button id="world-export" class="subtle" popovertarget="world-export-menu">Export</button>
+        <button id="world-play" class="solid world-play" title="Export the level and start the game straight in it, on a memory card of its own (your saves aren't touched)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.5v11l9-5.5z"/></svg>Play in game</button>
+        <div id="world-open-menu" class="world-menu world-open-menu" popover></div>
+        <div id="world-export-menu" class="world-menu world-export-menu" popover>
+          <button class="world-menu-item" data-world-export="szs"><strong>Stage archive (.szs)</strong><small>The whole stage as the game stores it in data/scene, with your scene, ground and any models it now needs.</small></button>
+          <button class="world-menu-item" data-world-export="scene-bin"><strong>Scene file (scene.bin)</strong><small>Just the stage's object list, for other Sunshine modding tools.</small></button>
+          <button class="world-menu-item" data-world-export="collision"><strong>Ground file (map.col)</strong><small>The stage's collision with your painted ground types and what you built.</small></button>
+          <button class="world-menu-item" data-world-export="model"><strong>Stage model (map.bmd)</strong><small>How the stage looks, with your painted textures and what you built.</small></button>
+          <button class="world-menu-item" data-world-export="project"><strong>Level file (.smsworld)</strong><small>Your edits, to share with another player who has the same disc.</small></button>
+        </div>
+      </div>
+      <div class="world-body">
+        <aside class="world-sidebar" aria-label="Catalog">
+          <div class="world-sidebar-head">
+            <input id="world-search" class="world-search" type="search" placeholder="Search buildings, NPCs, enemies…" spellcheck="false" aria-label="Search the catalog">
+            <div class="world-filter-row"><select id="world-filter-world" aria-label="Show things from a stage"></select><button id="world-filter-here" class="text-button" title="Only show things found in the stage you're editing">This stage</button></div>
+            <div id="world-categories" class="world-categories" role="group" aria-label="Categories"></div>
+            <p class="world-catalog-count"><span id="world-catalog-count"></span><span>Click one, then click the stage to place it.</span></p>
+          </div>
+          <div id="world-catalog" class="world-catalog"></div>
+          <p id="world-catalog-empty" class="world-catalog-empty" hidden>Nothing matches. Try another word, category or stage.</p>
+          <div id="world-preview" class="world-preview" hidden><canvas id="world-preview-canvas" class="world-preview-canvas" aria-hidden="true"></canvas><div><strong id="world-preview-name"></strong><small id="world-preview-detail"></small></div></div>
+        </aside>
+        <div class="world-stage">
+          <canvas id="world-canvas" class="world-canvas" tabindex="0" aria-label="The stage in 3D"></canvas>
+          <div id="world-status" class="world-status" role="status" hidden><span class="mario-loader" aria-hidden="true"></span><span id="world-status-text"></span><button id="world-retry" class="solid" hidden>Try again</button></div>
+          <p id="world-copy-hint" class="world-hint" hidden>Copying: drag a box over part of the stage, such as a building, then click where the copy goes. <kbd>Esc</kbd> to stop.</p>
+          <p id="world-place-hint" class="world-hint" hidden>Placing <strong id="world-place-name"></strong>: click the stage. Shift-click to keep placing, Alt+scroll to turn, Esc to stop.</p>
+          <p id="world-walk-hint" class="world-hint" hidden>Walking: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump, drag to look, scroll to zoom, <kbd>Esc</kbd> to stop. A controller works too. The stage's ground and what you built are solid here, not its objects.</p>
+          <p class="world-help"><span id="world-help-camera">Right-drag to look · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly, <kbd>Q</kbd>/<kbd>E</kbd> down/up, <kbd>Shift</kbd> faster · scroll to move · middle-drag to pan</span><span id="world-help-selection" hidden>Drag an arrow to move along it, a square to slide, the ring to turn · hold <kbd>Ctrl</kbd> to snap · <kbd>F</kbd> look at it · <kbd>Esc</kbd> deselect</span></p>
+          <p id="world-flash" class="world-flash" role="status" hidden></p>
+          <p id="world-gizmo-readout" class="world-gizmo-readout" hidden></p>
+        </div>
+        <aside class="world-inspector" aria-label="Inspector">
+          <div id="world-paint-panel" class="world-panel" hidden>
+            <h2>Paint</h2>
+            <div class="world-segment" role="group" aria-label="What to paint"><button data-world-paint-mode="texture">Textures</button><button data-world-paint-mode="ground">Ground types</button></div>
+            <div id="world-paint-texture">
+              <p class="helper">Gives the stage's own ground another texture under the brush: the grass under a palm tree to sand, a plaza to paving.</p>
+              <div id="world-textures" class="world-textures" role="group" aria-label="Textures"></div>
+              <label class="world-check"><input id="world-paint-footsteps" type="checkbox" checked><span>Footsteps to match (sand, grass, wood…)</span></label>
+              <label class="world-check"><input id="world-paint-floors" type="checkbox" checked><span>Floors only</span></label>
+            </div>
+            <div id="world-paint-ground" hidden>
+              <p class="helper">Paints what the ground is in the game: how Mario walks on it, its footsteps and what it does. The colours show the ground types, not how it looks.</p>
+              <div id="world-surfaces" class="world-surfaces"></div>
+            </div>
+            <label class="world-range"><span>Brush size <b id="world-brush-size-value">4 m</b></span><input id="world-brush-size" type="range" min="100" max="2500" step="50" value="400"></label>
+          </div>
+          <div id="world-build-panel" class="world-panel" hidden>
+            <h2>Build</h2>
+            <p class="helper">Pick a piece and its textures, then click the stage to put it down. Select it afterwards to resize or retexture it.</p>
+            <div id="world-pieces" class="world-pieces" role="group" aria-label="Pieces"></div>
+            <label class="world-texture-pick"><img id="world-build-top-swatch" alt=""><span>Top</span><select id="world-build-top" aria-label="Texture on top"></select></label>
+            <label class="world-texture-pick"><img id="world-build-side-swatch" alt=""><span>Sides</span><select id="world-build-side" aria-label="Texture on the sides"></select></label>
+            <div class="world-build-actions"><button id="world-copy-piece" class="subtle" title="Drag a box over part of the stage, such as a building, to place copies of it">Copy part of the stage</button><button id="world-empty-stage" class="subtle" title="Take away the stage's ground, buildings and objects, keeping its sea and sky">Start from an empty stage</button></div>
+            <p class="helper">Whole buildings from Delfino are in the catalog under Stage pieces.</p>
+          </div>
+          <div class="world-panel">
+            <div id="world-inspector-empty">
+              <h2>Stage</h2>
+              <p id="world-level-info" class="helper"></p>
+              <label class="switch world-switch"><span><strong>Show ground types</strong><small>Colours the ground by type. Always on while painting.</small></span><input id="world-show-ground" type="checkbox"><i></i></label>
+              <button id="world-revert" class="text-button">Undo every change to this stage</button>
+            </div>
+            <div id="world-inspector-body" hidden>
+              <div class="world-inspector-head"><span id="world-inspector-dot" class="world-item-dot"></span><div><h2 id="world-inspector-title"></h2><small id="world-inspector-type"></small></div></div>
+              <p id="world-inspector-note" class="helper world-note" hidden></p>
+              <div class="world-vector"><span>Position</span><input id="world-pos-x" aria-label="Position X"><input id="world-pos-y" aria-label="Position Y"><input id="world-pos-z" aria-label="Position Z"></div>
+              <div class="world-vector"><span>Rotation°</span><input id="world-rot-x" aria-label="Rotation X"><input id="world-rot-y" aria-label="Rotation Y"><input id="world-rot-z" aria-label="Rotation Z"></div>
+              <div id="world-scale-row" class="world-vector"><span>Scale</span><input id="world-scl-x" aria-label="Scale X"><input id="world-scl-y" aria-label="Scale Y"><input id="world-scl-z" aria-label="Scale Z"></div>
+              <div id="world-piece-fields" hidden>
+                <div class="world-vector"><span>Size</span><input id="world-size-x" aria-label="Width"><input id="world-size-y" aria-label="Height"><input id="world-size-z" aria-label="Depth"></div>
+                <label class="world-texture-pick"><img id="world-piece-top-swatch" alt=""><span>Top</span><select id="world-piece-top" aria-label="Texture on top"></select></label>
+                <label class="world-texture-pick"><img id="world-piece-side-swatch" alt=""><span>Sides</span><select id="world-piece-side" aria-label="Texture on the sides"></select></label>
+              </div>
+              <div class="world-actions"><button id="world-focus" class="subtle" title="Look at it (F)">Look at</button><button id="world-drop" class="subtle" title="Put it on the ground below">Drop to ground</button><button id="world-duplicate" class="subtle" title="Duplicate (Ctrl+D)">Duplicate</button><button id="world-reset" class="subtle" title="Put it back where the game had it">Reset</button><button id="world-delete" class="subtle danger" title="Delete (Del)">Delete</button></div>
+            </div>
+          </div>
+          <div class="world-panel world-outline-panel">
+            <div class="world-outline-head"><h2>In this stage</h2><small id="world-outline-count"></small></div>
+            <input id="world-outline-search" class="world-search" type="search" placeholder="Find in this stage" spellcheck="false" aria-label="Find an object in this stage">
+            <div id="world-outline" class="world-outline"></div>
+          </div>
+        </aside>
+      </div>
+      </section>
+      <section id="page-saves" class="page sheet saves-page" aria-labelledby="saves-title" hidden>
+      <div class="modal-head"><div><h1 id="saves-title">Saves &amp; states</h1><p>Your saved games, their backups, and save states.</p></div></div>
+      <div class="modal-body">
+          <div id="pane-saves" class="settings-pane saves-pane">
+            <h2 class="group-title">Saved games</h2>
+            <div class="settings-group">
+              <p class="small-path" id="save-path"></p>
+              <div class="actions"><button class="subtle" id="backup-saves">Back up saves</button><button class="subtle" id="open-backups">Open backup folder</button></div>
+              <div class="path-row"><label class="backup-picker"><span>Restore a backup</span><select id="backup-list"></select></label><button class="subtle" id="restore-saves">Restore backup</button></div>
+              <div id="backup-progress" class="backup-progress" aria-live="polite" hidden></div>
+              <label class="switch"><span><strong>Back up automatically</strong><small>Copies your saves to the backup folder before and after you play, and before updates and cleanup. Off: only Back up saves makes one. Restoring a backup or importing a Dolphin save still backs up your current saves first.</small></span><input id="autoBackups" type="checkbox"><i></i></label>
+            </div>
+            <h2 class="group-title">Save states</h2>
+            <div class="settings-group save-states">
+              <p class="row-note lead" id="save-state-help"></p>
+              <div id="save-state-list" class="save-state-list"></div>
+              <div class="actions"><button class="subtle" id="import-save-state">Import a state</button><button class="subtle" id="open-save-states">Open save states folder</button></div>
+              <p id="save-state-result" class="helper" role="status" aria-live="polite"></p>
+            </div>
+            <h2 class="group-title">Import</h2>
+            <div id="dolphin-save-drop" class="dolphin-save-drop" aria-disabled="false"><strong>Import a Dolphin save</strong><p class="helper">Drop your North American or European Sunshine, or your Super Mario Eclipse, .gci saves here, or the folder they are in, or choose them. Eclipse's progress is in 04-GMSE-super_mario_sunshine.gci. Your current saves are backed up before importing.</p><button class="subtle" id="import-dolphin-save">Choose .gci file</button></div>
+            <div id="dolphin-import-result" class="helper" role="status" aria-live="polite"></div>
+            <div id="eclipse-copy" class="eclipse-copy" hidden><strong>Copy Sunshine progress to Eclipse</strong><p class="helper">Super Mario Eclipse keeps all of Sunshine's levels. Copy a Sunshine file to start Eclipse with its Shines, blue coins and unlocks, and play the new levels sooner. Your Sunshine save stays as it is, and your saves are backed up first.</p>
+              <div class="eclipse-copy-row"><label class="backup-picker"><span>From Sunshine</span><select id="eclipse-copy-from"></select></label><span class="eclipse-copy-arrow" aria-hidden="true">→</span><label class="backup-picker"><span>To Eclipse</span><select id="eclipse-copy-to"></select></label><button class="subtle" id="eclipse-copy-button">Copy to Eclipse</button></div>
+              <p id="eclipse-copy-result" class="helper" role="status" aria-live="polite"></p></div>
+          </div>
+      </div>
+      </section>
+      <section id="page-achievements" class="page sheet achievements-page" aria-labelledby="achievements-title" hidden>
+      <div class="modal-head achievements-head">
+        <div><h1 id="achievements-title">Achievements <span id="achievements-game" class="badge achievements-game" hidden>Super Mario Eclipse</span></h1><p>Unlocked as you play, whichever save you play. Warps, save states, cheats and mods don't count, nor online games unless you allow them on the Online page.</p></div>
+        <div class="achievements-summary" aria-live="polite">
+          <div class="achievements-ring" id="achievements-ring"><strong id="achievements-percent">0%</strong></div>
+          <div><strong id="achievements-count">0 of 0</strong><span id="achievements-latest">None unlocked yet</span></div>
+        </div>
+      </div>
+      <div class="achievements-toolbar">
+        <div class="segmented" role="radiogroup" aria-label="Show">
+          <button role="radio" class="segment active" data-achievement-filter="all" aria-checked="true">All</button>
+          <button role="radio" class="segment" data-achievement-filter="unlocked" aria-checked="false">Unlocked</button>
+          <button role="radio" class="segment" data-achievement-filter="locked" aria-checked="false">Locked</button>
+        </div>
+        <div id="achievement-stages" class="achievement-stages" aria-label="Jump to a stage"></div>
+      </div>
+      <div class="modal-body" id="achievements-body">
+        <div id="achievements-update" class="achievements-update" hidden><p id="achievements-update-text"></p><button id="achievements-update-go" class="subtle">Go to Play</button></div>
+        <p id="achievements-empty" class="achievements-empty" hidden></p>
+        <div id="achievement-groups"></div>
+      </div>
+      </section>
+      <section id="changelog" class="page sheet changelog-page" aria-labelledby="changelog-title" hidden>
+      <div class="modal-head"><div><h1 id="changelog-title">What's new</h1><p id="changelog-subtitle">Launcher and game updates</p></div></div>
+      <div class="modal-body changelog-body">
+        <nav id="changelog-nav" class="changelog-nav" aria-label="Releases"></nav>
+        <div id="changelog-detail" class="changelog-detail">
+          <p id="changelog-status" class="changelog-status" role="status">Loading…</p>
+          <header id="changelog-head" class="changelog-head" hidden><div class="changelog-heading"><h2 id="changelog-version"></h2><span id="changelog-badge" class="badge" hidden></span></div><p id="changelog-meta"></p></header>
+          <div id="changelog-columns" class="changelog-columns"></div>
+        </div>
+        <div class="changelog-actions"><button class="text-button" id="changelog-page">View on GitHub ↗</button></div>
+      </div>
+      </section>
+      <section id="page-settings" class="page sheet settings-page" aria-label="Settings" hidden>
+      <div class="modal-head"><div><h1>Settings</h1><p>Changes save automatically.</p></div></div>
+      <div class="settings-layout">
+        <nav class="settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+          <button id="tab-gameplay" class="settings-tab" role="tab" aria-controls="pane-gameplay" aria-selected="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.8 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8l5-.7z"/></svg>Gameplay</button>
+          <button id="tab-display" class="settings-tab" role="tab" aria-controls="pane-display" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="1.5"/><path d="M7 17h6M10 13.5V17"/></svg>Display</button>
+          <button id="tab-graphics" class="settings-tab" role="tab" aria-controls="pane-graphics" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="m3 15 4.5-4.5 3 3 2.5-2.5 4.5 4.5"/></svg>Graphics</button>
+          <button id="tab-controls" class="settings-tab" role="tab" aria-controls="pane-controls" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6.5h8a4 4 0 0 1 3.9 4.8l-.6 3a2 2 0 0 1-3.4 1L12 13.5H8l-1.9 1.8a2 2 0 0 1-3.4-1l-.6-3A4 4 0 0 1 6 6.5z"/><path d="M6.5 9v3M5 10.5h3M12.5 9.5h.1M14.5 11.5h.1"/></svg>Controls</button>
+          <button id="tab-manage" class="settings-tab" role="tab" aria-controls="pane-manage" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12M4 10h12M4 16h12"/><circle cx="8" cy="4" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="7" cy="16" r="2"/></svg>Manage game</button>
+          <button id="tab-mods" class="settings-tab" role="tab" aria-controls="pane-mods" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6.5h3.2a1.8 1.8 0 1 1 3.6 0H14v3.2a1.8 1.8 0 1 1 0 3.6V16.5H10.8a1.8 1.8 0 1 0-3.6 0H4v-3.2a1.8 1.8 0 1 0 0-3.6z"/></svg>Mods<i id="mods-new" class="tab-dot" title="New mods" hidden></i></button>
+          <button id="tab-launcher" class="settings-tab" role="tab" aria-controls="pane-launcher" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5M10 6.2v.1"/></svg>Launcher</button>
+          <button id="tab-credits" class="settings-tab" role="tab" aria-controls="pane-credits" aria-selected="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.5S3.5 12.7 3.5 8.3A3.4 3.4 0 0 1 10 6.6a3.4 3.4 0 0 1 6.5 1.7c0 4.4-6.5 8.2-6.5 8.2z"/></svg>Credits</button>
+        </nav>
+
+        <div id="settings-panes" class="settings-panes">
+          <section id="pane-gameplay" class="settings-pane" role="tabpanel" aria-labelledby="tab-gameplay">
+            <h2 class="group-title">Game</h2>
+            <div class="settings-group">
+              <label class="field"><span>Language</span><select id="language"><option value="en">English</option></select></label>
+              <p class="row-note" id="language-note" hidden></p>
+              <label class="switch"><span><strong>Super Mario Eclipse <span id="eclipse-badge" class="badge">Optional</span></strong><small>Fan-made expansion. Created by the Eclipse team <a id="eclipse-github" class="credit-link" href="https://github.com/JoshuaMKW/Super-Mario-Eclipse" aria-label="Super Mario Eclipse on GitHub (opens in your browser)" title="Super Mario Eclipse on GitHub"><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a></small></span><input id="eclipse" type="checkbox"><i></i></label>
+              <div class="row-note sub" id="eclipse-note"><span id="eclipse-platform-note"></span><button id="install-eclipse" class="text-button">Install Eclipse</button></div>
+              <label class="switch sub" id="eclipse-movies-row"><span><strong>Sunshine's movies in Eclipse</strong><small>Eclipse kept ten of Sunshine's movies but made them blurrier. Plays Sunshine's own instead, from your disc, or the HD cutscenes when they're on.</small></span><input id="eclipseSunshineMovies" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Skip cutscenes</strong><small>Skips every movie, including the intro.</small></span><input id="skipMovies" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Skip intro</strong><small>Starts at the title screen, without the Nintendo and Dolby logos or the opening movie.</small></span><input id="skipIntro" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Pause menu tracker</strong><small>Shine Sprites and blue coins for each area in the pause menu; L and R switch areas.</small></span><input id="pauseTracker" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Radar</strong><small>A map of the area around Mario at the top right, with its Shine Sprites and blue coins.</small></span><input id="radar" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Auto Save</strong><small>Saves by itself after Shine Sprites and blue coins instead of asking, with a Shine at the bottom left while it saves. Super Mario Eclipse has its own Save Prompts setting.</small></span><input id="autoSave" type="checkbox"><i></i></label>
+              <label class="field range-field"><span><strong>Volume</strong><output id="volume-value" for="volume">100%</output></span><input id="volume" type="range" min="0" max="100" step="5" aria-label="Game volume"></label>
+              <label class="field range-field"><span><strong>Music volume</strong><output id="musicVolume-value" for="musicVolume">100%</output></span><input id="musicVolume" type="range" min="0" max="100" step="5" aria-label="Music volume"></label>
+              <label class="field range-field"><span><strong>SFX volume</strong><output id="sfxVolume-value" for="sfxVolume">100%</output></span><input id="sfxVolume" type="range" min="0" max="100" step="5" aria-label="SFX volume"></label>
+            </div>
+            <h2 class="group-title">Camera</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>Invert camera X</strong><small>Flip C-stick left and right.</small></span><input id="invertCameraX" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Invert camera Y</strong><small>Flip C-stick up and down.</small></span><input id="invertCameraY" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Invert FLUDD aim Y</strong><small>Flip the control stick's up and down when you spray in place (R all the way, or L to walk sideways). On, up aims higher; off, up aims lower, as on the GameCube.</small></span><input id="invertFluddAimY" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Free camera</strong><small>Stays where you point it; L recentres.</small></span><input id="freeCamera" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Aim with the C-stick</strong><small>In the close-up view Y opens, and while you spray in place (R all the way, or L to walk sideways), the C-stick aims FLUDD, as in shooters.</small></span><input id="cstickAim" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>C-stick tilts camera</strong><small>Up and down on the C-stick tilts the camera over or under Mario, as the mouse does, instead of moving it nearer or further. Hold the right stick in to zoom.</small></span><input id="cstickOrbit" type="checkbox"><i></i></label>
+              <label class="field range-field"><span><strong>Camera speed</strong><output id="cameraSpeed-value" for="cameraSpeed">100%</output></span><input id="cameraSpeed" type="range" min="25" max="300" step="5" aria-label="Camera speed"></label>
+              <label class="switch"><span><strong>Mouse look</strong><small>Orbit the camera around Mario with the mouse and zoom with the wheel; F10 frees it. The default keys are laid out for it.</small></span><input id="mouseCamera" type="checkbox"><i></i></label>
+              <label class="switch sub"><span><strong>Mouse aim in Mario Cam</strong><small>In the close-up view Y opens, and when you spray in place (R all the way down, or L), the mouse aims FLUDD, as in shooters.</small></span><input id="closeCameraMouse" type="checkbox"><i></i></label>
+              <label class="field range-field sub"><span><strong>Mouse sensitivity</strong><output id="mouseSensitivity-value" for="mouseSensitivity">100%</output></span><input id="mouseSensitivity" type="range" min="25" max="400" step="5" aria-label="Mouse sensitivity"></label>
+              <label class="switch sub"><span><strong>Raw mouse input</strong><small>Reads the mouse directly, without your system's pointer speed. Turn it off if mouse look feels too slow, as it can on some laptops. Windows and Linux (X11) only.</small></span><input id="rawMouse" type="checkbox"><i></i></label>
+            </div>
+          </section>
+
+          <section id="pane-display" class="settings-pane" role="tabpanel" aria-labelledby="tab-display" hidden>
+            <h2 class="group-title">Screen</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>Fullscreen</strong><small>Game fills your display. F11 or Alt+Enter switches while playing.</small></span><input id="fullscreen" type="checkbox"><i></i></label>
+              <label class="field sub"><span>Fullscreen type</span><select id="fullscreenMode"><option value="desktop">Borderless</option><option value="exclusive">Exclusive</option></select></label>
+              <label class="field sub"><span>Fullscreen resolution<small>Changes your display's resolution while the game runs.</small></span><select id="exclusiveResolution"><option value="desktop">Desktop</option></select></label>
+              <label class="field"><span>Monitor</span><select id="display"><option value="launcher">Same as the launcher</option><option value="primary">Primary monitor</option></select></label>
+            </div>
+            <h2 class="group-title">Picture</h2>
+            <div class="settings-group">
+              <label class="field"><span>Screen format</span><select id="widescreen"><option value="off">Original 4:3</option><option value="16:9">Widescreen 16:9</option><option value="16:10">Widescreen 16:10</option><option value="21:9">Ultrawide 21:9</option></select></label>
+              <label class="switch sub"><span><strong>Screen icons at edges</strong><small>For widescreen.</small></span><input id="hudEdges" type="checkbox"><i></i></label>
+              <label class="field"><span>Co-op split screen<small>How split-screen co-op shares the screen. A second player joins at any time by pressing START on another controller, and holds START to leave.</small></span><select id="coopSplit"><option value="sides">Side by side</option><option value="stacked">One above the other</option></select></label>
+              <label class="field"><span>Aspect ratio<small>Keep the picture's shape, stretch it to fill the window, or scale it in whole multiples.</small></span><select id="aspect"><option value="keep">Keep</option><option value="stretch">Stretch</option><option value="integer">Whole multiples</option></select></label>
+              <label class="field range-field"><span><strong>Brightness</strong><output id="brightness-value" for="brightness">100%</output></span><input id="brightness" type="range" min="50" max="200" step="5" aria-label="Brightness"></label>
+              <label class="field"><span>Colour correction<small>The colours of the TVs the game was made for, as Dolphin's colour correction shows them. NTSC-J has Japanese TVs' bluer white.</small></span><select id="colorSpace"><option value="off">Off</option><option value="ntsc-m">NTSC-M (Americas)</option><option value="ntsc-j">NTSC-J (Japan)</option><option value="pal">PAL (Europe)</option></select></label>
+              <label class="field"><span>TV gamma<small>The darker midtones those TVs had, which can make the picture look less washed out. 2.35 is NTSC's, 2.8 PAL's.</small></span><select id="gameGamma"><option value="off">Off</option><option value="2.2">2.2</option><option value="2.35">2.35 (NTSC)</option><option value="2.5">2.5</option><option value="2.8">2.8 (PAL)</option></select></label>
+              <label class="field sub"><span>Display gamma<small>Your display's, for TV gamma. sRGB suits most PC monitors.</small></span><select id="displayGamma"><option value="srgb">sRGB</option><option value="2.2">2.2</option><option value="2.4">2.4</option></select></label>
+            </div>
+            <h2 class="group-title">Frame rate</h2>
+            <div class="settings-group">
+              <label class="field"><span>Frame rate</span><select id="frameRate"><option value="30">30 fps (GameCube native)</option><option value="60">60 fps (default)</option><option value="120">120 fps (optional)</option></select></label>
+              <label class="field"><span>V-Sync<small>Stops tearing. Adaptive only tears when a frame is late, instead of stuttering.</small></span><select id="vsync"><option value="off">Off</option><option value="on">On</option><option value="adaptive">Adaptive</option></select></label>
+              <label class="switch"><span><strong>Performance overlay</strong><small>Frame rate and timing; the backtick key toggles it.</small></span><input id="overlay" type="checkbox"><i></i></label>
+            </div>
+            <div id="hdr-panel" class="hdr-panel" hidden>
+              <h2 class="group-title">HDR</h2>
+              <div class="settings-group">
+                <label class="switch"><span><strong>HDR</strong><small>Brighter highlights and richer colour on an HDR display. Turn on Windows HDR first: Settings → System → Display → Use HDR.</small></span><input id="hdr" type="checkbox"><i></i></label>
+                <label class="switch sub"><span><strong>Use Windows HDR calibration</strong><small>Peak brightness from your Windows HDR Calibration profile, paper white from Windows' SDR content brightness.</small></span><input id="hdrCalibration" type="checkbox"><i></i></label>
+                <div class="row-note sub"><span class="hdr-display" id="hdr-display" role="status">Checking your display…</span><button class="text-button" id="hdr-calibration-app">Get the calibration app ↗</button></div>
+                <label class="field range-field sub"><span><strong>Paper white</strong><output id="hdrPaperWhite-value" for="hdrPaperWhite">200 nits</output><small>How bright ordinary whites, menus and text are.</small></span><input id="hdrPaperWhite" type="range" min="80" max="500" step="10" aria-label="Paper white"></label>
+                <label class="field range-field sub"><span><strong>Peak brightness</strong><output id="hdrPeak-value" for="hdrPeak">1000 nits</output><small>The brightest a highlight can reach.</small></span><input id="hdrPeak" type="range" min="400" max="4000" step="50" aria-label="Peak brightness"></label>
+                <label class="field range-field sub"><span><strong>Contrast</strong><output id="hdrContrast-value" for="hdrContrast">100%</output></span><input id="hdrContrast" type="range" min="50" max="150" step="5" aria-label="HDR contrast"></label>
+                <label class="field range-field sub"><span><strong>Saturation</strong><output id="hdrSaturation-value" for="hdrSaturation">100%</output></span><input id="hdrSaturation" type="range" min="0" max="200" step="5" aria-label="HDR saturation"></label>
+                <label class="field range-field sub"><span><strong>Highlights</strong><output id="hdrHighlights-value" for="hdrHighlights">40%</output><small>How far the brightest parts climb toward peak; 0% keeps them at paper white.</small></span><input id="hdrHighlights" type="range" min="0" max="100" step="5" aria-label="HDR highlights"></label>
+              </div>
+            </div>
+          </section>
+
+          <section id="pane-graphics" class="settings-pane" role="tabpanel" aria-labelledby="tab-graphics" hidden>
+            <div class="settings-group preset-group">
+              <label class="field"><span><strong>Graphics preset</strong><small id="graphicsPreset-detail"></small></span><select id="graphicsPreset" aria-label="Graphics preset"></select></label>
+              <p class="row-note">Sets everything under Quality below. Change any of them and the preset becomes Custom.</p>
+            </div>
+            <p class="preset-tip"><strong>Still seeing frame drops?</strong> Try a lower screen resolution: under Display, set <strong>Fullscreen type</strong> to Exclusive and choose a lower <strong>Fullscreen resolution</strong>.</p>
+            <h2 class="group-title">Quality</h2>
+            <div class="settings-group">
+              <label class="field" id="renderer-field"><span><strong>Renderer <span class="badge warn">Experimental</span></strong><small id="renderer-note">Vulkan is often faster. If it can't start on this computer, the game uses OpenGL.</small></span><select id="renderer"><option value="opengl">OpenGL</option><option value="vulkan">Vulkan (experimental)</option></select></label>
+              <label class="field"><span>Resolution<small>Sharper picture, but costs speed and memory. Native is the GameCube's own.</small></span><select id="resolution"><option value="1">Native (1×)</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
+              <label class="field"><span>Anti-aliasing</span><select id="msaa"><option value="0">Off</option><option value="2">2× MSAA</option><option value="4">4× MSAA</option><option value="8">8× MSAA</option></select></label>
+              <label class="switch"><span><strong>FXAA</strong><small>Also smooths edges MSAA misses, like leaves and fences.</small></span><input id="fxaa" type="checkbox"><i></i></label>
+              <label class="field"><span>Anisotropic filtering<small>Keeps textures sharp at a slant, such as the ground ahead of Mario.</small></span><select id="anisotropic"><option value="0">Off</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option></select></label>
+              <label class="field range-field"><span><strong>Sharpening</strong><output id="sharpen-value" for="sharpen">Off</output></span><input id="sharpen" type="range" min="0" max="100" step="5" aria-label="Sharpening"></label>
+              <label class="field"><span>Upscaler<small>How the picture fits the window.</small></span><select id="presentFilter"><option value="bilinear">Bilinear</option><option value="sharp">Sharp</option><option value="nearest">Nearest</option><option value="fsr">FSR 1</option><option value="nis">NIS</option></select></label>
+              <label class="field sub" id="fsrMode-field"><span>Upscaling quality</span><select id="fsrMode"><option value="native">Native</option><option value="quality">Quality</option><option value="balanced">Balanced</option><option value="performance">Performance</option><option value="ultraperformance">Ultra Performance</option></select></label>
+              <p class="row-note sub" id="fsr-hint" hidden>FSR 1 (AMD) and NIS (NVIDIA Image Scaling) render below your screen's resolution and upscale with clean edges: Quality at 67%, Balanced 59%, Performance 50%, Ultra Performance 33%, Native at full size. They set the resolution themselves, so Picture sharpness is set aside while one is on. Sharpening sets how crisp they are. Both work on any graphics card.</p>
+              <label class="switch"><span><strong>Heat-wave effect</strong><small>The wavy shimmer in hot, sunny areas.</small></span><input id="heatHaze" type="checkbox"><i></i></label>
+            </div>
+            <h2 class="group-title">HD visuals</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>HD textures <span id="textures-badge" class="badge">Checking</span></strong><small>Adds more detail to the game.</small></span><input id="textures" type="checkbox"><i></i></label>
+              <p class="row-note" id="texture-info">Checking for HD textures…</p>
+              <label class="field sub"><span>HD texture loading<small id="texture-loading-hint">Before each level: a level's HD textures load with it, so they don't pop in while you play.</small></span><select id="textureLoading"><option value="stage">Before each level</option><option value="all">Whole pack</option><option value="play">While playing</option></select></label>
+              <div class="field"><span>Custom textures<small>Put texture packs made for Dolphin here: they replace the HD textures where both change the same texture, and work with HD textures off too.</small></span><button class="subtle" id="open-custom-textures">Open custom textures folder</button></div>
+              <label class="switch"><span><strong>Shader warm-up</strong><small>Builds a level's effects while it loads, so the first moments in it don't stutter.</small></span><input id="shaderWarmup" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>HD cutscenes <span id="cutscenes-badge" class="badge">Checking</span></strong><small id="cutscenes-description">Sharper Sunshine movies, made from your own disc. About 5.4 GB to download.</small></span><input id="cutscenes" type="checkbox"><i></i></label>
+              <p class="row-note" id="cutscene-info"></p>
+              <div class="field"><span>Custom cutscenes<small>Put your own Sunshine movies here, such as ones from the Switch, as .thp files named like the game's (openingA.thp): they play instead of the disc's or the HD cutscenes, with HD cutscenes on or off.</small></span><button class="subtle" id="open-custom-cutscenes">Open custom cutscenes folder</button></div>
+            </div>
+          </section>
+
+          <section id="pane-controls" class="settings-pane" role="tabpanel" aria-labelledby="tab-controls" hidden>
+            <div class="controls-head"><h2 class="group-title">Buttons</h2><div class="binding-modes" role="group" aria-label="Show bindings for"><button class="subtle" data-binding-mode="keyboard" aria-pressed="true">Keyboard</button><button class="subtle" data-binding-mode="controller" aria-pressed="false">Controller</button></div></div>
+            <div class="settings-group controls-panel">
+              <div id="binding-list" class="binding-list"></div>
+              <div class="actions"><button class="subtle" id="reset-bindings">Reset all to defaults</button><button class="subtle" id="classic-bindings" title="The keyboard-only layout from before: Space jumps, Shift dives, V and F are X and Y, Q and E are L and R">Use classic keys</button><span id="binding-note" class="helper" role="status">Choose Change, then press a key or click a mouse button. Esc cancels.</span></div>
+            </div>
+            <h2 class="group-title">Prompts, sticks, triggers, rumble and focus</h2>
+            <div class="settings-group">
+              <label class="field"><span>Button prompts<small>The buttons shown in the game's text. Original keeps the game's own; Automatic switches between keyboard and controller as you play.</small></span><select id="buttonPrompts"></select></label>
+              <label class="field sub" id="promptPad-field"><span>Prompt controller</span><select id="promptPad"></select></label>
+              <div id="prompt-preview" class="prompt-preview" aria-label="Button prompt preview"></div>
+              <label class="switch"><span><strong>Nintendo button layout</strong><small>For a controller with A on the right and B at the bottom, like a Switch controller: each button does what its letter says, in the game and in these menus, and Match my controller shows Nintendo prompts. Switch controllers already work this way.</small></span><input id="nintendoLayout" type="checkbox"><i></i></label>
+              <label class="field range-field"><span><strong>Stick dead zone</strong><output id="stickDeadzone-value" for="stickDeadzone">15%</output><small>How far a controller's sticks move before Mario or the camera does. 15% matches the console; raise it if Mario walks or the camera turns by itself, lower it for small movements to count.</small></span><input id="stickDeadzone" type="range" min="0" max="50" step="1" aria-label="Stick dead zone"></label>
+              <label class="field range-field"><span><strong>Soft trigger depth</strong><output id="softTrigger-value" for="softTrigger">95%</output><small>How far Soft L and Soft R press the trigger without the click, such as spraying FLUDD on the move (Soft R is middle click). Deeper sprays harder.</small></span><input id="softTrigger" type="range" min="5" max="95" step="5" aria-label="Soft trigger depth"></label>
+              <label class="field range-field"><span><strong>Rumble strength</strong><output id="rumbleStrength-value" for="rumbleStrength">50%</output><small>How hard your controller rumbles. 50% matches the console; higher makes light rumbles stronger, and 0% turns rumble off. Your controller rumbles as you move the slider.</small></span><input id="rumbleStrength" type="range" min="0" max="100" step="5" aria-label="Rumble strength"></label>
+              <label class="switch"><span><strong>Controller works in the background</strong><small>Keeps your controller playing while another window has focus, such as with the game on a second screen. Off, the game ignores input until you click back into it.</small></span><input id="backgroundInput" type="checkbox"><i></i></label>
+              <label class="field"><span>DualSense FLUDD trigger<small>On a PlayStation 5 controller, R2 gets harder to pull as you press it while Mario has FLUDD, most at the end of the pull. What R2 does in the game stays the same.</small></span><select id="fluddTrigger"><option value="0">Off</option><option value="25">Light</option><option value="50">Medium</option><option value="75">Strong</option><option value="100">Strongest</option></select></label>
+            </div>
+            <section id="gc-adapter-note" class="controls-note" aria-label="GameCube adapter" aria-live="polite" hidden><h2>GameCube adapter</h2><p id="gc-adapter-text"></p><div class="actions" id="gc-adapter-actions" hidden><button id="gc-adapter-allow">Allow access</button><button class="subtle" id="gc-adapter-copy">Copy terminal command</button><button class="subtle" id="gc-adapter-check">Check again</button></div><p class="helper" id="gc-adapter-helper"></p></section>
+            <section id="steamos-note" class="controls-note" aria-label="SteamOS and Steam Deck" hidden><h2>On SteamOS or a Steam Deck?</h2><p>Steam Input can translate your controller into its own layout before the game sees it. That can make buttons do two things, or make the controller buttons you set here not apply. If that happens, turn Steam Input off for SMS Launcher: in Steam, open its <strong>Properties → Controller</strong> and choose <strong>Disable Steam Input</strong>. Then restart the launcher.</p><p class="helper">Playing in Desktop Mode with the launcher added to Steam as a non-Steam game is where this usually shows up.</p></section>
+          </section>
+
+          <section id="pane-manage" class="settings-pane" role="tabpanel" aria-labelledby="tab-manage" hidden>
+            <h2 class="group-title">Game version</h2>
+            <div class="settings-group">
+              <p id="game-update-note" class="row-note lead"></p>
+              <div class="actions"><button class="subtle" id="update-port">Update game</button><button class="subtle" id="play-installed" hidden>Play installed version</button><button class="subtle" id="play-previous" hidden>Play previous version</button><button id="build" class="subtle" hidden>Rebuild game</button></div>
+              <p id="rebuild-note" class="row-note" hidden>Rebuild makes a fresh playable copy. Your saves stay safe.</p>
+            </div>
+            <h2 class="group-title">Files</h2>
+            <div class="settings-group">
+              <div class="path-row"><div><strong>Setup files</strong><span class="small-path" id="settings-repo-path"></span></div><button class="subtle" id="choose-repo-settings">Change folder</button></div>
+              <div class="path-row"><div><strong>Your disc file</strong><span class="small-path" id="settings-rom-path"></span></div><button class="subtle" id="choose-rom-settings">Choose file</button></div>
+              <label class="field" id="arch-field"><span>Game build</span><select id="arch"></select></label>
+              <label class="switch" id="appleSilicon-field" hidden><span><strong>Apple Silicon build</strong><small id="appleSilicon-note">Builds the game for Apple Silicon instead of running it through Rosetta, which is faster. Changing this builds the game again.</small></span><input id="appleSilicon" type="checkbox"><i></i></label>
+              <div class="path-row"><div><strong>Disk space</strong><span class="small-path">Your disc file and saves are kept safe.</span></div><div class="actions"><button class="subtle" id="clean-preview">See removable files</button><button class="subtle danger" id="clean">Free up space</button></div></div>
+              <div class="path-row" id="build-tools-row" hidden><div><strong>Build tools</strong><span class="small-path" id="build-tools-note"></span></div><button class="subtle danger" id="remove-build-tools">Remove build tools</button></div>
+            </div>
+            <div class="settings-group source-group"><details id="game-source"><summary><h2>Game source <small>Advanced</small></h2></summary><p class="helper">Build from another sms-pc-port or decomp fork, branch, tag or commit, for testing. Leave a row empty to keep this release's, or enter only a branch, tag or commit to use our fork's. Your saves stay where they are.</p><div class="source-grid"><label>Game repository<input id="source-port-repository" type="text" spellcheck="false" autocomplete="off" placeholder="https://github.com/chasem-dev/sms-pc-port.git"></label><label>Branch, tag or commit<input id="source-port-ref" type="text" spellcheck="false" autocomplete="off" placeholder="main"></label><label>Decomp repository<input id="source-decomp-repository" type="text" spellcheck="false" autocomplete="off" placeholder="https://github.com/chasem-dev/sms-english.git"></label><label>Branch, tag or commit<input id="source-decomp-ref" type="text" spellcheck="false" autocomplete="off" placeholder="main"></label></div><div class="actions"><button class="subtle" id="apply-game-source">Use this source</button><button class="subtle" id="reset-game-source">Use this release's</button></div><p id="game-source-note" class="helper"></p></details></div>
+          </section>
+
+          <section id="pane-mods" class="settings-pane" role="tabpanel" aria-labelledby="tab-mods" hidden>
+            <h2 class="group-title">Mods</h2>
+            <div class="settings-group native-mods">
+              <p class="row-note lead">Mods add to the game. Download one here and switch it on or off; its own settings are in the game's Mods menu (F1). Changes take effect the next time the game starts.</p>
+              <div id="native-mod-list" class="native-mod-list"></div>
+              <div class="actions"><button class="subtle" id="native-mods-check">Check for updates</button><button class="subtle" id="open-native-mods">Open mods folder</button></div>
+              <p id="native-mod-result" class="helper" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+          <section id="pane-credits" class="settings-pane" role="tabpanel" aria-labelledby="tab-credits" hidden>
+            <h2 class="group-title">Thank you</h2>
+            <div class="settings-group">
+              <p class="row-note lead">SMS Launcher brings together the work of these people and teams, made for players to enjoy for free.</p>
+            </div>
+            <h2 class="group-title">Super Mario Eclipse</h2>
+            <div class="settings-group">
+              <div class="field credit"><span>The Eclipse team<small>Made Super Mario Eclipse, the fan-made expansion of Super Mario Sunshine with its own stages, story and characters, which the launcher sets up from your disc.</small></span><div class="credit-links"><a class="credit-link" data-credit="eclipse-github" href="https://github.com/JoshuaMKW/Super-Mario-Eclipse" aria-label="Super Mario Eclipse on GitHub (opens in your browser)" title="Super Mario Eclipse on GitHub"><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a><a class="credit-link" data-credit="eclipse-gamebanana" href="https://gamebanana.com/mods/536309" aria-label="Super Mario Eclipse on GameBanana (opens in your browser)" title="Super Mario Eclipse on GameBanana"><svg viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm0 1.3c.7 0 1.6 1.4 1.9 3.7H6.1C6.4 4.2 7.3 2.8 8 2.8Zm-2.1.4A8.6 8.6 0 0 0 4.8 6.5H3.1a5.2 5.2 0 0 1 2.8-3.3Zm4.2 0a5.2 5.2 0 0 1 2.8 3.3h-1.7a8.6 8.6 0 0 0-1.1-3.3ZM2.8 7.8h1.9a13 13 0 0 0 0 1.4H2.8a5.3 5.3 0 0 1 0-1.4Zm3.2 0h4a11.6 11.6 0 0 1 0 1.4H6a11.6 11.6 0 0 1 0-1.4Zm5.3 0h1.9a5.3 5.3 0 0 1 0 1.4h-1.9a13 13 0 0 0 0-1.4ZM3.1 10.5h1.7a8.6 8.6 0 0 0 1.1 2.3 5.2 5.2 0 0 1-2.8-2.3Zm3 0h3.8c-.3 1.6-1.2 2.7-1.9 2.7s-1.6-1.1-1.9-2.7Zm5.1 0h1.7a5.2 5.2 0 0 1-2.8 2.3 8.6 8.6 0 0 0 1.1-2.3Z"/></svg><span>GameBanana</span></a></div></div>
+            </div>
+            <h2 class="group-title">HD textures</h2>
+            <div class="settings-group">
+              <div class="field credit"><span>iZePlayzYT<small>Made the Super Mario Eclipse HiRes Texture Pack: Eclipse's own HD textures, which the launcher downloads when you play Eclipse with HD textures on.</small></span><div class="credit-links"><a class="credit-link" data-credit="eclipse-textures-github" href="https://github.com/iZePlayzYT/SuperMarioEclipse-TexturePacks" aria-label="Super Mario Eclipse HiRes Texture Pack on GitHub (opens in your browser)" title="Super Mario Eclipse HiRes Texture Pack on GitHub"><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a></div></div>
+            </div>
+            <h2 class="group-title">Languages</h2>
+            <div class="settings-group">
+              <div class="field credit"><span>Traduções PKG<small>Translated the game into Brazilian Portuguese for Super Mario 3D All-Stars. The Português (Brasil) language pack, under Settings → Gameplay, is made from their translation.</small></span></div>
+            </div>
+          </section>
+          <section id="pane-launcher" class="settings-pane" role="tabpanel" aria-labelledby="tab-launcher" hidden>
+            <h2 class="group-title">Appearance</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>Dark mode</strong><small>Dark Settings, changelog and other windows in the launcher.</small></span><input id="darkMode" type="checkbox"><i></i></label>
+            </div>
+            <h2 class="group-title">Updates</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>Update automatically</strong><small>Keeps the launcher current and prepares game updates when you press Play.</small></span><input id="autoUpdate" type="checkbox"><i></i></label>
+              <label class="field" id="update-channel-field"><span>Launcher updates<small id="update-channel-note">Beta and pull request previews are for testing and may break. Switch back to Stable any time.</small></span><select id="updateChannel"><option value="stable">Stable</option></select></label>
+            </div>
+            <h2 class="group-title">Sharing</h2>
+            <div class="settings-group">
+              <label class="switch"><span><strong>Show on Discord</strong><small>While you play, your Discord profile shows where you are in the game, your Shine count and how long you have played. In a multiplayer game, friends can join you from a Discord invite.</small></span><input id="discordPresence" type="checkbox"><i></i></label>
+              <label class="switch"><span><strong>Share anonymous usage</strong><small>Sends the launcher and game version, your OS and a random install ID so we know which versions are in use.</small></span><input id="shareUsage" type="checkbox"><i></i></label>
+            </div>
+            <h2 class="group-title">About</h2>
+            <div class="settings-group">
+              <dl class="version-list"><div><dt>Launcher</dt><dd id="launcher-version"></dd></div><div><dt>Installed game</dt><dd id="installed-game-version"></dd></div><div id="available-game-version-row" hidden><dt>Available game</dt><dd id="available-game-version"></dd></div><div><dt>Build tools</dt><dd><span id="tool-version"></span><small id="tool-version-note"></small></dd></div></dl>
+              <div class="actions"><button class="subtle" id="view-activity-log">View activity log</button><button id="mac-tools-settings" class="subtle" hidden>Mac setup help</button><button class="text-button" id="docs">Open setup help ↗</button></div>
+            </div>
+          </section>
+        </div>
+      </div>
+      </section>
+    </main>
+    <section id="activity-log" class="activity-drawer" aria-label="Activity log" hidden>
+      <div class="console-header"><svg class="console-symbol" viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 4 4-4 4m6 0h6"/></svg><strong>Activity log</strong><span id="activity-label" class="console-summary">Nothing running</span><div class="console-actions"><button id="copy-activity-log" class="console-button">Copy log</button><button id="save-activity-log" class="console-button">Save log</button><button id="stop" class="console-button console-stop" hidden>Stop task</button><button id="expand-activity-log" class="console-button console-expand" aria-label="Expand activity log" title="Expand activity log" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4m4 0h4v4m0 4v4h-4m-4 0H4v-4"/></svg></button><button id="close-activity-log" class="console-button console-close" aria-label="Hide activity log" title="Hide activity log"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div></div>
+      <div id="console-body" class="console-body">
+        <div class="console-output-wrap"><pre id="log" tabindex="0" aria-label="Activity output"></pre><p id="console-empty" class="console-empty"><strong>Ready when you are.</strong><span>Setup and game output will appear here.</span></p></div>
+        <div class="console-footer"><span id="console-entry-count">0 entries</span><span class="console-retention">Showing up to 700 · Copy and Save include the full run</span><span id="copy-log-result" role="status" aria-live="polite"></span><button id="follow-activity-log" class="console-follow" aria-pressed="true">Follow output</button></div>
+      </div>
+    </section>
+
+    <dialog id="steam-add" class="launcher-modal steam-modal" aria-labelledby="steam-add-kicker steam-add-title">
+      <div class="steam-bar"><span class="steam-brand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z"/></svg>STEAM</span><button class="modal-close" data-close-modal aria-label="Close Add to Steam">×</button></div>
+      <div class="steam-hero"><p id="steam-add-kicker" class="steam-kicker">Add to Steam</p><h1 id="steam-add-title">Super Mario Sunshine</h1></div>
+      <div class="modal-body steam-body">
+        <p id="steam-add-intro" class="steam-intro">Adds Super Mario Sunshine to your Steam library, with artwork.</p>
+        <ul class="steam-perks"><li>Starts from Game Mode and Big Picture, like your other games</li><li>Library artwork, hero and logo from SteamGridDB</li><li>Steam's overlay and controller settings while you play</li></ul>
+        <label class="switch"><span><strong>Skip Launcher</strong><small>Steam starts the game straight away with your launcher settings. The launcher still opens when the game needs setup or an update.</small></span><input id="steam-skip-launcher" type="checkbox"><i></i></label>
+        <p class="steam-note">Steam closes for a moment while the launcher saves its shortcut.</p>
+        <div class="actions steam-actions"><button id="steam-add-cancel" class="subtle steam-secondary" data-close-modal>Cancel</button><button id="steam-add-confirm" class="solid steam-primary">Add to Steam</button></div>
+      </div>
+    </dialog>
+
+    <dialog id="mac-tools-help" class="launcher-modal" aria-label="Mac setup help">
+      <div class="modal-head"><div><h1>Prepare this Mac</h1><p>A one-time setup before we can prepare your game.</p></div><button class="modal-close" data-close-modal aria-label="Close Mac setup help">×</button></div>
+      <div class="modal-body">
+        <p class="mac-help-intro">Install Apple's tools once, then the launcher downloads the remaining build tools into its own folder. Follow the steps below, then check again.</p>
+        <ul id="mac-requirements" class="mac-requirements" aria-live="polite"></ul>
+        <p id="mac-apple-note" class="mac-help-intro" hidden>Start with the Apple command below. Finish the installer that opens before continuing.</p>
+        <div id="mac-apple-command"></div>
+        <p id="mac-extra-note" class="mac-help-intro" hidden>Open Terminal and run each remaining command below. Rosetta may ask you to accept Apple's license.</p>
+        <div id="mac-extra-commands"></div>
+        <div class="actions mac-check-actions"><button id="check-mac-tools" class="solid">Check again</button><span id="mac-check-result" role="status"></span></div>
+      </div>
+    </dialog>
+
+    <dialog id="apple-silicon-switched" class="launcher-modal path-modal" aria-labelledby="apple-silicon-switched-title">
+      <div class="modal-head"><div><p class="eyebrow">APPLE SILICON</p><h1 id="apple-silicon-switched-title">Now playing natively on this Mac</h1><p>Your game ran through Rosetta until now.</p></div><button class="modal-close" data-close-modal aria-label="Close">×</button></div>
+      <div class="modal-body">
+        <p class="path-summary"><span id="apple-silicon-switched-game">Your game</span> now builds for Apple Silicon, which runs faster without Rosetta. It builds again the next time you play, and your saved games and settings stay as they are.</p>
+        <p class="path-why">Rather play through Rosetta? Choose Keep Rosetta, or turn off Apple Silicon build under Manage game, Files any time.</p>
+        <div class="actions path-actions"><button id="apple-silicon-keep-rosetta" class="subtle">Keep Rosetta</button><button class="solid" data-close-modal>OK</button></div>
+      </div>
+    </dialog>
+
+    <dialog id="achievements-get" class="launcher-modal path-modal" aria-labelledby="achievements-get-title">
+      <div class="modal-head"><div><p class="eyebrow">ACHIEVEMENTS</p><h1 id="achievements-get-title">Download the achievement icons</h1><p>One download, then the Achievements page opens.</p></div><button class="modal-close" data-close-modal aria-label="Close">×</button></div>
+      <div class="modal-body">
+        <p class="path-summary" id="achievements-get-text">Each achievement has its own icon, about 70 MB in all. Only the icons download: your game and saves stay as they are.</p>
+        <div id="achievements-get-progress" class="achievements-get-progress" hidden><i><b id="achievements-get-bar"></b></i><span id="achievements-get-detail">Starting…</span></div>
+        <p id="achievements-get-error" class="achievements-get-error" role="alert" hidden></p>
+        <div class="actions path-actions"><button id="achievements-get-cancel" class="subtle" data-close-modal>Not now</button><button id="achievements-get-go" class="solid">Download icons</button></div>
+      </div>
+    </dialog>
+
+    <dialog id="path-too-long" class="launcher-modal path-modal" aria-labelledby="path-too-long-title">
+      <div class="modal-head"><div><p class="eyebrow">CAN'T BUILD HERE</p><h1 id="path-too-long-title">Move the launcher to a shorter folder</h1><p>Windows can't build the game this deep in your folders.</p></div><button class="modal-close" data-close-modal aria-label="Close">×</button></div>
+      <div class="modal-body">
+        <p class="path-summary"><span id="path-folder-name"></span>'s path is <strong id="path-length"></strong> characters long, but the game can only be built in a folder of up to <strong id="path-limit"></strong>.</p>
+        <p class="path-box"><code id="path-folder"></code></p>
+        <p class="path-legend"><span class="path-legend-over" aria-hidden="true"></span><span id="path-over"></span></p>
+        <ol id="path-steps" class="path-steps"></ol>
+        <p id="path-why" class="path-why"></p>
+        <div class="actions path-actions"><button id="path-show-folder" class="subtle">Show in File Explorer</button><button class="solid" data-close-modal>OK</button></div>
+      </div>
+    </dialog>
+
+    <footer class="statusbar"><span class="status-dot" aria-hidden="true"></span><span id="task-status">Loading…</span><span id="status-progress" class="status-progress" hidden><i id="status-progress-fill"></i></span><span class="status-separator">·</span><span id="app-update">Checking for updates…</span><button id="check-updates" class="status-icon" aria-label="Check for launcher and game updates" title="Check for updates"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button><button id="install-app-update" class="status-link" hidden>Install now</button><span class="gamepad-hints" aria-hidden="true"><kbd>A</kbd> Select <kbd>B</kbd> Back <kbd>Start</kbd> Settings</span><span class="byo">Bring your own ROM · No game data included</span><button id="toggle-activity-log" class="log-toggle" aria-expanded="false" aria-controls="activity-log" title="Show activity log"><svg class="console-symbol" viewBox="0 0 20 20" aria-hidden="true"><path d="m4 5 4 4-4 4m6 0h6"/></svg>Activity log<span id="console-state" class="console-state">Idle</span><svg class="console-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg></button></footer>
+  </div>
+  <script src="bindings.js"></script>
+  <script src="prompts.js"></script>
+  <script src="presets.js"></script>
+  <script src="activity-log.js"></script>
+  <script src="changelog-text.js"></script>
+  <script src="world-build.js"></script>
+  <script src="gamepad-nav.js"></script>
+  <script src="rumble.js"></script>
+  <script src="renderer.js"></script>
+  <script src="achievements-page.js"></script>
+  <script src="mario-colors.js"></script>
+  <script type="module" src="mario-look.js"></script>
+  <script type="module" src="characters-page.js"></script>
+  <script type="module" src="world-editor.js"></script>
+</body>
+</html>
