@@ -1,0 +1,69 @@
+---
+title: "Fichier fournisseurs : sept contrôles avant un import ou un paiement"
+description: "Préparer une revue de fichier fournisseurs : IBAN, références bancaires, BIC, doublons et adresses. Distinguer les anomalies, les incertitudes et les contrôles qui restent à la banque."
+date: "2026-09-06"
+updated: "2026-11-04"
+faq:
+  - q: "Tous les paiements seront-ils rejetés le 14 novembre 2026 ?"
+    a: "Non. Les règles SPS et l’acceptation par chaque banque sont deux choses différentes. Il faut vérifier le circuit de paiement, la version du standard et les consignes de sa banque. Le calendrier détaillé est lié dans cet article."
+  - q: "Un pays d’adresse différent du pays de l’IBAN est-il une erreur ?"
+    a: "Pas nécessairement. Un fournisseur peut détenir un compte dans un autre pays. L’écart est un point de revue, sans preuve de fraude ni motif suffisant pour changer ou refuser un IBAN."
+  - q: "L’audit vérifie-t-il que le fournisseur détient le compte ?"
+    a: "Non. Il contrôle des formats et des références bancaires. La comparaison entre le nom du bénéficiaire et le compte relève du service de vérification du bénéficiaire proposé par la banque ou le prestataire de paiement."
+  - q: "Que peut-on voir sans acheter le rapport ?"
+    a: "Les compteurs par type de constat et jusqu’à vingt lignes avec les IBAN masqués. Le rapport d’exemple est gratuit. Le prix du classeur complet est affiché avant paiement sur la page d’audit."
+---
+
+Un import ERP, une reprise de fichier fournisseurs ou un prochain lot de paiements sont de bonnes occasions de revoir les coordonnées bancaires. Le résultat utile est une liste de constats traçables : quoi demander au fournisseur, quoi comparer au registre et quoi laisser à la banque. Aucun contrôle de fichier ne garantit à lui seul l’exécution d’un paiement.
+
+**Calendrier relu le 4 novembre 2026.** SIX maintient SPS 2026 au 14 novembre ; SIC ne valide pas les adresses et les banques peuvent proposer des options hors SPS. L’EPC décidera de sa nouvelle échéance d’ici février 2027 : ce mois n’est pas une date de bascule. Voir [les décisions datées par circuit](/fr/blog/2026-09-02-which-date-structured-addresses) et la [publication SIX](https://www.six-group.com/en/products-services/banking-services/payment-standardization/swiss-payments.html).
+
+## 1. Identifier les colonnes sans altérer les valeurs
+
+Travaillez sur un export et gardez l’original. L’IBAN doit rester du texte ; les références internes permettent de retrouver la ligne dans l’ERP. Vérifiez les colonnes reconnues avant d’interpréter le rapport : IBAN, BIC, nom, rue, numéro, NPA, localité et pays lorsqu’elles existent.
+
+Une colonne absente limite le contrôle. Sans colonnes d’adresse, par exemple, l’audit n’a pas vérifié la forme de l’adresse. Un nom de fournisseur présent dans le fichier ne devient pas un nom confirmé par la banque.
+
+## 2. Contrôler la structure de l’IBAN
+
+La longueur, le format du pays et la clé mod 97 détectent des incohérences de saisie. Selon le pays et les références disponibles, des contrôles nationaux peuvent compléter ce résultat. Un IBAN qui passe ces contrôles ne prouve ni l’existence du compte ni son titulaire. [Lire les champs du résultat IBAN](/fr/docs/iban-validate).
+
+Pour une QR-facture suisse, le couple IBAN/référence mérite un contrôle séparé. Le [contrôle de QR-facture](/fr/tools/qr-bill) examine le code complet ; déposer seulement une colonne IBAN dans l’audit n’équivaut pas à vérifier toute la QR-facture.
+
+## 3. Lire le verdict du registre bancaire
+
+Une référence bancaire peut confirmer l’établissement associé au code. Une absence ne devient un code non attribué que lorsque le registre consulté permet réellement cette conclusion. Un registre partiel, indisponible ou absent ne fournit pas la même preuve.
+
+Conservez la source et sa date. Si un code est signalé comme retiré, examinez les informations publiées et demandez confirmation des coordonnées : ne remplacez pas automatiquement l’IBAN ou le BIC par ceux d’un successeur. [Couverture et limites des références](/fr/docs/data-sources).
+
+## 4. Comparer un BIC existant sans le remplacer d’office
+
+L’audit compare les huit premiers caractères du BIC fourni avec ceux du BIC issu de la référence, lorsque les deux sont disponibles. Une différence appelle une revue ; une correspondance n’établit pas le titulaire du compte et ne couvre pas toutes les questions de routage.
+
+Gardez la valeur d’origine et la proposition séparées. La nécessité de fournir un BIC dépend du paiement et des consignes de la banque : un champ absent n’est pas une invitation à inventer une valeur.
+
+## 5. Examiner les doublons et les écarts de pays
+
+Le même IBAN peut apparaître sur plusieurs fiches. Cela peut correspondre à un doublon de données ou à une organisation à expliquer ; l’audit ne décide pas quelles fiches fusionner.
+
+De même, un fournisseur domicilié en Suisse peut utiliser un compte dans un autre pays. Un écart entre le pays de l’adresse et celui de l’IBAN est un signal de revue, **pas une preuve d’erreur ou de fraude**. Ne changez pas le pays de l’adresse pour le faire coïncider avec l’IBAN.
+
+## 6. Préparer les adresses pour le circuit utilisé
+
+La forme attendue dépend du standard et du message. Pour SPS, lorsqu’une adresse est fournie, localité et pays doivent être renseignés séparément. La [documentation du contrôle d’adresse](/fr/docs/structured-addresses) indique le périmètre et la source de chaque règle.
+
+Séparer une adresse libre exige de relire son contenu. N’inventez ni localité ni pays à partir de l’IBAN. Faites confirmer par votre banque et votre logiciel le format accepté pour le flux concerné ; un constat de format ne prédit pas leur décision d’exécution.
+
+## 7. Garder la vérification du bénéficiaire dans le circuit bancaire
+
+Le fichier contient le nom que vous avez saisi. IBANforge ne consulte pas le titulaire du compte. Le service [Verification of Payee de l’EPC](https://www.europeanpaymentscouncil.eu/what-we-do/other-schemes/verification-payee-vop) transmet une comparaison par les prestataires de paiement ; elle peut notamment être concordante, proche, différente ou impossible.
+
+Préservez votre procédure de confirmation des changements de coordonnées. Une ligne sans constat dans l’audit ne remplace ni cette procédure ni le résultat de votre banque.
+
+## Essayer le rapport avant de déposer un fichier
+
+La [page d’audit](/fr/audit) présente un rapport d’exemple gratuit sur des données fictives. Pour votre export CSV ou Excel, l’aperçu montre les compteurs et jusqu’à vingt lignes avec les IBAN masqués. Il distingue les erreurs détectées par les contrôles et les avertissements ; il ne compte pas des rejets bancaires certains.
+
+Le classeur complet conserve les colonnes lues et ajoute les constats, les références bancaires disponibles et une synthèse. Son prix est affiché avant paiement. Le rapport reprend les données du fichier : consultez les informations de traitement et de conservation sur la page d’audit avant d’envoyer des données réelles. La préparation et la revue dépendent du fichier ; aucun délai uniforme n’est promis.
+
+Pour un traitement récurrent, le [guide d’import ERP](/fr/blog/2026-09-02-missing-bank-details-before-an-erp-migration) et la [documentation de l’API par lots](/fr/docs/iban-batch) montrent comment garder les propositions à part. Après une correction confirmée, une nouvelle analyse permet de comparer les constats restants. Elle ne transforme pas le fichier en autorisation de paiement.

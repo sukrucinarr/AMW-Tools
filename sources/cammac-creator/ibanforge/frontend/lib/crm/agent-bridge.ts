@@ -1,0 +1,143 @@
+/**
+ * The bridge between the Clients tab and the Clients Bot tab.
+ *
+ * The two pages describe the same traffic split by one question: did the caller
+ * present a key. `request_log` records `key_prefix` and `user_agent` side by
+ * side, so an agent string is the one identifier both sides can carry — a
+ * customer's `userAgents`, a bot dossier's `id`.
+ *
+ * That makes the crossing worth showing: the tool a customer automates with is
+ * very often the same tool that probed us anonymously first. Seeing "this agent
+ * also calls us without a key" turns two unrelated lists into one story about
+ * how a customer arrived.
+ *
+ * 🚨 An agent string is a HINT, never a lock. `python-requests/2.32` is shared
+ * by thousands of unrelated people, and the key farms of 19/08 rotated IPs
+ * behind a single UA. Nothing here may be used to grant, refuse, or bill —
+ * it exists to be read by a human who knows their customers.
+ */
+
+/** Strength of a crossing. Exact strings are worth reading; families are worth a glance. */
+export type MatchKind = 'exact' | 'family';
+
+export interface AgentMatch {
+  /** The customer's agent string, verbatim. */
+  ua: string;
+  /** The bot dossier id it crosses — its own verbatim agent string. */
+  botId: string;
+  kind: MatchKind;
+  /** Calls the customer made under this agent, inside the profile window. */
+  clientCalls: number;
+  /** Calls the anonymous side made under the bot's agent. */
+  botCalls: number;
+}
+
+/**
+ * The product name at the head of an agent string, lowercased.
+ *
+ * `python-requests/2.32.1` and `python-requests/2.31.0` are one tool at two
+ * versions; treating them as strangers hides exactly the crossing this module
+ * exists to show. Everything after the first slash or space is dropped, which
+ * is where versions, platform tuples and contact URLs live.
+ *
+ * Returns null for a string with no readable head, so an empty family can
+ * never match another empty family — the failure mode that would pair every
+ * malformed agent with every other one.
+ */
+export function agentFamily(ua: string): string | null {
+  const head = ua.trim().split(/[/\s]/, 1)[0]?.toLowerCase() ?? '';
+  // Two characters is the floor: shorter heads are punctuation or noise, and
+  // pairing on them produces crossings no human would accept.
+  return head.length >= 2 ? head : null;
+}
+
+/**
+ * Crossings between one customer's agents and the known bot dossiers.
+ *
+ * Exact matches come first and a family match is dropped when an exact one
+ * already covers the same pair, so a customer never sees the same crossing
+ * twice at two strengths.
+ */
+export function matchesForClient(
+  clientAgents: Array<{ ua: string; count: number }>,
+  bots: Array<{ id: string; requests: number }>,
+): AgentMatch[] {
+  const byId = new Map(bots.map((b) => [b.id, b.requests]));
+  const out: AgentMatch[] = [];
+  const seen = new Set<string>();
+
+  for (const a of clientAgents) {
+    // Readability is checked even for an identical string: two callers that
+    // both sent an empty agent are not the same caller, and pairing them would
+    // put a crossing on screen that no human could act on.
+    if (!agentFamily(a.ua)) continue;
+    const exact = byId.get(a.ua);
+    if (exact != null) {
+      out.push({ ua: a.ua, botId: a.ua, kind: 'exact', clientCalls: a.count, botCalls: exact });
+      seen.add(`${a.ua}\u0000${a.ua}`);
+    }
+  }
+
+  for (const a of clientAgents) {
+    const fam = agentFamily(a.ua);
+    if (!fam) continue;
+    for (const b of bots) {
+      if (b.id === a.ua) continue;
+      if (agentFamily(b.id) !== fam) continue;
+      const pair = `${a.ua}\u0000${b.id}`;
+      if (seen.has(pair)) continue;
+      seen.add(pair);
+      out.push({ ua: a.ua, botId: b.id, kind: 'family', clientCalls: a.count, botCalls: b.requests });
+    }
+  }
+
+  return out;
+}
+
+export interface ClientCrossing {
+  /** Whatever identifies the customer on the Clients tab — their address. */
+  clientId: string;
+  label: string;
+  kind: MatchKind;
+  /** Calls that customer made under the crossing agent. */
+  clientCalls: number;
+}
+
+/**
+ * The customers whose agents cross one bot dossier.
+ *
+ * The mirror of `matchesForClient`, sorted so the strongest and busiest
+ * crossing reads first. Exact before family, then by call volume: a customer
+ * who made three calls under a shared family name is noise beside one who made
+ * thirty thousand under the identical string.
+ */
+export function clientsForBot(
+  botId: string,
+  clients: Array<{ id: string; email: string; company?: string | null; userAgents: Array<{ ua: string; count: number }> }>,
+): ClientCrossing[] {
+  const botFam = agentFamily(botId);
+  const out: ClientCrossing[] = [];
+
+  for (const c of clients) {
+    let best: { kind: MatchKind; calls: number } | null = null;
+    for (const a of c.userAgents) {
+      const kind: MatchKind | null =
+        a.ua === botId ? 'exact' : botFam && agentFamily(a.ua) === botFam ? 'family' : null;
+      if (!kind) continue;
+      // An exact crossing always wins; among equals, the busier agent.
+      if (!best || (kind === 'exact' && best.kind === 'family') || (kind === best.kind && a.count > best.calls)) {
+        best = { kind, calls: a.count };
+      }
+    }
+    if (best) {
+      out.push({ clientId: c.id, label: c.company || c.email, kind: best.kind, clientCalls: best.calls });
+    }
+  }
+
+  return out.sort(
+    (a, b) =>
+      (a.kind === b.kind ? 0 : a.kind === 'exact' ? -1 : 1) ||
+      b.clientCalls - a.clientCalls ||
+      a.label.localeCompare(b.label),
+  );
+}

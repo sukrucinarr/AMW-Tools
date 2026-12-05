@@ -1,0 +1,113 @@
+---
+title: "IBANs im Stapel prüfen"
+description: "POST /v1/iban/batch mit einem Schlüssel aufrufen, die Reihenfolge der Ergebnisse erhalten und den Verbrauch je IBAN verstehen."
+order: 2
+---
+
+# IBANs im Stapel prüfen
+
+Prüfen Sie 1 bis 100 IBANs pro Anfrage. Jeder Eintrag hat ein eigenes Ergebnis: Eine ungültige IBAN entfernt weder die anderen Ergebnisse noch ihre eigene Zeile. Die Prüfung bestätigt weder die Existenz eines Kontos noch die Identität des Kontoinhabers.
+
+```text
+POST https://api.ibanforge.com/v1/iban/batch
+```
+
+## Zugang und Kosten
+
+Ein **API-Schlüssel** oder eine x402-Zahlung ist erforderlich. Der schlüssellose Test der Einzelvalidierung gilt nicht für diese Route. Behalten Sie denselben Schlüssel für Nutzungsabfragen und Aufladungen; legen Sie ihn nicht in einer öffentlichen Seite oder einem Repository ab.
+
+Mit einem Schlüssel verbraucht jeder übermittelte Eintrag eine Kontingenteinheit oder ein vorausbezahltes Guthaben, auch Duplikate und ungültige IBANs. `cost_usdc` ist dann `0`; das bedeutet nicht, dass der Stapel keine Einheiten verbraucht. Reichen die verfügbaren Einheiten nicht aus, wird der gesamte Stapel mit `402` abgelehnt, ohne Teilergebnisse. Kontingent und Guthaben können einen Stapel gemeinsam finanzieren.
+
+Mit x402 beträgt der Preis **0,002 USDC je IBAN**. Ein x402-Client signiert die mit `402` erhaltenen Anforderungen; ein leerer Header ist keine Zahlung. Der [x402-Leitfaden](/de/docs/x402) beschreibt v2 `PAYMENT-SIGNATURE` und die Kompatibilität mit v1 `X-PAYMENT`.
+
+## Anfrage mit Schlüssel
+
+Die Beispiele verwenden einen bereits gespeicherten Schlüssel aus der serverseitigen Umgebungsvariable `IBANFORGE_API_KEY`. [Schlüssel beziehen und behalten](/de/docs/api-keys). Die IBANs sind Dokumentationsbeispiele, keine Zahlungsempfänger.
+
+```bash
+curl --fail-with-body --silent --show-error \
+  https://api.ibanforge.com/v1/iban/batch \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ${IBANFORGE_API_KEY:?}" \
+  -d '{"ibans":["CH1000230000000012345","DE89370400440532013000","INVALID123"]}'
+```
+
+`ibans` ist ein Array mit 1 bis 100 Zeichenketten. Die Aliasse `iban_list` und `list` werden ebenfalls akzeptiert; verwenden Sie nur ein Feld. Der Validator normalisiert Leerzeichen, ASCII-Bindestriche und Kleinbuchstaben. Eine leere Zeichenkette bleibt ein ungültiger Eintrag; eine Zahl oder ein Objekt macht die gesamte Anfrage ungültig.
+
+### Python
+
+```python
+import json
+import os
+import urllib.request
+
+ibans = ["CH1000230000000012345", "DE89370400440532013000", "INVALID123"]
+request = urllib.request.Request(
+    "https://api.ibanforge.com/v1/iban/batch",
+    data=json.dumps({"ibans": ibans}).encode(),
+    headers={
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + os.environ["IBANFORGE_API_KEY"],
+    },
+    method="POST",
+)
+with urllib.request.urlopen(request, timeout=30) as response:
+    data = json.load(response)
+
+if len(data["results"]) != len(ibans):
+    raise ValueError("results / ibans")
+for index, result in enumerate(data["results"]):
+    print(json.dumps({"index": index, "input": ibans[index], "result": result}))
+```
+
+### Node.js / TypeScript
+
+```typescript
+const key = process.env.IBANFORGE_API_KEY;
+if (!key) throw new Error("IBANFORGE_API_KEY");
+const ibans = ["CH1000230000000012345", "DE89370400440532013000", "INVALID123"];
+const response = await fetch("https://api.ibanforge.com/v1/iban/batch", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+  body: JSON.stringify({ ibans }),
+  signal: AbortSignal.timeout(30000),
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const data = await response.json();
+if (!Array.isArray(data.results) || data.results.length !== ibans.length) {
+  throw new Error("results / ibans");
+}
+for (const [index, result] of data.results.entries()) {
+  console.log(JSON.stringify({ index, input: ibans[index], result }));
+}
+```
+
+## Antwort auswerten
+
+Ein `200` bedeutet, dass der Stapel verarbeitet wurde, nicht dass jede IBAN gültig ist. `results[i]` entspricht `ibans[i]`, in derselben Reihenfolge und ohne Deduplizierung. Bewahren Sie Ihre ursprüngliche Zeilenkennung neben diesem Index auf.
+
+| Feld | Bedeutung |
+|---|---|
+| `results` | Eine Validierungsantwort pro Eintrag; zuerst `valid`, dann die Prüfungen und ihre Quellen lesen. |
+| `count` | Anzahl verarbeiteter Einträge einschließlich Duplikaten. |
+| `valid_count` | Anzahl mit `valid: true`; keine Zahl existierender Konten oder freigegebener Zahlungen. |
+| `cost_usdc` | USDC-Betrag dieses Aufrufs; mit Schlüssel null. |
+| `processing_ms` | Verarbeitungsdauer dieser Antwort, keine Zusage zur Antwortzeit. |
+| `attribution` | Quellennachweise, falls die Antwort sie enthält; zusammen mit den Ergebnissen erhalten. |
+
+Jeder Eintrag folgt der [Referenz zur Einzelvalidierung](/de/docs/iban-validate). `bank_code_holder`, `bank_code_check`, `bic`, `checks` und ihre Quellen unterscheiden bestätigte Referenzen, Ableitungen und fehlende Daten. Einige Blöcke fehlen oder sind `null`, abhängig von IBAN und verfügbaren Quellen. Die Stapelprüfung liefert nicht den zusätzlichen [Compliance-Block](/de/docs/compliance).
+
+## Fehler und Fortsetzung
+
+| Status / Code | Behandlung |
+|---|---|
+| 400 `invalid_json` | Ungültiges JSON. |
+| 400 `invalid_request` | Fehlendes Feld, erwartetes Array oder nicht textueller Eintrag. |
+| 400 `empty_batch` | Leeres Array. |
+| 400 `batch_too_large` | Mehr als 100 Einträge; Eingaben vor dem Aufruf aufteilen. |
+| 402 | Fehlender oder unbrauchbarer Schlüssel oder zu wenige Einheiten; Antwort und Header lesen. |
+| 429 | Ratenlimit; `Retry-After` abwarten. |
+
+Ein `200` kann `valid: false` mit `error` und `error_detail` enthalten. Bei einem Netzwerkfehler nach dem Absenden kann die Verarbeitung bereits erfolgt sein: Spielen Sie nicht automatisch den gesamten Stapel erneut ein, als hätte er nichts verbraucht. Erhalten Sie bearbeitete Zeilen und prüfen Sie den Schlüsselverbrauch. Auch bei ungewissem x402-Zahlungsausgang muss vor einer erneuten Zahlung geprüft werden.
+
+Für Dateien: [Dateiprüfung](/de/audit) oder [Lieferantenablauf](/de/vendors). Für die Automatisierung: [Rezepte](/de/docs/recipes). Zum Einstieg: [Erste Schritte](/de/docs/onboarding). Die [Fehlerreferenz](/de/docs/errors) erklärt Kontingente und Ratenlimits.

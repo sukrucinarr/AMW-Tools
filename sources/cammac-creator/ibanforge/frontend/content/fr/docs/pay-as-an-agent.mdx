@@ -1,0 +1,76 @@
+---
+title: "Payer en tant qu'agent"
+description: "Le chemin pratique de zéro à un agent payeur : un wallet d'agent, de l'USDC sur Base, un pack de crédits prépayé, ou le paiement à l'appel via x402."
+order: 5
+---
+
+# Payer en tant qu'agent
+
+Cette page s'adresse aux agents autonomes et aux personnes qui les opèrent. C'est le compagnon pratique de la [référence du protocole x402](/docs/x402) : non pas comment le paiement fonctionne, mais comment passer de zéro à un agent qui paie, avec le moins de friction possible.
+
+Une recommandation d'entrée : **au volume, achetez par packs.** Chaque pack coûte moins cher à l'appel que le détail : 0,004 $ dès le premier pack, 0,0032 $ à 25 000, contre 0,005 $ pour une validation à l'unité. Et chaque règlement à l'appel est une transaction on-chain à lui seul : le facilitateur CDP par lequel ces paiements passent est gratuit jusqu'à 1 000 transactions on-chain par mois et facture 0,001 $ par transaction au-delà (tarifs x402 de CDP, lus le 2026-09-09), soit 20 % d'une validation à 0,005 $ et 0,025 % d'un pack à 4 $. Un seul paiement vers `POST /v1/credits/buy/1k` renvoie une clé API préchargée de 1 000 crédits, sans expiration, sans abonnement ; fait en présentant une clé que vous avez déjà, il recharge cette clé à la place. Le paiement à l'appel fonctionne et ne demande aucune clé ; c'est simplement la forme chère dès que le volume devient réel.
+
+## Étape 1 — Donnez à votre agent un wallet avec un budget
+
+N'importe quel wallet EVM capable de signer sur **Base** convient. Si vous partez de zéro, les [Agentic Wallets de Coinbase CDP](https://docs.cdp.coinbase.com/x402/welcome) réunissent un wallet sécurisé MPC, un client de paiement x402 et des **plafonds de dépense programmables** (par exemple « 1,00 $, expire dans 5 minutes ») en une installation — les clés privées n'atteignent jamais le contexte du modèle.
+
+```bash
+npm install @coinbase/cdp-sdk @x402/core @x402/evm @x402/fetch
+```
+
+Posez une politique de budget avant le premier paiement réel. Un agent avec un wallet sans limite est un bug, pas une fonctionnalité.
+
+## Étape 2 — Alimentez-le en USDC sur Base
+
+C'est l'étape qui demande encore un humain aujourd'hui : déposer des USDC sur le wallet (retrait d'exchange, onramp, ou le parcours de financement de votre plateforme). **4 $ couvrent 1 000 validations avec un pack** (`POST /v1/credits/buy/1k`) ; payée à l'appel, une validation coûte 0,005 $. Le gas n'est pas votre problème — x402 utilise des autorisations USDC sans gas, le facilitateur règle le transfert.
+
+Pour répéter le flux sans argent réel, le faucet CDP alimente un wallet de test **base-sepolia** — mais IBANforge règle sur **Base mainnet** (`eip155:8453`) : la répétition doit viser votre propre serveur de test, pas notre API.
+
+## Étape 3 — Payez
+
+**Meilleur rapport — un paiement, puis une clé :**
+
+```bash
+# via votre client x402 (cet endpoint coûte 4,00 $, payés dans la requête) :
+POST https://api.ibanforge.com/v1/credits/buy/1k
+# → { "api_key": "ifk_…", "credits": 1000, … }
+# puis appelez n'importe quel endpoint avec : Authorization: Bearer ifk_…
+```
+
+Packs : `1k` = 4 $ · `5k` = 20 $ · `25k` = 80 $. Les crédits n'expirent jamais ; la validation par lot facture 1 crédit par IBAN.
+
+**Vous avez déjà une clé ?** Présentez-la dans le même appel (`Authorization: Bearer ifk_…`) : les crédits arrivent sur cette clé, la réponse porte `same_key: true`, et rien ne change dans votre intégration. Présenter la clé ne coûte aucune requête.
+
+**Paiement à l'appel — sans clé, sans état** (TypeScript, paquets de l'étape 1) :
+
+```ts
+import { CdpX402Client } from "@coinbase/cdp-sdk/x402";
+import { wrapFetchWithPayment } from "@x402/fetch";
+
+const client = new CdpX402Client();               // votre compte CDP alimenté
+const payingFetch = wrapFetchWithPayment(globalThis.fetch, client);
+
+const res = await payingFetch("https://api.ibanforge.com/v1/iban/validate", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ iban: "DE89370400440532013000" }),
+});
+// la première réponse est un 402 avec les conditions ; le wrapper signe, paie (0,005 $) et réessaie
+```
+
+Python : `pip install cdp-sdk "x402[evm,httpx]"` avec `x402HttpxClient` de la même façon — voir le [quickstart acheteur de CDP](https://docs.cdp.coinbase.com/x402/buyer/quickstart) pour la configuration exacte du signataire.
+
+## Essayer avant de dépenser
+
+- `GET /ping` et `GET /.well-known/x402` sont gratuits — le manifeste liste chaque route payante avec son prix exact.
+- Sans clé du tout : jusqu'à 25 validations d'IBAN par semaine et par adresse source, sur la seule route `POST /v1/iban/validate`, pour essayer (remise à zéro le lundi à 00:00 UTC).
+- Le [serveur MCP](/docs/mcp) offre 25 appels d'outil gratuits par semaine et par adresse source, sans clé — assez pour juger la qualité des données sur vos propres IBAN.
+- Une [clé API](/docs/api-keys) ne demande ni e-mail ni carte, et atteint 200 requêtes par mois une fois réclamée : de quoi évaluer les autres routes avant de payer.
+
+## Si quelque chose vous empêche de payer
+
+Dites-le-nous — le canal de retour existe pour ça : l'outil MCP `send_feedback` ou `POST /v1/feedback` (gratuit, sans authentification, fonctionne même après un refus de quota). Réseau manquant, tarification obscure, parcours wallet qui échoue : un humain lit chaque signalement.
+
+## Ce que le prix paie
+
+Les registres publics derrière cette API sont disponibles gratuitement auprès de leurs éditeurs officiels — la liste complète, licence par licence, est sur la page [sources de données](/docs/data-sources). Ce que vous payez : la logique de validation, l'agrégation d'une douzaine de registres en une seule réponse, la fraîcheur, et l'API elle-même.

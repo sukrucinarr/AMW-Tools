@@ -1,0 +1,151 @@
+---
+title: "Schweizer QR-IBAN: Konto, Referenz und QR-Rechnung prüfen"
+description: "IBAN und QR-IBAN unterscheiden, eine QR-IID auflösen und QRR, SCOR oder NON prüfen, ohne Format, Bank und Konto gleichzusetzen."
+order: 13
+---
+
+# QR-Rechnung: Konto und Referenz richtig kombinieren
+
+Eine **QR-Rechnung benötigt nicht immer eine QR-IBAN**. Der Kontotyp hängt von der Referenz ab: QR-IBAN mit QR-Referenz oder gewöhnliche IBAN mit SCOR beziehungsweise ohne Referenz. Format erkennen, Bank ermitteln und QR-Text prüfen sind drei getrennte Prüfungen.
+
+Dokumentation geprüft am **5. November 2026**. Die folgenden Beispiele sind fiktive Beispiele des API-Vertrags und keine Zahlungsanweisungen.
+
+## Die Kombinationen unterscheiden
+
+| Gläubigerkonto | Referenztyp | Kombination |
+|---|---|---|
+| QR-IBAN aus CH/LI | `QRR` | QR-Referenz erforderlich. |
+| Gewöhnliche IBAN aus CH/LI | `SCOR` | RF-Kreditorreferenz nach ISO 11649. |
+| Gewöhnliche IBAN aus CH/LI | `NON` | Referenzfeld leer; eine separate unstrukturierte Mitteilung ist möglich. |
+
+Eine QR-IBAN wird weder mit `SCOR` noch mit `NON` kombiniert. Eine gewöhnliche IBAN wird nicht mit `QRR` kombiniert. Die [SIX-Richtlinien zur QR-Rechnung](https://www.six-group.com/dam/download/banking-services/standardization/qr-bill/ig-qr-bill-v2.4-de.pdf), § 4.3.2 und § 7.1, legen die Kombinationen fest.
+
+Zum Versionswechsel nennt SIX den 14. November 2026 für Version 2.4; Version 2.3 bleibt bis November 2027 gültig. Nach Version 2.4 sind QR-IBAN und QR-Referenz für CHF vorgesehen; für EUR wird eine gewöhnliche IBAN mit SCOR oder NON verwendet. Siehe die [SIX-Seite zu den Versionen](https://www.six-group.com/de/products-services/banking-services/payment-standardization/standards/qr-bill.html). Das Verhalten der Prüfung während des Übergangs steht weiter unten.
+
+## 1. Den QR-Bereich ohne Bankabfrage erkennen
+
+Bei CH/LI steht die IID an den Positionen 5 bis 9 der kompakten IBAN. `30000–31999` ist der QR-Bereich. Der kostenlose Format-Endpunkt zerlegt die Nummer:
+
+```bash
+curl --fail-with-body -sS \
+  'https://api.ibanforge.com/v1/iban/format?iban=CH4431999123000889012'
+```
+
+Auszug aus der Formatantwort, geprüft am 5. November 2026:
+
+```json
+{
+  "iban": "CH4431999123000889012",
+  "valid": true,
+  "bban": {
+    "bank_code": "31999",
+    "account_number": "123000889012"
+  },
+  "upgrade_to_full_validation": "valid: true here means the IBAN is well formed (length, structure, mod-97), nothing more. POST /v1/iban/validate ($0.005, or keyless for the first 25 calls a week per source address) names the bank and its BIC with the source of that answer (where we hold bank-code data we may use), SEPA and VoP readiness, and, where it reads the national register (DE, AT, BE, SK, CZ, BG, CH, LI), whether the bank code is allocated at all. Real answers of that full validation, readable with a plain GET: https://api.ibanforge.com/v1/demo, or for one country: https://api.ibanforge.com/v1/demo/DE"
+}
+```
+
+`bban.bank_code` lesen, hier `31999`. `valid: true` bezieht sich bei dieser Route auf Format und IBAN-Prüfziffer. Das belegt weder die Vergabe dieser IID noch ein bestehendes Konto. Eine gewöhnliche IBAN nicht durch Austausch von Ziffern in eine QR-IBAN umwandeln: Rechnungsangaben von der Bank des Gläubigers beziehen.
+
+## 2. QR-IID mit Herkunft auflösen
+
+`IBANFORGE_API_KEY` auf einen [wiederverwendbaren API-Schlüssel](/de/docs/api-keys) setzen. Die Clearing-Route akzeptiert eine QR-IID direkt:
+
+```bash
+curl --fail-with-body -sS https://api.ibanforge.com/v1/ch/clearing/30024 \
+  -H "X-API-Key: ${IBANFORGE_API_KEY}"
+```
+
+Die Antwort kann `qr_iid` der gewöhnlichen `iid` des Instituts zuordnen. `is_qr_iid: true` kennzeichnet die abgefragte QR-Zeile. Auch `qr_iid_source` lesen: `register` stammt aus Registerzeilen; `headquarters` bezeichnet eine Ableitung vom Hauptsitz. Sind mehrere Nummern vorhanden, `qr_iids` lesen und nicht nur das einzelne Feld.
+
+`valid_on` datiert die Gültigkeit der SIX-Zeile, nicht den letzten Download. Eine Zeile ohne Zuordnung behält ihre eigene IID; es wird keine Verbindung erfunden. `found: false` bedeutet ein fehlendes Ergebnis in den verwendeten Daten, keinen HTTP-Fehler und keine Zahlungsablehnung. Die [Clearing-Referenz](/de/docs/ch-clearing) erläutert Felder und Weiterleitungen.
+
+Dieses Feld kann leer sein, wenn die Zeile kein Datum enthält.
+
+## 3. IBAN, Referenz und Kombination getrennt lesen
+
+Die vollständige Prüfung kann für CH/LI einen Block `clearing` enthalten. Mit `reference` kommt `reference_check` hinzu:
+
+```bash
+curl --fail-with-body -sS https://api.ibanforge.com/v1/iban/validate \
+  -H 'Content-Type: application/json' \
+  -H "X-API-Key: ${IBANFORGE_API_KEY}" \
+  --data '{"iban":"CH4431999123000889012","reference":"210000000003139471430009017"}'
+```
+
+Das Beispiel verwendet eine Demonstrationsnummer im QR-Bereich. Eine rechnerisch korrekte Referenz und zulässige Kombination belegen kein Institut oder Konto unter dieser Nummer.
+
+| Ergebnis | Beantwortete Frage |
+|---|---|
+| `valid` auf oberster Ebene | Ist die IBAN syntaktisch gültig? |
+| `reference_check.valid` | Besteht die Referenz ihre eigene Prüfung? |
+| `reference_check.pairing` | Ist die Kombination aus Kontotyp und Referenztyp nach der geprüften Regel zulässig? |
+| `bank_code_check`, `bic`, `clearing` | Welche Bankreferenzen wurden mit welchen Quellen und Einschränkungen ermittelt? |
+
+`pairing` kann `ok`, `qrr_requires_qr_iban`, `scor_forbidden_with_qr_iban` oder `not_applicable` sein. Letzteres bedeutet, dass diese Regel nicht angewendet wurde, niemals eine stillschweigende Bestätigung. Auch `pairing: "ok"` belegt nicht, dass die Referenz zur erwarteten Rechnung gehört.
+
+Für eine reine Referenzprüfung ist der kostenlose Dienst `GET /v1/reference/validate` im [OpenAPI-Vertrag](https://api.ibanforge.com/openapi.json) beschrieben. Eine unbestimmte oder nicht prüfbare Referenz bleibt unbestimmt; `valid: null` nicht in eine Ablehnung umwandeln.
+
+### Eine Referenz allein und ohne Schlüssel prüfen
+
+`GET /v1/reference/validate` prüft eine Referenz ohne Kontoabfrage. `POST` nimmt dieselben Felder als JSON-Objekt an. `reference` ist erforderlich; `reference_type` wählt das bekannte Schema (`rf` oder `scor`, `qrr`, `ogm`, `viitenumero`, `kid`, `ocr`).
+
+```bash
+curl --fail-with-body -sS --get https://api.ibanforge.com/v1/reference/validate \
+  --data-urlencode 'reference=RF18539007547034' \
+  --data-urlencode 'reference_type=rf'
+```
+
+| Schema | Prüfung | Quelle der Regel |
+|---|---|---|
+| RF / SCOR, ISO 11649 | Modulo 97-10 | Finance Finland, Oktober 2023; SIX QR-Rechnung 2.4, § 2.12.2 |
+| Schweizer QRR | 27 Ziffern, Modulo 10 rekursiv | SIX QR-Rechnung 2.4, Anhang B |
+| Belgische OGM/VCS | 12 Ziffern; Modulo 97 der ersten zehn, Rest null als 97 | Febelfin, XML-Richtlinien 3.3, 01.02.2019 |
+| Finnische viitenumero | 4–20 Ziffern, Gewichtung 7-3-1 von rechts | Finance Finland, 01.11.2009 |
+| Norwegische KID | Kein Urteil ohne Konfiguration des Gläubigerkontos | Bits AS, Regeln vom 15.03.2018 |
+| Schwedische OCR | Kein Urteil ohne Konfiguration des Gläubigerkontos | Bankgirot, OCR-Prüfung und Dokument vom 01.12.2016 |
+
+`scheme`, `valid`, `status`, `check_digit_expected`, `source`, `as_of` und `note` lesen. `valid: true` bestätigt die Rechenprüfung, nie die Zuordnung zu einer Rechnung. KID und OCR liefern `valid: null` und `status: "unverifiable_without_creditor_config"`; eine unbekannte Zeichenfolge liefert ebenfalls `valid: null`, mit `status: "unrecognised"`. Ein unbekanntes Ergebnis ist keine Ablehnung.
+
+Ohne `reference_type` kann eine zwölfstellige Zeichenfolge sowohl zu OGM als auch zu viitenumero passen. `also_valid_as` enthält die andere Lesart und deren eigenen Wahrheitswert, der trotz des Feldnamens falsch sein kann. Das Schema angeben, wenn es aus dem Kontext bekannt ist; die Erkennung leitet keine KID- oder OCR-Kontokonfiguration ab. Der [OpenAPI-Vertrag](https://api.ibanforge.com/openapi.json) beschreibt die Antwort.
+
+## 4. Swiss-QR-Code-Text kostenlos prüfen
+
+`POST /v1/ch/qr-bill/check` erwartet den **decodierten Text** in `payload`, kein Foto und kein PDF. Zeilenumbrüche und leere Felder erhalten: Ihre Position gehört zum Format.
+
+```bash
+curl --fail-with-body -sS https://api.ibanforge.com/v1/ch/qr-bill/check \
+  -H 'Content-Type: application/json' \
+  --data-binary @- <<'JSON'
+{"payload": "SPC\n0200\n1\nCH4431999123000889012\nS\nSociété Alpha\nRue Exemple\n1\n1003\nLausanne\nCH\n\n\n\n\n\n\n\n10.00\nCHF\n\n\n\n\n\n\n\nQRR\n210000000003139471430009017\nExemple fictif\nEPD"}
+JSON
+```
+
+Zuerst den HTTP-Status lesen, dann `valid` und jeden Eintrag in `findings`. Ein fehlender oder fehlerhafter Anfragekörper ergibt `400`; analysierter QR-Text kann `200` mit `valid: false` und einzelnen Fehlern ergeben. Der HTTP-Status allein bestätigt die Rechnung daher nicht.
+
+- `creditor_iban` und `reference` beschreiben die Prüfungen von Nummer und Referenz.
+- `creditor` und `ultimate_debtor` beschreiben die Adressen; ein Vorschlag `proposed_structured` muss vor einer neuen Rechnung geprüft werden.
+- `findings` enthält unter anderem Code, Schweregrad und Quelle jedes Befunds. Warnungen setzen `valid` nicht automatisch auf falsch.
+- `ready_for_2026_11_14` bedeutet, dass die Prüfung gültig ist und vorhandene Adressen strukturiert sind. Der historische Feldname schafft weder eine allgemeine Frist noch eine Annahmegarantie.
+
+Die Prüfung wendet Version 2.3 an und meldet die EUR-Beschränkung der Version 2.4 mit der Warnung `qr_iban_chf_only_ig24`. Ein EUR-Fall mit QR-IBAN kann deshalb trotz dieser Warnung `valid: true` bleiben. Befunde und Zielversion lesen, nicht nur den Bereitschaftswert.
+
+Die kostenlose Prüfung fragt kein Bankkonto ab und prüft nicht das Drucklayout. Ortsbefunde bestätigen nicht die Strasse. Das [QR-Rechnungswerkzeug](/de/tools/qr-bill) nutzt dieselbe Prüfung; die Adressregeln sind [separat beschrieben](/de/docs/structured-addresses).
+
+Ein öffentliches Beispiel: Die [kantonale Steuerverwaltung Genf](https://www.ge.ch/paiement-impots), Seite gelesen am 5. November 2026, gibt an, dass der QR-Code ihrer vor dem 12. März 2026 ausgestellten QR-Rechnungen die Trennung der Adressfelder nicht einhält und dass die Daten dieser Rechnungen gültig bleiben und von Hand erfasst werden können. Enthält der Text eines QR-Codes eine Adresse vom Typ K, gibt die Prüfung den Befund und den Block `proposed_structured` zurück; sie sagt nicht, wie die Bank entscheidet.
+
+## Kombinierte Adressen: gemeinsamer Prüfhinweis
+
+Der Adresstyp K ist in einer QR-Rechnung seit dem 21.11.2025 nicht mehr zulässig (SIX, IG QR-Rechnung 2.3). Die Banken garantieren die Zahlung einer solchen QR-Rechnung nur bis Ende September 2026 (UBS: 30.09.2026; ZKB: längstens bis Ende September 2026). Eine QR-Rechnung mit Typ K kann daher bei der Zahlung abgewiesen werden: Stellen Sie sie mit Typ S neu aus. Ab dem 14.11.2026 verlangen die Swiss Payment Standards in einem Zahlungsauftrag eine strukturierte oder hybride Adresse, mit Ort und Land in eigenen Feldern. Das SIC-System prüft die Adressen nicht: Jede Bank entscheidet selbst. Manche akzeptieren Inlandzahlungen vorläufig weiter; eine SEPA- oder Auslandzahlung ohne Ort kann abgewiesen werden. Erfassen Sie auch die Daueraufträge und Vorlagen neu, die aus einer QR-Rechnung mit Typ K übernommen wurden.
+
+[SIX](https://www.six-group.com/en/products-services/banking-services/payment-standardization/swiss-payments.html) · [UBS](https://www.ubs.com/ch/de/services/payments/connection-ubs/iso-20022/structured-addresses.html) · [ZKB](https://www.zkb.ch/de/lps/unternehmen/zahlen/neuer-zahlungsverkehr.html)
+
+## Für eine Rechnungsintegration
+
+Originaltext und Befunde behalten, unbekannte Kombinationen oder Quellen prüfen lassen und korrekte Angaben beim Gläubiger einholen. Keines dieser Ergebnisse bestätigt den Kontoinhaber, ersetzt eine Empfängerprüfung oder autorisiert eine Zahlung. Eine QR-IBAN kennzeichnet kein virtuelles Konto; die [Einordnung des Emittenten](/de/docs/compliance) hat einen anderen Aussagebereich.
+
+- [Clearing- und QR-IID-Referenz](/de/docs/ch-clearing)
+- [Vollständige IBAN-Prüfung](/de/docs/iban-validate)
+- [Quellen und Herkunft](/de/docs/data-sources)
+- [API ausprobieren](/de/playground)
+- [MCP-Werkzeug check_swiss_qr_bill](/de/docs/mcp)

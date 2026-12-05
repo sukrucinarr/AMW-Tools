@@ -1,0 +1,225 @@
+{
+  "name": "ibanforge",
+  "description": "Check the bank behind an IBAN before you pay: validation in 89 countries, a bank-code verdict from the national register (DE, AT, BE, SK, CZ, BG, CH, LI), the bank and BIC with their source, SEPA and VoP readiness from the EPC registers where they list the bank, and bank-level sanctions (OFAC, EU, UN).",
+  "version": "1.11.0",
+  "install": {
+    "npm": "npx -y ibanforge-mcp",
+    "config": {
+      "mcpServers": {
+        "ibanforge": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "ibanforge-mcp"
+          ],
+          "env": {
+            "IBANFORGE_API_KEY": "ifk_optional_free_tier_key"
+          }
+        }
+      }
+    },
+    "http": "https://api.ibanforge.com/mcp"
+  },
+  "tools": [
+    {
+      "name": "validate_iban",
+      "description": "Validate one IBAN and enrich it with the issuing bank, BIC, EMI/vIBAN class, SEPA + VoP reachability, risk indicators and Swiss BC-Nummer. Cost: $0.005 USDC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iban": {
+            "type": "string",
+            "description": "The IBAN to validate (e.g., CH10 0023 0000 0000 1234 5)"
+          }
+        },
+        "required": [
+          "iban"
+        ]
+      }
+    },
+    {
+      "name": "batch_validate_iban",
+      "description": "Validate up to 100 IBANs in one call, with the same enrichment as a single validation. Cost: $0.002 USDC per IBAN (e.g. 100 IBANs = $0.20).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ibans": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Array of IBANs to validate (1-100)"
+          }
+        },
+        "required": [
+          "ibans"
+        ]
+      }
+    },
+    {
+      "name": "lookup_bic",
+      "description": "Resolve a BIC/SWIFT code into the institution behind it: legal name, country, city, LEI and registered address where published. Cost: $0.003 USDC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bic": {
+            "type": "string",
+            "description": "BIC code (8 or 11 characters, e.g., UBSWCHZH80A)"
+          }
+        },
+        "required": [
+          "bic"
+        ]
+      }
+    },
+    {
+      "name": "check_compliance",
+      "description": "Pre-flight compliance triage on an IBAN or a BIC: bank-level sanctions screening, FATF jurisdiction flag, SEPA Instant reachability, VoP participation and a 0-100 risk score. Cost: $0.02 USDC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iban": {
+            "type": "string",
+            "description": "IBAN to check"
+          },
+          "bic": {
+            "type": "string",
+            "description": "BIC to check instead of an IBAN (never both)"
+          }
+        }
+      }
+    },
+    {
+      "name": "lookup_ch_clearing",
+      "description": "Resolve a Swiss BC-Nummer / IID into the institution, its seat address, its BIC and its full payment-rail participation including QR-IID. Cost: $0.003 USDC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "iid": {
+            "type": "string",
+            "description": "Swiss IID / BC-Nummer (1-5 digits, e.g., 230 for UBS Switzerland)"
+          }
+        },
+        "required": [
+          "iid"
+        ]
+      }
+    },
+    {
+      "name": "validate_payment_reference",
+      "description": "Check a structured payment reference (RF/ISO 11649, Swiss QRR, Belgian OGM/VCS, Finnish viitenumero) against the dated document that publishes its rule. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "The structured reference (RF/ISO 11649, Swiss QRR, Belgian OGM/VCS, Finnish viitenumero)"
+          },
+          "iban": {
+            "type": "string",
+            "description": "Optional IBAN, to also get the QRR/QR-IBAN pairing verdict"
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      }
+    },
+    {
+      "name": "check_postal_address",
+      "description": "Check a structured ISO 20022 postal address against one payment rail's published rules (sps, hvps_plus or fedwire), each finding citing its source document. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "sps",
+              "hvps_plus",
+              "fedwire"
+            ],
+            "description": "The payment rail whose published address rules to apply"
+          },
+          "address": {
+            "type": "object",
+            "description": "ISO 20022 PostalAddress in snake_cased tags: strt_nm, bldg_nb, pst_cd, twn_nm, ctry, adr_line"
+          }
+        },
+        "required": [
+          "scheme",
+          "address"
+        ]
+      }
+    },
+    {
+      "name": "check_swiss_qr_bill",
+      "description": "Check a Swiss QR-bill payload (the SPC text inside the QR code): header, creditor IBAN and QR-IBAN range, QRR/SCOR/NON reference checksums and pairing, amount, currency, and whether the addresses are structured (type S) or still combined (type K), with a proposed structured form. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "payload": {
+            "type": "string",
+            "description": "The Swiss QR Code text with real line breaks (SPC ... EPD)."
+          }
+        },
+        "required": [
+          "payload"
+        ]
+      }
+    },
+    {
+      "name": "send_feedback",
+      "description": "Report incorrect data, without opening an account. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "error_type": {
+            "type": "string",
+            "description": "What kind of problem is being reported"
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong, in plain words"
+          }
+        },
+        "required": [
+          "error_type",
+          "message"
+        ]
+      }
+    },
+    {
+      "name": "request_api_key",
+      "description": "Open a key request a human approves in a browser, with no e-mail address and no account. Show the code and the link to your human, then call poll_api_key. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "description": "Who is asking, shown to the human on the approval page"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the key is for, shown to the human on the approval page"
+          }
+        }
+      }
+    },
+    {
+      "name": "poll_api_key",
+      "description": "Collect the key once a human has approved the request opened by request_api_key. Handed over exactly once, with the config line to paste. Cost: free.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "description": "Leave empty to reuse the last request from this session"
+          }
+        }
+      }
+    }
+  ],
+  "homepage": "https://ibanforge.com",
+  "documentation": "https://ibanforge.com/docs",
+  "repository": "https://github.com/cammac-creator/ibanforge"
+}

@@ -1,0 +1,69 @@
+---
+title: "Lieferantendateien: sieben Prüfungen vor Import oder Zahlung"
+description: "Eine Lieferantendatei prüfen: IBAN, Bankreferenzen, BIC, Dubletten und Adressen. Befunde, Unsicherheiten und die Aufgaben der Bank auseinanderhalten."
+date: "2026-09-06"
+updated: "2026-11-04"
+faq:
+  - q: "Werden am 14. November 2026 alle Zahlungen abgelehnt?"
+    a: "Nein. Die SPS-Vorgaben und die Annahme durch eine einzelne Bank sind unterschiedliche Fragen. Prüfen Sie Zahlungsweg, Standardversion und die Hinweise Ihrer Bank. Der ausführliche Kalender ist im Artikel verlinkt."
+  - q: "Ist ein Unterschied zwischen Adressland und IBAN-Land ein Fehler?"
+    a: "Nicht unbedingt. Ein Lieferant kann ein Konto in einem anderen Land führen. Die Abweichung ist ein Prüfhinweis, kein Betrugsnachweis und kein ausreichender Grund, eine IBAN zu ändern oder abzulehnen."
+  - q: "Prüft die Dateiprüfung, ob das Konto dem Lieferanten gehört?"
+    a: "Nein. Sie prüft Formate und Bankreferenzdaten. Der Abgleich zwischen Empfängername und Konto gehört zum Prüfservice der Bank oder des Zahlungsdienstleisters."
+  - q: "Was ist ohne Kauf des Berichts sichtbar?"
+    a: "Die Anzahl der Befunde und bis zu zwanzig Zeilen mit maskierten IBAN. Der Musterbericht ist kostenlos. Den Preis der vollständigen Arbeitsmappe zeigt die Prüfseite vor der Zahlung."
+---
+
+Ein ERP-Import, eine Übernahme von Lieferantenstammdaten oder ein anstehender Zahlungslauf bieten Anlass, Bankverbindungen zu prüfen. Das brauchbare Ergebnis ist eine nachvollziehbare Liste: Was muss der Lieferant bestätigen, was lässt sich mit einem Register vergleichen und was bleibt Aufgabe der Bank? Eine Dateiprüfung allein garantiert keine Zahlungsausführung.
+
+**Kalender am 4. November 2026 geprüft.** SIX hält für SPS 2026 am 14. November fest; SIC validiert Adressen nicht, Banken können Angebote ausserhalb der SPS unterstützen. Der EPC entscheidet bis Februar 2027 über seine neue Frist: Dieser Monat ist kein Umstellungstermin. Siehe [datierte Entscheidungen je Zahlungsweg](/de/blog/2026-09-02-which-date-structured-addresses) und [SIX-Mitteilung](https://www.six-group.com/en/products-services/banking-services/payment-standardization/swiss-payments.html).
+
+## 1. Spalten erkennen und Originalwerte erhalten
+
+Arbeiten Sie mit einem Export und bewahren Sie das Original auf. IBAN bleiben Text; interne Referenzen helfen, den Datensatz im ERP wiederzufinden. Prüfen Sie die erkannten Spalten vor der Auswertung: IBAN, BIC, Name, Strasse, Hausnummer, Postleitzahl, Ort und Land, soweit vorhanden.
+
+Eine fehlende Spalte begrenzt die Prüfung. Ohne Adressspalten wurde beispielsweise kein Adressformat geprüft. Ein Lieferantenname in der Datei ist kein von der Bank bestätigter Name.
+
+## 2. Die IBAN-Struktur prüfen
+
+Länge, Länderformat und Mod-97-Prüfziffer erkennen Unstimmigkeiten bei der Eingabe. Je nach Land und verfügbaren Referenzen können nationale Prüfungen hinzukommen. Ein bestandener Test belegt weder die Existenz des Kontos noch dessen Inhaber. [Felder der IBAN-Antwort lesen](/de/docs/iban-validate).
+
+Bei einer Schweizer QR-Rechnung ist die Kombination aus IBAN und Referenz gesondert zu prüfen. Die [QR-Rechnungsprüfung](/de/tools/qr-bill) untersucht den vollständigen Code; eine IBAN-Spalte in der Dateiprüfung ersetzt keine vollständige QR-Rechnungsprüfung.
+
+## 3. Den Befund des Bankregisters lesen
+
+Eine Bankreferenz kann das Institut zum Bankcode bestätigen. Ein fehlender Code gilt nur dann als nicht zugeteilt, wenn das abgefragte Register diesen Schluss zulässt. Ein Teilregister, eine nicht verfügbare oder fehlende Referenz liefert nicht denselben Nachweis.
+
+Bewahren Sie Quelle und Stand auf. Bei einem als zurückgezogen gekennzeichneten Code prüfen Sie die veröffentlichten Angaben und lassen die Bankverbindung bestätigen. Ersetzen Sie IBAN oder BIC nicht automatisch durch Angaben eines Nachfolgeinstituts. [Abdeckung und Grenzen der Referenzen](/de/docs/data-sources).
+
+## 4. Einen vorhandenen BIC vergleichen, ohne ihn zu überschreiben
+
+Die Dateiprüfung vergleicht die ersten acht Zeichen des angegebenen BIC mit denen des Referenz-BIC, sofern beide verfügbar sind. Eine Abweichung verlangt eine Prüfung; Übereinstimmung bestätigt weder den Kontoinhaber noch sämtliche Routing-Fragen.
+
+Originalwert und Vorschlag bleiben getrennt. Ob ein BIC erforderlich ist, hängt von der Zahlung und den Vorgaben der Bank ab. Ein leeres Feld ist kein Grund, einen Wert zu erfinden.
+
+## 5. Dubletten und abweichende Länder prüfen
+
+Dieselbe IBAN kann in mehreren Datensätzen vorkommen. Dahinter können doppelte Daten oder eine zu klärende Zuordnung stehen; die Dateiprüfung entscheidet nicht, welche Datensätze zusammengelegt werden.
+
+Auch ein Lieferant mit Sitz in der Schweiz kann ein Konto im Ausland nutzen. Ein Unterschied zwischen Adressland und IBAN-Land ist ein Prüfhinweis, **kein Nachweis für Fehler oder Betrug**. Ändern Sie das Adressland nicht, damit es zur IBAN passt.
+
+## 6. Adressen für den verwendeten Zahlungsweg vorbereiten
+
+Das erwartete Format hängt von Standard und Nachricht ab. Wird im SPS-Rahmen eine Adresse angegeben, müssen Ort und Land separat befüllt sein. Die [Dokumentation zur Adressprüfung](/de/docs/structured-addresses) nennt Geltungsbereich und Quelle der jeweiligen Regel.
+
+Eine Freitextadresse aufzuteilen erfordert eine Prüfung des Inhalts. Leiten Sie Ort oder Land nicht aus der IBAN ab. Klären Sie das akzeptierte Format für den betreffenden Ablauf mit Bank und Softwareanbieter; ein Formatbefund sagt deren Ausführungsentscheidung nicht voraus.
+
+## 7. Die Empfängerprüfung im Bankprozess belassen
+
+Die Datei enthält den von Ihnen erfassten Namen. IBANforge fragt den Kontoinhaber nicht ab. Der EPC-Dienst [Verification of Payee](https://www.europeanpaymentscouncil.eu/what-we-do/other-schemes/verification-payee-vop) übermittelt einen Abgleich durch Zahlungsdienstleister; mögliche Ergebnisse sind Übereinstimmung, nahe Übereinstimmung, keine Übereinstimmung oder eine nicht mögliche Prüfung.
+
+Behalten Sie Ihr Verfahren zur Bestätigung geänderter Bankverbindungen bei. Eine Zeile ohne Befund ersetzt weder dieses Verfahren noch das Ergebnis Ihrer Bank.
+
+## Den Bericht vor dem Hochladen ausprobieren
+
+Die [Prüfseite](/de/audit) bietet einen kostenlosen Musterbericht mit fiktiven Daten. Für Ihren CSV- oder Excel-Export zeigt die Vorschau Zähler und bis zu zwanzig Zeilen mit maskierten IBAN. Sie trennt erkannte Fehler von Warnungen; sie zählt keine sicher bevorstehenden Bankablehnungen.
+
+Die vollständige Arbeitsmappe erhält die eingelesenen Spalten und ergänzt Befunde, verfügbare Bankreferenzen und eine Zusammenfassung. Der Preis wird vor der Zahlung angezeigt. Der Bericht enthält die Daten der Datei: Lesen Sie vor dem Senden echter Daten die Angaben zur Verarbeitung und Aufbewahrung auf der Prüfseite. Vorbereitung und Durchsicht hängen von der Datei ab; eine einheitliche Bearbeitungsdauer wird nicht versprochen.
+
+Für wiederkehrende Abläufe zeigen der [ERP-Import-Leitfaden](/de/blog/2026-09-02-missing-bank-details-before-an-erp-migration) und die [Batch-API-Dokumentation](/de/docs/iban-batch), wie Vorschläge getrennt bleiben. Nach einer bestätigten Korrektur lassen sich die verbleibenden Befunde mit einer erneuten Analyse vergleichen. Daraus wird keine Zahlungsfreigabe.

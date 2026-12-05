@@ -1,0 +1,52 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.cammac-creator/ibanforge",
+  "description": "Check the bank behind an IBAN before you pay: bank-code check, BIC with source, bank-level sanctions",
+  "status": "active",
+  "repository": {
+    "url": "https://github.com/cammac-creator/ibanforge",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "1.11.0",
+  "websiteUrl": "https://ibanforge.com?src=mcp-registry",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "ibanforge-mcp",
+      "version": "1.11.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "IBANFORGE_API_KEY",
+          "description": "Optional Bearer ifk_* API key. A free key needs no e-mail: POST https://api.ibanforge.com/v1/keys/generate with an empty body.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "IBANFORGE_API_BASE",
+          "description": "Override the API base URL (default https://api.ibanforge.com).",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.ibanforge.com/mcp",
+      "headers": [
+        {
+          "name": "X-API-Key",
+          "description": "Optional ifk_* API key: tool calls then count against it exactly as on the REST API, instead of the keyless allowance per source address. Authorization: Bearer ifk_* works too. A free key needs no e-mail: POST https://api.ibanforge.com/v1/keys/generate with an empty body.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

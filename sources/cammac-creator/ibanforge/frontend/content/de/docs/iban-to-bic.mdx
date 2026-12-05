@@ -1,0 +1,55 @@
+---
+title: "IBAN zu BIC: Bankreferenz per API auflösen"
+description: "Eine BIC-Referenz aus einer IBAN erhalten und ihre Herkunft lesen: Register, gepflegte Zuordnung, Präfix, fehlende oder mehrdeutige Ergebnisse."
+order: 7
+---
+
+# IBAN zu BIC
+
+Ein BIC lässt sich nicht aus den IBAN-Prüfziffern berechnen. IBANforge entnimmt den Bankcode gemäss der Landesstruktur und sucht eine Zuordnung in seinen Referenzdaten. **Das Ergebnis hängt von der Quelle und ihrer Abdeckung ab.** Es bestätigt weder die Existenz noch den Inhaber eines Kontos.
+
+Dokumentation geprüft am 4. November 2026. Wenn der BIC bereits vorliegt, nutzen Sie die [BIC-Suche](/de/docs/bic-lookup).
+
+## Eine einzelne Validierung testen
+
+Diese IBAN ist ein Dokumentationsbeispiel, niemals eine Zahlungsanweisung. Der Aufruf nutzt den REST-Test ohne Schlüssel innerhalb des verfügbaren Kontingents; siehe [Einstieg](/de/docs/onboarding). Für die weitere Nutzung [bewahren Sie Ihren API-Schlüssel auf](/de/docs/api-keys) und senden ihn in `X-API-Key`.
+
+```bash
+curl --silent --show-error --fail-with-body --max-time 20 \
+  'https://api.ibanforge.com/v1/iban/validate' \
+  -H 'Content-Type: application/json' \
+  -d '{"iban":"DE89370400440532013000"}'
+```
+
+Lesen Sie die vollständige Antwort, besonders `valid`, `bic`, `bank_code_check` und `checks`. `valid: true` garantiert keinen `bic`-Block und beweist nicht, dass ein Konto existiert. Die [Validierungsreferenz](/de/docs/iban-validate) erläutert Prüfungen und Zustände.
+
+## Welche Quelle ordnet den Bankcode dem BIC zu?
+
+| `bic.basis` | Verwendete Zuordnung |
+|---|---|
+| `national_register` | Das Landesregister veröffentlicht die Zuordnung. Auch `bic.authoritative`, Datenstände und Einschränkungen lesen. |
+| `curated_map` | Die von IBANforge gepflegte Tabelle enthält die Zuordnung; sie ist kein Zuteilungsregister. |
+| `directory_prefix` | Eine Präfixsuche hat eine Zuordnung vorgeschlagen. `bank_code_check.candidates` beschreibt gegebenenfalls die Mehrdeutigkeit. |
+
+`bic.code` bewahrt die von der Quelle veröffentlichte Form mit 8 oder 11 Zeichen. `bic.bic8` ermöglicht einen Vergleich auf Präfixebene, aber **zwei unterschiedliche BIC11 können denselben BIC8 teilen**: Gleichheit allein bestätigt nicht dieselbe lokale Bank. Kürzen Sie keine Filialreferenz und ergänzen Sie keine vermutete Filiale, um ein Pflichtfeld zu füllen.
+
+`bic.source` nennt die Referenz, `bic.as_of` datiert die Aktualisierung des gelesenen Datenbestands und `bic.source_as_of` gegebenenfalls den Inhalt einer eingefrorenen Kopie. Ein erneuter Import macht diesen Inhalt nicht neuer. Die [Datenquellen](/de/docs/data-sources) beschreiben Register und Grenzen ohne Annahme eines einheitlichen Aktualisierungsrhythmus.
+
+## Fehlende, nicht verfügbare oder historische Ergebnisse
+
+| Hinweis | Behandlung |
+|---|---|
+| `bic: null` oder fehlender Block | Keine verwertbare BIC-Referenz in dieser Antwort. Keine erfinden. |
+| `bank_code_check.status: verified` | Register, `authoritative` und Einschränkungen lesen: Der Zustand nennt ein Institut, keinen Kontoinhaber. |
+| `reason: not_allocated` mit `authoritative: true` | Das konsultierte Register verneint die Zuteilung des Bankcodes. Die Quelldaten korrigieren lassen. |
+| `absent_from_reference_data`, `no_reference_data_for_country`, `register_names_no_holder` | Fehlende oder begrenzte Referenzen, kein allgemeiner Beweis für einen nicht existierenden Code. |
+| `national_register_unavailable`, `lookup_failed` | Die erwartete Referenz konnte nicht konsultiert werden; daraus keine Ablehnung durch eine Bank ableiten. |
+| `retired`, `superseded_by` oder `bic.redirected_from` | Historischen Bezug oder Umleitung lesen; Original behalten und Prüfung vorschlagen, ohne die IBAN umzuschreiben. |
+
+`bic.authoritative` betrifft die BIC-Zuordnung; `bank_code_check.authoritative` betrifft den Bankcodebefund. Daraus keinen gemeinsamen Status «Zahlung freigegeben» bilden. `not_in_register` immer zusammen mit Grund und Quelle lesen.
+
+## Das Ergebnis bei einer Datenmigration nutzen
+
+Bewahren Sie die gelieferte IBAN und den BIC auf und ergänzen Sie Ergebnis und Herkunft daneben. Abweichungen, mehrere Kandidaten oder fehlende Angaben bleiben zu prüfen. Der [Leitfaden zur Lieferantendatenprüfung](/de/blog/2026-09-02-missing-bank-details-before-an-erp-migration) und die [Rezepte](/de/docs/recipes) zeigen den Ablauf; für mehrere IBANs dient die [Stapelvalidierung](/de/docs/iban-batch).
+
+Die Adresse eines Instituts ist nicht die Adresse des Begünstigten. Auch das [VoP-Register](/de/docs/vop) liefert keinen Abgleich zwischen Name und Konto. Die für den gewählten Zahlungsweg nötigen Angaben sind gesondert zu bestätigen.

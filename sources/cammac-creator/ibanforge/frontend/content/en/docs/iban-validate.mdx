@@ -1,0 +1,385 @@
+---
+title: "Validate IBAN"
+description: "POST /v1/iban/validate — Validate a single IBAN with checksum verification, BBAN parsing, BIC lookup, SEPA info, issuer classification, and risk indicators."
+order: 1
+---
+
+# Validate IBAN
+
+Validate a single IBAN with full checksum verification, country-specific BBAN structure parsing, automatic BIC/institution lookup, SEPA compliance data, issuer classification (bank vs. EMI/neobank), and risk indicators for compliance agents. The length and layout of every country, with the official example and the register we check it against, is on [IBAN by country](/iban).
+
+## Endpoint
+
+```
+POST https://api.ibanforge.com/v1/iban/validate
+```
+
+**Cost:** $0.005 USDC per request with x402, or one request from your key's allowance or credits.
+
+**No key at all:** up to 25 validations a week per source address (IPv6 counted per /64), on this route only, to try it out. The week is the ISO week in UTC and resets on Monday at 00:00 UTC. Send a real `iban` with no credential: the answer is complete and carries a `trial` block with the count left this week and the reset instant. Past that, the route answers `402` with `cause.reason: "trial_exhausted"` until Monday. For every other endpoint, take a [key that needs no e-mail](/docs/api-keys).
+
+## Request
+
+### Headers
+
+| Header | Value | Required |
+|---|---|---|
+| `Content-Type` | `application/json` | Yes |
+| `Authorization` | `Bearer ifk_...` (API key, no e-mail needed) | No: without it, the keyless trial serves the call while it lasts |
+| `PAYMENT-SIGNATURE` (x402 v2) or `X-PAYMENT` (v1) | x402 payment signature | No: pays for this one call instead of a key |
+
+### Body
+
+```json
+{
+  "iban": "CH10 0023 0000 0000 1234 5"
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `iban` | `string` | The IBAN to validate. Spaces and hyphens are stripped automatically. Case-insensitive. |
+
+## Response
+
+### Success (200)
+
+```json
+{
+  "iban": "CH1000230000000012345",
+  "valid": true,
+  "country": {
+    "code": "CH",
+    "name": "Switzerland"
+  },
+  "check_digits": "10",
+  "bban": {
+    "bank_code": "00230",
+    "account_number": "000000012345"
+  },
+  "bic": {
+    "code": "UBSWCHZH80A",
+    "bic8": "UBSWCHZH",
+    "bank_name": "UBS Switzerland AG",
+    "city": "Zürich",
+    "basis": "national_register",
+    "authoritative": true
+  },
+  "sepa": {
+    "member": true,
+    "schemes": ["SCT", "SDD"],
+    "vop_required": false,
+    "vop_participant": null
+  },
+  "issuer": {
+    "type": "bank",
+    "name": "UBS Switzerland AG",
+    "classification": "default"
+  },
+  "bank_code_check": {
+    "value": "00230",
+    "status": "verified",
+    "match": "register",
+    "register": "SIX BankMaster (Swiss IID / BC-Nummer register)",
+    "authoritative": true,
+    "institution": {
+      "name": "UBS Switzerland AG",
+      "street": "Bahnhofstrasse 45",
+      "post_code": "8098",
+      "town": "Zürich",
+      "country": "CH"
+    },
+    "as_of": "2026-08"
+  },
+  "risk_indicators": {
+    "issuer_type": "bank",
+    "country_risk": "standard",
+    "test_bic": false,
+    "sepa_reachable": true,
+    "sepa_reachable_scope": "country",
+    "vop_coverage": false
+  },
+  "clearing": {
+    "iid": "00230",
+    "name": "UBS Switzerland AG",
+    "type": "bank",
+    "town": "Zürich",
+    "sic": true,
+    "instant_payments_chf": true,
+    "eurosic": true,
+    "qr_iid": null
+  },
+  "formatted": "CH10 0023 0000 0000 1234 5",
+  "cost_usdc": 0.005,
+  "processing_ms": 1.23
+}
+```
+
+### Response fields
+
+**Top-level fields:**
+
+| Field | Type | Present | Description |
+|---|---|---|---|
+| `iban` | `string` | Always | Cleaned IBAN (uppercase, no spaces) |
+| `valid` | `boolean` | Always | Whether the IBAN passed all validation checks |
+| `country` | `object` | Valid IBANs | Country code and name |
+| `check_digits` | `string` | Valid IBANs | The two-digit check number |
+| `bban` | `object` | Valid IBANs | Parsed BBAN components |
+| `bic` | `object \| null` | Valid IBANs | BIC/SWIFT code and institution data (null if no match found) |
+| `sepa` | `object` | Valid IBANs | SEPA membership, schemes, and VoP requirement |
+| `issuer` | `object` | Valid IBANs with BIC | Institution classification |
+| `bank_code_check` | `object` | Valid IBANs | Whether the bank code resolves in reference data — and how much that answer is worth (see [What "verified" means](#what-verified-means--and-what-it-does-not)) |
+| `next_steps` | `array` | When applicable | Machine-readable follow-ups (screen compliance, verify the payee, …), each with the reason it is suggested |
+| `risk_indicators` | `object` | Valid IBANs | Composite risk signal for compliance |
+| `clearing` | `object \| null` | Valid CH/LI IBANs | Swiss clearing data from the SIX BankMaster (BC-Nummer, rail participation, QR-IID); `null` when the IID is not listed |
+| `formatted` | `string` | Valid IBANs | IBAN with spaces every 4 characters |
+| `error` | `string` | Invalid IBANs | Error code |
+| `error_detail` | `string` | Invalid IBANs | Human-readable error description |
+| `cost_usdc` | `number` | Always | Cost of this request in USDC |
+| `processing_ms` | `number` | Always | Processing time in milliseconds |
+
+**`country` object:**
+
+| Field | Type | Description |
+|---|---|---|
+| `code` | `string` | ISO 3166-1 alpha-2 country code |
+| `name` | `string` | Full country name in English |
+
+**`bban` object:**
+
+| Field | Type | Description |
+|---|---|---|
+| `bank_code` | `string` | Bank/institution identifier extracted from BBAN |
+| `branch_code` | `string?` | Branch code (present for countries like FR, GB, ES, IT) |
+| `account_number` | `string` | Account number extracted from BBAN |
+
+**`bic` object** (present when a matching BIC is found):
+
+| Field | Type | Description |
+|---|---|---|
+| `code` | `string` | BIC/SWIFT code as published by the source, 8 or 11 characters; compare on `bic8` |
+| `bic8` | `string` | The eight characters of the institution, and the field to compare a supplied BIC against. The branch code (the last three characters of `code`) is informational: in cooperative networks it names the local bank and the first eight its clearing institution |
+| `redirected_from` | `string?` | The bank code you asked about, when the register answered for the one that took over its clearing (CH and LI: SIX redirects a concatenated IID). The IBAN stays valid: a redirect is not a retirement |
+| `bank_name` | `string \| null` | Financial institution name |
+| `city` | `string \| null` | City of the institution |
+| `basis` | `string` | Where the bank code to BIC pairing came from. `national_register` — a register or a list published in the country prints this BIC beside this bank code: today the country's own register for DE, AT, BE, SK, CZ, BG, CH and LI, the partial list of the central bank for SM, ME, RS, IL, MN and RU, for DK, FO and GL the IBAN list of e-nettet A/S, which runs the Danish banks' joint infrastructure, and for KZ and GE the list of the National Bank of Kazakhstan and of Georgia when it prints a BIC of its own country; `curated_map` — our maintained bank-code map, an exact key and not an allocation record; `directory_prefix` — the BIC-prefix fallback, which can match several institutions (see `bank_code_check.candidates`) |
+| `authoritative` | `boolean` | Whether this BIC may be stored and settled against. Derived from `basis`, `true` only for `national_register`. See "Settle against it, or treat it as advisory?" below |
+
+**`sepa` object:**
+
+| Field | Type | Description |
+|---|---|---|
+| `member` | `boolean` | Whether this country is in the SEPA zone |
+| `schemes` | `string[]` | Available SEPA schemes: `SCT` (Credit Transfer), `SDD` (Direct Debit), `SCT_INST` (Instant) |
+| `vop_required` | `boolean` | Whether Verification of Payee is mandatory (EU regulation, since Oct 2025 for eurozone) |
+| `vop_participant` | `boolean \| null` | Bank-level [VoP readiness](/docs/vop): `true` when the resolved institution is listed as ready in the EPC VoP scheme register; `null` when no institution was resolved, or when that register was not consulted for the call |
+
+**`issuer` object** (present when BIC is resolved):
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | `string \| null` | `bank` (traditional), `digital_bank` (neobank), `emi` (Electronic Money Institution), `payment_institution` — or `null` when no institution could be substantiated (for example, the bank code is not a listed IBAN issuer) |
+| `name` | `string` | Institution name — who holds the matching BIC. May be stated even when `type` is `null`: naming the BIC holder is a fact, calling it your counterparty's bank would be a guess |
+| `classification` | `string` | `curated` — the type is a positive identification from maintained EMI/neobank/payment-institution lists; `default` — the type falls back to `bank` because most BIC holders are banks. Count on `curated`; treat `default` as a presumption |
+| `iban_issuer` | `string?` | Only for countries that publish a list of IBAN-issuing providers (today: NL). `confirmed` — the code is on that list; `not_listed` — it is not, `type` drops to `null`, and `next_steps` tells you the account may not exist |
+
+> **vIBAN detection:** If `issuer.type` is `emi`, `digital_bank`, or `payment_institution`, the IBAN is more likely to be a virtual IBAN (vIBAN). This is useful for AML/CFT compliance under the EU AMLR regulation (July 2027).
+
+**`bank_code_check` object:**
+
+| Field | Type | Description |
+|---|---|---|
+| `value` | `string` | The bank code taken from the BBAN, echoed for your logs |
+| `status` | `string` | `verified` — the code resolves to an institution we can name; `not_in_register` — it does not, in reference data we hold for this country; `unavailable` — no opinion, either because we hold no reference data for this country or because we could not answer just now (see `reason`) |
+| `reason` | `string?` | Why the verdict is not `verified`. Present on every `not_in_register` and every `unavailable`, absent on `verified`. `not_allocated` — a national register denies the code, and this is the only value that licenses "do not send"; `absent_from_reference_data` — our composite map does not carry it, which says nothing about the country's own register; `no_reference_data_for_country`; `register_names_no_holder` — the register defines this code space and publishes no holder, which is silence and not a denial; `national_register_unavailable` — the register this country is normally decided against could not be consulted, so the verdict beside it carries composite weight; `lookup_failed` — the lookup could not run at all. The last two describe us, never your beneficiary |
+| `match` | `string \| null` | `register` — exact key in the reference set (deterministic); `prefix` — fallback BIC-prefix search, possible only where bank codes are letters; check `candidates` |
+| `register` | `string \| null` | Human name of the reference set consulted |
+| `authoritative` | `boolean` | `true` only where the reference set IS the national register — see below |
+| `candidates` | `number?` | On `match: "prefix"`: how many institutions matched. More than 1 means the answer is indicative |
+| `institution` | `object?` | What the national register publishes about the allocated institution — name, seat address, LEI where available. Only on authoritative answers. Depth varies: CH/LI and AT full street address, DE postal code + town (its register has no street), BE name only, BG name only — in Cyrillic, as the register publishes it — SK name only, with Slovak diacritics as published, CZ name only, with Czech diacritics as published. Absent fields are `null`, never guessed. This is the institution holding the bank code, not a branch, and not proof of any account |
+| `as_of` | `string` | Month of the reference data |
+
+**`risk_indicators` object:**
+
+| Field | Type | Description |
+|---|---|---|
+| `issuer_type` | `string \| null` | Same as `issuer.type`; `null` when no institution was substantiated |
+| `country_risk` | `string` | `standard`, `elevated` (FATF grey list), or `high` (FATF black list / EU high-risk) |
+| `test_bic` | `boolean` | Whether the BIC is a test/sandbox code |
+| `sepa_reachable` | `boolean` | Whether the account's country is in the SEPA zone |
+| `sepa_reachable_scope` | `string` | `country` — the reachability statement is about the country's schemes, never about this specific account |
+| `vop_coverage` | `boolean` | Whether VoP is mandatory for this country |
+
+### What "verified" means — and what it does not
+
+`bank_code_check.status: "verified"` means the bank code resolves to an institution we can name in the reference data consulted. How much that is worth is exactly what `authoritative` says:
+
+- **`authoritative: true`** — the reference set is the national register itself. Today: **CH and LI** (SIX BankMaster), **DE** (Bundesbank Bankleitzahlendatei), **AT** (OeNB directory), **BE** (NBB code list), **BG** (Bulgarian National Bank BAE register — the verdict covers the four-letter bank code, IBAN positions 5-8; branch digits are not separately verified), **SK** (the Národná banka Slovenska *prevodník* of identification codes for the domestic payment system), **CZ** (the Česká národní banka *číselník* of payment-system codes: Czech law makes it the allocation of IBAN positions 5-8, and each edition applies from its own effective date, not from the day we read it). In these countries, `not_in_register` means the code is **not allocated** — a strong reason to stop a payment. **San Marino is deliberately not on that list**: the Central Bank's list of operating banks names the holder of a code it carries, so a hit is `verified` with an `institution` block, but it does not publish the allocation of the ABI space, so a miss stays `absent_from_reference_data` and `authoritative` stays `false`. See [San Marino bank codes](/docs/sm-bank-codes). **Finland is not on that list either** since 16 September 2026: the Finance Finland codes are a transcribed list dated 2025-10 that nothing refreshes, allocated to banking groups rather than to institutions, so a hit is `verified` and names the group, while a miss stays `absent_from_reference_data` with `authoritative: false`. See [Finnish bank codes](/docs/fi-bank-codes).
+- **`authoritative: false`** — the reference set is our composite bank-code map, assembled from BIC directories. A hit names who holds the matching BIC; it does **not** prove that this institution issues IBANs. Where bank codes are letter-based, `match: "prefix"` with `candidates > 1` means the answer is indicative only.
+
+**A failure on our side is reported as `unavailable`, never as a verdict.** When the reference data cannot be read — an unreadable database, a table missing after a bad deploy, a lookup that times out — the answer is `status: "unavailable"` with `reason: "lookup_failed"` and `register: null`. It is never `not_in_register`, because that verdict means "no institution holds this code" and an outage on our side is not evidence about your beneficiary. `reason` is what separates the two situations in one token: `lookup_failed` and `national_register_unavailable` are ours to fix, everything else is a statement about the code. All of them call for the same handling: carry on, and let a payee name check decide.
+
+**None of this confirms that the account exists, is open, or belongs to a particular person.** A structurally valid IBAN naming a real institution can still be fabricated. For payee verification use the banks' own Verification of Payee flow (`sepa.vop_required` tells you when it is mandated) or a name check with your counterparty — whenever a response leaves that gap open, `next_steps` says so explicitly.
+
+### Settle against it, or treat it as advisory?
+
+The BIC in the response is **derived** from the bank code the IBAN carries, and how much that derivation is worth depends entirely on what produced it. `bic.basis` says which, and `bic.authoritative` turns that into the one boolean a payment engine can branch on:
+
+- **`basis: "national_register"`, `authoritative: true`** — a register or a list published in the country prints this BIC beside this bank code. Today that is **Switzerland, Liechtenstein, Germany, Austria, Belgium, Bulgaria, Slovakia, Czech Republic, San Marino, Montenegro, Serbia, Israel, Mongolia, Russia, Denmark, the Faroe Islands and Greenland**: the SIX BankMaster carries the exact 11-character BIC per IID (BC-Nummer) for CH and LI, the Bundesbank Bankleitzahlendatei the exact 11-character BIC per BLZ, and the OeNB, NBB, Bulgarian National Bank BAE, NBS, ČNB, BCSM, Central Bank of Montenegro and National Bank of Serbia registers publish the institution's BIC per bank code, as do the lists of the Bank of Israel, the Bank of Mongolia and the Bank of Russia, and, for Denmark, the Faroe Islands and Greenland, the IBAN list of e-nettet A/S, which runs the Danish banks' joint infrastructure. San Marino, Montenegro, Serbia, Israel, Mongolia, Russia, Denmark, the Faroe Islands and Greenland are where this flag is `true` while `bank_code_check.authoritative` is `false` — each of these lists pairs a BIC with a code it carries, but does not publish the allocation of the code space. The German register is why a Sparkasse resolves to its own BIC rather than to the shared Landesbank BIC8, and the Swiss one is why IID 30020 resolves to Crédit Mutuel de la Vallée SA (`RBABCH22180`) rather than to Entris Banking AG (`RBABCH22`) — the field labels that pairing, it does not create it. **Compare a supplied BIC on `bic8`**; the branch code is informational, and in a cooperative network it names the local bank while the first eight name its clearing institution. Safe to store and settle against — with one carve-out: a code the register itself marks as **retired** keeps the `national_register` basis but drops `authoritative` to `false`; read `bank_code_check.retired` and `superseded_by`.
+- **`basis: "curated_map"`, `authoritative: false`** — our own maintained bank-code map made the pairing on an exact key. Usually right, and not an allocation record: no authority stands behind it.
+- **`basis: "directory_prefix"`, `authoritative: false`** — the BIC-prefix fallback. It can match several institutions at once; `bank_code_check.candidates` says how many, and `next_steps` raises `bic_is_advisory` when it is more than one.
+
+**Outside a `national_register` basis, treat the BIC as advisory**: fine for display, enrichment and routing hints, and to be confirmed with the beneficiary or your bank before it becomes a stored settlement instruction.
+
+> `bic.authoritative` and `bank_code_check.authoritative` answer **different questions**. Switzerland used to be where they visibly differed and no longer is: the BIC now comes from the SIX BankMaster's own column, so both are `true` there. San Marino, Montenegro, Serbia, Israel, Mongolia, Russia, Denmark, the Faroe Islands and Greenland are where they still part, in the other direction — the pairing is the list's own (`bic.authoritative: true`) while the list does not publish the allocation of the code space (`bank_code_check.authoritative: false`). The first is about the code's existence, the second about the pairing that produced the BIC.
+
+### National check digits (`checks.national_check_digits`)
+
+Several countries keep a check key of their own inside the BBAN, older than the IBAN. It is a second check, independent of MOD-97: a tool that builds an IBAN around a wrong account number gets the IBAN check digits right without effort, but not the national key. IBANforge recomputes that key from the IBAN alone, in the same call and at no extra cost.
+
+| Country | `scheme` | The key that is checked |
+|---|---|---|
+| France, Monaco | `fr_rib_key` | The RIB key, the last two digits of the BBAN, over the bank code, the branch code and the account number (letters in the account number are converted by the RIB table) |
+| Belgium | `be_mod97` | The last two digits: the first ten digits modulo 97, or 97 when the remainder is 0 |
+| Italy, San Marino | `it_cin` | The CIN, the control letter at the start of the BBAN, over the ABI, the CAB and the account number |
+| Spain | `es_dc` | The two DC digits, positions 9 and 10 of the BBAN |
+| Germany | `de_pruefziffer` | The check digit of the 10-digit account number, computed by the method the Deutsche Bundesbank lists for the bank code (field 9 of its Bankleitzahlendatei), named in `method` |
+| United Kingdom | see `modulus_check` | The Vocalink modulus check over the sort code and the account number |
+
+For these seven countries a valid IBAN carries a `national_check_digits` block, and `checks.national_check_digits` repeats its `status`. In the other countries (the United Kingdom aside) the check is `not_checked`.
+
+```json
+{
+  "valid": true,
+  "checks": { "national_check_digits": "fail", "…": "…" },
+  "national_check_digits": {
+    "country": "FR",
+    "scheme": "fr_rib_key",
+    "status": "fail",
+    "detail": "The RIB key (the last two digits of the BBAN) does not match the bank code, branch code and account number: this account number cannot have been issued as written."
+  }
+}
+```
+
+- **`pass`**: the key matches, so the account number is well formed. It does not prove that the account exists or is open.
+- **`fail`**: the key does not match. This account number cannot have been issued as written: a typo, or a number made up. `valid` stays `true`, because the IBAN check digits are right; read the two separately, and confirm the details with the beneficiary before paying. `detail` says which digits disagree and never gives the expected key.
+
+#### Germany: one method per bank code
+
+A German IBAN's check digits already cover the whole BBAN, bank code and account number: a typo in the IBAN itself fails MOD-97. What `de_pruefziffer` adds is the bank's own rule. Every German bank declares to the Deutsche Bundesbank the method its account numbers are built with, and may only issue account numbers that satisfy it. An account number that passes MOD-97 but violates its bank's method, typically an IBAN generated around a mistyped or made-up account number, cannot have been issued as written: `status` is `fail`, and `next_steps` says what to do, depending on `verified_by` below.
+
+What it does not prove, in the Bundesbank's own words: a number whose check digit recomputes says nothing about whether the account exists, only that it would be a valid number. Not that the account is open, and not who holds it; that is Verification of Payee, run by the payee's bank.
+
+The Bundesbank publishes about 145 methods ("Prüfzifferberechnungsmethoden", edition of June 2018, still in force). Before a method is served, IBANs built under the banks' own IBAN rules (which can replace the bank code or the account number) are checked against it, so that a real IBAN never fails. The verdict then rests on one of two bases, named in `verified_by`:
+
+- **`bundesbank_test_numbers`**: the method gives the expected answer on **every** test number and worked example the Bundesbank publishes for it. A `fail` adds the blocking step `national_check_digits_failed`: do not send.
+- **`independent_implementation`**: the Bundesbank publishes no test number for the method (method `13` among them), so it was verified against an independent implementation only. A `fail` adds the warning step `national_check_digits_suspect`: confirm the account number with the beneficiary. It never stops a payment.
+
+The two lists are in the [source code](https://github.com/cammac-creator/ibanforge/blob/main/src/lib/national-check/de/verified.ts). The other statuses:
+
+- **`not_applicable`**: the bank uses no check digit (method `09`), or its method defines none for that range of account numbers.
+- **`not_checked`**: the bank code is not in the Bundesbank file, or its method is not checked here: method `44`, where an IBAN rule replaces the account number with one that carries no check digit, and the methods no bank uses. This says nothing about the beneficiary.
+
+The German block also carries `method` (the Bundesbank method code), `verified_by`, `source` (opening with the credit line the Bundesbank asks for, "Quelle: Deutsche Bundesbank") and `table_fetched_on` (the day the method of each bank code was read from the Bundesbank file; refreshed every month).
+
+```json
+{
+  "valid": true,
+  "checks": { "national_check_digits": "fail", "…": "…" },
+  "national_check_digits": {
+    "country": "DE",
+    "scheme": "de_pruefziffer",
+    "status": "fail",
+    "method": "63",
+    "verified_by": "bundesbank_test_numbers",
+    "detail": "The account number does not satisfy check-digit method 63, which the Bundesbank lists for this bank code: this account number cannot have been issued as written.",
+    "source": "Quelle: Deutsche Bundesbank (Bankleitzahlendatei, field 9; Prüfzifferberechnungsmethoden, Stand: Juni 2018)",
+    "table_fetched_on": "2026-10-06"
+  }
+}
+```
+
+### Invalid IBAN (200)
+
+When the IBAN is invalid, the response still returns 200 but with `valid: false`:
+
+```json
+{
+  "iban": "CH5604835012345678000",
+  "valid": false,
+  "error": "checksum_failed",
+  "error_detail": "Modulo 97 check returned 49, expected 1.",
+  "cost_usdc": 0.005
+}
+```
+
+`cost_usdc` shows the x402 price of the call; it is `0` when a key or the keyless trial served it.
+
+### Error codes
+
+| Code | Description |
+|---|---|
+| `invalid_format` | IBAN contains characters other than letters, digits, spaces and hyphens, or is too short |
+| `unsupported_country` | Country code is not recognized |
+| `wrong_length` | IBAN length does not match expected length for this country |
+| `invalid_check_digits` | Characters 3 and 4 are not two digits, or are `00`, `01` or `99` |
+| `checksum_failed` | MOD-97 checksum verification failed |
+| `invalid_bban_structure` | Length and MOD-97 pass, but the national part does not follow the country's layout |
+
+Every code, and the HTTP statuses of a refused request (`400`, `402`, `413`, `429`), is in the [error reference](/docs/errors).
+
+## Code examples
+
+### cURL
+
+```bash
+curl -X POST https://api.ibanforge.com/v1/iban/validate \
+  -H "Content-Type: application/json" \
+  -d '{"iban": "DE89 3704 0044 0532 0130 00"}'
+```
+
+### Python
+
+```python
+import requests
+
+response = requests.post(
+    "https://api.ibanforge.com/v1/iban/validate",
+    json={"iban": "DE89370400440532013000"},
+)
+
+data = response.json()
+if data["valid"]:
+    print(f"Bank: {data['bic']['bank_name']}")
+    print(f"Country: {data['country']['name']}")
+    print(f"SEPA: {data['sepa']['member']}")
+    print(f"Issuer type: {data['issuer']['type']}")
+    print(f"Risk: {data['risk_indicators']['country_risk']}")
+else:
+    print(f"Invalid: {data['error_detail']}")
+```
+
+### TypeScript
+
+```typescript
+const response = await fetch(
+  "https://api.ibanforge.com/v1/iban/validate",
+  {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ iban: "DE89370400440532013000" }),
+  }
+);
+
+const data = await response.json();
+
+if (data.valid) {
+  console.log(`Bank: ${data.bic.bank_name}`);
+  console.log(`SEPA: ${data.sepa.member}, VoP: ${data.sepa.vop_required}`);
+  console.log(`Issuer: ${data.issuer.type} — ${data.issuer.name}`);
+  console.log(`Country risk: ${data.risk_indicators.country_risk}`);
+} else {
+  console.log(`Invalid: ${data.error_detail}`);
+}
+```

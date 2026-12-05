@@ -1,0 +1,225 @@
+---
+title: "Adresses structurées ISO 20022"
+description: "Règles d’adresse ISO 20022 et calendriers distincts : échéance suisse publiée, reports EPC et Swift, adresse des établissements et contrôleur gratuit."
+order: 14
+---
+
+# Adresses structurées ISO 20022 : règles et calendriers
+
+Chaque réseau de paiement fixe son calendrier. Les SPS 2026 s’appliquent depuis le 14 novembre 2026 ; cela ne signifie pas que SIC rejette automatiquement tout paiement non structuré. Cette page distingue les échéances des règles de format contrôlées par l’API.
+
+> **Vérifié le 4 novembre 2026.** Par sa [décision du 29 octobre](https://www.europeanpaymentscouncil.eu/news-insights/news/epc-defers-setting-new-end-date-unstructured-address-format-until-february-2027), l’EPC reporte la fixation d’une nouvelle échéance et prévoit une décision d’ici février 2027 : **février 2027 n’est pas la date de retrait des adresses non structurées**. [Swift](https://www.swift.com/insights/news/swift-accepts-community-request-extend-structured-address-migration-iso-20022-payment-messages) annonce toujours une consultation sur les adresses et une mise à jour pour décembre au plus tard. [SIX](https://www.six-group.com/en/products-services/banking-services/payment-standardization/swiss-payments.html) maintient les SPS 2026 au 14 novembre, tout en précisant que SIC ne valide pas les adresses et que les banques peuvent proposer des options hors SPS.
+
+## Les échéances publiées
+
+| Rail de paiement | État vérifié le 4 novembre 2026 | Source |
+|---|---|---|
+| Swiss Payment Standards | SPS 2026 valables dès le 14 novembre 2026, en vigueur et inchangés (page de SIX relue le 19 novembre 2026) ; adresse structurée ou hybride si fournie. SIC ne valide pas les adresses ; options bancaires hors SPS possibles | [SIX](https://www.six-group.com/en/products-services/banking-services/payment-standardization/swiss-payments.html) |
+| Schémas de paiement EPC | Retrait de novembre 2026 reporté ; décision sur une nouvelle date d’ici février 2027, sans échéance de retrait fixée | [Décision EPC du 29 octobre](https://www.europeanpaymentscouncil.eu/news-insights/news/epc-defers-setting-new-end-date-unstructured-address-format-until-february-2027) |
+| Swift / paiements CBPR+ | Changements de novembre 2026 reportés ; aucune nouvelle échéance d’adresse dans le communiqué | [Swift, 27 août](https://www.swift.com/insights/news/swift-accepts-community-request-extend-structured-address-migration-iso-20022-payment-messages) |
+
+Ces reports ne modifient pas à eux seuls les règles suisses. Ils ne changent pas non plus les champs contrôlés par `/v1/address/check` : un résultat décrit la conformité au document nommé, pas la date à laquelle une banque doit l’appliquer. T2, Fedwire et CHAPS ont leurs propres calendriers ; voir [Adresses structurées : les dates EPC, Swift et SIX au 4 novembre 2026](/fr/blog/2026-09-02-which-date-structured-addresses).
+
+L’ancienne date du **22 novembre 2026** figurait bien dans le guide de l’EPC. La version 2.1 l’a remplacée par le 15 novembre 2026, échéance elle-même reportée en septembre 2026. Ce n’est plus une échéance actuelle. Le changement suisse de QR-facture du **22 novembre 2025** est un autre événement.
+
+Pour une QR-facture suisse entière, [`POST /v1/ch/qr-bill/check`](/fr/docs/swiss-qr-iban) contrôle le contenu, y compris les adresses structurées (S) ou combinées (K).
+
+## Ce que les règles demandent à une adresse d'agent : une ville et un pays
+
+Le fait le plus utile de ces règles, pour qui construit un logiciel de paiement, c'est le peu qu'elles exigent d'une adresse d'**établissement financier**.
+
+La table de champs suisse pour la `PostalAddress` d'un *Creditor Agent* n'offre exactement que trois éléments : `TwnNm` (Must be used), `Ctry` (Must be used) et `AdrLine` (max 2). `StrtNm`, `BldgNb` et `PstCd` n'apparaissent dans ce guide que sous *Creditor* et *Ultimate Debtor* — jamais sous un agent. La Réserve fédérale dit la même chose en prose pour son propre rail : *« require town name and country »*.
+
+Donc : **une adresse d'agent, c'est un nom, une ville et un pays. Pas une rue.**
+
+### Et elle n'est souvent pas exigée du tout
+
+Deux des trois corpus conditionnent l'adresse d'agent à l'absence du BIC.
+
+*La Suisse* énumère les façons d'identifier un *Creditor Agent*, et l'adresse complète y est une option parmi d'autres — le BIC en étant une autre, et la recommandée pour les paiements transfrontaliers.
+
+*T2 / HVPS+* énonce la même mécanique sous forme de règle de validation : si `BICFI` est absent, alors `Name` **et** `PostalAddress` doivent être présents. Elle s'applique à `DbtrAgt`, `CdtrAgt`, aux agents intermédiaires et aux agents instructeurs précédents.
+
+La Réserve fédérale, elle, n'énonce **pas** ce déclencheur. Sa page confirme que le changement atteint les agents — *« for all parties and agents across all message types »* — ce qui est compatible avec la mécanique conditionnelle sans en être une attestation. Deux rails l'énoncent, un ne l'énonce pas ; cette page n'écrit pas que les trois disent la même chose.
+
+## Le retournement — et c'est le vrai propos de cette page
+
+Relisez une fois de plus les business rules suisses : *« depending on the payment type, it remains also possible to replace the address with another element like the BIC. »*
+
+Cette phrase retourne tout le problème. Si vous tenez un code de compensation et aucun BIC, vous êtes dans la branche de la règle qui exige un nom et une adresse complète. Si vous tenez le **BIC**, cette obligation ne vous concerne pas du tout.
+
+Ce qui veut dire que la question utile en novembre 2026 n'est souvent pas *« comment structurer l'adresse de cet agent ? »* mais **« comment obtenir le BIC de cet agent pour n'avoir jamais à le faire ? »** — et résoudre un code de compensation national en BIC est ce que cette API fait depuis toujours :
+
+- **IID / BC-Nummer suisse** → [`GET /v1/ch/clearing/:iid`](/fr/docs/ch-clearing)
+- **Bankleitzahl allemande** → [`bank_code_check` sur un IBAN validé](/fr/docs/blz-check)
+- **Code banque autrichien** → [même bloc](/fr/docs/at-bank-codes)
+- **N'importe quel IBAN** → [`POST /v1/iban/validate` résout le BIC](/fr/docs/iban-to-bic)
+
+Pas de code nouveau, pas d'endpoint nouveau, pas d'abonnement nouveau. Si le BIC se résout, l'exigence d'adresse sur cet agent disparaît.
+
+## `postal_address` — le siège au vocabulaire ISO 20022
+
+Chaque réponse qui porte déjà une adresse d'établissement la porte désormais aussi comme une `PostalAddress` ISO 20022, avec les noms de balises de la norme, pour que vous puissiez la reporter dans un `pain.001` ou un `pacs.008` sans table de traduction.
+
+C'est **additif**. Le bloc `address` existant est intact et reste l'enregistrement complet, non tronqué.
+
+### Un établissement suisse : `structured`
+
+```bash
+curl https://api.ibanforge.com/v1/bic/POFICHBE
+```
+
+```json
+{
+  "postal_address": {
+    "strt_nm": "Mingerstrasse",
+    "bldg_nb": "20",
+    "pst_cd": "3030",
+    "twn_nm": "Bern",
+    "ctry": "CH",
+    "format": "structured",
+    "source": "SIX BankMaster (Swiss IID register)",
+    "as_of": "2026-08-03"
+  }
+}
+```
+
+`StrtNm` et `BldgNb` sont remplis ici parce que le **registre SIX BankMaster les publie en deux colonnes distinctes**. C'est la seule source de cette base qui le fasse.
+
+### Un établissement issu de GLEIF : `hybrid`
+
+```bash
+curl https://api.ibanforge.com/v1/bic/BUKBGB22
+```
+
+```json
+{
+  "postal_address": {
+    "pst_cd": "E14 5HP",
+    "twn_nm": "LONDON",
+    "ctry": "GB",
+    "adr_line": ["1 CHURCHILL PLACE"],
+    "format": "hybrid",
+    "source": "GLEIF",
+    "as_of": "2026-04-13"
+  }
+}
+```
+
+Pas de `strt_nm` — et c'est la décision de conception à comprendre avant de consommer le champ.
+
+GLEIF publie une adresse comme une liste de lignes que nous stockons concaténées en une seule chaîne. Numéro, étage, nom d'immeuble et quartier peuvent y être mélangés. **Découper cela en `StrtNm` et `BldgNb` serait une invention**, et une invention est exactement ce qu'un rail de paiement rejette. La ligne sort donc en `AdrLine`, qui est le format hybride que les règles autorisent explicitement, et `format` vous dit lequel des deux vous avez reçu.
+
+Lisez un `strt_nm` **absent** comme *« la source a publié une seule ligne concaténée »*, jamais comme *« cet établissement n'a pas de rue »*.
+
+### Une ville et un pays seuls : complet, pas dégradé
+
+```json
+{
+  "postal_address": {
+    "twn_nm": "ZURICH",
+    "ctry": "CH",
+    "format": "structured",
+    "source": "Redistributed SWIFT BIC directory (PeterNotenboom/SwiftCodes, MIT)",
+    "as_of": null
+  }
+}
+```
+
+C'est la forme que prend la majeure partie de l'annuaire et — d'après la section ci-dessus — c'est exactement ce que les règles demandent d'une adresse d'agent. Une ville et un pays ne sont pas une réponse partielle ici. C'est la réponse.
+
+Mesuré sur la base livrée le 26 août 2026 : **99,3 % des lignes de l'annuaire portent une ville**, contre environ 30 % qui portent une rue. Re-mesurez avant de citer le chiffre — la base est rafraîchie chaque mois et il dérive.
+
+### Deux règles de provenance qui ne bougeront pas
+
+`source` nomme le jeu de données dont l'adresse sort, et il peut légitimement différer de `address.source` : un établissement suisse est servi depuis le registre SIX pendant que le bloc historique reste GLEIF. Quand les deux registres divergent — les deux peuvent publier un siège réel et différent pour le même établissement — vous voyez les deux et vous tranchez.
+
+`as_of` est la date à laquelle **la source** a énoncé cette adresse pour la dernière fois. Il vaut `null` quand le jeu de données n'en publie aucune. Ce n'est jamais la date de rafraîchissement de notre base, et jamais une lecture d'horloge : une adresse datée d'aujourd'hui depuis un fichier déposé l'an dernier serait une affirmation fausse sur le registre.
+
+Le même bloc apparaît sur l'objet `bic` de [`POST /v1/iban/validate`](/fr/docs/iban-validate), construit par le même code, de sorte que les deux endpoints ne peuvent pas se contredire sur la même ligne.
+
+## `POST /v1/address/check` — contrôle de conformité gratuit
+
+L'autre moitié. Vous avez structuré une adresse ; ceci vous dit si elle satisfait les règles d'un rail donné, règle par règle, avec le document dont chaque règle sort.
+
+Il est gratuit. Pour une adresse suisse ou liechtensteinoise (`ctry` `CH` ou `LI`, avec `pst_cd` et `twn_nm`), la réponse porte aussi `postcode_locality` : le NPA et la localité vont-ils ensemble dans le répertoire officiel des localités de swisstopo (mention ©swisstopo, date de version dans `as_of`) ? Le bloc se tient à côté des constats et ne change jamais `conforms`. `status` vaut `match`, `town_mismatch`, `other_country` (9490 Vaduz écrit avec `CH`), `postcode_not_listed`, ou `not_verifiable` : le répertoire décrit le territoire, si bien qu'un NPA de case postale comme 1211 Genève ou 2501 Biel n'y figure pas, et quand la localité y figure sous un autre NPA de la même zone, le couple reste non vérifié au lieu d'être signalé. Les accents, les majuscules, « St. » ou « Sankt », un suffixe de canton et chaque moitié d'un nom bilingue (Biel/Bienne) sont ignorés, et les noms courants des grandes villes dans une autre langue (Genf, Berne) sont acceptés. La rue n'est pas contrôlée.
+
+```bash
+curl -X POST https://api.ibanforge.com/v1/address/check \
+  -H "Content-Type: application/json" \
+  -d '{
+    "scheme": "sps",
+    "address": {
+      "twn_nm": "Zurich",
+      "ctry": "ch",
+      "pst_cd": "8001",
+      "adr_tp": "ADDR",
+      "adr_line": ["Bahnhofstrasse 45", "8001 Zurich"]
+    }
+  }'
+```
+
+```json
+{
+  "scheme": "sps",
+  "conforms": false,
+  "findings": [
+    { "rule": "twn_nm_required", "verdict": "pass", "detail": "TwnNm is present (\"Zurich\")." },
+    { "rule": "ctry_required", "verdict": "pass", "detail": "Ctry is present (\"ch\")." },
+    { "rule": "ctry_iso3166", "verdict": "fail", "detail": "Ctry \"ch\" is not two uppercase letters." },
+    { "rule": "adr_tp_forbidden", "verdict": "fail", "detail": "AdrTp \"ADDR\" was supplied. SPS marks Address Type \"N — Must not be sent\"." },
+    { "rule": "adr_line_max_2", "verdict": "pass", "detail": "2 AdrLine supplied, within the maximum of 2." },
+    { "rule": "adr_line_max_length_70", "verdict": "pass", "detail": "Every AdrLine is at most 70 characters." },
+    { "rule": "adr_line_no_repeat", "verdict": "fail", "detail": "\"8001 Zurich\" repeats PstCd + TwnNm. SPS: \"Data already provided in another element must not be repeated.\"" }
+  ]
+}
+```
+
+Chaque finding porte aussi un champ `source`, élidé ci-dessus pour la largeur — il nomme le document et sa date, pour que vous puissiez transmettre le verdict à qui a produit l'adresse.
+
+### Les règles, et à quel rail chacune appartient
+
+| Règle | sps | hvps_plus | fedwire |
+|---|---|---|---|
+| `twn_nm_required` — inconditionnel | oui | — | oui |
+| `ctry_required` — inconditionnel | oui | — | oui |
+| `twn_nm_ctry_required_if_no_adr_line` — conditionnel | — | oui | — |
+| `ctry_iso3166` — deux majuscules, code attribué | oui | oui | oui |
+| `adr_tp_forbidden` — Address Type « Must not be sent » | oui | — | — |
+| `adr_line_max_2` | oui | — | oui |
+| `adr_line_max_length_70` | oui | — | oui |
+| `strt_nm_max_70` — longueur maximale ISO 20022 de l’élément structuré (70) | oui | — | — |
+| `bldg_nb_max_16` — longueur maximale ISO 20022 de l’élément structuré (16) | oui | — | — |
+| `pst_cd_max_16` — longueur maximale ISO 20022 de l’élément structuré (16) | oui | — | — |
+| `twn_nm_max_35` — longueur maximale ISO 20022 de l’élément structuré (35) | oui | — | — |
+| `adr_line_no_repeat` | oui | — | — |
+
+Un tiret signifie que le document consulté pour ce rail n'énonce rien sur le sujet. Il ne signifie pas que la règle est inversée, et nous n'importons pas la règle d'un rail voisin pour combler le trou — le silence est rapporté comme un silence.
+
+`verdict` a trois valeurs, pas deux. `not_applicable` marque une règle dont la précondition n'est pas remplie — une règle sur `AdrLine` pour une adresse sans `AdrLine`. C'est une vraie réponse, pas un `pass` de politesse, et `conforms` n'en tient pas compte.
+
+### Pourquoi un paramètre `scheme` et pas un booléen « conforme »
+
+Parce que les trois rails divergent réellement, et qu'un booléen unique devrait en choisir un et le cacher :
+
+- `TwnNm` + `Ctry` sont **inconditionnels** pour SPS et Fedwire, et **conditionnels** pour T2 / HVPS+ — exigés seulement quand `AddressLine` est absente.
+- `AdrLine` est plafonné à **2** par SPS et Fedwire, plafonné à **rien** dans l'appendice de validation T2, et autorisé jusqu'à **7** en ISO 20022 de base.
+- `AdrTp` est **interdit** par SPS et non mentionné par les deux autres.
+
+Et `cbpr+` ne fait pas partie des schémas, exprès. Ses règles n'ont pu être lues depuis aucune source publique. Envoyer `"scheme": "cbpr+"` renvoie un `400` qui le dit, plutôt qu'un verdict qu'il aurait fallu inventer.
+
+## Ce que ceci ne fait pas
+
+Trois limites, énoncées ici pour que personne ne les découvre en novembre.
+
+**Ceci ne règle pas une migration d'adresses clients.** L'essentiel du changement de novembre 2026 porte sur les adresses des **parties** à un paiement — `Dbtr`, `Cdtr`, `UltmtDbtr`, `UltmtCdtr`. C'est votre propre carnet d'adresses clients : cette API n'en détient aucune donnée et n'avance rien à son sujet. Si on vous dit qu'une API IBAN et BIC va régler cette migration pour vous, on vous vend quelque chose qu'on n'a pas.
+
+**Ceci ne transforme pas une adresse en texte libre en adresse structurée.** Passer de `« ul. Sokolska 34, 40-086 Katowice »` à `StrtNm` / `BldgNb` / `PstCd` / `TwnNm` demande des référentiels postaux nationaux sur quelque 250 pays. C'est le métier de Loqate, Smarty et de l'Address Validation API de Google. Nous n'en détenons aucun (le répertoire suisse des localités ci-dessus connaît les NPA et les localités, pas les rues), et une supposition sans somme de contrôle sur un nom de rue vaut moins que pas de réponse.
+
+**Ceci ne certifie pas une conformité CBPR+.** Aucune source publique ne permet à quiconque de le faire honnêtement aujourd'hui. Le contrôleur nomme le rail contre lequel il juge, et chaque finding nomme son document.
+
+Ce qui reste après ces trois soustractions est petit, et c'est réel : la forme ISO 20022 d'un siège d'établissement que nous détenons déjà, un contrôle de règles que vous pouvez lancer gratuitement, et — la partie qui vaut le plus — le rappel que résoudre un code de compensation en BIC supprime souvent l'obligation d'adresse purement et simplement.
+
+## La trace écrite des pratiques de marché
+
+Le PMPG (Payments Market Practice Group, l'organe indépendant qui accompagne l'adoption d'ISO 20022) publie une lettre mensuelle *Payment Insights* dont le numéro d'août 2026 porte précisément sur cette échéance — et, contrairement aux usage guidelines CBPR+, il autorise la reproduction à condition de citer la source, donc nous pouvons le citer. Trois points méritent votre attention : il décrivait le retrait alors prévu en novembre 2026, calendrier dépassé par les reports de Swift et de l’EPC indiqués plus haut ; il nomme l'**adresse postale hybride** — le même `format: "hybrid"` que sert cette API — comme la forme portée par le PMPG pour les adresses impossibles à structurer entièrement ; et son tableau d'impact classe « paiement ponctuel avec adresse créancier incomplète » en impact **limité**, contre **élevé** pour les codes pays manquants dans les fichiers à fort volume. Source : PMPG, *Payment Insights, August 2026*.

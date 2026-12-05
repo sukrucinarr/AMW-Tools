@@ -1,0 +1,133 @@
+/**
+ * IBANforge — Swiss BC-Nummer Clearing Lookup Route
+ *
+ * GET /v1/ch/clearing/:iid
+ * Cost: 0.003 USDC (same as BIC lookup)
+ */
+
+import { attachAttribution } from '../lib/attribution.js';
+import { Hono } from 'hono';
+import type { HonoEnv } from '../types.js';
+import {
+  clearingRecord,
+  clearingRemarks,
+  lookupClearingByBankCode,
+  normalizeIid,
+} from '../lib/ch-clearing.js';
+import { classifyIidInput } from '../lib/input-normalize.js';
+import { recordOperation, recordRejection } from '../lib/stats.js';
+import { recordSafely } from '../lib/record-safely.js';
+import { recordDemandGap } from '../lib/demand-gaps.js';
+import { computeRevenue } from '../lib/request-helpers.js';
+import type { ChClearingLookupResult } from '../types.js';
+
+const COST_USDC = 0.003;
+
+const chClearing = new Hono<HonoEnv>();
+
+chClearing.get('/v1/ch/clearing/:iid', (c) => {
+  const start = performance.now();
+  const rawIid = c.req.param('iid');
+
+  // `classifyIidInput` rend null EXACTEMENT quand l'ancienne garde « 1 à 5
+  // chiffres » acceptait déjà : statuts et corps de réponse sont inchangés, on
+  // ne fait qu'étiqueter le rejet. Même remarque que côté BIC : dans l'app
+  // montée, ce sont les gardes de src/index.ts qui répondent en premier et qui
+  // portent le même comptage — les deux ne peuvent pas se déclencher ensemble.
+  const rejection = classifyIidInput(rawIid);
+
+  if (rejection === 'placeholder_literal') {
+    recordRejection('ch_clearing_lookup', rejection, c.get('apiKeyPrefix'));
+    return c.json(
+      {
+        error: 'placeholder_literal',
+        message:
+          "You sent the literal OpenAPI placeholder '" +
+          rawIid +
+          "'. Substitute it with a real Swiss IID.",
+        example: 'GET /v1/ch/clearing/230',
+        schema: 'https://api.ibanforge.com/openapi.json',
+      },
+      400,
+    );
+  }
+
+  // Validate format (1-5 digits) — la condition est portée par le classifieur,
+  // qui rend null sur exactement le même ensemble que /^\d{1,5}$/.
+  if (rejection !== null) {
+    recordRejection('ch_clearing_lookup', rejection, c.get('apiKeyPrefix'));
+    return c.json(
+      {
+        error: 'invalid_iid_format',
+        message: 'IID must be a 1-5 digit number.',
+      },
+      400,
+    );
+  }
+
+  const normalizedIid = normalizeIid(rawIid);
+
+  // Use lookupClearingByBankCode to follow redirects
+  const entry = lookupClearingByBankCode(normalizedIid);
+  const processingMs = Math.round((performance.now() - start) * 100) / 100;
+  const revenue = computeRevenue(c, COST_USDC);
+
+  if (!entry) {
+    recordSafely(
+      () =>
+        recordOperation(
+          'ch_clearing_lookup',
+          'CH',
+          false,
+          revenue,
+          normalizedIid,
+          c.get('apiKeyPrefix'),
+        ),
+      'ch_clearing_lookup',
+    );
+    // The demand ledger: an IID absent from the BankMaster extract we serve.
+    // QR-IIDs and freshly allocated numbers show up here first.
+    recordDemandGap('ch_clearing', 'CH', normalizedIid, 'not_found');
+
+    const result: ChClearingLookupResult = {
+      iid: normalizedIid,
+      found: false,
+      error: 'clearing_not_found',
+      message: `IID ${normalizedIid} not found in Swiss BankMaster database.`,
+      cost_usdc: c.get('apiKeyAuthenticated') ? 0 : COST_USDC,
+      processing_ms: processingMs,
+    };
+    return c.json(result);
+  }
+
+  // Wrapped since 2026-09-01 (QUA-12): the swallow is unchanged, but the
+  // failures are now counted and raise an ops alert past a streak, so a stats
+  // DB that stops accepting writes cannot look like a service nobody calls.
+  recordSafely(
+    () =>
+      recordOperation(
+        'ch_clearing_lookup',
+        entry.address.country,
+        true,
+        revenue,
+        undefined,
+        c.get('apiKeyPrefix'),
+      ),
+    'ch_clearing_lookup',
+  );
+
+  // The record and the remarks (QR-IID flag and sentence, merger sentence) come
+  // from src/lib/ch-clearing.ts, the same two builders `lookup_ch_clearing`
+  // uses on both MCP transports (29.10.2026): `qr_iid_source` is served with
+  // every QR-IID, and the three surfaces cannot drift apart again.
+  const result: ChClearingLookupResult = {
+    ...clearingRecord(entry),
+    cost_usdc: c.get('apiKeyAuthenticated') ? 0 : COST_USDC,
+    processing_ms: processingMs,
+    ...clearingRemarks(entry),
+  };
+
+  return c.json(attachAttribution(c, result));
+});
+
+export { chClearing };

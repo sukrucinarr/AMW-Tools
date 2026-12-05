@@ -1,0 +1,672 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@plugin "@tailwindcss/typography";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'JetBrains Mono Fallback', ui-monospace, monospace;
+  --font-heading: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-amber: var(--amber);
+  --color-amber-foreground: var(--amber-foreground);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Light mode (fallback - app defaults to dark) */
+:root {
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.769 0.188 70.08);
+  --chart-2: oklch(0.769 0.163 70.08);
+  --chart-3: oklch(0.627 0.188 70.08);
+  --chart-4: oklch(0.527 0.188 70.08);
+  --chart-5: oklch(0.427 0.188 70.08);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.769 0.188 70.08);
+  --sidebar-primary-foreground: oklch(0.145 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  /* Amber/gold accent — #f59e0b / amber-500 */
+  --amber: oklch(0.769 0.188 70.08);
+  --amber-foreground: oklch(0.145 0 0);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Design tokens ported from version A (ibanforge-design-system).
+   These give the site its sober/dark/dense signature look. Used in addition
+   to shadcn variables — shadcn handles the component layer, these tokens
+   give us the IBANforge palette (ink hierarchy, amber, swiss-red, risk colors,
+   syntax highlight, glow). See visual-diff Phase 0 report for rationale.
+   ────────────────────────────────────────────────────────────────────────── */
+:root,
+:root[data-theme='dark'],
+.dark {
+  --ink-0: #09090b;
+  --ink-1: #0f0f13;
+  --ink-2: #16161b;
+  --ink-3: #1c1c22;
+  --ink-4: #27272a;
+  --ink-5: #3f3f46;
+
+  --fg-1: #f5f3ef; /* warm white — titles (was #FAFAFA, less clinical) */
+  --fg-2: #d4d4d8;
+  --fg-3: #a1a1aa;
+  /* Audit 2026-09-01 (WEB-08): the previous comment claimed "~4.7:1 on ink
+     surfaces" for #82828C. True on --ink-2 (4.74) and false everywhere else,
+     down to 4.46 on --ink-3 and on the cards, i.e. below the 4.5 AA floor on
+     the surfaces this token is most used on. A comment that states a passing
+     ratio is worse than none: it retires the question. #8A8A94 measures
+     5.82 / 5.60 / 5.27 / 4.96 on ink-0 to ink-3, above the floor everywhere. */
+  --fg-4: #8a8a94;
+  --fg-5: #52525b;
+
+  --amber-50: #fffbeb;
+  --amber-100: #fef3c7;
+  --amber-200: #fde68a;
+  --amber-300: #fcd34d;
+  --amber-400: #fbbf24;
+  --amber-500: #f59e0b;
+  --amber-600: #d97706;
+  --amber-700: #b45309;
+
+  --swiss-500: #dc1f2d;
+  --swiss-600: #b71826;
+  --swiss-100: #fee2e5;
+
+  --syn-key: #f59e0b;
+  --syn-string: #84cc16;
+  --syn-number: #38bdf8;
+  --syn-bool: #c084fc;
+  --syn-null: #71717a;
+  --syn-comment: #52525b;
+  --syn-punct: #a1a1aa;
+
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --err: #ef4444;
+  --info: #38bdf8;
+  --live: #22c55e;
+
+  --risk-low-fg: #22c55e;
+  --risk-low-bg: rgba(34, 197, 94, 0.1);
+  --risk-low-bd: rgba(34, 197, 94, 0.3);
+  --risk-med-fg: #f59e0b;
+  --risk-med-bg: rgba(245, 158, 11, 0.1);
+  --risk-med-bd: rgba(245, 158, 11, 0.3);
+  --risk-high-fg: #ef4444;
+  --risk-high-bg: rgba(239, 68, 68, 0.1);
+  --risk-high-bd: rgba(239, 68, 68, 0.3);
+
+  --hairline: rgba(255, 255, 255, 0.06);
+  --shadow-sm: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset, 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset, 0 4px 16px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 1px 0 0 rgba(255, 255, 255, 0.06) inset, 0 24px 64px -12px rgba(0, 0, 0, 0.6);
+  --glow-amber: 0 0 0 1px rgba(245, 158, 11, 0.4), 0 0 24px -4px rgba(245, 158, 11, 0.35);
+  --focus-ring: 0 0 0 2px var(--ink-0), 0 0 0 4px var(--amber-500);
+
+  /* Motion — sober by design. Short durations, gentle easings.
+     "On ne voit pas le mouvement, on sent la qualité." */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-4: 600ms;
+
+  /* Cold steel / slate ramp — desaturated. Secondary links, info, active borders. */
+  --steel-300: #cbd5e1;
+  --steel-400: #94a3b8;
+  --steel-500: #64748b;
+  --steel-700: #334155;
+  --steel-soft: rgba(148, 163, 184, 0.12); /* steel-400 @ 12% — subtle fills/hairlines */
+
+  /* Section rhythm — single source of truth, see audit Phase 0 reco. */
+  --section-py: 6rem;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Utility classes from version A
+   ────────────────────────────────────────────────────────────────────────── */
+.tracking-caps {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--fg-3);
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+.kv-grid > dt {
+  color: var(--fg-3);
+}
+.kv-grid > dd {
+  color: var(--fg-2);
+  margin: 0;
+}
+.endpoint-row {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  font-family: var(--font-mono);
+}
+
+/* Shared card surface — rest shadow + sober hover elevation.
+   Groundwork toward one card style (features / endpoints / pricing).
+   Pair with Tailwind `rounded-* border p-*`; this owns bg, border-color,
+   shadow and the transition (replaces the inert `transition-colors`). */
+.card-surface {
+  background: var(--ink-1);
+  border-color: var(--ink-4);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    border-color var(--dur-2) var(--ease-std);
+}
+/* `pointer: fine` aussi : certains Android disent « hover » sans souris, et
+   un toucher laissait la carte soulevée (mobile-native, 25.10.2026). */
+@media (hover: hover) and (pointer: fine) {
+  .card-surface:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+    border-color: rgba(245, 158, 11, 0.3); /* amber edge — sober but legible */
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Global reduced-motion guard — extracted from the famille motion language.
+   Neutralizes animations and transitions for users who ask for it.
+   ────────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   rehype-pretty-code (shiki) fenced blocks inside .prose (docs + blog).
+   The layout's `prose-code:*` classes style ALL <code>, including the fenced
+   one — neutralize that so shiki's per-token inline colors show. The pre keeps
+   its `prose-pre:bg-card` background (keepBackground: false in lib/mdx.ts).
+   ────────────────────────────────────────────────────────────────────────── */
+.prose [data-rehype-pretty-code-figure] code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  color: inherit;
+  font-weight: inherit;
+  font-size: 0.875em;
+  counter-reset: line;
+}
+.prose [data-rehype-pretty-code-figure] code::before,
+.prose [data-rehype-pretty-code-figure] code::after {
+  content: none;
+}
+.prose [data-rehype-pretty-code-figure] [data-line] {
+  display: block;
+}
+/* Optional language label rehype-pretty-code can emit via `data-rehype-pretty-code-title` */
+.prose [data-rehype-pretty-code-title] {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--fg-3);
+  margin-bottom: 0.5rem;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Animations from version A
+   ────────────────────────────────────────────────────────────────────────── */
+@keyframes pulse-live {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0);
+  }
+}
+@keyframes blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.animate-pulse-live {
+  animation: pulse-live 2s ease-in-out infinite;
+}
+.animate-blink {
+  animation: blink 1s step-end infinite;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Playground — result reveal + loading skeleton (Phase 1).
+   Sober: low amplitude (8px), short duration, decelerate easing. Sections use
+   a small staggered delay. The global reduced-motion guard neutralizes both.
+   ────────────────────────────────────────────────────────────────────────── */
+@keyframes pg-result-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pg-result-in {
+  animation: pg-result-in var(--dur-2) var(--ease-out) both;
+}
+.pg-stagger > * {
+  animation: pg-result-in var(--dur-2) var(--ease-out) both;
+}
+.pg-stagger > *:nth-child(1) {
+  animation-delay: 20ms;
+}
+.pg-stagger > *:nth-child(2) {
+  animation-delay: 70ms;
+}
+.pg-stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.pg-stagger > *:nth-child(4) {
+  animation-delay: 170ms;
+}
+.pg-stagger > *:nth-child(5) {
+  animation-delay: 220ms;
+}
+.pg-stagger > *:nth-child(6) {
+  animation-delay: 270ms;
+}
+
+@keyframes pg-shimmer {
+  0% {
+    background-position: -160% 0;
+  }
+  100% {
+    background-position: 160% 0;
+  }
+}
+.pg-skeleton {
+  background-image: linear-gradient(100deg, var(--ink-2) 30%, var(--ink-3) 48%, var(--ink-2) 66%);
+  background-size: 200% 100%;
+  animation: pg-shimmer 1.6s linear infinite;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   CRM — the "Conquête" chip: a client our own outbound mail went and got
+   (lib/crm/outreach.ts holds the rule; components/crm/conquest-chip.tsx draws
+   the markup).
+
+   Written here as plain CSS rather than as Tailwind arbitrary values, and that
+   is the load-bearing reason for this block existing at all: Tailwind drops an
+   arbitrary value it cannot resolve WITHOUT SAYING SO, and a keyframe it never
+   sees referenced is not emitted. A shimmer that silently stops being a shimmer
+   in the production bundle is the exact failure this avoids.
+
+   Gold, and deliberately not the amber the rest of the CRM speaks: the
+   `endormi` chip is #f59e0b on a bare amber wash with no border, so a chip that
+   merely leaned gold would read as "dormant" at a glance in a dense row. Three
+   things separate them even in a still frame — a pale gold text well above
+   amber-500, a visible gold border (no business chip has one), and the ✨ glyph,
+   which no other chip carries.
+   ────────────────────────────────────────────────────────────────────────── */
+.crm-conquest {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(253, 224, 71, 0.45);
+  background-color: rgba(250, 204, 21, 0.11);
+  color: #fde68a;
+}
+
+/* The sweep. A pseudo-element rather than a background on the chip itself, so
+   the reduced-motion rule below can remove the moving part outright and leave
+   the gold intact. Over the label, not behind it: a narrow translucent highlight
+   crossing the text is what makes it read as a reflection rather than as a
+   loading skeleton. */
+.crm-conquest::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    100deg,
+    transparent 42%,
+    rgba(255, 246, 214, 0.5) 50%,
+    transparent 58%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  /* ~2.8s: slow enough to be a glint rather than a throb. The band is 16% of a
+     200% image, so most of the cycle is off the chip — the pause between two
+     passes is what keeps a permanently-badged row from twitching. */
+  animation: crm-conquest-shine 2.8s linear infinite;
+}
+
+@keyframes crm-conquest-shine {
+  0% {
+    background-position: -160% 0;
+  }
+  100% {
+    background-position: 160% 0;
+  }
+}
+
+/* Same period as the sweep, so the two never drift apart into two rhythms. */
+.crm-conquest-spark {
+  display: inline-block;
+  animation: crm-conquest-spark 2.8s ease-in-out infinite;
+}
+
+@keyframes crm-conquest-spark {
+  0%,
+  70%,
+  100% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+/* Static gold, no motion at all. The global guard above already neutralises
+   durations, but neutralising a sweep leaves it frozen mid-chip as a stray
+   pale band; the moving part has to go, not merely stop. Placed after that
+   guard on purpose — and these selectors outrank its `*` regardless. */
+@media (prefers-reduced-motion: reduce) {
+  .crm-conquest::after {
+    display: none;
+  }
+  .crm-conquest-spark {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Dark mode — default theme.
+   Phase 3 merge: every shadcn variable now points at the maison tokens
+   (ink ramp / warm fg / amber) so there is ONE color system. Values are
+   near-identical to the previous oklch literals — this is a re-wiring,
+   not a re-design. */
+.dark {
+  --background: var(--ink-0); /* was oklch(0.118) ≈ #0B0B0C — converge to ink-0 #09090B */
+  --foreground: var(--fg-1); /* warm white #F5F3EF */
+  --card: var(--ink-3); /* keeps card elevation above --background */
+  --card-foreground: var(--fg-1);
+  --popover: var(--ink-2); /* was oklch(0.165) — sits between background (ink-0) and card (ink-3) */
+  --popover-foreground: var(--fg-1);
+  --primary: var(--amber-500); /* single amber source of truth */
+  --primary-foreground: var(--ink-0);
+  --secondary: var(--ink-4); /* #27272A == oklch(0.217), was oklch(0.22) */
+  --secondary-foreground: var(--fg-1);
+  --muted: var(--ink-4);
+  --muted-foreground: var(--fg-3); /* #A1A1AA, ~7:1 AA */
+  --accent: var(--amber-500);
+  --accent-foreground: var(--ink-0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(
+    1 0 0 / 8%
+  ); /* ≈ maison --hairline (6%); kept at 8% so docs table row-lines stay legible (deliberate, re-confirmed Phase 3) */
+  --input: oklch(1 0 0 / 12%);
+  --ring: var(--amber-500);
+  --chart-1: var(--amber-500);
+  --chart-2: oklch(0.65 0.163 70.08);
+  --chart-3: oklch(0.527 0.188 70.08);
+  --chart-4: oklch(0.427 0.163 70.08);
+  --chart-5: oklch(0.327 0.138 70.08);
+  --sidebar: var(--ink-1); /* was oklch(0.145) ≈ #101010 — converge to ink-1 #0F0F13 */
+  --sidebar-foreground: var(--fg-1);
+  --sidebar-primary: var(--amber-500);
+  --sidebar-primary-foreground: var(--ink-0);
+  --sidebar-accent: var(--ink-4);
+  --sidebar-accent-foreground: var(--fg-1);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: var(--amber-500);
+  /* Amber/gold accent — #f59e0b / amber-500 */
+  --amber: var(--amber-500);
+  --amber-foreground: var(--ink-0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Audit 2026-09-04 (S2): `outline-ring/50` composites to 3.0:1 on the coal,
+     the floor of WCAG 1.4.11, and below it on a card. Full amber is 9.2:1.
+     Base layer on purpose: a component that draws its own ring still wins. */
+  :focus-visible {
+    outline: 2px solid var(--amber-500);
+    outline-offset: 2px;
+  }
+  body {
+    @apply bg-background text-foreground;
+    /* Prevent horizontal page scroll from wide mono headings on small screens.
+       `clip` (not `hidden`) avoids creating a scroll container, so it does not
+       break the sticky header or force an unwanted overflow-y: auto. */
+    overflow-x: clip;
+  }
+  html {
+    @apply font-sans;
+    /* Le site n'a qu'un thème, sombre : les contrôles natifs (barres de
+       défilement, remplissage automatique, listes déroulantes) le suivent. */
+    color-scheme: dark;
+    /* Passe mobile du 25.10.2026 (compétence mobile-native) : Safari et Chrome
+       peignaient un voile gris sur tout élément touché, le signe le plus
+       visible d'un « site dans un navigateur ». Le retour au toucher vient
+       désormais de l'opacité ci-dessous, ou du :active propre au composant. */
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Le clic part au premier toucher, sans attendre un éventuel double-tap. */
+  a,
+  button,
+  summary,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+  /* Un appui long sur un bouton ne sélectionne pas son libellé. Les liens et le
+     texte restent sélectionnables : on copie un IBAN, une adresse, une erreur. */
+  button,
+  [role='button'] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  @media (pointer: coarse) {
+    :is(a, button, summary, [role='button']):active {
+      opacity: 0.72;
+    }
+  }
+}
+
+/* Audit 2026-09-04 (L5): one display voice. Bebas carries the brand on the
+   home and on the segment landings (vendors, agents, compare); Inter titles
+   the content pages; the mono face stays for code, labels and instruments. */
+.display-forge {
+  font-family: var(--font-bebas);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.012em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+/* Site-wide brand lockup (header) — the anvil + IBAN/forge two-tone. */
+.brand-mark {
+  display: inline-block;
+  flex: none;
+  aspect-ratio: 284 / 320;
+  height: 1.7em;
+  /* 6,5 Ko at 128 px instead of an 80 Ko PNG (audit 2026-09-05, n° 4). */
+  background: url('/brand/anvil-mark.901fc07d.webp') center / contain no-repeat;
+}
+.brand-word {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--fg-1);
+  line-height: 1;
+}
+.brand-word .brand-svg {
+  display: block;
+  width: auto;
+  overflow: visible;
+}
+
+/* Results of the creditor-file audit slide into view once; nothing moves for people who asked for less motion. */
+@keyframes ibf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.ibf-rise {
+  animation: ibf-rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ibf-rise {
+    animation: none;
+  }
+}
+
+/* Traffic card (dashboard overview): tiles rise into place, a live dot breathes. */
+@keyframes traffic-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes traffic-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 7px rgba(245, 158, 11, 0);
+  }
+}
+.traffic-rise {
+  animation: traffic-rise 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.traffic-live::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  animation: traffic-breathe 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .traffic-rise {
+    animation: none;
+  }
+  .traffic-live::before {
+    animation: none;
+  }
+}
+
+/* The split band of the traffic card unrolls from zero to its inline width. */
+@keyframes traffic-grow {
+  from {
+    width: 0;
+  }
+}
+.traffic-grow {
+  animation: traffic-grow 800ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .traffic-grow {
+    animation: none;
+  }
+}

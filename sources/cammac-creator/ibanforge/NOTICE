@@ -1,0 +1,1071 @@
+IBANforge
+Copyright 2026 Claude-Alain Martin
+
+This product includes software developed by third parties under
+the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+
+================================================================================
+Third-Party Components Licensed Under Apache License 2.0
+================================================================================
+
+The following components are distributed under the Apache License 2.0:
+
+--------------------------------------------------------------------------------
+@coinbase/x402
+https://github.com/coinbase/x402
+
+Apache-2.0 License
+
+Copyright 2024 Coinbase
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+--------------------------------------------------------------------------------
+@x402/hono, @x402/evm, @x402/core
+https://github.com/coinbase/x402
+
+These packages are part of the Coinbase x402 protocol implementation
+and are licensed under the Apache License 2.0. See @coinbase/x402 above
+for the full license text.
+
+================================================================================
+Other Notable Open-Source Components
+================================================================================
+
+IBANforge also depends on numerous open-source libraries with permissive
+licenses (MIT, ISC, BSD). For the complete list of dependencies and their
+licenses, please refer to package.json and run:
+
+  npm list --depth=0
+
+The full Apache License 2.0 text is available at:
+  http://www.apache.org/licenses/LICENSE-2.0
+
+================================================================================
+Data Files and Their Sources
+================================================================================
+
+The MIT License in LICENSE covers the source code of this repository and its
+documentation. It does not cover the data files listed below, nor any other
+file of this repository that reproduces records from the sources below, such
+as exported API responses and test fixtures. Those records remain subject to
+their publishers' terms, described in this section.
+
+This section lists the third-party sources that have records in the data
+files of this repository, and the terms each publisher attaches to them. It
+describes the files as they stand in this revision. Row counts were read on
+24 September 2026 at commit 5094d72a; they change at every refresh (monthly
+for the BIC data, weekly for the sanctions data). On 25 September 2026 the
+records of group C were removed from these files, and on 29 September 2026
+the keys of the composite map listed at the end of group C. This section is
+not legal advice: where a publisher's terms have not been established, it
+says so.
+
+Files concerned:
+  data/bic.sqlite
+  data/compliance.sqlite
+  frontend/data/registers/*.json (Germany, Switzerland, Slovakia and Italy),
+    frontend/data/countries.json and
+    frontend/app/[locale]/playground/captured-iban.json (API responses
+    exported for the website; they repeat records from the sources below)
+  src/db/bic_data.json (composite map from national bank codes to BICs)
+  src/db/nl-psp.json
+  scripts/fixtures/registers/* and src/test-support/ee-me-fixtures.ts
+    (a few lines quoted from the Estonian and Montenegrin pages, read on
+    8 October 2026, and from the Serbian list, read on 10 October 2026, as
+    test citations: not the tables)
+  scripts/data/eu-emi-register-2026-05-22.json
+  scripts/data/iban-registry-2026-05-22.json
+  test fixtures and sample API responses elsewhere that repeat these records
+
+Earlier commits of this repository, and forks of it, keep copies of these
+files. The data in those copies remains subject to its publishers' terms.
+
+Each source is listed in one of three groups:
+  A. terms that permit reproduction, under the conditions stated;
+  B. terms not yet confirmed;
+  C. not redistributable here, and removed from the files of this
+     repository on 25 or 29 September 2026; the IBANforge API serves some of
+     them from a private repository, as each entry says.
+
+--------------------------------------------------------------------------------
+A. Sources whose terms permit reproduction, under the conditions stated
+--------------------------------------------------------------------------------
+
+GLEIF (Global Legal Entity Identifier Foundation), LEI reference data
+  Where: data/bic.sqlite, table bic_entries, source 'gleif' (39,297 rows),
+         including registered and head-office addresses; and the Italian
+         keys of src/db/bic_data.json rebuilt on 29 September 2026, whose BIC
+         is the one the Mapping Table below pairs with the LEI the Banca
+         d'Italia publishes for the bank code, the Italian keys added on
+         7 October 2026 whose BIC is the one it pairs with the LEI of the
+         head office the European Central Bank names for an Italian branch,
+         their trace scripts/data/it-map-additions-2026-10-07.json, and the
+         Italian website export frontend/data/registers/it-bank.json that
+         repeats them (a copy in part of the Mapping Table: the notice below
+         covers them).
+  Terms: CC0 1.0 Universal Public Domain Dedication.
+         https://www.gleif.org/en/about/open-data
+
+  The BIC-to-LEI relationship file ("Mapping Table") used to key this data to
+  BIC codes has been developed by SWIFT and is published by GLEIF. Its licence,
+  the BIC/LEI Mapping Table License Agreement (Annex II, 21 December 2017),
+  grants a royalty-free licence for any purpose, including commercial,
+  "provided always that any copy of the Mapping Table, in whole or in part,
+  includes the following notice":
+    "SWIFT © and database rights [insert date (i.e. month and year) of the Mapping Table version].
+    All rights reserved.
+    This Mapping Table has been developed by SWIFT. Any use of the Mapping Table, in whole or
+    in part, is subject to the BIC/LEI Mapping Table License Agreement as published with the
+    Mapping Table available on GLEIF’s website.
+    The Mapping Table is updated monthly. For the latest BIC information and updates, always
+    refer to www.swift.com/bic ."
+    https://www.gleif.org/lei-data/lei-mapping/download-bic-to-lei-relationship-files/2017-12-21_annex-2_bic-to-lei-mapping-table-license-agreement_final.pdf
+  For the copy in this repository, the date to insert is the version of the
+  Mapping Table loaded at the last monthly refresh. IBANforge does not yet
+  store that version: the 'gleif' rows of bic_entries carry the refresh date
+  (column updated_at), and the version is the latest file GLEIF had
+  published by then, as listed on
+  https://www.gleif.org/en/lei-data/lei-mapping/download-bic-to-lei-relationship-files
+  At commit 5094d72a, the rows were loaded on 1 September 2026 from the
+  August 2026 version (LEI-BIC-20260828.zip), and the notice reads:
+    SWIFT © and database rights August 2026.
+    All rights reserved.
+    This Mapping Table has been developed by SWIFT. Any use of the Mapping Table, in whole or
+    in part, is subject to the BIC/LEI Mapping Table License Agreement as published with the
+    Mapping Table available on GLEIF’s website.
+    The Mapping Table is updated monthly. For the latest BIC information and updates, always
+    refer to www.swift.com/bic .
+
+Deutsche Bundesbank, Bankleitzahlendatei
+  Where: data/bic.sqlite, table bic_entries, source 'bundesbank' (143 rows),
+         and table de_blz (3,506 rows); frontend/data/registers/de-blz.json;
+         the German keys of src/db/bic_data.json, taken from the
+         Bankleitzahlendatei by sigalor/iban-to-bic and mdomke/schwifty.
+  Attribution required by the Bundesbank:
+         Quelle: Deutsche Bundesbank
+  Terms: section 4.1 of the Bundesbank's terms of use: "Es steht Ihnen
+         frei, für Ihren persönlichen oder geschäftlichen Gebrauch von der
+         Deutschen Bundesbank erstellte Informationen in körperlicher oder
+         elektronischer Form zu speichern, weiterzugeben oder zu
+         vervielfältigen. Die Informationen dürfen nicht verändert oder
+         verfälscht werden." (storing, forwarding and reproducing for
+         personal or business use; no change or falsification). The records
+         here are reformatted for storage and lookup; whether that counts as
+         a change has not been confirmed with the Bundesbank.
+         https://www.bundesbank.de/de/startseite/benutzerhinweise/nutzungsbedingungen-fuer-den-allgemeinen-gebrauch-der-website-763554
+
+SIX Group AG, Bank Master
+  Where: data/bic.sqlite, table ch_clearing (1,164 rows);
+         frontend/data/registers/ch-iid.json; the Swiss and Liechtenstein
+         keys of src/db/bic_data.json, taken from the Bank Master directly
+         and through mdomke/schwifty.
+  Terms: "Information in the Download Bank Master may be used freely."
+         (Record description bank master V3.0, page 3)
+         https://www.six-group.com/dam/download/banking-services/interbank-clearing/en/bc_bank_master/bankmaster-v3-record-description-en.pdf
+         https://www.six-group.com/en/products-services/banking-services/payment-services/bc-bank-master.html
+
+Federal Office of Topography swisstopo, official directory of localities
+with postcode and perimeter (ch.swisstopo-vd.ortschaftenverzeichnis_plz)
+  Where: data/ch-localities.json (postcode, additional digit, locality,
+         municipality, canton, language; the version and the day it was read
+         are stored in the file), written by scripts/seed-ch-localities.ts
+         and re-read every month.
+  Attribution required by swisstopo:
+         ©swisstopo
+  Terms: "The free geodata and geoservices of swisstopo may be used,
+         distributed and made accessible. Furthermore, they may be enriched
+         and processed and also used commercially. A reference to the source
+         is mandatory." (read 29 October 2026)
+         https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices
+  Served with every API response that uses it: the source with its version
+  date and ©swisstopo (postcode_locality.source).
+
+Bulgarian National Bank, BAE register
+  Where: data/bic.sqlite, table bg_bae (251 rows, edition of
+         4 February 2026).
+  Terms: written permission of 27 August 2026 to reuse the register
+         "respecting the Rights for using the BNB site": the source must be
+         cited and the data must not be altered or distorted. The source and
+         the register's effective date are stored with every row.
+
+European Central Bank, list of monetary financial institutions
+  Where: data/bic.sqlite, table ecb_mfi (5,373 rows, list of
+         31 August 2026); scripts/data/it-map-additions-2026-10-07.json
+         (for 23 Italian branches, the RIAD code and the LEI of the head
+         office, list of 6 October 2026). That trace only records which
+         head office was used to choose a BIC in the GLEIF Mapping Table; no
+         value of the ECB list is served with those keys, which is why the
+         free-of-charge sentence below does not travel with them.
+  Terms: "When such information is distributed or reproduced, it must appear
+         accurately and the ECB must be cited as the source." Where the
+         information is incorporated in documents that are sold, buyers must
+         be told, before they pay and each time they access it, that it may
+         be obtained free of charge from the ECB website.
+         https://www.ecb.europa.eu/services/disclaimer/html/index.en.html
+  Served with every API response that uses it:
+         European Central Bank, list of monetary financial institutions (free at ecb.europa.eu)
+         This information may be obtained free of charge from the ECB website at ecb.europa.eu.
+
+Banco de España, list of monetary financial institutions
+  Where: data/bic.sqlite, table bde_mfi (238 rows, list dated
+         31 August 2026).
+  Attribution required by the Banco de España:
+         Own elaboration based on data from the Banco de España website (www.bde.es)
+  Terms: reproduction "faithfully, without any manipulation or alteration of
+         the content", citing the Banco de España as the source. Where the
+         information is sold, buyers must be told, before they pay and each
+         time it is made available to them, that it may be obtained free of
+         charge; served with every API response that uses it:
+         This information may be obtained free of charge from the Banco de España website at www.bde.es.
+         Codes are stored without their padding spaces, and codes that
+         designate money-market funds rather than banks are left out;
+         whether that counts as a manipulation has not been confirmed with
+         the Banco de España.
+         https://www.bde.es/wbe/en/pie/aviso-legal/
+
+European Banking Authority, payment institutions register (PSD2)
+  Where: data/bic.sqlite, table psd_entities (4,422 rows, 30 countries,
+         register of 1 September 2026); the entries of
+         scripts/data/eu-emi-register-2026-05-22.json, taken from the same
+         register (the GB entries this file held until 25 September 2026
+         came from the FCA and are listed in group C).
+  Terms: "Reproduction of all EBA material on this site is authorised,
+         provided the source is acknowledged."
+         https://www.eba.europa.eu/legal-notice
+         The source (European Banking Authority, payment institutions
+         register) and the register date are stored with every row of
+         psd_entities.
+
+U.S. Department of the Treasury, Office of Foreign Assets Control (OFAC),
+Specially Designated Nationals and Blocked Persons (SDN) list
+  Where: data/compliance.sqlite, table sanctioned_entities, source_list
+         'OFAC' (285 rows).
+  Terms: a work of the United States Government: "Copyright protection
+         under this title is not available for any work of the United
+         States Government" (17 U.S.C. §105). No endorsement by the U.S.
+         Government is implied.
+         https://www.govinfo.gov/content/pkg/USCODE-2023-title17/html/USCODE-2023-title17-chap1-sec105.htm
+
+European Union, consolidated list of persons, groups and entities subject
+to EU financial sanctions
+  Where: data/compliance.sqlite, table sanctioned_entities, source_list
+         'EU' (2 rows).
+  Terms: Creative Commons Attribution 4.0 International (CC BY 4.0), under
+         the Commission Decision of 12 December 2011 on the reuse of
+         Commission documents.
+         https://creativecommons.org/licenses/by/4.0/
+         Source: European Union. Changes made: only entries that carry a bank
+         identifier are kept, reduced to the bank's BIC8.
+
+FATF (Financial Action Task Force), High-Risk and Other Monitored
+Jurisdictions, and FATF membership
+  Where: data/compliance.sqlite, table fatf_countries (58 rows), from the
+         lists kept by hand in src/lib/compliance-static.ts (plenary of
+         October 2026).
+  Terms: "you can extract from, download, copy, adapt, print, distribute,
+         share and embed data for any purpose, even for commercial use",
+         with credit in the FATF's citation format, "FATF (year), (dataset
+         name), (data source) DOI or URL (accessed on (date))":
+           FATF (2026), High-Risk and Other Monitored Jurisdictions, FATF public statements of the October 2026 plenary, https://www.fatf-gafi.org (accessed on 3 November 2026).
+         The year and the access date change with each plenary sync.
+         Reuse of these records carries the same attribution requirement.
+         No endorsement by the FATF is implied.
+
+Národná banka Slovenska, directory of identification codes for the domestic
+payment system
+  Where: data/bic.sqlite, table national_bank_codes, country SK (38 rows,
+         version 225, effective 18 May 2026);
+         frontend/data/registers/sk-bank.json; the Slovak keys of
+         src/db/bic_data.json, taken from the same directory by
+         mdomke/schwifty.
+  Attribution:
+         Zdroj: Národná banka Slovenska
+         (with the version and effective date of the edition, stored with
+         every row)
+  Terms: the NBS terms of use allow storing, reproducing and further using
+         information published on its website without its prior consent;
+         the Národná banka Slovenska must be named as the source, and the
+         electronic file must not be altered in content or otherwise. On
+         9 September 2026 the NBS confirmed that the directory is available
+         for reuse, including processing, with the NBS cited as the source.
+         https://nbs.sk/disclaimer-sk/
+
+Česká národní banka, Číselník kódů platebního styku v České republice
+(directory of payment-system codes in the Czech Republic)
+  Where: data/bic.sqlite, table national_bank_codes, country CZ (46 rows,
+         edition 254, effective 1 September 2026), and table
+         national_bank_codes_pending, which holds an edition announced
+         before its effective date (none at this revision);
+         frontend/data/countries.json (the Czech example's answer); the
+         Czech keys of src/db/bic_data.json, taken from the same directory by
+         mdomke/schwifty and checked against edition 254.
+  Attribution:
+         Zdroj: ČNB
+         (with the edition and its effective date, stored with every row)
+  Terms: the ČNB terms of use of its website (section 3) allow storing,
+         passing on and reproducing the information published there, except
+         texts that name an author and images whose rights the ČNB does not
+         hold; the ČNB must always be named as the source ("Zdroj: ČNB"),
+         the file must not be altered, and an extract must not change the
+         facts or their sense.
+         https://www.cnb.cz/cs/ochrana-osobnich-udaju-a-pravni-ujednani/podminky-uzivani-internetovych-stranek-cnb/
+
+Banca d'Italia, Albi ed elenchi di vigilanza: registers of banks, payment
+institutions and e-money institutions ("Lista intermediari") and list of
+mergers and incorporations ("Lista fusioni, incorporazioni, cessioni attivita
+e passivita ecc.")
+  Where: data/bic.sqlite, table national_bank_codes, country IT (464 codes in
+         force, edition of 23 September 2026), and table
+         national_bank_codes_retired (1,907 codes the Banca d'Italia has
+         struck off, with the date and the legal successor in force);
+         frontend/data/registers/it-bank.json; src/db/bic_data.json, whose
+         Italian keys rebuilt on 29 September 2026 join the LEI the registers
+         publish for each code to the BIC GLEIF pairs with it, and whose keys
+         added on 7 October 2026 start from the holder the registers name
+         (scripts/data/it-map-additions-2026-10-07.json).
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
+         https://creativecommons.org/licenses/by/4.0/ ; the open data of the
+         Banca d'Italia published on the AgID portal dati.gov.it, which the
+         terms of its website exempt from the general reservation
+         (https://www.bancaditalia.it/footer/copyright/index.html).
+  Attribution:
+         Source: Banca d'Italia, Albi ed elenchi di vigilanza (open data,
+         CC BY 4.0), edition <date of the file>;
+         https://infostat.bancaditalia.it/GIAVAInquiry-public/ng/#/area-download
+         (the edition is stored with every row)
+  Changes made: codes padded to five digits; only the registers whose codes
+         appear in IBANs (banks, payment institutions, e-money institutions)
+         are kept; codes in force selected from the history; codes without a
+         holder in force dated and joined, through the list of mergers and
+         incorporations, to their legal successor in force. No other field is
+         altered; names are kept as published.
+  Reuse of these records carries the same attribution requirement.
+
+Betaalvereniging Nederland, BIC list
+  Where: src/db/nl-psp.json (the edition date is stored in the file,
+         re-read every month); the Dutch keys of
+         src/db/bic_data.json taken from its list by sigalor/iban-to-bic and
+         mdomke/schwifty (the other Dutch keys are derived from the BIC
+         entries of data/bic.sqlite, see the composite map in group B).
+  Terms: may be used free of charge without a formal licence agreement,
+         with attribution to Betaalvereniging Nederland and a caution that a
+         BIC or bank code may be changed, withdrawn or added at any time.
+  Attribution and caution:
+         Source: Betaalvereniging Nederland. A BIC or bank code may be
+         changed, withdrawn or added at any time.
+
+Banka Slovenije, list of identifiers of payment service providers
+  Where: the Slovenian keys of src/db/bic_data.json (829 keys), taken from
+         the Banka Slovenije list by mdomke/schwifty (a list of 2025 at the
+         latest).
+  Attribution:
+         Vir: Banka Slovenije
+  Terms: "users of the BS website may make free use of the information
+         directly obtained therein", and "BS must be cited as the source";
+         where the information is sold, buyers must be told, before they pay
+         and each time they access it, that it is available free of charge on
+         the Banka Slovenije website. The Slovenian version of the terms adds
+         that the data must not be altered, and that no reproduction for
+         marketing or advertising activities is allowed without the Bank's
+         prior consent.
+         https://www.bsi.si/en/disclaimer-and-copyright
+         https://www.bsi.si/sl/pogoji-uporabe
+  Served with every API answer built from these keys, in bic.source:
+         Vir: Banka Slovenije. This information is available free of charge on the Banka Slovenije website (www.bsi.si).
+
+Lietuvos bankas (Bank of Lithuania), list of payment service providers
+  Where: the Lithuanian keys of src/db/bic_data.json (287 keys), taken from
+         the Bank of Lithuania's list by mdomke/schwifty.
+  Attribution, served with every API answer built from these keys, in
+  bic.source:
+         Source: Lietuvos bankas
+  Terms: "When using information and visual material presented on the
+         website, please indicate the Bank of Lithuania as the source."
+         https://www.lb.lt/en/terms-of-use
+         The page refuses automated access; it was read on its Web Archive
+         copy of 20 September 2026 and has not yet been re-read in a browser.
+
+Magyar Nemzeti Bank, directory of bank codes (sht.xlsx)
+  Where: the Hungarian keys of src/db/bic_data.json (176 keys), taken from
+         the MNB file by mdomke/schwifty, which keeps the first three digits
+         of each code and the BIC of its first branch: an extract of the
+         file.
+  Attribution, served with every API answer built from these keys, in
+  bic.source:
+         Forrás: Magyar Nemzeti Bank
+  Terms: "A weboldalon szereplő információk – ellenkező rendelkezés
+         hiányában – változatlan tartalommal, a forrás megjelölésével
+         szabadon terjeszthetők." (unless otherwise provided, the information
+         on the website may be distributed freely, with unchanged content
+         and with the source indicated). On 1 October 2026 the MNB answered
+         our written request: using the routing table published on its
+         website as a source to return information about VIBER participants
+         is permitted without any attribution requirement, separate
+         procedure or fee. The credit above is kept by choice.
+         https://www.mnb.hu/a-jegybank/informaciok-a-jegybankrol/gyakorlati-tudnivalok/jogi-nyilatkozat
+
+Hrvatska narodna banka (Croatian National Bank), list of bank codes (VBB)
+  Where: the Croatian keys of src/db/bic_data.json (21 keys), taken from the
+         HNB list by mdomke/schwifty; and, since 18 November 2026, the one
+         code of the HNB file "e-payment service provider codes" (dated
+         27 March 2025, read on 6 November 2026) for which the list gives no
+         BIC, in src/lib/listed-holders.ts.
+  Attribution, served with every API answer built from these keys, in
+  bic.source, and for the code without a BIC in bank_code_check.register:
+         Izvor: HNB
+  Terms: "The Croatian National Bank permits copying material from its web
+         site under the condition that the CNB is stated as the source. […]
+         It is not permitted to amend the contents of the material."
+         https://www.hnb.hr/en/terms-of-use
+
+Bankinfrastruktur i Sverige AB, IBAN-ID och BIC-adress för banker
+  Where: the Swedish keys of src/db/bic_data.json (46 keys): 36 taken from
+         the BSAB list (edition of 7 September 2023) by mdomke/schwifty, of
+         which five carry since 18 November 2026 the BIC of the list as read
+         on 6 November 2026, and ten added the same day from that reading;
+         and the one IBAN ID of that reading for which the list gives no
+         BIC, in src/lib/listed-holders.ts.
+  Terms: on 30 September 2026, Finance Sweden (Svenska Bankföreningen)
+         answered our written request for BSAB: the data is public and is
+         updated as the parties that allocate clearing numbers report
+         changes, under BSAB's disclaimer: "Any inaccuracies or changes in
+         circumstances should be reported to Bankinfrastruktur i Sverige AB.
+         Bankinfrastruktur i Sverige AB does not guarantee that the
+         published information is accurate. The information is continuously
+         updated and supplemented."
+         https://www.bankinfrastruktur.se/framtidens-betalningsinfrastruktur/iban-och-svenskt-nationellt-kontonummer
+  Served with every API answer built from these keys, in bic.source, and
+  for the IBAN ID without a BIC in bank_code_check.register:
+         Source: Bankinfrastruktur i Sverige AB, which does not guarantee that the published information is accurate; report any inaccuracy to Bankinfrastruktur i Sverige AB.
+
+IBANforge's own tables
+  data/compliance.sqlite, table sanctioned_countries (14 rows), a list of
+  country-level sanctions regimes compiled by IBANforge from public
+  information, and table metadata. Country risk indicators are derived from
+  the FATF lists and from the sanctions lists named in this file.
+
+--------------------------------------------------------------------------------
+B. Sources whose terms have not yet been confirmed
+--------------------------------------------------------------------------------
+
+PeterNotenboom/SwiftCodes
+  Where: data/bic.sqlite, table bic_entries, source 'swiftcodes'
+         (82,102 rows).
+  Terms: the repository is distributed under the MIT License by its author
+         (copyright notice at the end of this file) and states: "All the
+         info is grabbed from public websites." Its data was last updated in
+         January 2018. The licence is that author's, not SWIFT's: SWIFT's
+         rights in these records have not been established, and IBANforge
+         holds no licence to the SWIFT BIC directory.
+         https://github.com/PeterNotenboom/SwiftCodes
+
+SIX Group AG, BIC entries
+  Where: data/bic.sqlite, table bic_entries, source 'six_group' (20 rows).
+  Terms: taken from the same SIX publication as the Bank Master above;
+         whether its terms cover these rows has not been confirmed
+         separately.
+
+Eesti Pangaliit (Estonian Banking Association), list of bank codes
+  Where: the BIC of 13 of the 19 codes of the private Estonian file (see
+         group C), paired by IBANforge with the Finantsinspektsioon code of
+         the same name (six codes have no BIC: the list does not carry them).
+         Read on 8 October 2026. The codes themselves never come from this
+         list.
+  Terms: none found on the page. It names the Finantsinspektsioon as the
+         official source of the identification codes. Credited in bic.source
+         as "Eesti Pangaliit (Estonian Banking Association), list of bank
+         codes". No permission for this list is recorded.
+         https://pangaliit.ee/settlements-and-standards/bank-codes
+
+Composite bank-code map
+  Where: src/db/bic_data.json (17,940 keys in 62 countries at this
+         revision; its Austrian, Belgian, Finnish, Luxembourg and Polish
+         keys were removed on 25 September 2026, and the keys taken from
+         commercial sites or from publishers reserving commercial use on
+         29 September 2026, see group C).
+  Built from: the datasets of sigalor/iban-to-bic, which that project
+         generates from files published by national central banks and
+         banking associations; part of the bank registries of
+         mdomke/schwifty, whose files come from national publishers for some
+         countries (see group A) and from manual contributions naming no
+         source for others; the SIX Bank Master; keys derived from the BIC
+         entries of data/bic.sqlite where the IBAN bank code is the start of
+         the BIC, among them the San Marino keys and most Dutch keys (729
+         Dutch keys were added the same day as the schwifty import without
+         coming from it); the Italian keys rebuilt on 29 September 2026 from
+         the Banca d'Italia's LEI and the GLEIF Mapping Table, and the
+         Romanian keys rebuilt the same day from the GLEIF rows of the BIC
+         entries (scripts/derive-map-keys.ts); 31 Italian keys added on
+         7 October 2026 by the same script, 23 from the head office the
+         European Central Bank names for an Italian branch and the GLEIF
+         Mapping Table, 8 from the BIC the bank publishes on its own website
+         (address, date and quoted words in
+         scripts/data/it-bank-site-bics.json); and manual additions.
+  Terms: both projects are distributed under the MIT License (copyright
+         notices at the end of this file). Those licences do not grant
+         rights that the national publishers have not granted, and the terms
+         of the national publications behind these keys have not all been
+         reviewed.
+         https://github.com/sigalor/iban-to-bic
+         https://github.com/mdomke/schwifty
+
+SWIFT, IBAN Registry
+  Where: scripts/data/iban-registry-2026-05-22.json (per country: IBAN
+         length and the positions of the bank, branch and account codes).
+  Terms: not reviewed.
+
+--------------------------------------------------------------------------------
+C. Removed from this repository on 25 and 29 September 2026
+--------------------------------------------------------------------------------
+
+The records below were in this repository until 25 September 2026, except
+the last entry, removed on 29 September 2026. Their publishers reserve all
+rights, restrict use to non-commercial purposes, publish no terms, or have
+permitted use in the IBANforge API without permitting redistribution of the
+data. They were removed from data/bic.sqlite and data/compliance.sqlite,
+from the composite map src/db/bic_data.json, from the website exports, and
+from the test fixtures, sample API responses and documentation examples of
+the repository. The IBANforge API loads them, and the entries marked "Never
+in", from a private repository, never from this one. Where an entry names a
+written permission, it serves them under that permission; where it names
+none, it serves them without one, citing the source, and stops serving them
+within 48 hours if their publisher asks. Where it has not loaded them, its
+answers say that the source was not consulted.
+Earlier commits of this repository, and forks of it, keep copies of these
+records: they are not covered by the MIT License in LICENSE, they remain
+subject to their publishers' terms, and this repository grants no right to
+reuse them. "Formerly in" names the files that held them.
+
+EBA CLEARING, STEP2 SCT reachable PSPs list
+  Formerly in: data/bic.sqlite, table bic_entries, source 'eba_step2' (189 rows).
+  Terms: "All rights reserved by EBA CLEARING". No licence is published.
+         https://www.ebaclearing.eu/legal-and-disclaimer/
+
+United Nations, Security Council Consolidated List
+  Formerly in: data/compliance.sqlite, table sanctioned_entities, source_list
+         'UN' (5 rows).
+  Terms: "None of the materials provided on this web site may be used,
+         reproduced or transmitted, in whole or in part, in any form or by
+         any means […] without permission in writing from the publisher."
+         Permission is granted only for the user's "personal,
+         non-commercial" use.
+         https://www.un.org/en/about-us/copyright
+         https://www.un.org/en/about-us/terms-of-use
+
+State Secretariat for Economic Affairs (SECO), Switzerland, consolidated
+list of the persons, entities and organisations subject to sanctions
+measures (whole list, published at www.sesam.search.admin.ch)
+  Never in: this repository. Since 28 October 2026 the API reads the entities
+         in force that the list names by a SWIFT code (their BIC8 and their
+         name) from its private repository, rebuilt every week from the whole
+         list by scripts/seco-list.ts, and names SECO in matched_lists and
+         meta.sources of a compliance check.
+  Terms: the list publishes the annexes of Federal Council ordinances (for
+         example SR 946.231.116.9, measures against Belarus); the general
+         terms of the federal websites ask for prior written consent to
+         reproduce their content. No written permission from SECO is held.
+         https://www.sesam.search.admin.ch
+
+European Payments Council (EPC), registers of participants in the SEPA
+Credit Transfer, SEPA Instant Credit Transfer, SEPA Direct Debit Core and
+Verification of Payee schemes
+  Formerly in: data/compliance.sqlite, table sepa_participants (4,463 rows:
+         1,954 SCT, 1,290 SCT Inst, 1,219 SDD Core) and table
+         vop_participants (1,288 rows); and the "sepa" blocks (schemes,
+         vop_participant, basis "epc_register") of the API responses
+         exported to frontend/data/registers/at-blz.json, be-bank.json,
+         de-blz.json, sk-bank.json and sm-bank.json,
+         frontend/data/countries.json and
+         frontend/app/[locale]/playground/captured-iban.json.
+  Terms: "In principle, the information contained in this website can be
+         reproduced, redistributed and transmitted for non-commercial
+         purposes, as long as the EPC as its source is acknowledged."
+         (Disclaimer, europeanpaymentscouncil.eu)
+         Source: European Payments Council.
+  Served with every API answer read from these registers (sepa.register_source
+         of a validation, reachability.source and vop.source of a compliance
+         check), with the day the registers served were extracted:
+         Source: European Payments Council
+
+Narodowy Bank Polski (NBP)
+  Formerly in: data/bic.sqlite, table bic_entries, source 'nbp' (21 rows); the
+         3,004 PL keys of src/db/bic_data.json, taken by mdomke/schwifty
+         from the NBP's EWIB file. The API serves the bic_entries rows and
+         the PL keys from its private repository.
+  Terms: "Narodowy Bank Polski makes no objections to saving files, copying
+         pages in full or in part or making printouts for personal use,
+         provided that they do not serve commercial purposes."
+         (Terms of Use, § 1.6, nbp.pl)
+
+Oesterreichische Nationalbank, SEPA-Zahlungsverkehrs-Verzeichnis
+  Formerly in: data/bic.sqlite, table national_bank_codes, country AT
+         (873 rows), and table bic_entries, source 'oenb' (1 row);
+         frontend/data/registers/at-blz.json; the 870 AT keys of
+         src/db/bic_data.json, taken by sigalor/iban-to-bic and
+         mdomke/schwifty from the same OeNB file.
+  Terms: none stated on the directory page, which carries "Copyright ©
+         Oesterreichische Nationalbank". Not established.
+
+National Bank of Belgium (Banque nationale de Belgique), bank
+identification codes, Protocol Secretariat
+  Formerly in: data/bic.sqlite, table national_bank_codes, country BE
+         (782 rows); frontend/data/registers/be-bank.json; the 781 BE keys
+         of src/db/bic_data.json, taken by sigalor/iban-to-bic from the
+         National Bank of Belgium's full list of codes.
+  Terms: on 1 October 2026 the National Bank of Belgium answered our
+         written request: our source wording is appropriate; any reuse is
+         carried out under the reuser's sole responsibility, under its
+         General Disclaimer and its Copyright and Reuse Policy, which apply
+         in full and require, among other things, that recipients be told
+         beforehand that the information can also be consulted free of
+         charge on the NBB website. Every Belgian answer of the API carries
+         that sentence.
+         https://www.nbb.be/en/disclaimer-and-legal-information/copyright-and-use-information
+
+Central Bank of the Republic of San Marino, Operating Banks
+  Formerly in: data/bic.sqlite, table national_bank_codes, country SM (4 rows);
+         frontend/data/registers/sm-bank.json.
+  Terms: none published on bcsm.sm. On 16 October 2026 the Central Bank of
+         the Republic of San Marino (its external relations service) answered
+         our written request of 7 September 2026: using the information of
+         its "Operating Banks" page as described, to name the bank behind a
+         San Marino IBAN, including for paying customers, "is acceptable
+         provided that the information is accurately reproduced,
+         appropriately attributed to its source, and not presented in a
+         misleading manner", and the proposed attribution, with the date on
+         which the information was accessed, "is acceptable". It took note
+         that a code absent from the page is not presented as proof that the
+         code does not exist. Its e-mail was sent in good faith and creates
+         no obligation for the Bank: a written confirmation that this use is
+         acceptable on those conditions, not a licence. It concerns the use
+         described, in API answers; publishing the list in this repository
+         was not requested and is not covered.
+         https://www.bcsm.sm/en/functions/statutory-functions/payment-system/operating-banks
+  Served with every API answer built from the list, in bic.source:
+         Source: Central Bank of the Republic of San Marino, Operating Banks (read by IBANforge on <date>)
+  and in bank_code_check.register, followed by: Banks only: the list does
+         not publish the allocation of the ABI code space, so an absence is
+         not a non-allocation.
+
+Finance Finland (Finanssiala ry), Finnish monetary institution codes and
+BICs (list published 16 March 2026)
+  Formerly in: src/lib/fi-register.ts (codes transcribed by hand); the 656 FI
+         keys of src/db/bic_data.json, taken by mdomke/schwifty from
+         Finance Finland's publications. The API serves the list and the
+         keys from its private repository.
+  Terms: none stated on the site. Not established.
+
+ABBL, Luxembourg Register of IBAN-BIC Codes
+  Formerly in: the 143 LU keys of src/db/bic_data.json; 135 of them come from
+         the sigalor/iban-to-bic dataset taken from the ABBL register, the
+         other 8 from mdomke/schwifty. The API reads the register itself
+         from a private file, and the keys from its private repository.
+  Terms: the ABBL's written confirmation of 15 September 2026 covers one
+         normalised entry per API response, credited
+           Source: ABBL, Luxembourg register of IBAN/BIC codes
+         with the publication date, without redistribution of the source
+         file. It does not cover redistribution of the register in this
+         repository.
+
+Finantsinspektsioon (Estonian Financial Supervision and Resolution Authority),
+identity codes of the international account numbers
+  Never in: this repository. The API reads 19 codes (10 of credit
+         institutions and their foreign branches, 9 of payment and e-money
+         institutions and their foreign branches) from a private file written
+         by scripts/seed-ee-register.ts, read on 8 October 2026 from the two
+         pages named below, with the date each page states for its last edit
+         (25 August 2025 and 9 September 2026). The 16 Estonian keys of the
+         composite map, taken from a commercial site, are in the last entry of
+         this group.
+  Terms: permission received on 5 October 2026, to a request to reuse these
+         codes "in our API responses, one entry per request": the authority's
+         publicly available information "may be used" by IBANforge
+         "including in connection with the provision of commercial
+         services", with no separate permission needed. The source to cite is
+         Finantsinspektsioon. Publishing the whole table in this repository
+         was not requested and is not covered.
+         https://www.fi.ee/en/banking-and-credit/applying-activity-licences/identity-codes-international-account-numbers-credit-institutions
+         https://www.fi.ee/en/payment-and-e-money-services/applying-operating-licence-payment-services/identity-codes-international-account-numbers-payment-institutions-and-e-money-institutions
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: Finantsinspektsioon (Estonian Financial Supervision and Resolution Authority), …
+         (page last edited <date>; read by IBANforge on <date>)
+  The list is treated as partial: a listed code names its holder, an absence
+         is not a non-allocation.
+
+Central Bank of Montenegro (Centralna banka Crne Gore), banking
+identification codes in the RTGS system
+  Never in: this repository. The API reads 12 banks (name, BIC and the
+         three-digit code that opens a Montenegrin account number) from a
+         private file written by scripts/seed-me-register.ts, read on
+         8 October 2026 from the page named below, which states no date. The
+         table of other RTGS participants on the same page is not used.
+  Terms: permission received on 7 October 2026, to a request to reuse these
+         codes "in our API responses, one entry per request": commercial use
+         is permitted with the source "Central Bank of Montenegro", and
+         keeping the data up to date is IBANforge's responsibility. Names are
+         kept as published. Publishing the whole table in this repository was
+         not requested and is not covered.
+         https://www.cbcg.me/en/core-functions/payment-system/payment-systems/rtgs-system
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: Central Bank of Montenegro, … (no publication date stated;
+         read by IBANforge on <date>)
+  The table is treated as partial: it lists banks, not the allocation of
+         the code space, so an absence is not a non-allocation.
+
+National Bank of Serbia, account numbers and bank identification codes of
+participants in the NBS RTGS and clearing system (PDF list)
+  Never in: this repository. The API reads 19 Serbian banks (name, three-digit
+         NBS code, BIC and company registration number) from a private file
+         written by scripts/seed-rs-register.ts, read on 10 October 2026 from
+         the document named below, which is dated 1 September 2026 (1/9/2026).
+         The registration number is kept in that file and is never served. The
+         one other participant on the list, Euroclear Bank, has a Belgian BIC
+         and is not imported.
+  Terms: permission received on 9 October 2026, to a request to reuse this list
+         in the API responses, one entry per request: "you have permision to
+         use the data you've requested and only for the purpose you've
+         requested, which is reuse of the PDF list of the banks participating
+         in Serbia's RTGS and Clearing payment systems, giving each bank's
+         three-character NBS code, BIC/SWIFT code and company registration
+         number (matični broj), for commercial purposes only. As stated in your
+         request, bank list will be credited as "Source: National Bank of
+         Serbia" with the publication date." The NBS adds that it is not
+         responsible for decisions taken on these data, and that links must
+         lead directly to www.nbs.rs and not be used for advertising.
+         Publishing the whole table in this repository was not requested and is
+         not covered.
+         https://www.nbs.rs/export/sites/NBS_site/documents-eng/platni-sistem/banks_account_numbers.pdf
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: National Bank of Serbia, … (list dated <date>; read by
+         IBANforge on <date>)
+  and, in bank_code_check.register, that the National Bank of Serbia accepts no
+         responsibility for decisions taken on this data. The list is treated
+         as partial: it names participating banks, not the allocation of the
+         code space, so an absence is not a non-allocation.
+
+Bank of Israel, list of banking corporations in Israel and list of bank
+branches (data.gov.il)
+  Never in: this repository. Since 28 October 2026 the API reads, from its
+         private repository, rebuilt every month: the three-digit bank code
+         (IBAN positions 5 to 7), the name and the BIC of the banking
+         corporations the Bank of Israel publishes on data.gov.il (dataset
+         375, "List of banking corporations in Israel", read through the
+         portal's API), and the bank name of the codes that only its list of
+         bank branches carries (dataset "Bank branches", open branches only;
+         that list publishes no BIC, so none is served for them). A published
+         BIC that is not Israeli, such as the parent's BIC of a foreign bank's
+         branch, is not served.
+  Terms: both datasets carry the licence "אחר (פתוח)" ("other (open)") on
+         data.gov.il, with no text. The terms of the Bank of Israel's own site
+         state that the user "may not copy, publish, disseminate, transmit or
+         sell any information made available this site, without the prior
+         written consent of the BOI". No written permission is held.
+         https://data.gov.il/api/3/action/package_show?id=375
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: Bank of Israel, <dataset> (data.gov.il), dataset updated
+         <date>
+  The lists are treated as partial: they name banking corporations and their
+         branches, not the allocation of the bank-code space, so an absence
+         is not a non-allocation.
+
+Bank of Mongolia (Mongolbank), unified register of payment system
+participants (PDF)
+  Never in: this repository. Since 28 October 2026 the API reads, from its
+         private repository, rebuilt every month: the four-digit code (IBAN
+         positions 5 to 8), the name, in Cyrillic as published, and the BIC
+         of the SWIFT column of the participants that the Mongolbank lists in
+         the PDF linked from its page "ҮТС-ийн оролцогчийн код". The RTGS and
+         ACH+ columns are identifiers of the national payment systems and are
+         never served as a BIC: a participant without a SWIFT BIC is served by
+         name only. Banks the register marks as in liquidation (ЭХА) are not
+         imported.
+  Terms: none published; "Copyright © 2026 - Монголбанк (Монгол Улсын Төв
+         Банк)". No written permission is held.
+         https://www.mongolbank.mn/mn/p/1306
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: Bank of Mongolia (Mongolbank), unified register of payment
+         system participants (read by IBANforge on <date>)
+  The register is treated as partial: it lists payment system participants,
+         not the allocation of the bank-code space, so an absence is not a
+         non-allocation.
+
+Bank of Russia, BIC directory of the Bank of Russia payment system (ED807)
+  Never in: this repository. Since 28 October 2026 the API reads, from its
+         private repository, rebuilt every month: the nine-digit BIK (IBAN
+         positions 5 to 13), the name, in Cyrillic as published, and the
+         SWIFT BIC the directory marks as the default one, of the credit
+         institutions and branches it lists as active and without a
+         restriction of participation (a branch whose head office is not
+         served is left out); and the licence number of each served BIK,
+         used by the sanctions screen only. A default SWIFT BIC that is not
+         Russian is not served. No address, account or other participant of
+         the directory is served.
+  Terms: "Все материалы сайта Банка России могут быть воспроизведены в
+         любых средствах массовой информации, на серверах сети Интернет или
+         на любых иных носителях без каких-либо ограничений по объему и
+         срокам публикации. Единственным условием перепечатки и
+         ретрансляции является ссылка на первоисточник." (Bank of Russia,
+         https://www.cbr.ru/about/). Kept out of this repository as a
+         precaution, the country being under sanctions.
+         https://www.cbr.ru/s/newbik
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: Bank of Russia, BIC directory of the Bank of Russia payment
+         system (ED807), https://www.cbr.ru, business day <date>
+  The directory is treated as partial here: only its credit institutions and
+         branches are served, so an absence is not a non-allocation.
+
+e-nettet A/S, IBAN Denmark, Greenland and Faroe Islands (XLSX list)
+  Never in: this repository. Since 18 November 2026 the API reads, from its
+         private repository, rebuilt every month: for each range of
+         registration numbers (registreringsnummer, IBAN positions 5 to 8 of
+         Denmark, the Faroe Islands and Greenland) that the list e-nettet A/S
+         links from https://www.iban-denmark.com/, each code of the range with
+         the bank's name and town as written, and its BIC when it is an ISO 9362
+         BIC of the row's country. A code the list gives to two different banks
+         is not served. The date served is the date of the edition, read in the
+         name of the linked file.
+  Terms: none published on the page or in the file. No written permission is
+         held.
+         https://www.iban-denmark.com/
+  Served with every API answer built from these codes, in
+  bank_code_check.register and bic.source:
+         Source: e-nettet A/S, IBAN Denmark, Greenland and Faroe Islands
+         (www.iban-denmark.com), edition <date>
+  The list is treated as partial: it maps the registration numbers of
+         Danish, Faroese and Greenlandic IBANs to banks and their BICs, not the
+         allocation of the registration-number space, so an absence is not a
+         non-allocation.
+
+Central Bank of the Republic of Türkiye (TCMB), TCMB Ödeme Sistemleri
+Katılımcıları (participants in the TCMB payment systems, PDF)
+  Never in: this repository. From 18 November 2026, once its private
+         repository carries this list (rebuilt every month), the API reads
+         from it: the four-digit participant code and the name, as
+         published, of the participants listed in the PDF linked from the
+         TCMB's page on its EFT system, for the participants numbered below
+         0800 (the banks, the TCMB included). Each
+         code is stored as a Turkish IBAN carries it (positions 5 to 9): a zero
+         followed by the participant code. That reading is IBANforge's: the
+         TCMB's communiqué on the IBAN says that bank codes "are determined and
+         announced by the Central Bank of the Republic of Turkey", and its
+         example IBAN carries 00001, the TCMB's own participant code 0001. The
+         list publishes no BIC, and none is served with it.
+  Terms: "Sitede yer alan bilgiler, kaynak gösterilmek suretiyle
+         yayımlanabilir; ancak bu bilgilerin ticari amaçlarla kullanımı
+         TCMB'nin yazılı iznine tabidir." (the information on the site may be
+         published with its source, but its use for commercial purposes is
+         subject to the TCMB's written permission; English version: "subject
+         to prior written permission of the CBRT"). No written permission is
+         held.
+         https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Bottom+Menu/Diger/Kullanim+Sartlari
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: Central Bank of the Republic of Türkiye (TCMB), list of
+         participants in the TCMB payment systems (TCMB Ödeme Sistemleri
+         Katılımcıları), https://www.tcmb.gov.tr (read by IBANforge on <date>)
+  The list is treated as partial: it lists the participants in the TCMB
+         payment systems, not every holder of a Turkish IBAN bank code, so an
+         absence is not a non-allocation. It answers only for a code the keys
+         of the Türkiye Bankalar Birliği (below) do not carry.
+
+National Bank of Kazakhstan (NBRK), Справочник БИК РК (directory of BIC of the
+Republic of Kazakhstan, HTML table)
+  Never in: this repository. From 30 November 2026, once its private
+         repository carries this list (rebuilt every month), the API reads
+         from it: for each participant, the three-digit bank code (positions 5
+         to 7 of a Kazakh IBAN), the name as published (in Russian) and its BIC
+         when it is a BIC of Kazakhstan.
+  Terms: none published on the page (read on 30 November 2026); its robots.txt
+         does not disallow it. https://nationalbank.kz/ru/page/spravochnik-bik-rk-ps
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: National Bank of Kazakhstan (NBRK), directory of BIC of the
+         Republic of Kazakhstan (Справочник БИК РК), https://nationalbank.kz
+         (read by IBANforge on <date>). Partial register: the directory lists
+         the participants that hold a BIC and a bank code, not the allocation
+         of the bank-code space, so an absence is not a non-allocation.
+
+National Bank of Georgia (NBG), IBAN Bank Codes (RTGS participants, table of the
+page, from an XLSX file dated in its name)
+  Never in: this repository. From 30 November 2026, once its private
+         repository carries this list (rebuilt every month), the API reads
+         from it: for each participant, the two-letter IBAN code (positions 5
+         and 6 of a Georgian IBAN), the name as published and its RTGS code
+         when it is a BIC of Georgia. Dated by the edition in the file name.
+  Terms: none read on the page (30 November 2026); its robots.txt allows it.
+         https://nbg.gov.ge/en/payment-system/iban
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: National Bank of Georgia (NBG), IBAN bank codes (RTGS
+         participants), https://nbg.gov.ge, edition <date of the file>.
+         Partial register: the list maps the IBAN codes of the RTGS
+         participants to their names and BICs, not the allocation of the
+         bank-code space, so an absence is not a non-allocation.
+
+National Bank of Moldova (BNM), list of the identifiers of banks and other
+participants in the payment system used to form IBAN codes (PDF)
+  Never in: this repository. From 30 November 2026, once its private
+         repository carries this list (rebuilt every month), the API reads
+         from it: for each participant, the two-character identifier
+         (positions 5 and 6 of a Moldovan IBAN) and the name as published. The
+         list publishes no BIC, and none is served with it.
+  Terms: none published on the site (read on 30 November 2026).
+         https://bnm.md/ro/content/iban
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: National Bank of Moldova (BNM), list of the identifiers of
+         banks and other participants in the payment system used to form IBAN
+         codes (Lista identificatorilor SAPI), https://bnm.md (read by
+         IBANforge on <date>). Partial register: the identifiers of each
+         participant in its payment system (banks and other participants, no
+         BIC), not the allocation of the identifier space, so an absence is
+         not a non-allocation.
+
+National Bank of Ukraine (NBU), open data set of banks and their branches
+(get_data_branch, JSON)
+  Never in: this repository. From 30 November 2026, once its private
+         repository carries this list (rebuilt every month), the API reads
+         from it: for each head office (type 0), the six-digit MFO (positions
+         5 to 10 of a Ukrainian IBAN), the short name as published (in
+         Ukrainian) and its status. A head office in operation is named; one
+         that the data set gives as in liquidation is stored as a retired
+         code, with the status date the data set gives. Branches,
+         representations and regional directorates are not served. The data
+         set publishes no BIC, and none is served with it.
+  Terms: none published on the open data page (read on 30 November 2026); its
+         robots.txt disallows nothing.
+         https://bank.gov.ua/NBU_BankInfo/get_data_branch?json
+  Served with every API answer built from these codes, in
+  bank_code_check.register:
+         Source: National Bank of Ukraine (NBU), open data set of banks and
+         their branches (get_data_branch), https://bank.gov.ua (read by
+         IBANforge on <date>). Partial register: only the head offices are
+         served (by their MFO code); it is not the allocation of the code
+         space, so an absence is not a non-allocation. For a bank in
+         liquidation: The list gives this bank the status "in liquidation"
+         (Ліквідація) since <date>.
+
+Bank of England, List of PRA-regulated Banks
+  Formerly in: data/bic.sqlite, table pra_banks (281 rows).
+  Terms: written permission of 25 August 2026 for the monthly list as a
+         reference source in the IBANforge API service, with attribution to
+         the Bank of England and to the month of the list:
+           Bank of England (List of Banks, <month>)
+         The month is stored in pra_banks.list_month and served with every
+         pra_authorisation block. Use outside that description is not
+         covered by the permission. The Bank's general site terms allow
+         downloading "for personal use or internal use within an individual
+         organisation for non-commercial purposes".
+         https://www.bankofengland.co.uk/legal
+
+UK Financial Conduct Authority (FCA), Financial Services Register lists
+"E-Money Firms (CSV)" and "Firms with PSD Permissions (CSV)"
+  Formerly in: the GB entries of scripts/data/eu-emi-register-2026-05-22.json
+         (1,195 of its 2,755 entries: name, country, type). Not used by the
+         API.
+  Terms: the FCA's website terms state: "3.3 You must not reproduce or
+         store any part of this site in any other website or include it in
+         any public or private electronic retrieval system or service
+         without our prior written permission. 3.4 You must not use data
+         from this site to provide a data feed to any comparison table or
+         any other website without our written permission." Their clause
+         2.2 applies the UK Open Government Licence to "charts, figures,
+         graphs, diagrams, tables and numerical datasets published within
+         the Data section of this site"; these lists are downloaded from the
+         Register (register.fca.org.uk), not from that section.
+         The FCA's written acceptance of 7 September 2026 covers its
+         Register API, queried one firm per request; it does not cover
+         these lists. That reply also refers to the Register's own terms
+         of use (https://register.fca.org.uk/s/legal-information), which
+         could not be read without a browser and may apply to these lists
+         as well.
+         https://www.fca.org.uk/legal
+
+Keys of the composite map taken from commercial sites or from publishers
+reserving commercial use (removed on 29 September 2026)
+  Formerly in: src/db/bic_data.json, 756 keys imported from the bank
+         registries of mdomke/schwifty, whose files for these countries do
+         not come from a national register. From 29 September to 28 October
+         2026 the IBANforge API did not serve them either. Since 28 October
+         2026 it serves them again from its private repository, never from
+         this one, read every month from the same files of the latest
+         mdomke/schwifty release, and only for a bank code that this
+         repository's map carries no key for: the Italian and Romanian keys
+         that the Banca d'Italia and GLEIF rebuild (group B) keep their
+         answer. In Estonia and Serbia, the list of the authority (entries
+         above) answers wherever it lists the code. Each answer built from
+         these keys names the compilation and the site or association it
+         compiled, in bic.source. A publisher who asks has them withdrawn
+         within 48 hours.
+  ibancalculator.com, run by Telauges OÜ: the United Arab Emirates (56 keys),
+         Bosnia and Herzegovina (25), Estonia (16), Georgia (20), Kazakhstan
+         (49), Moldova (9), Serbia (26), and the codes and BICs of 219 Italian
+         keys. The keys of the seven countries were obtained by sending
+         invented IBANs to the site's validator; the Italian codes and BICs
+         were scraped from its bank-code page (blz.html). Terms: none published; "Copyright © 2025 Telauges OÜ";
+         the site sells bulk access to these data.
+         https://www.ibancalculator.com/contact.html
+  iban.es: 242 Spanish keys. Terms: "Copyright © 2017 IBAN.es", no terms
+         page; its contact, order and price links lead to IBAN.com, whose
+         terms state that its bank directory data "may not be used to
+         prepare or compile directories, database […] without the prior
+         written permission of IBANCOM" (3.2).
+         https://www.iban.com/terms
+  Türkiye Bankalar Birliği (The Banks Association of Türkiye): 48 Turkish
+         keys. Terms: "Web sitemizde yayınlanan çalışmalar kaynak
+         gösterilmek suretiyle izinsiz yayımlanabilir, ancak bu bilgilerin
+         ticari amaçlarla kullanımı Türkiye Bankalar Birliği'nin yazılı
+         iznine tabidir." (works published on the site may be published
+         without permission if the source is given, but any commercial use
+         of this information requires the Association's written permission).
+         https://www.tbb.org.tr/kullanim-kosullari
+  internationalmoneytransfers.org (Money Transfer Comparison): 46 Romanian
+         keys. Terms: "Copyright © 2026 Money Transfer Comparison. All rights
+         reserved."; "Reproduction is prohibited other than in accordance
+         with the copyright notice".
+         https://moneytransfercomparison.com/terms-and-conditions/
+
+--------------------------------------------------------------------------------
+MIT License notices for the data compilations named above
+--------------------------------------------------------------------------------
+
+PeterNotenboom/SwiftCodes    Copyright (c) 2015 Peter Notenboom
+sigalor/iban-to-bic          Copyright (c) 2021 sigalor
+mdomke/schwifty              Copyright (c) 2021 Martin Domke
+
+Each of these three repositories is distributed under the MIT License:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

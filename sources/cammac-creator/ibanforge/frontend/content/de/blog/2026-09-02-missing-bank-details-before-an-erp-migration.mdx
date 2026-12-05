@@ -1,0 +1,66 @@
+---
+title: "Bankverbindungen vor einer ERP-Migration prüfen"
+description: "Einen Lieferantenstamm mit IBAN- und BIC-Prüfungen zur Durchsicht vorbereiten, ohne Bankdaten zu überschreiben. Mit Python-Beispiel zur Stapelverarbeitung und geprüfter Zuordnung."
+date: "2026-09-02"
+updated: "2026-11-04"
+---
+
+*Aktualisiert am 4. November 2026.*
+
+Eine ERP-Migration bietet Gelegenheit, Bankverbindungen im Lieferantenstamm zu prüfen: Das Zielsystem kann bisher optionale Felder verlangen, und ein Export kann Eingabefehler oder alte Bankleitzahlen enthalten. Das Ziel ist ein nachvollziehbarer Importvorschlag, kein automatischer Austausch von Bankkonten.
+
+Diese Anleitung richtet sich an ERP-Integratoren und Buchhaltungsteams. Sie nutzt den [Batch-Endpunkt](/de/docs/iban-batch), erhält die Quelldatei und unterscheidet fehlende Angaben von fehlgeschlagenen Prüfungen. Für einen einmaligen Bedarf ohne Python bietet sich die [Dateiprüfung](/de/audit) an.
+
+## Welches Feld beantwortet welche Frage?
+
+1. **Stimmen Struktur und Prüfziffer der IBAN?** `valid`. Eine strukturell gültige Nummer beweist nicht die Existenz eines Kontos.
+
+2. **Identifiziert eine Quelle den Inhaber der Bankleitzahl?** `bank_code_check`, `bank_code_holder`. Ein Fehltreffer ist nur dann entscheidend, wenn die Antwort ausdrücklich einen nicht zugeteilten Code aus einem massgeblichen Register meldet.
+
+3. **Woher stammt die BIC-Zuordnung?** `bic.basis`, `bic.authoritative`, `bic.source`. Ein Verzeichnis- oder Tabellenabgleich hat nicht denselben Nachweiswert wie eine Registerzuordnung.
+
+4. **Ist eine nationale Prüfziffernkontrolle fehlgeschlagen?** `checks.national_check_digits`. Sie ist von der IBAN-Prüfziffer getrennt und nicht für jedes Land verfügbar.
+
+5. **Was ist über die SEPA-Erreichbarkeit bekannt?** `sepa.bank_reachability` und die Verfahrensergebnisse der Bank. `sepa.member` und `sepa.schemes` beschreiben das Land, nicht die Erreichbarkeit eines Kontos.
+
+Bewahren Sie Quellen, Quellenhinweise und Datenstände mit der Prüfdatei auf. `as_of` datiert den Import der Referenzdaten; wenn `source_as_of` vorhanden ist, nennt es einen älteren Stand des Inhalts. Keines davon ist stillschweigend eine Bankbestätigung in Echtzeit. Die [Antwortreferenz](/de/docs/iban-validate) erklärt diese Felder.
+
+## Drei Ergebnisse für die Durchsicht
+
+**Rückfrage stellen.** Eine ungültige IBAN, eine fehlgeschlagene nationale Prüfziffer oder `reason: "not_allocated"` zusammen mit einem massgeblichen `not_in_register`-Ergebnis erfordern Klärung. Prüfen Sie zunächst Export und Erfassung. Lassen Sie geänderte Bankdaten über einen Ihrer Organisation bereits bekannten Kontaktkanal bestätigen.
+
+**Nachweise prüfen.** Fehlende IBANs, zurückgezogene Codes, nicht verfügbare Abfragen, Fehltreffer in Teilregistern und abweichende vorhandene BICs kommen in die Prüfliste. Ein unbekanntes Ergebnis ist weder Freigabe noch Ablehnung. `superseded_by` kann den Nachfolger einer Bank nennen; setzen Sie diesen Code niemals in eine IBAN ein und leiten Sie daraus nicht das aktuelle Konto des Lieferanten ab.
+
+**Fehlende Felder vorschlagen.** Das Beispiel schlägt BIC oder Bankname nur vor, wenn ein nationales Register sowohl die Bankleitzahl als auch die BIC-Zuordnung stützt, Quellen mit Datenstand vorliegen und kein vorhandener BIC widerspricht. Bestehende Werte bleiben erhalten. Diese vorsichtige Auswahl lässt manche nützlichen Ergebnisse aus Teilregistern für die manuelle Prüfung offen. **Ein Vorschlag ist keine Zahlungsfreigabe.** Prüfen Sie vor dem Import die Datenstände, die Anforderungen des ERP und Ihren Freigabeprozess.
+
+## Beispiel herunterladen
+
+[prepare-vendor-review-v1.py herunterladen](/examples/prepare-vendor-review-v1.py). Es benötigt Python ab Version 3.9 und nur dessen Standardbibliothek, keine Paketinstallation.
+
+Die Eingabe ist eine kommagetrennte UTF-8-CSV mit einer Spalte `iban`. Die optionalen Spalten `bic` und `bank_name` erlauben die Prüfung eines vorhandenen BIC und erhalten bereits ausgefüllte Namen. Weitere Spalten bleiben in der lokalen Ausgabe. Nur die IBAN-Spalte wird an die API gesendet.
+
+Stellen Sie Ihren Schlüssel über die Umgebungsvariable `IBANFORGE_API_KEY` bereit, wie unter [API-Schlüssel](/de/docs/api-keys) beschrieben. Danach:
+
+```bash
+python3 prepare-vendor-review-v1.py vendors.csv vendor-review.json
+```
+
+Der Ausgabedateiname muss neu sein. Die Datei enthält jeden eingelesenen CSV-Datensatz, seine Originalwerte, Entscheidung und Grund, vorgeschlagene Ergänzungen sowie das API-Ergebnis mit Herkunftsnachweisen. Datensätze ohne IBAN bleiben sichtbar. Das Skript zeigt nur die Anzahl je Kategorie und erstellt die Datei auf Systemen mit Unix-Berechtigungen mit Zugriff nur für den lokalen Benutzer. Die JSON-Datei enthält die ursprünglichen Geschäftsdaten: Bewahren Sie sie bei der Quelldatei auf, nicht in einem öffentlichen Repository.
+
+## Prüfungen vor dem Schreiben
+
+Eine Anfrage enthält höchstens 100 IBANs, die aktuelle Grenze des Endpunkts. Bei jeder Antwort prüft das Skript die Ergebnisanzahl und die IBAN an jeder Position. Eine verkürzte oder umsortierte Antwort beendet den Lauf, statt Bankdaten stillschweigend dem falschen Lieferanten zuzuordnen.
+
+Ein HTTP-Fehler, Zeitüberschreitung oder eine widersprüchliche Antwort beendet den Lauf ohne Prüfdatei. Das Skript wiederholt keine Anfrage und kauft keine Credits. Frühere erfolgreiche Stapel können bereits Kontingent verbraucht haben: Prüfen Sie die Ursache, bevor Sie die ganze Datei erneut starten. Die Datensätze behalten ihre Eingabereihenfolge, auch wenn verschiedene Datensätze dieselbe IBAN tragen.
+
+## Kontingent und erste Stichprobe
+
+Der Batch-Endpunkt benötigt einen API-Schlüssel oder einen unterstützten Zahlungsmechanismus. Dieses Beispiel verwendet einen Schlüssel und verbraucht pro übermittelter IBAN eine Anfrage oder einen vorausbezahlten Credit. Das verfügbare Kontingent hängt vom Schlüssel ab; der Test einzelner IBANs ohne Schlüssel gilt nicht für Stapel. Prüfen Sie die aktuellen [Schlüsseloptionen](/de/docs/onboarding) und [Preise](/de/pricing), bevor Sie die Stichprobe festlegen.
+
+Nehmen Sie für einen Integrationspiloten die Fälle auf, die Ihr Import behandeln muss: fehlender BIC, vorhandener BIC, fehlerhafte IBAN und nicht verfügbare Abfrage. Legen Sie Prüf- und Importregeln vor dem Lauf über die gesamte Datei fest.
+
+## Wo dieser Ablauf endet
+
+IBANforge bestätigt weder die Existenz oder Offenheit des Kontos noch dessen Zugehörigkeit zum genannten Lieferanten. Name und Adresse einer Bank sind nicht Identität oder Adresse des Lieferanten. `checks.account_exists` und `checks.payee_name` bleiben `not_checked`; [Verification of Payee](/de/docs/vop) ist ein gesonderter Name-Konto-Abgleich und kein Teil dieses Importrezepts.
+
+Im [Playground](/de/playground) können Sie eine einzelne Antwort ansehen. Der [Leitfaden für Softwareanbieter](/de/vendors) unterstützt die Planung einer wiederkehrenden Integration.

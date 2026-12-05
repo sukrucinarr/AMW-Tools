@@ -1,0 +1,171 @@
+---
+title: "Onboarding"
+description: "Make your first IBANforge call, keep one API key, read the verdict and try a small batch. Understand quotas, email verification and what the checks establish."
+order: 2
+---
+
+# Onboarding: from the first call to the first batch
+
+This guide uses two documentation IBANs: a structurally valid example and a version with an incorrect checksum. They are not beneficiaries to pay. You can also inspect a response in the [playground](/playground) before preparing an integration.
+
+## 1. Inspect a response without a key
+
+```bash
+curl --silent --show-error --include \
+  --request POST https://api.ibanforge.com/v1/iban/validate \
+  --header 'Content-Type: application/json' \
+  --data '{"iban":"CH10 0023 0000 0000 1234 5"}'
+```
+
+The REST trial allows **25 validations per ISO week in UTC, per source address**, on `POST /v1/iban/validate` only. The `trial` block reports the remaining allowance and its reset on Monday at 00:00 UTC. A shared network may already have used that allowance: `402` with `cause.reason: "trial_exhausted"` means the trial is exhausted, not that the IBAN is incorrect.
+
+Read the HTTP status first, then the body. A processed request returns `200` even when the IBAN is invalid. This is an **excerpt** of the response obtained for this example on 4 November 2026; other checks and references are omitted:
+
+```json
+{
+  "iban": "CH1000230000000012345",
+  "valid": true,
+  "checks": {
+    "iban_structure": "pass",
+    "iban_checksum": "pass",
+    "account_exists": "not_checked",
+    "payee_name": "not_checked"
+  }
+}
+```
+
+`valid: true` confirms neither account existence nor its holder. Checks marked `not_checked` have not been performed. A bank-data validation does not authorize a payment.
+
+
+<details>
+<summary>See an example of the trial counters</summary>
+
+Fictional, reproducible example: the first call from an address on 24 September 2026. The reset date below belongs to that historical example; for your call, read the values actually returned. This block describes the contract, not a real account balance.
+
+```json
+{
+  "trial": {
+    "calls_used_this_week": 1,
+    "calls_left_this_week": 24,
+    "weekly_limit": 25,
+    "resets": "Monday 00:00 UTC",
+    "resets_at": "2026-09-28T00:00:00Z",
+    "free_key": "POST https://api.ibanforge.com/v1/keys/generate with {\"source\":\"api-trial\"} — no e-mail, no card, nothing to confirm: it returns an ifk_ key that works on every endpoint, good for 200 requests a month once claimed (POST /v1/keys/claim, key in the Authorization header, with a code mailed to an address you read). Unclaimed, the key starts at 25 requests a month",
+    "docs": "https://ibanforge.com/docs/api-keys?src=api-trial"
+  }
+}
+```
+
+</details>
+
+## 2. Create a key once and keep it
+
+To use batches or keep your own allowance, create a key without an email address:
+
+```bash
+curl --silent --show-error --include \
+  --request POST https://api.ibanforge.com/v1/keys/generate
+```
+
+A `201` response provides `api_key`, `key_prefix`, `tier` and `monthly_limit`. **Store `api_key` in your application's secret manager**: the full value is shown only once. Also read any `notice`, which explains a reduced allowance during a signup alert. A key without an address normally starts with 25 monthly requests. Claiming it with an emailed code grants 200 requests per month.
+
+Configure your environment to supply that secret as `IBANFORGE_API_KEY`, then reuse the same key:
+
+```bash
+curl --silent --show-error --include \
+  --request POST https://api.ibanforge.com/v1/iban/validate \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer ${IBANFORGE_API_KEY:?}" \
+  --data '{"iban":"CH10 0023 0000 0000 1234 5"}'
+```
+
+`X-API-Key` is also accepted. Keep the key out of URLs, shared files and logs. Do not create a key on every run: key-creation limits are separate from the usage allowance. Authenticated responses expose counters in `X-Quota-Used`, `X-Quota-Limit`, `X-Quota-Remaining` and `X-Quota-Month`.
+
+`GET /v1/demo` serves public examples: a successful response does not prove that your key works. Use an authenticated validation for that check.
+
+## 3. Decide what the result establishes
+
+| Field | What to read |
+|---|---|
+| `valid`, `error`, `error_detail` | The validation verdict and the stated reason when invalid. Keep this separate from an HTTP or network failure. |
+| `checks` | Checks performed, failed or not performed. Do not turn `not_checked` into a pass. |
+| `bank_code_check` | Bank-code status, consulted register, authority and date. An unknown result or unavailable source needs review; a miss in a partial register does not prove an unallocated code. |
+| `bic` | The institution reference when resolved, with provenance. A bank name is not an account-holder name. |
+| `sepa`, `risk_indicators` | Coverage and scope indicators. A bank's participation in a scheme does not confirm the beneficiary's identity. |
+| `next_steps` | Suggested actions to interpret according to your needs and permissions, not instructions to purchase or pay. |
+
+Invalid responses and different countries do not all include the same blocks. Handle missing fields and `null` values; follow the [validation reference](/docs/iban-validate) and [data sources](/docs/data-sources). Account-holder matching belongs to the bank's [Verification of Payee](/docs/vop) process.
+
+
+### Response reference, block by block
+
+Availability depends on the input, country and sources actually consulted. In particular, an early invalid verdict can omit enrichment. Missing blocks and `null` values are not negative findings.
+
+| Block or fields | Meaning and limits |
+|---|---|
+| `iban`, `valid`, `error`, `error_detail` | Normalized input, verdict and reason. An invalid IBAN can still receive HTTP `200`. |
+| `country`, `check_digits`, `bban`, `formatted` | Parsed country, check digits, national components and display grouping, when parsing succeeds. |
+| `checks` | Separate structure, checksum, bank-code and national-account checks. `account_exists` and `payee_name` remain `not_checked`. |
+| `bic` | Resolved institution with `source`, `as_of`, `basis` and `authoritative`; may include `lei`, `lei_status`, `address` and `postal_address`. A source date does not prove that an account is open. |
+| `bank_code_check`, `bank_code_holder` | Read `status`, `reason`, `match`, `register`, `authoritative`, `institution` and `as_of`, where supplied. `bank_code_holder` distinguishes the holder finding; a missing entry in a partial source is not proof that a code is unallocated. |
+| `issuer` | Institution type and its classification basis, when identified. It describes the institution, not the beneficiary. |
+| `sepa` | `member` describes the country. `schemes` and `basis` can describe a country default or an EPC register result; use `bank_reachability` and `bank_schemes` for the bank finding. Missing or `null` bank data is not a confirmed refusal. |
+| `sepa.vop_required`, `risk_indicators.vop_coverage` | Country-level coverage indicators. Neither checks a beneficiary name. |
+| `sepa.vop_participant`, `sepa.vop_register_status` | Institution participation and status in the consulted VoP register. `null` means the response could not establish the institution finding. Read the [VoP reference](/docs/vop). There is no top-level `vop` block in this validation response. |
+| `risk_indicators` | `issuer_type`, `country_risk`, `test_bic`, `sepa_reachable` and `sepa_reachable_scope`, plus `vop_coverage`. A country-level indicator is not bank or account confirmation. The risk score is on the separate [compliance endpoint](/docs/compliance). |
+| `clearing` | Swiss clearing information when resolved: `iid`, `sic`, `instant_payments_chf`, `eurosic`, `qr_iid`, `qr_iids` and provenance. See [Swiss clearing](/docs/ch-clearing). |
+| `pra_authorisation` | UK authorisation reference when found: `firm_name`, `frn`, `section`, `basis`, `source` and `list_month`. An absent block does not itself establish an unauthorised firm. |
+| `official_identity` | Additional identity from an official institution list when matched: `name`, `lei`, `address`, `category`, `matched_by`, `source` and `as_of`. It does not change the IBAN verdict or identify the account holder. |
+| `reference_check` | Separate finding when a payment reference is supplied to this route. Reference validity does not make the IBAN or payment valid. See [payment references](/docs/swiss-qr-iban). |
+| `next_steps` | Proposed follow-up actions with `code`, `do`, `because` and `action`. Apply your own permissions, especially before a paid call. |
+| `cost_usdc`, `processing_ms` | Reported call cost and processing duration. This validation route reports `cost_usdc: 0` when served using a key or the REST trial; quota or credits can still be consumed. |
+| `attribution` | Credit information on keyless-trial and free-key responses. Follow `required`, `text`, `url` and `note` when displaying the result to people. |
+| `trial` | Counters on a response actually served through the keyless REST trial; absent when a key is used. |
+
+Keep the source and date fields alongside the findings you store. Field names differ by source: for example, `bank_code_check` uses `register` and the PRA block uses `list_month`. See [data sources](/docs/data-sources) for coverage and attribution.
+
+## 4. Try a small batch
+
+The second entry below changes only the check digits and should return an invalid verdict. The JSON body is complete, with no filler entry to replace.
+
+```bash
+curl --silent --show-error --include \
+  --request POST https://api.ibanforge.com/v1/iban/batch \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Bearer ${IBANFORGE_API_KEY:?}" \
+  --data '{"ibans":["CH1000230000000012345","CH1100230000000012345"]}'
+```
+
+A batch accepts up to 100 IBANs and consumes **one allowance unit per IBAN**. Start with these two entries: a batch of 100 exceeds an anonymous key's initial allowance. If the remaining allowance is insufficient, the entire batch is refused with `402`.
+
+The response includes `results`, `count` and `valid_count`. Check the HTTP status, result count and each normalized IBAN against the input at the same index. Keep original data and proposals in separate fields; a service failure must not produce a file treated as approved. Reference: [batch validation](/docs/iban-batch).
+
+Rate limit: more than 100 requests in one minute from the same IP address get a `429`, whatever the key, a paid one included; wait for `Retry-After`. `POST /v1/iban/batch` validates up to 100 IBANs in one call, so use it rather than 100 single calls. Details: [errors](/docs/errors).
+
+## 5. Claim the same key if needed
+
+After at least one validation with this key, `POST /v1/keys/claim` accepts your email address in a JSON body, with the key in the `Authorization` header. Without a code, a `202` response with `status: "code_sent"` announces that a code was sent. Repeat the request with the same key, the same address and the received code within 15 minutes. A `200` response with `claimed: true` confirms the claim; the key stays the same.
+
+`403 unused_key` means you must use the key first. An address alone does not complete a claim. An agent sends an address only if its user has authorized that use.
+
+You can also provide an address when calling `POST /v1/keys/generate`. Depending on the network's key-creation history, the service may return `201` immediately or request a code with `403 verification_required`. Read `monthly_limit` and `notice` in the final response. [API Keys](/docs/api-keys) explains these paths and their refusal codes.
+
+## 6. Handle refusals and choose the next step
+
+| Response | Action |
+|---|---|
+| `200` with `valid: false` | Correct or confirm the input; do not repeat the unchanged call in a loop. |
+| `400` | Read the error code and correct the request body or supplied address. |
+| `401` | Check the key and its header; do not automatically create a replacement key. |
+| `403` | Read the reason: unused key, required verification or incorrect code, depending on the route. |
+| `402` | Review the allowance and options. Wait, claim the key if eligible, or select an offer with the responsible person's authorization. |
+| `429` | Respect the stated limit and `Retry-After` when present; do not rotate keys or network addresses. |
+| Network error or `5xx` | Keep the batch pending and use bounded retries without marking bank details as validated. |
+
+The [error reference](/docs/errors) explains the codes. A `402` or a `next_steps` field does not authorize a credit purchase.
+
+- **Accounting software or ERP**: [validation use cases and limits](/blog/2026-04-02-iban-validation-use-cases).
+- **Supplier migration**: [prepare a review with separate proposals](/blog/2026-09-02-missing-bank-details-before-an-erp-migration).
+- **Automation**: [Python, SDK, Sheets and n8n recipes](/docs/recipes).
+- **Agents**: [MCP and its access modes](/docs/mcp).
+- **Files without development**: [audit and free preview](/audit).

@@ -1,0 +1,131 @@
+---
+title: "Data Sources & Provenance"
+description: "Where every answer comes from: the national registers of eight countries, the partial registers and lists, the composite BIC map, the sanctions and SEPA feeds, their refresh cadence, and what an absence means in each."
+order: 6
+---
+
+# Data Sources & Provenance
+
+Every response says how much it is worth (`bank_code_check.authoritative`, `register`, `as_of`). This page is the long version: which reference set answers for which country, what it publishes, how fresh it is, and — the part that matters most — **what an absence means in each**.
+
+## National registers — where `authoritative: true`
+
+In these countries, the reference set consulted **is** the national register: `not_in_register` means the code is not allocated, a strong reason to stop a payment.
+
+| Country | Register | Refresh | What it publishes beyond the code |
+|---|---|---|---|
+| **CH / LI** | SIX BankMaster (IID / BC-Nummer) | weekly | full seat address, BIC, payment-rail participation (SIC, euroSIC, CHF Instant), QR-IID |
+| **DE** | Deutsche Bundesbank, Bankleitzahlendatei | monthly | name, postal code + town (the register has no street column), retirement + successor BLZ |
+| **AT** | Oesterreichische Nationalbank, SEPA-Zahlungsverkehrs-Verzeichnis | monthly (source republishes daily) | full seat address, BIC, LEI |
+| **BE** | Banque nationale de Belgique, bank identification codes | monthly | name in up to four languages — the file publishes no addresses; reserved slots (*VRIJ*, *Onbeschikbaar*) are treated as unallocated |
+| **BG** | Bulgarian National Bank, BAE register | re-read monthly (the register itself is republished **on request**, not on a calendar — `as_of` carries its own effective date, not ours) | name only, in Cyrillic as published, plus the head-office BIC. The verdict is made on the **four-letter bank code** (IBAN positions 5-8): a BAE code also covers the branch digits in positions 9-12, but the register does not enumerate every bank's branches to one standard, so branch digits are never used to deny |
+| **SK** | Národná banka Slovenska, directory of identification codes for the domestic payment system (the *prevodník*) | re-read monthly (the register is published as a **numbered edition** with its own effective date — `as_of` carries that date, not ours) | name and BIC only, verbatim with Slovak diacritics; no address at all. Eight Czech institutions hold a Slovak payment code and publish a Czech BIC — the register lists them, so we serve them |
+| **CZ** | Česká národní banka, Číselník kódů platebního styku v České republice (the directory of payment-system codes) | re-read daily; each **numbered edition** is published ahead of its effective date and applies **from that date, in Prague** — an edition announced but not yet in force waits beside the one in force, and `as_of` carries the effective date of the edition in force | name and BIC only, verbatim with Czech diacritics; no address. Building societies, credit unions and non-bank payment institutions hold codes too, several of them without a BIC |
+
+What the register publishes about the allocated institution is served in `bank_code_check.institution` — name, seat address to the depth the register carries, LEI where available. Absent fields are `null`, never guessed.
+
+A register counts only once its rows are in the database: until then, the country degrades to the composite map and `authoritative` stays `false` — the answer never claims a register it is not holding. The dated way to tell is `bank_code_check.register`, which names the register only once the rows are there.
+
+Bulgarian data is reproduced with the Bulgarian National Bank's written permission (27/08/2026) under its site terms, whose conditions are that the source be cited and the data not be altered or distorted. Both travel with the answer: `bank_code_check.register` names the Bulgarian National Bank, `as_of` carries the register's own effective date, and institution names are served verbatim in Cyrillic rather than transliterated. **Reuse of the Bulgarian fields carries the same conditions onward.** Unlike the Bundesbank file, this register publishes no deletion flag and no successor code — a closed provider simply disappears from it, so a Bulgarian `not_in_register` never comes with a re-papering hint.
+
+Slovak data is reproduced under the NBS site terms ([*Podmienky používania*](https://nbs.sk/disclaimer-sk/), read 06/09/2026), which permit storing, reproducing and further using information published on the NBS website **without prior consent**, on two conditions: the Národná banka Slovenska must be named as the source, and the electronic file must not be altered in content or otherwise. Both travel with the answer — `bank_code_check.register` and `bic.source` name the NBS and the edition, `as_of` carries the register's own effective date, and provider names are served exactly as published, diacritics and inner spacing included, rather than transliterated or tidied. **Reuse of the Slovak fields carries the same conditions onward.**
+
+We wrote to the NBS on 26/08/2026 to ask whether extracting fields from the file counts as altering it; there was no answer as of 06/09/2026. The Czech National Bank, whose terms carry a near-identical clause, answered on 27/08/2026 that it does not. If the NBS answers otherwise, this register comes back out. Like the Bulgarian one, it publishes no deletion flag and no successor code, so a Slovak `not_in_register` never comes with a re-papering hint.
+
+Czech data is reproduced under the ČNB site terms ([*Podmínky užívání internetových stránek ČNB*](https://www.cnb.cz/cs/ochrana-osobnich-udaju-a-pravni-ujednani/podminky-uzivani-internetovych-stranek-cnb/), § 3, read 24/09/2026), which permit storing, passing on and reproducing the information published on its website, on the condition that the ČNB is always named as the source — in its own words, **Zdroj: ČNB** — and that an extract changes neither the facts nor their sense. Both travel with the answer: `bank_code_check.register` carries "Zdroj: ČNB" on every answer the register decides, refusals included, `bic.source` names the edition ("Zdroj: ČNB, Číselník kódů platebního styku v ČR, verze N"), `as_of` carries its effective date, and provider names are served exactly as published. **Reuse of the Czech fields carries the same conditions onward.** Why an absence is a refusal here: decree No. 169/2011 Coll. (*vyhláška č. 169/2011 Sb.*) makes IBAN positions 5-8 the payment code (§ 4 c) and has the ČNB publish every code it has allocated in this directory (§ 6 (2)). The directory publishes no successor code, so a Czech `not_in_register` never comes with a re-papering hint.
+
+## Partial registers and lists: a hit names the holder, a miss is not a refusal
+
+| Country | Register | Refresh | What it publishes beyond the code |
+|---|---|---|---|
+| **SM** | Central Bank of the Republic of San Marino, list of operating banks | re-read monthly (the page states **no edition and no revision date**, so `as_of` is the day we read it, and the credit says "read by IBANforge on") | name, BIC, and the full registered office — deeper than BE, BG or SK publish |
+| **FI** | Finance Finland, monetary institution codes (transcribed list dated 16.03.2026) | on republication | codes are allocated to **banking groups**, not institutions: a hit confirms the group and its BIC, dated from the list itself. Since 16 September 2026 an absence from the list is **not** a denial: the list is a hand transcription that nothing refreshes, so Finland answers as it did before the list existed, `authoritative: false` |
+
+San Marino sits on its own because it breaks the rule the table above is built on. The Central Bank publishes the four banks it **supervises**; it does not publish the allocation of the ABI code space. San Marino also licenses payment and e-money institutions that are not banks (one holds a San Marino BIC and settles through EBA STEP2), and the official San Marino example IBAN carries an ABI absent from the page. So:
+
+- a listed code answers `verified` with the institution the Central Bank names — and `authoritative: false`;
+- a code absent from the list answers exactly what San Marino answered before this register existed: `not_in_register` with reason **`absent_from_reference_data`**. Never `not_allocated`, and never a reason to stop a payment.
+
+One flag does go the other way: `bic.basis` is `national_register` and `bic.authoritative` is `true`, because the BIC printed beside a listed code is the Central Bank's own pairing. San Marino, Montenegro, Serbia, Israel, Mongolia, Russia, Denmark, the Faroe Islands, Greenland, Kazakhstan and Georgia are where the two authority flags part company, in the opposite direction from Switzerland: each of these lists prints its own BIC beside the codes it carries.
+
+**The Central Bank has confirmed this use in writing (16 October 2026).** bcsm.sm does not publish terms of use (checked 06/09/2026), so we asked. The Central Bank answered that naming the bank behind a San Marino IBAN from its list, including for paying customers, is acceptable provided that the information is accurately reproduced, appropriately attributed to its source, and not presented in a misleading manner. It accepted the credit *Source: Central Bank of the Republic of San Marino, Operating Banks* together with the date the page was read, and every answer built from the list carries both. Its e-mail was sent in good faith and creates no obligation for the Bank: a written confirmation that this use is acceptable, not a licence. It concerns the use we described, in API answers; the list itself stays out of this repository.
+
+Finland moved here on 16 September 2026, from the authoritative table above: a refusal built on an eleven-month-old transcription is not a reason to stop a payment. It goes back up once the list is re-read against a current publication.
+
+### The other partial lists
+
+The same rule holds for every list below: a listed code names its holder, with the publisher and its date in `bank_code_check.register`, and `authoritative` stays `false`; a code a list does not carry is answered from the composite map (`absent_from_reference_data` when the map has no key either), never `not_allocated`.
+
+| Country | Publisher and list | What it covers |
+|---|---|---|
+| **IT** | Banca d'Italia, registers of banks, payment institutions and e-money institutions (*Albi ed elenchi di vigilanza*, open data, CC BY 4.0) | the institutions it registers; a code it has struck off comes back `retired`, with its date and legal successor. Poste Italiane and branches of EU payment institutions hold ABI codes outside these registers |
+| **LU** | ABBL, Luxembourg register of IBAN/BIC codes | the codes it lists, with their holder |
+| **GR** | Hellenic Bank Association, HEBIC index | credit institutions only; payment and e-money institutions hold codes outside it. Every answer built from it carries the Association's Important Note, reproduced below the table |
+| **EE** | Finantsinspektsioon, identity codes of credit, payment and e-money institutions | credit, payment and e-money institutions; the BIC comes from the list of Eesti Pangaliit, paired by IBANforge |
+| **ME** | Central Bank of Montenegro, banking identification codes in the RTGS system | banks only |
+| **RS** | National Bank of Serbia, list of banks participating in the RTGS and clearing systems | banks only |
+| **IL** | Bank of Israel, lists of banking corporations and bank branches (data.gov.il) | banking corporations and their branches, not the allocation of the bank-code space |
+| **MN** | Bank of Mongolia (Mongolbank), unified register of payment system participants | payment system participants; only its SWIFT column is served as a BIC |
+| **RU** | Bank of Russia, BIC directory of the Bank of Russia payment system (ED807) | the credit institutions and branches it lists as active and unrestricted, not its other participants |
+| **DK / FO / GL** | e-nettet A/S, IBAN overview for Denmark, Greenland and the Faroe Islands | registration numbers mapped to banks and their BICs, not the allocation of the registration-number space |
+| **KZ** | National Bank of Kazakhstan, directory of BIC of the Republic of Kazakhstan | the participants that hold a BIC and a bank code, not the allocation of the bank-code space; the BIC is served only when it is a Kazakh BIC |
+| **GE** | National Bank of Georgia, IBAN bank codes | the RTGS participants with their IBAN code, name and BIC, not the allocation of the bank-code space |
+| **MD** | National Bank of Moldova, list of IBAN identifiers of the payment system participants | banks and other participants, with no BIC, not the allocation of the identifier space |
+| **UA** | National Bank of Ukraine, open data set of banks and their branches | head offices only, by their MFO code; a bank the list gives as in liquidation comes back `retired`, never as a refusal |
+
+Italy's register is open data and ships with this repository. The other lists are served by the hosted API from its private data, with the source named in every answer built from them; a deployment without that data does not name them.
+
+The Hellenic Bank Association asks that its Important Note accompany the HEBIC index, in full: "HBA is not responsible for the accuracy of the data given by the banks. HBA has the right to make any adjustments when necessary and is not responsible for any misuse of the Greek Banking System (HEBIC) index"
+
+## The composite BIC map — where `authoritative: false`
+
+Everywhere else, bank codes resolve against our composite map: **121k+ BIC entries** assembled from GLEIF (LEI-enriched), the public SWIFT directory, SIX, EBA STEP2 SCT, Bundesbank and NBP data. A hit names who holds the matching BIC — it does **not** prove the institution issues IBANs, and an absence proves nothing at all. In the ~30 countries whose bank codes are letters, a prefix fallback can return `candidates > 1`, and the response flags it as indicative.
+
+Since 29 September 2026 the public map no longer carries the keys that came from sources granting no right to reuse them (a commercial IBAN site, or a banking association that reserves commercial use): all of them for **the United Arab Emirates, Bosnia and Herzegovina, Estonia, Georgia, Kazakhstan, Moldova, Serbia and Türkiye**, part of them for Spain and Italy, and those of Romania. Since 28 October 2026 the hosted API serves them again from its private data, code by code where the public map has no key of its own, with their source named in `bic.source`. A deployment without that data still validates an IBAN of these eight countries and answers `unavailable` (`no_reference_data_for_country`) for its bank code, with no `bic` block, never a guess. In Estonia and Serbia, the lists of the Finantsinspektsioon and of the National Bank of Serbia answer first wherever they list the code. In Türkiye, a deployment whose private data carries the list of participants in the payment systems of the Central Bank of the Republic of Türkiye (since 18 November 2026) also names, without a BIC, the codes that the keys of the Turkish banking association do not carry; Türkiye is not counted among the countries with a register. Where open data names one BIC, the Italian and Romanian keys were rebuilt from it (for Italy the Banca d'Italia's LEI then GLEIF, for Romania GLEIF's BIC that begins with the bank code), and the map's other keys of these countries are unchanged.
+
+The Netherlands additionally checks the Betaalvereniging list of IBAN-issuing providers (`issuer.iban_issuer`): a code whose holder is not on that list keeps its name but loses its `bank` type — naming the BIC holder is a fact, calling it your counterparty's bank would be a guess.
+
+## United Kingdom — PRA deposit-taking authorisation
+
+Source: **Bank of England (List of Banks, 2026-11)**, the monthly list of firms the Prudential Regulation Authority authorises to accept deposits. Used with the Bank of England's written permission, whose condition is attribution to the Bank **together with the month of the list** — which is why every `pra_authorisation` block carries `list_month`, read from the loaded data rather than written by hand.
+
+This is deliberately **not** in the register table above. It is a list of authorised firms (name, FRN, LEI), not an allocation of bank codes, so it can never make a GB bank code `authoritative: true`. What it answers is a different question: is the institution behind this IBAN one the PRA lets take deposits?
+
+- **Matched on LEI only, never on names.** The list publishes an LEI per firm; the BIC directory carries one per entry. Name similarity is how one bank ends up wearing another's licence.
+- **Scoped to the jurisdiction the authorisation covers.** The branch section publishes the *head office* LEI — the parent abroad — which GLEIF maps to every BIC that parent owns worldwide. The block is therefore served only for GB BICs (and GI for the Gibraltar section); a bare LEI join would announce a UK deposit authorisation on a Frankfurt or Tokyo BIC.
+- **Present on a match, absent otherwise — never `authorised: false`.** The list covers deposit-taking alone and states in its own preamble that it does not supersede the Financial Services Register. A firm missing from it may be an investment firm, an e-money institution or a credit union.
+
+## United Kingdom — the Financial Services Register, per firm
+
+Source: **FCA Financial Services Register**, called one firm at a time through the FCA's Register API by [`GET /v1/gb/firm/:frn`](/docs/gb-firms), under the Register Team's written acceptance of 7 September 2026 of exactly that usage. Nothing is imported: no list, no copy, no table of firms. Each answer names the source, carries its retrieval date and the FCA's own disclaimer, and is cached for one day at most — an expired copy is served only while the register itself is down, marked `stale` and never more than six hours past its day.
+
+The four conditions the FCA attached are held in code: the published rate limits (one request in flight, a floor between calls, one honoured wait on a `429`); no marketing use (a test fails the build if the CRM or the prospecting imports the register client); IBANforge as controller for what it receives (only the firm resource is called, never the register's individuals); and the FCA's exclusion of liability on every answer.
+
+## Compliance signals
+
+| Signal | Source | Refresh |
+|---|---|---|
+| Bank-level sanctions | OFAC, EU, UN. OFAC SDN is the spine (its records carry BICs); the EU consolidated list and the UN Security Council list are best-effort and thin at bank-BIC level | weekly |
+| Country lists | FATF grey/black lists (plenary-synced), EU high-risk third countries | on each plenary |
+| SEPA reachability | EPC participant registers (SCT, SDD, SCT Inst) | weekly |
+| VoP readiness | EPC Verification of Payee scheme register | weekly |
+
+FATF country-list data is used with the attribution its terms require, in the FATF's own citation format (the year and the access date move with each plenary sync):
+
+> FATF (2026), High-Risk and Other Monitored Jurisdictions, FATF public statements of the October 2026 plenary, https://www.fatf-gafi.org (accessed on 3 November 2026).
+
+The FATF permits commercial use of its data with credit; reuse of this API's FATF-derived fields carries the same attribution requirement onward.
+
+Sanctions screening is **bank-level (BIC8), not name-level** — every compliance response repeats this in its own `meta`. It is not a regulated AML/CFT product.
+
+## The guard tests — why these claims stay true
+
+Two failure modes broke this page's promises in the past: a served figure drifting above reality, and a coverage claim outliving its data. Both are now held by tests that run on every push **and inside the weekly refresh workflow, before it may commit**:
+
+- every dataset figure published on a served surface must be **less than or equal to** the live count;
+- no served surface may name a sanctions authority absent from the shipped database — the weekly refresh fails loudly rather than shipping a claim its own data no longer supports;
+- no served surface may promise account-level verification, in any of the three languages.
+
+The month of the reference data consulted is returned in every response as `bank_code_check.as_of`.
+
+Related: [What "verified" means](/docs/iban-validate#what-verified-means--and-what-it-does-not) · [VoP readiness](/docs/vop) · [Compliance check](/docs/compliance) · [Swiss QR-IBAN & QR-IID](/docs/swiss-qr-iban)
