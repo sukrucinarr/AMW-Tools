@@ -1,0 +1,19 @@
+id: MSSQL-TEMPDB-001
+engine: mssql
+category: configuration
+severity: medium
+confidence: confirmed
+skip_on: [azure_sqldb]
+permission: VIEW ANY DEFINITION + VIEW SERVER STATE
+title:
+  en: TempDB files not laid out for concurrency
+  pt-BR: Arquivos do TempDB fora do padrão para concorrência
+impact:
+  en: Too few or uneven data files cause allocation contention (PAGELATCH waits); percent growth makes growth events slower and slower.
+  pt-BR: Poucos arquivos de dados, ou de tamanhos diferentes, causam disputa de alocação (esperas PAGELATCH); crescimento em percentual deixa cada crescimento mais lento.
+next_action:
+  en: Use one data file per logical CPU up to 8, all with the same size and the same fixed growth in MB.
+  pt-BR: Use um arquivo de dados por CPU lógica, até 8, todos com o mesmo tamanho e o mesmo crescimento fixo em MB.
+verify:
+  en: "List the files with `SELECT name, size * 8 / 1024 AS size_mb, growth, is_percent_growth FROM tempdb.sys.database_files`: data files must have the same size, fixed growth in MB (`is_percent_growth = 0`) and one file per logical CPU up to 8. New files and growth changes apply right away; shrinking or resizing existing files may need a restart. Then watch for PAGELATCH waits on tempdb."
+  pt-BR: "Liste os arquivos com `SELECT name, size * 8 / 1024 AS size_mb, growth, is_percent_growth FROM tempdb.sys.database_files`: os arquivos de dados devem ter o mesmo tamanho, crescimento fixo em MB (`is_percent_growth = 0`) e um arquivo por CPU lógica, até 8. Arquivos novos e mudanças de crescimento valem na hora; reduzir ou redimensionar arquivos existentes pode exigir restart. Depois acompanhe as esperas PAGELATCH no tempdb."

@@ -1,0 +1,1 @@
+python -m l0.traj_sampler.task_server --port 8000 2>&1 | tee ./sampler.log

@@ -1,0 +1,123 @@
+[project]
+name = "subarr"
+version = "2.7.30"
+description = "Subarr — *arr-family service for subtitle coordination (subgen driver, coverage dashboard, automation)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    # #115: upper bounds capped at the next known-breaking major. The
+    # version floor is the lowest API we depend on; the ceiling protects
+    # against future breakage when these libs cut a major.
+    # FastAPI + Pydantic both sit on the 0.x / 2.x line — a future 1.0 /
+    # 3.0 is the obvious break point.
+    "fastapi>=0.110,<1.0",
+    "uvicorn[standard]>=0.27,<1.0",
+    "httpx>=0.27,<1.0",
+    "docker>=7.0,<8.0",
+    "pyyaml>=6.0,<7.0",
+    "pydantic>=2.6,<3.0",
+    # defusedxml replaces stdlib xml.etree for parsing untrusted *arr config.
+    # Bandit B314 flagged the raw stdlib usage; defusedxml is the drop-in fix.
+    "defusedxml>=0.7,<1.0",
+    # #238: signed session cookies via Starlette SessionMiddleware. itsdangerous
+    # is the Pallets lib Starlette uses for this (ubiquitous, audited). We don't
+    # hand-roll session crypto.
+    "itsdangerous>=2.0,<3.0",
+    # #363: NVML fallback for the GPU card when the nvidia-smi BINARY is absent
+    # but libnvidia-ml.so.1 IS mounted (the standard WSL2 + nvidia-container-
+    # toolkit container). nvidia-ml-py is NVIDIA's official pure-Python ctypes
+    # binding (provides `import pynvml`); it only dlopens the lib at call time,
+    # so it imports cleanly everywhere and just fails to {online:false} on hosts
+    # without a GPU. nvidia-smi stays the primary source.
+    "nvidia-ml-py>=12.0,<14.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0,<10.0",
+    "pytest-asyncio>=0.23,<2.0",
+    "httpx>=0.27,<1.0",
+    "ruff>=0.3,<1.0",
+]
+# #111: speech-aware audio (silero VAD). onnxruntime + numpy only — NOT the
+# `silero-vad` pip package, which drags in PyTorch (~800MB) even in onnx mode
+# (its read_audio/get_speech_timestamps need torch tensors). We run the ONNX
+# model directly via onnxruntime + numpy (~65MB total, no torch). The base
+# install stays ML-free; the Docker image bakes this extra in so the runtime
+# is present and only the ~2MB model is pulled on opt-in.
+vad = [
+    "onnxruntime>=1.16,<2.0",
+    "numpy>=1.24,<3.0",
+]
+# #123: QE/adequacy judge (the tournament summit). LaBSE cross-lingual
+# embeddings; validated rho=0.727 vs true accuracy. The torch path
+# (sentence-transformers) is the original backend, kept as fallback + parity
+# reference. NOT baked into the image — it pulls torch (~2GB).
+qe = [
+    "sentence-transformers>=2.2,<7.0",
+]
+# #179: the no-torch QE backend (qe_onnx.py) — runs LaBSE's official ONNX
+# export via onnxruntime + numpy (both already in [vad]) + the light tokenizer/
+# weights/download libs. ~MBs of deps instead of torch's ~2GB, so this IS baked
+# into the image like [vad]; the ~1.9GB model file itself is still pulled
+# lazily into the HF cache on first QE use, never baked.
+qe-onnx = [
+    "onnxruntime>=1.16,<2.0",
+    "numpy>=1.24,<3.0",
+    "tokenizers>=0.15,<1.0",
+    "safetensors>=0.4,<1.0",
+    "huggingface_hub>=0.20,<3.0",
+]
+# #364 slice 2: local spoken-LID (silero-lang95). onnxruntime + numpy only
+# (already present via [vad]) — NO torch. The small model is pulled lazily +
+# checksum-verified on first use; the 95-language label map is committed. Baked
+# into the image like [vad].
+lid = [
+    "onnxruntime>=1.16,<2.0",
+    "numpy>=1.24,<3.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Static assets (HTML/CSS/JS) ship inside the installed package so the
+# container image's /usr/local/lib/python3.12/site-packages/subarr/static
+# directory exists. Without this, setuptools only copies *.py files and
+# the frontend is silently missing in the wheel (404 at / + /static/*).
+# Caught 2026-05-27 after v1.1 deploy.
+[tool.setuptools.package-data]
+subarr = ["static/**/*", "migrations/*.sql", "migrations/*.md", "data/*.json"]
+
+[tool.pytest.ini_options]
+# Playwright suite lives at tests/e2e/ — JS/TS, not Python. Excluding
+# keeps `pytest` running just the Python unit tests.
+testpaths = ["tests"]
+norecursedirs = ["tests/e2e"]
+# Test the source of THIS checkout, not whichever one the editable install
+# points at. `pip install -e .` drops a .pth naming an absolute src path
+# (C:\Projects\subarr\src here), so a git worktree ran its own tests against
+# the MAIN checkout's source - a fix under test could read green while the code
+# exercised was someone else's. Found 2026-10-01 during #591. This ini key
+# prepends the checkout-relative src, so every tree tests itself.
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+# Default selection (pycodestyle E/W + pyflakes F). We enforce pyflakes (F) —
+# real correctness issues like unused/undefined names and redefinitions — and
+# most of pycodestyle, but relax a few E7 style rules that conflict with this
+# codebase's deliberate, working patterns. Layout is owned by `ruff format`.
+ignore = [
+    "E402",  # module-import-not-at-top: intentional late imports avoid circular deps (e.g. routers/queue.py)
+    "E741",  # ambiguous var names (l/I/O): present in terse numeric code; rename churn/risk outweighs value
+    "E731",  # lambda assignment: used deliberately in a handful of spots
+    "E701",  # multiple statements on one line (colon): terse one-line guards
+    "E702",  # multiple statements on one line (semicolon): same
+]

@@ -1,0 +1,162 @@
+{
+  "id": "co-engram",
+  "kind": "memory",
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "memory_search",
+      "memory_get",
+      "engram_create",
+      "engram_get",
+      "engram_update",
+      "engram_delete",
+      "engram_search",
+      "engram_list",
+      "engram_reinforce",
+      "engram_report_failure",
+      "engram_archive",
+      "engram_restore",
+      "engram_forget",
+      "synapse_create",
+      "synapse_get",
+      "synapse_list",
+      "synapse_delete",
+      "skill_get",
+      "skill_list",
+      "skill_create",
+      "skill_update",
+      "skill_delete",
+      "skill_invoke",
+      "skill_compose_add",
+      "skill_compose_remove",
+      "skill_compose_list",
+      "skill_related_engram_add",
+      "skill_related_engram_remove",
+      "skill_related_engram_list",
+      "close_learning_loop",
+      "contradiction_resolve",
+      "get_evolution_lineage",
+      "upgrade_verification",
+      "engram_list_proposals",
+      "engram_accept_proposal",
+      "engram_dismiss_proposal",
+      "engram_accept_proposals_by_source",
+      "engram_dismiss_proposals_by_filter",
+      "engram_doctor",
+      "engram_list_paths",
+      "engram_synthesize",
+      "engram_audit_query",
+      "engram_sync",
+      "ponder_create",
+      "ponder_run",
+      "ponder_list",
+      "ponder_report",
+      "ponder_delete"
+    ]
+  },
+  "name": "Co-Engram",
+  "description": "Team memory with neuroscience-inspired plasticity. Self-editing tools for engrams / synapses / skills. Acts as the primary memory plugin (kind=memory) — mutually exclusive with memory-core.",
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": true,
+        "description": "Enable or disable Co-Engram tool registration."
+      },
+      "dataRoot": {
+        "type": "string",
+        "description": "Absolute path to the team-memory repository (default: $HOME/team-memory)."
+      },
+      "defaultCreatedBy": {
+        "type": "string",
+        "description": "Default creator identifier when not specified on writes."
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "en",
+          "zh"
+        ],
+        "description": "Language for tool descriptions, viewer UI, and system prompts. If unset, falls back to team-memory persisted config, then DEFAULT_LANGUAGE (zh)."
+      },
+      "startMaintenance": {
+        "type": "boolean",
+        "default": true,
+        "description": "Start the auto-maintenance engine (light/deep/rem stages)."
+      },
+      "maintenanceConfig": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Maintenance engine config (lightIntervalMs / deepIntervalMs / remIntervalMs / learningRate / enabledStages)."
+      },
+      "auditEnabled": {
+        "type": "boolean",
+        "default": true,
+        "description": "Enable audit log (.co-engram/audit.jsonl)."
+      },
+      "effectivenessEnabled": {
+        "type": "boolean",
+        "default": true,
+        "description": "Enable effectiveness tracking (retrieve_hit → effective/inconclusive)."
+      },
+      "proposalEnabled": {
+        "type": "boolean",
+        "default": true,
+        "description": "Enable implicit memory proposal engine (on by default for low-friction onboarding)."
+      },
+      "proposalConfig": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Proposal engine config (threshold / similarityThreshold / maxSamples / defaultDismissDays / minMessageLength)."
+      },
+      "startViewer": {
+        "type": "boolean",
+        "default": true,
+        "description": "Start the web viewer HTTP server on 127.0.0.1:18899 (requires @co-engram/claude-code installed)."
+      },
+      "viewerConfig": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "port": {
+            "type": "number"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "description": "Viewer server config (port / token). Default port 18899 (shared by both hosts since 2026-07; legacy Claude Code default 18799 is deprecated). Env CO_ENGRAM_VIEWER_PORT overrides."
+      }
+    }
+  },
+  "uiHints": {
+    "enabled": {
+      "label": "Enable Co-Engram",
+      "help": "Globally enable or disable Co-Engram tool registration."
+    },
+    "dataRoot": {
+      "label": "Data Root",
+      "help": "Path to the team-memory Git repository where engrams are stored."
+    },
+    "startMaintenance": {
+      "label": "Start Maintenance",
+      "help": "Start P4 auto-maintenance (signal extraction + RPE + metacognition)."
+    },
+    "proposalEnabled": {
+      "label": "Implicit Memory Proposals",
+      "help": "Watch conversations and propose engrams after a topic is seen multiple times."
+    },
+    "startViewer": {
+      "label": "Start Web Viewer",
+      "help": "Launch a local-only HTTP viewer on 127.0.0.1:18899 (requires @co-engram/claude-code)."
+    },
+    "language": {
+      "label": "Language",
+      "help": "Tool description / viewer / prompt language: zh or en. If unset, falls back to team-memory persisted config."
+    }
+  }
+}

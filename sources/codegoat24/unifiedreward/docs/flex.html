@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  <style></style>
+  
+  <meta name="description" content="Unified Personalized Reward Model for Vision Generation">
+  <meta name="keywords" content="Reward Model, CoT, Reinforcement Learning">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UnifiedReward-Flex</title>
+
+
+  <link rel="shortcut icon" href="https://picx.zhimg.com/v2-cb40b1f8c3125f3cfb9a4538e1c0f2b7_l.jpg?source=32738c0c" type="image/x-icon">
+  <link href="./static/css" rel="stylesheet">
+
+  <link rel="stylesheet" href="./static/bulma.min.css">
+  <link rel="stylesheet" href="./static/bulma-carousel.min.css">
+  <link rel="stylesheet" href="./static/bulma-slider.min.css">
+  <link rel="stylesheet" href="./static/fontawesome.all.min.css">
+  <link rel="stylesheet" href="./static/academicons.min.css">
+  <link rel="stylesheet" href="./static/index.css">
+  <link rel="stylesheet" href="./static/leaderboard.css">
+
+  <script type="text/javascript" src="./static/sort-table.js" defer=""></script>
+
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+  <script defer="" src="./static/fontawesome.all.min.js"></script>
+  <script src="./static/bulma-carousel.min.js"></script>
+  <script src="./static/bulma-slider.min.js"></script>
+  <script src="./static/explorer-index.js"></script>
+  <script src="./static/question_card.js"></script>
+
+  <script src="./static/leaderboard_testmini.js"></script>  
+  <script src="./static/output_folders.js" defer=""></script>
+  <script src="./static/model_scores.js" defer=""></script>
+
+  <script src="./static/data_public.js" defer=""></script>
+
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+    .page-toc {
+      position: fixed;
+      left: max(16px, calc((100vw - 1200px) / 2 - 260px));
+      top: 88px;
+      width: 240px;
+      max-height: calc(100vh - 104px);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid #e9e9e9;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      padding: 12px;
+      z-index: 20;
+    }
+    .page-toc-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: #333;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+    }
+    .page-toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .page-toc-list li {
+      margin: 0 0 4px;
+      padding: 0;
+    }
+    .page-toc-list a {
+      display: block;
+      padding: 6px 8px;
+      border-radius: 6px;
+      color: #444;
+      font-size: 14px;
+      line-height: 1.3;
+      text-decoration: none;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .page-toc-list a:hover {
+      background: #f3f6ff;
+      color: #1f3ea3;
+    }
+    .page-toc-list a.is-active {
+      background: #e9f0ff;
+      color: #1338a1;
+      font-weight: 600;
+    }
+    [data-toc-section] {
+      scroll-margin-top: 84px;
+    }
+      .center-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100%;
+            margin-top: -20px;
+        }
+    .video-compare-card {
+      background: #fff;
+      border: 1px solid #eee;
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
+    }
+    .video-compare {
+      display: block;
+      width: 100%;
+      height: min(28vw, 300px);
+      min-height: 180px;
+      object-fit: contain;
+      background: #000;
+      border-radius: 8px;
+    }
+    .video-caption {
+      margin-top: 8px;
+      font-size: 14px;
+      color: #555;
+      text-align: center;
+      letter-spacing: 0.2px;
+    }
+    .video-compare-group {
+      margin-top: 18px;
+    }
+    .video-prompt-title {
+      margin: 0 auto 10px;
+      max-width: 920px;
+      padding: 0 8px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #2f2f2f;
+      text-align: center;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+    .hero.teaser .title.is-3 {
+      white-space: nowrap;
+      width: auto;
+      max-width: none;
+      display: inline-block;
+      margin: 0 auto;
+      text-align: center;
+    }
+    @media screen and (max-width: 768px) {
+      .page-toc {
+        display: none;
+      }
+      .hero.teaser .title.is-3 {
+        white-space: normal;
+      }
+      .video-compare {
+        height: min(56vw, 280px);
+        min-height: 160px;
+      }
+    }
+    @media screen and (max-width: 1280px) {
+      .page-toc {
+        display: none;
+      }
+    }
+    @media screen and (min-width: 1024px) {
+      .container.is-max-desktop {
+        max-width: 1200px;
+      }
+      .hero.teaser .container.is-max-desktop {
+        max-width: 1400px;
+      }
+    }
+    .node {
+      fill: #f8f1e4;
+      stroke: #000;
+      stroke-width: 1;
+      rx: 10;
+      ry: 10;
+    }
+    .node text {
+      font-size: 14px;
+      text-anchor: middle;
+    }
+    .link {
+      fill: none;
+      stroke: #000;
+      stroke-width: 2;
+    }
+    .badge {
+      font-size: 12px;
+    }
+  </style>
+
+</head>
+<body class="has-side-toc">
+
+<aside class="page-toc" aria-label="Page sections">
+  <div class="page-toc-title">Contents</div>
+  <ul class="page-toc-list">
+    <li><a href="#Top">Top</a></li>
+    <li><a href="#Teaser">Personalized Reasoning</a></li>
+    <li><a href="#RewardCompare">Reward Model Comparison</a></li>
+    <li><a href="#ImageGRPO">Text-to-Image GRPO</a></li>
+    <li><a href="#VideoGRPO">Text-to-Video GRPO</a></li>
+    <li><a href="#TrainingProgress">Training Progress</a></li>
+    <li><a href="#VideoCompare">Video Compare Wan2.1</a></li>
+    <li><a href="#VideoCompareWan22">Video Compare Wan2.2</a></li>
+    <li><a href="#BibTeX">BibTeX</a></li>
+  </ul>
+</aside>
+
+<nav class="navbar" role="navigation" aria-label="main navigation">
+  <div class="navbar-brand">
+    <a role="button" class="navbar-burger" aria-label="menu" aria-expanded="false">
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+      <span aria-hidden="true"></span>
+    </a>
+  </div>
+</nav>
+
+
+<section class="hero" id="Top" data-toc-section>
+  <div class="hero-body">
+    <div class="container is-max-desktop">
+      <div class="columns is-centered">
+        <div class="column has-text-centered">
+          <h1 class="title is-1 publication-title is-bold" style="display: inline-block; margin-right: 0px;">
+            <span style="vertical-align: middle">Unified Personalized Reward Model for Vision Generation</span>
+            </h1>
+          <div class="is-size-5 publication-authors">
+            <span class="author-block">
+              <a href="https://codegoat24.github.io/"><b>Yibin Wang</b></a><sup>1,2</sup>,</span>
+              <span class="author-block">
+                <a href="https://yuhangzang.github.io/"><b>Yuhang Zang</b></a><sup>4</sup>,</span>
+            <span class="author-block">
+              <a href="https://yuhangzang.github.io/"><b>Feng Han</b></a><sup>1,2</sup>,</span><br>
+            <span class="author-block">
+              <a href="https://scholar.google.com.hk/citations?user=a8h9Di4AAAAJ&hl=zh-TW"><b>Jiazi Bu</b></a><sup>3,4</sup>,
+            </span>
+            <span class="author-block">
+               <a href="https://scholar.google.com.hk/citations?user=XLnXvPwAAAAJ&hl=zh-TW"><b>Yujie Zhou</b></a><sup>3,4</sup>,
+            </span>
+            <span class="author-block">
+              <a href="https://cjinfdu.github.io/"><b>Cheng Jin</b></a><sup>1,2</sup><sup></sup>,</span>
+              <span class="author-block">
+                <a href="https://myownskyw7.github.io/"><b>Jiaqi Wang</b></a><sup>2</sup><sup></sup></span>
+            
+          </div>
+
+          <div class="is-size-5 publication-authors">
+            <span class="author-block" style="margin-right: 15px;"><sup>1</sup>Fudan University,</span> 
+            <span class="author-block" style="margin-right: 15px;"><sup>2</sup>Shanghai Innovation Institute,</span><br>
+            <span class="author-block" style="margin-right: 15px;"><sup>3</sup>Shanghai Jiaotong University,</span>
+            <span class="author-block" style="margin-right: 15px;"><sup>4</sup>Shanghai AI Lab</span><br>
+            <!-- <span class="paper-block">Accetped by<b style="color:#f41c1c"> </b></span> -->
+          </div>
+<!--           <span class=""><sup>*</sup>Equal Contribution</span>
+          <span class=""><sup>†</sup>Corresponding Authors</span> -->
+          
+        
+          <!-- ArXiv Link. -->
+          <div class="column has-text-centered">
+            <div class="publication-links">
+              <span class="link-block">
+                <a href="https://arxiv.org/abs/2602.02380" class="external-link button is-normal is-rounded is-dark">
+                  <span class="icon">
+                      <i class="fas fa-file-pdf"></i>
+                  </span>
+                  <span>Paper</span>
+                </a>
+              </span>
+              <!-- Code Link. -->
+              <span class="link-block">
+                <a href="https://github.com/CodeGoat24/UnifiedReward" class="external-link button is-normal is-rounded is-dark">
+                  <span class="icon">
+                      <i class="fab fa-github"></i>
+                  </span>
+                  <span>UnifiedReward-Flex</span>
+                  </a>
+              </span>
+              <span class="link-block">
+                <a href="https://github.com/CodeGoat24/Pref-GRPO" class="external-link button is-normal is-rounded is-dark">
+                  <span class="icon">
+                      <i class="fab fa-github"></i>
+                  </span>
+                  <span>Pref-GRPO</span>
+                  </a>
+              </span>
+              <!-- Dataset Link. -->
+              <span class="link-block">
+                <a href="https://huggingface.co/collections/CodeGoat24/unifiedreward-flex" class="external-link button is-normal is-rounded is-dark">
+                  <span class="icon">
+                      <!-- <i class="far fa-images"></i> -->
+                      <p style="font-size:18px">🤗</p>
+                      <!-- 🔗 -->
+                  </span>
+                  <span>Checkpoints</span>
+                </a>
+              </span> 
+
+              <span class="link-block">
+                <a href="https://huggingface.co/datasets/CodeGoat24/UnifiedReward-Flex-SFT-90K" class="external-link button is-normal is-rounded is-dark">
+                  <span class="icon">
+                      <!-- <i class="far fa-images"></i> -->
+                      <p style="font-size:18px">🤗</p>
+                      <!-- 🔗 -->
+                  </span>
+                  <span>Dataset</span>
+                </a>
+              </span> 
+
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- Begin Teaser -->
+<section class="hero teaser" id="Teaser" data-toc-section>
+  <div class="container is-max-desktop">
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h3 class="title is-3">Image Generation Personalized Reasoning</h3>
+      </div>
+    </div>
+    <div class="content has-text-centered">
+      <img src="static/images/flex/flex_image_case.png" alt="data-overview" width="800" height="600">
+    </div>
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h3 class="title is-3">Video Generation Personalized Reasoning</h3>
+      </div>
+    </div>
+    <div class="content has-text-centered">
+      <img src="static/images/flex/flex_video_case.png" alt="data-overview" width="800" height="600">
+    </div>
+  </div>
+</section>
+<!-- End Teaser -->
+
+
+    <!--/ Abstract. -->
+
+<section class="section" id="RewardCompare" data-toc-section>
+  <div class="container is-max-desktop" >
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Reward Model Comparison</h2>
+
+
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm;">
+        <img src="./static/images/flex/reward_model_comparison.png" alt="pipeline" >
+      </div>
+    </div>
+    
+    
+  </div>
+
+
+
+</section>
+
+
+
+
+
+<section class="section" id="ImageGRPO" data-toc-section>
+  <div class="container is-max-desktop" >
+    <!-- Abstract. -->
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Text-to-Image Generation GRPO</h2>
+
+
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/quantitative_image_grpo.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/qualitative_image_grpo.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/quantitative_image_grpo_klein.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/klein_qualitative_results.png" alt="pipeline" >
+      </div>
+    </div>
+  </div>
+
+</section>
+
+<section class="section" id="VideoGRPO" data-toc-section>
+  <div class="container is-max-desktop" >
+    <!-- Abstract. -->
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Text-to-Video Generation GRPO</h2>
+
+
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/quantitative_video_grpo.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/qualitative_video_grpo.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/wan22_quantitative_results.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm; max-width: 90%;">
+        <img src="./static/images/flex/wan22_qualitative_results.png" alt="pipeline" >
+      </div>
+    </div>
+  </div>
+
+</section>
+
+
+<section class="section" id="TrainingProgress" data-toc-section>
+  <div class="container is-max-desktop" >
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Training Progress Visualization</h2>
+
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm;">
+        <img src="./static/images/flex/image_monitor.png" alt="pipeline" >
+      </div>
+    </div>
+    <div class="columns is-centered">
+      <div class="content has-text-centered" style="margin-top: 1cm;">
+        <img src="./static/images/flex/video_monitor.png" alt="pipeline" >
+      </div>
+    </div>
+    
+  </div>
+</section>
+<section class="section" id="BibTeX" data-toc-section>
+  <div class="container is-max-desktop content">
+    <h2 class="title">BibTeX</h2>
+    <pre><code>
+    @article{unifiedreward-flex,
+      title={Unified Personalized Reward Model for Vision Generation},
+      author={Wang, Yibin and Zang, Yuhang and Han, Feng and Bu, Jiazi and Zhou, Yujie and Jin, Cheng and Wang, Jiaqi},
+      journal={arXiv preprint arXiv:2602.02380},
+      year={2026}
+    }
+    </code></pre>
+  </div>
+</section>
+
+<section class="section" id="VideoCompare" data-toc-section>
+  <div class="container is-max-desktop">
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Video Comparison (Wan2.1-T2V-14B)</h2>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">2 guys talking near a big tree, animation style</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/2%20guys%20talking%20near%20a%20big%20tree%2C%20animation%20style.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/2%20guys%20talking%20near%20a%20big%20tree%2C%20animation%20style.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Alien couple performing a massive concert in a violet cyberpunk world, vibrant, psychdellic 4k, 1080p</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/Alien%20couple%20performing%20a%20massive%20concert%20in%20a%20violet%20cyberpunk%20world%2C%20vibrant%2C%20psychdellic%204k%2C%201080p.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/Alien%20couple%20performing%20a%20massive%20concert%20in%20a%20violet%20cyberpunk%20world%2C%20vibrant%2C%20psychdellic%204k%2C%201080p.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">An Iron man is playing the electronic guitar, high electronic guitar</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/An%20Iron%20man%20is%20playing%20the%20electronic%20guitar%2C%20high%20electronic%20guitar.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/An%20Iron%20man%20is%20playing%20the%20electronic%20guitar%2C%20high%20electronic%20guitar.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Origami dancers in white paper, 3D render, on white background, studio shot, dancing modern dance</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/Origami%20dancers%20in%20white%20paper%2C%203D%20render%2C%20on%20white%20background%2C%20studio%20shot%2C%20dancing%20modern%20dance.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/Origami%20dancers%20in%20white%20paper%2C%203D%20render%2C%20on%20white%20background%2C%20studio%20shot%2C%20dancing%20modern%20dance.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Robot dancing in Times Square</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/Robot%20dancing%20in%20Times%20Square.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/Robot%20dancing%20in%20Times%20Square.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">all AI models fighting in mortal kombat</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/all%20AI%20models%20fighting%20in%20mortal%20kombat.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/all%20AI%20models%20fighting%20in%20mortal%20kombat.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">human girl talk to cute dragon, pixar, disney</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/human%20girl%20talk%20to%20cute%20dragon%2C%20pixar%2C%20disney.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/human%20girl%20talk%20to%20cute%20dragon%2C%20pixar%2C%20disney.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">unicorn running in the beautiful garden with rainbow</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan21-T2V-14B/unicorn%20running%20in%20the%20beautiful%20garden%20with%20rainbow.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.1-T2V-14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex/unicorn%20running%20in%20the%20beautiful%20garden%20with%20rainbow.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="VideoCompareWan22" data-toc-section>
+  <div class="container is-max-desktop">
+    <div class="columns is-centered has-text-centered">
+      <div class="column is-four-fifths">
+        <h2 class="title is-3">Video Comparison (Wan2.2-T2V-A14B)</h2>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">A cat wearing sunglasses and working as a lifeguard at a pool</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/A%20cat%20wearing%20sunglasses%20and%20working%20as%20a%20lifeguard%20at%20a%20pool.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/A%20cat%20wearing%20sunglasses%20and%20working%20as%20a%20lifeguard%20at%20a%20pool.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">A super robot protecting city</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/A%20super%20robot%20protecting%20city.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/A%20super%20robot%20protecting%20city.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">A super cool giant robot in Cyberpunk Beijing</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/A%20super%20cool%20giant%20robot%20in%20Cyberpunk%20Beijing.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/A%20super%20cool%20giant%20robot%20in%20Cyberpunk%20Beijing.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Marie Curie real life working in a lab</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/Marie%20Curie%20real%20life%20working%20in%20a%20lab.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/Marie%20Curie%20real%20life%20working%20in%20a%20lab.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Scarlet Witch fighting a Dragon in Skyrim</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/Scarlet%20Witch%20fighting%20a%20Dragon%20in%20Skyrim.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/Scarlet%20Witch%20fighting%20a%20Dragon%20in%20Skyrim.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">Robot dancing in Times Square</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/Robot%20dancing%20in%20Times%20Square.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/Robot%20dancing%20in%20Times%20Square.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">a magical girl  20 year old  turn into a anti hero</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/a%20magical%20girl%20%2020%20year%20old%20%20turn%20into%20a%20anti%20hero.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/a%20magical%20girl%20%2020%20year%20old%20%20turn%20into%20a%20anti%20hero.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">cyborg samurai robot bunnies fighting in a forest</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/cyborg%20samurai%20robot%20bunnies%20fighting%20in%20a%20forest.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/cyborg%20samurai%20robot%20bunnies%20fighting%20in%20a%20forest.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">carnatic music troupe event on stage, young indian woman in traditional saree sitting with veena, beautiful young indian woman in saree singing, handsome young indian man playing flute</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/carnatic%20music%20troupe%20event%20on%20stage%2C%20young%20indian%20woman%20in%20traditional%20saree%20sitting%20with%20veena%2C%20beautiful%20young%20indian%20woman%20in%20saree%20singing%2C%20handsome%20young%20indian%20man%20playing%20flute.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/carnatic%20music%20troupe%20event%20on%20stage%2C%20young%20indian%20woman%20in%20traditional%20saree%20sitting%20with%20veena%2C%20beautiful%20young%20indian%20woman%20in%20saree%20singing%2C%20handsome%20young%20indian%20man%20playing%20flute.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+    <div class="video-compare-group">
+      <div class="video-prompt-title">tom cruise iron man putting on the armor</div>
+      <div class="columns is-centered is-variable is-6">
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/Wan22-T2V-A14B/tom%20cruise%20iron%20man%20putting%20on%20the%20armor.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">Wan2.2-T2V-A14B</figcaption>
+          </figure>
+        </div>
+        <div class="column is-6">
+          <figure class="video-compare-card">
+            <video class="video-compare" controls playsinline muted loop autoplay preload="metadata">
+              <source src="static/videos/flex/UnifiedReward-Flex-Wan22/tom%20cruise%20iron%20man%20putting%20on%20the%20armor.mp4" type="video/mp4">
+            </video>
+            <figcaption class="video-caption">GRPO w/UnifiedReward-Flex</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".page-toc-list a"));
+    var sections = Array.prototype.slice.call(document.querySelectorAll("[data-toc-section]"));
+    if (!tocLinks.length || !sections.length) return;
+
+    var activateLink = function (id) {
+      tocLinks.forEach(function (link) {
+        var isActive = link.getAttribute("href") === "#" + id;
+        link.classList.toggle("is-active", isActive);
+      });
+    };
+
+    var observer = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            activateLink(entry.target.id);
+          }
+        });
+      },
+      {
+        root: null,
+        rootMargin: "-35% 0px -55% 0px",
+        threshold: 0
+      }
+    );
+
+    sections.forEach(function (section) {
+      observer.observe(section);
+    });
+
+    tocLinks.forEach(function (link) {
+      link.addEventListener("click", function () {
+        var targetId = (link.getAttribute("href") || "").replace("#", "");
+        if (targetId) activateLink(targetId);
+      });
+    });
+
+    activateLink("Top");
+  });
+</script>
+</body></html>
