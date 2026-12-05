@@ -1,0 +1,401 @@
+"""
+EvaluatorBase and MetricSuite: standardized evaluation framework.
+
+Provides:
+- MetricSuite: composable collection of metrics with domain-specific defaults
+- EvaluatorBase: abstract evaluator for standardized model evaluation
+- evaluate_model_on_task: convenience function
+- registry_evaluator: decorator for registering evaluators
+"""
+
+# TC003: collections.abc.Callable used with from __future__ import annotations
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol
+
+import torch
+from torch import nn
+
+from computronium.core.logging import get_logger
+from computronium.domains.base import DomainTask, TaskSplit
+from computronium.utils import count_parameters
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from computronium.ontology import System
+
+__all__ = [
+    "BenchmarkResult",
+    "EvaluatorBase",
+    "MetricFn",
+    "MetricSuite",
+    "SystemModule",
+    "accuracy_fn",
+    "cross_validate",
+    "evaluate_model_on_task",
+    "f1_fn",
+    "logger",
+    "mae_fn",
+    "mse_fn",
+    "perplexity_fn",
+    "registry_evaluator",
+    "top5_accuracy_fn",
+]
+logger = get_logger()
+
+# ---------------------------------------------------------------------------
+# Metric Suite
+# ---------------------------------------------------------------------------
+
+
+class MetricFn:
+    """Wraps a metric computation function."""
+
+    def __init__(
+        self,
+        name: str,
+        fn: Callable[[torch.Tensor, torch.Tensor], float],
+        higher_is_better: bool = True,
+    ):
+        self.name = name
+        self.fn = fn
+        self.higher_is_better = higher_is_better
+
+    def __call__(self, outputs: torch.Tensor, targets: torch.Tensor) -> float:
+        return self.fn(outputs, targets)
+
+
+# Standard metric functions
+
+
+def accuracy_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """Standard accuracy metric (canonical impl in :mod:`core.losses`)."""
+    from computronium.core.losses import compute_accuracy
+
+    return compute_accuracy(outputs, targets)
+
+
+def top5_accuracy_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """Top-5 accuracy."""
+    _, top5 = outputs.topk(5, dim=1)
+    return top5.eq(targets.view(-1, 1)).any(dim=1).float().mean().item()
+
+
+def perplexity_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """Perplexity from logits."""
+    import numpy as np
+
+    loss = nn.functional.cross_entropy(outputs, targets).item()
+    return float(np.exp(min(loss, 10)))
+
+
+def mse_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """Mean squared error."""
+    return nn.functional.mse_loss(outputs, targets.float()).item()
+
+
+def mae_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """Mean absolute error."""
+    return nn.functional.l1_loss(outputs, targets.float()).item()
+
+
+def f1_fn(outputs: torch.Tensor, targets: torch.Tensor) -> float:
+    """F1 score for multi-class classification."""
+    from sklearn.metrics import f1_score
+
+    preds = outputs.argmax(1).cpu().numpy()
+    return float(f1_score(targets.cpu().numpy(), preds, average="macro"))
+
+
+# Pre-built metric suites
+
+_CLASSIFICATION_METRICS = [
+    MetricFn("accuracy", accuracy_fn, higher_is_better=True),
+]
+
+_MULTICLASS_METRICS = [
+    MetricFn("accuracy", accuracy_fn, higher_is_better=True),
+    MetricFn("top5_accuracy", top5_accuracy_fn, higher_is_better=True),
+]
+
+_LM_METRICS = [
+    MetricFn("accuracy", accuracy_fn, higher_is_better=True),
+    MetricFn("perplexity", perplexity_fn, higher_is_better=False),
+]
+
+_REGRESSION_METRICS = [
+    MetricFn("mse", mse_fn, higher_is_better=False),
+    MetricFn("mae", mae_fn, higher_is_better=False),
+]
+
+
+@dataclass(frozen=True, slots=True)
+class MetricSuite:
+    """
+    Composable collection of metrics.
+
+    Usage:
+        suite = MetricSuite.classification()
+        suite = MetricSuite.language_modeling()
+        suite = MetricSuite(["accuracy", "f1"])
+    """
+
+    metrics: list[MetricFn] = field(default_factory=list)
+
+    @classmethod
+    def classification(cls) -> MetricSuite:
+        """Standard classification metrics."""
+        return cls(_CLASSIFICATION_METRICS)
+
+    @classmethod
+    def multiclass(cls) -> MetricSuite:
+        """Multi-class classification with top-5."""
+        return cls(_MULTICLASS_METRICS)
+
+    @classmethod
+    def language_modeling(cls) -> MetricSuite:
+        """Language modeling metrics (accuracy + perplexity)."""
+        return cls(_LM_METRICS)
+
+    @classmethod
+    def regression(cls) -> MetricSuite:
+        """Regression metrics."""
+        return cls(_REGRESSION_METRICS)
+
+    @classmethod
+    def custom(cls, metric_names: list[str]) -> MetricSuite:
+        """Build a suite from standard metric names."""
+        registry = {
+            "accuracy": MetricFn("accuracy", accuracy_fn),
+            "top5_accuracy": MetricFn("top5_accuracy", top5_accuracy_fn),
+            "perplexity": MetricFn("perplexity", perplexity_fn, higher_is_better=False),
+            "mse": MetricFn("mse", mse_fn, higher_is_better=False),
+            "mae": MetricFn("mae", mae_fn, higher_is_better=False),
+            "f1": MetricFn("f1", f1_fn),
+        }
+        metrics = []
+        for name in metric_names:
+            if name in registry:
+                metrics.append(registry[name])
+            else:
+                logger.warning("Unknown metric: %s", name)
+        return cls(metrics)
+
+    def evaluate(
+        self, outputs: torch.Tensor, targets: torch.Tensor
+    ) -> dict[str, float]:
+        """Evaluate all metrics on outputs and targets."""
+        return {m.name: m(outputs, targets) for m in self.metrics}
+
+    def best_direction(self, metric_name: str = "accuracy") -> str:
+        """Return 'maximize' or 'minimize' for a metric."""
+        for m in self.metrics:
+            if m.name == metric_name:
+                return "maximize" if m.higher_is_better else "minimize"
+        return "maximize"
+
+
+class SystemModule(nn.Module):
+    """A composed System behind the ``nn.Module`` surface evaluators expect.
+
+    Task evaluators and metric suites are written against ``nn.Module``; a
+    ``System`` is a frozen dataclass whose geometry holds the parameters, so
+    it needs this two-method bridge. ``parameters`` is overridden because the
+    geometry's tensors are not registered with the wrapper, and a parameter
+    count of zero is a claim nobody should publish.
+    """
+
+    def __init__(self, system: System) -> None:
+        super().__init__()
+        self.system = system
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        return self.system.forward(inputs)
+
+    def parameters(self, recurse: bool = True) -> Iterator[torch.Tensor]:
+        """The system's geometry parameters, in place of the wrapper's own."""
+        return iter(self.system.geometry.params.values())
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkResult:
+    """Result of a benchmark evaluation."""
+
+    model_name: str
+    task_name: str
+    metrics: dict[str, float]
+    params_count: int | None = None
+    flops: dict[str, int] | None = None
+    energy_proxy: float | None = None
+    wall_time_s: float | None = None
+    peak_memory_mb: float | None = None
+    metadata: dict[str, object] = field(default_factory=dict)
+
+    def summary(self) -> str:
+        """Human-readable summary."""
+        parts = [f"{self.model_name} on {self.task_name}:"]
+        for k, v in self.metrics.items():
+            parts.append(f"  {k}: {v:.4f}")
+        if self.params_count:
+            parts.append(f"  params: {self.params_count:,}")
+        return "\n".join(parts)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "model_name": self.model_name,
+            "task_name": self.task_name,
+            "metrics": self.metrics,
+            "params_count": self.params_count,
+            "flops": self.flops,
+            "energy_proxy": self.energy_proxy,
+            "wall_time_s": self.wall_time_s,
+            "peak_memory_mb": self.peak_memory_mb,
+            "metadata": self.metadata,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Evaluator Base
+# ---------------------------------------------------------------------------
+
+
+class EvaluatorBase(Protocol):
+    """
+    Protocol for domain-specific evaluators.
+
+    Subclasses implement evaluate_model() for a specific domain/task.
+    """
+
+    task: DomainTask
+    metric_suite: MetricSuite
+
+    def evaluate_model(
+        self,
+        model: nn.Module,
+        split: TaskSplit = TaskSplit.VAL,
+        max_batches: int | None = None,
+    ) -> BenchmarkResult:
+        """Evaluate a model and return results."""
+        ...
+
+    def compare(
+        self,
+        models: dict[str, nn.Module],
+        split: TaskSplit = TaskSplit.VAL,
+        max_batches: int | None = None,
+    ) -> dict[str, BenchmarkResult]:
+        """Compare multiple models on the same task."""
+        ...
+
+
+# ---------------------------------------------------------------------------
+# Registry for evaluators
+# ---------------------------------------------------------------------------
+
+_EVALUATOR_REGISTRY: dict[str, type[EvaluatorBase]] = {}
+
+
+def registry_evaluator(name: str) -> Callable:
+    """Decorator to register an evaluator class."""
+
+    def decorator(cls: type[EvaluatorBase]) -> type[EvaluatorBase]:
+        _EVALUATOR_REGISTRY[name] = cls
+        return cls
+
+    return decorator
+
+
+def evaluate_model_on_task(
+    model: nn.Module,
+    task: DomainTask,
+    metric_suite: MetricSuite | None = None,
+    split: TaskSplit = TaskSplit.VAL,
+    max_batches: int | None = None,
+) -> BenchmarkResult:
+    """
+    Evaluate a model on a task using the task's built-in evaluation.
+
+    This simpler path does not require a custom Evaluator subclass.
+    """
+    model.eval()
+    metrics = task.evaluate(model, split=split, max_batches=max_batches)
+    params_count = count_parameters(model, trainable_only=False)
+
+    metric_dict = metrics.to_dict()
+    if metric_suite:
+        # Accumulate suite metrics across batches
+        all_suite_metrics: dict[str, list[float]] = {}
+        loader = task.get_dataloader(split)
+        if loader:
+            with torch.no_grad():
+                for i, (batch_inputs, batch_targets) in enumerate(loader):
+                    if max_batches and i >= max_batches:
+                        break
+                    inputs = batch_inputs.to(task.device)
+                    targets = batch_targets.to(task.device)
+                    outputs = model(inputs)
+                    batch_metrics = metric_suite.evaluate(outputs, targets)
+                    for k, v in batch_metrics.items():
+                        all_suite_metrics.setdefault(k, []).append(v)
+            for k, v in all_suite_metrics.items():
+                import numpy as np
+
+                metric_dict[k] = float(np.mean(v))
+
+    return BenchmarkResult(
+        model_name=model.__class__.__name__,
+        task_name=task.name,
+        metrics=metric_dict,
+        params_count=params_count,
+    )
+
+
+def cross_validate(
+    system_factory: Callable[[int, int], System],
+    task: DomainTask,
+    n_folds: int = 5,
+    epochs: int = 5,
+    metric_suite: MetricSuite | None = None,
+) -> dict[str, dict[str, float]]:
+    """
+    Run k-fold cross-validation on a task.
+
+    Args:
+        system_factory: Called with the task's ``(input_dim, output_dim)``,
+            returning a fresh composed System for each fold.
+        task: DomainTask (must support k-fold via DataLoader).
+        n_folds: Number of folds.
+        epochs: Training epochs per fold.
+
+    Returns:
+        Dict of fold -> metrics.
+    """
+    from computronium.core.system_trainer.config import SystemTrainerConfig
+    from computronium.core.system_trainer.train_task import train_on_task
+
+    all_fold_metrics: dict[str, dict[str, float]] = {}
+    config = SystemTrainerConfig(
+        max_epochs=epochs, track_energy=False, device=str(task.device)
+    )
+
+    for fold in range(n_folds):
+        logger.info("Cross-validation fold %s/%s", fold + 1, n_folds)
+        set_fold = getattr(task, "set_fold", None)
+        if callable(set_fold):
+            set_fold(fold, n_folds)
+        trained: list[System] = []
+
+        def factory(input_dim: int, output_dim: int) -> System:
+            system = system_factory(input_dim, output_dim)
+            trained.append(system)
+            return system
+
+        train_on_task(factory, task, config)
+        result = evaluate_model_on_task(
+            SystemModule(trained[-1]),
+            task,
+            metric_suite=metric_suite,
+        )
+        all_fold_metrics[f"fold_{fold}"] = result.metrics
+
+    return all_fold_metrics

@@ -1,0 +1,33 @@
+"""Spiking SNN Algorithm Specification."""
+
+from computronium.acceleration.spec import (
+    ImplementationSpec,
+)
+
+SPEC = ImplementationSpec(
+    id="algorithm.spiking_snn",
+    kind="algorithm",
+    name="Spiking SNN (STDP)",
+    reference_entrypoint="computronium.algorithms.spiking_snn.reference.step",
+    kernel_entrypoint="computronium.algorithms.spiking_snn.kernel.step",
+    kernel_technology="torch",
+    supported_backends=("reference", "kernel"),
+    status="kernel_verified",
+    uses_primitives=(
+        "primitive.state_dynamics.spike_integration",
+        "primitive.credit_assignment.temporal_trace",
+        "primitive.parameter_update.euclidean",
+    ),
+    summary="Spiking Neural Network: LIF neurons with STDP credit assignment.",
+    equations="""
+    LIF: τ_m dv/dt = -v + I_syn,  spike if v > θ
+    STDP: ΔW ∝ Σ_{t_pre, t_post} F(t_post - t_pre)
+    """,
+    invariants=(
+        "spike timing determines weight updates",
+        "membrane potential dynamics are deterministic",
+        "deterministic under fixed seed",
+    ),
+    notes="Kernel may accelerate spike integration and STDP computation.",
+    tags=("spiking", "snn", "stdp", "lif", "temporal"),
+)

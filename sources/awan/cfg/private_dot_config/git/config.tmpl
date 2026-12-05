@@ -1,0 +1,146 @@
+###############################################################
+#                                                             #
+# In the name of Allah, the most Gracious, the most Merciful. #
+#                                                             #
+#  ▓▓▓▓▓▓▓▓▓▓                                                 #
+# ░▓ Author ▓ Abdullah Khabir <https://abdullah.support>               #
+# ░▓▓▓▓▓▓▓▓▓▓                                                 #
+# ░░░░░░░░░░                                                  #
+#                                                             # 
+# ░█▀▀░▀█▀░▀█▀░█▀▀░█▀█░█▀█░█▀▀░▀█▀░█▀▀                        #
+# ░█░█░░█░░░█░░█░░░█░█░█░█░█▀▀░░█░░█░█                        #
+# ░▀▀▀░▀▀▀░░▀░░▀▀▀░▀▀▀░▀░▀░▀░░░▀▀▀░▀▀▀                        #
+#                                                             #
+############################################################### 
+
+[user]
+	name = {{ .git.name | quote }}
+	email = {{ .git.email | quote }}
+	signingkey = {{ joinPath .chezmoi.homeDir ".ssh/id_ed25519.pub" | quote }}
+        username = {{ .git.username | quote }}
+[push]
+        default = current
+        followTags = true
+[commit]
+	gpgSign = true
+[tag]
+	forceSignAnnotated = true
+	gpgSign = true
+        sort = version:refname
+[filter "lfs"]
+	process = git-lfs filter-process
+	required = true
+	clean = git-lfs clean -- %f
+	smudge = git-lfs smudge -- %f
+[color]
+	ui = auto
+[color "branch"]
+        current = yellow reverse
+        local = yellow
+        remote = green
+[color "diff"]
+        meta = yellow bold
+        frag = magenta bold
+        old = red bold
+        new = cyan 
+[color "status"]
+        added = yellow bold
+        changed = magenta bold
+	untracked = red bold
+[diff]
+        colorMoved = dimmed_zebra
+        renames = true
+        tool = icdiff
+        submodule = log
+[difftool]
+        prompt = false
+[difftool "icdiff"]
+        cmd = icdiff --line-numbers $LOCAL $REMOTE
+[gpg]
+	format = ssh
+[core]
+	autocrlf = false
+	safecrlf = true
+	editor = $EDITOR
+        #pager = vimpager
+	symlinks = true
+	excludesfile = ~/.config/git/ignore
+#         fsmonitor = some program to find last changed file since given time. (try find)
+	whitespace = trailing-space,-space-before-tab,cr-at-eol
+# 	bigFileThreshold = 
+	commentChar = ★
+	preloadindex = true
+	notesRef = refs/notes/commits
+	quotepath = true
+	pager = less
+[alias]
+	last = log -1 HEAD
+        bD = branch -D  # delete branch
+        bm = branch -m # rename current branch to $name
+	co = checkout
+        cob = checkout -b
+        cp = cherry-pick
+        cc = cherry-pick --continue
+	cm = switch -
+	b = branch
+        c = commit
+        ca = commit -a
+        lg = log --pretty=format:\"%C(yellow)%h %ar %C(auto)%d %Creset %s, %Cblue%cn\" --graph --all
+        st = stash save --include-untracked
+        m = commit --message
+        pop = stash pop
+        amd = commit --amend --no-edit
+        force = push --force-with-lease
+        dirs = "!f(){ git diff --dirstat=files,0 HEAD~1 | awk '{print $2}' | cut -d '/' -f 1 | sort | uniq ; }; f"
+	tp = rev-parse --show-toplevel
+	d = diff
+	dc = diff --cached
+	s = status
+	psm = submodule update --remote --recursive
+	sp = diff --ignore-all-space -- # show diff while ignoring whitespace
+        whitespace-only = diff --ignore-all-space --quiet
+[credential]
+	helper = cache
+[help]
+	autocorrect = 0
+[sendemail]
+        smtpEncryption = tls
+        smtpServer = mail.abdullah.support
+        smtpUser = {{ .git.username | quote }}
+[log]
+        abbrevCommit = true
+[pull]
+        rebase = true
+[status]
+	branch = true
+	showStash = true
+	submodulesummary = true
+	showUntrackedFiles = all
+	relativePaths = true
+[rebase] 
+        autoStash = true
+        instructionFormat = %s [%an]
+[sequence]
+        editor = vim
+[merge]
+        tool = vimdiff
+        conflictstyle = diff3
+[mergetool "vimdiff"]
+        prompt = false
+[github]
+        user = {{ .git.github_username | quote }}
+[notabug]
+        user = {{ .git.notabug_username | quote }}
+[gitlab]
+        user = {{ .git.gitlab_username | quote }}
+[advice]
+	addignoredfile = true
+	waitingForEditor = true
+
+[init]
+	defaultBranch = main
+[gpg "ssh"]
+	allowedSignersFile = {{ joinPath .chezmoi.homeDir ".config/git/allowed_signers" | quote }}
+
+
+# vim: set ft=gitconfig :

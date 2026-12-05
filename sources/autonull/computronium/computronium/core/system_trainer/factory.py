@@ -1,0 +1,651 @@
+"""Factory functions for composing 5-D systems from configurations."""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import TYPE_CHECKING
+
+import torch
+from torch import Tensor, nn
+
+from computronium.core.system_trainer.spec import (
+    _credit_from_config as _spec_credit_from_config,
+)
+from computronium.core.system_trainer.spec import (
+    _update_from_config as _spec_update_from_config,
+)
+from computronium.core.utils.device import get_device
+from computronium.ontology import (
+    CreditAssignmentConfig,
+    DigitalSubstrate,
+    EnergyMinimizationDynamics,
+    EuclideanUpdate,
+    FeedforwardGeometry,
+    GeometryConfig,
+    InstantaneousDynamics,
+    ParameterUpdateConfig,
+    RecurrentGeometry,
+    StateDynamicsConfig,
+    SubstrateConfig,
+    System,
+    ThermodynamicContrast,
+    dynamics_from_config,
+    geometry_from_config,
+    substrate_from_config,
+    update_from_config,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from computronium.acceleration.kernel_backend import KernelBackend
+    from computronium.ontology import (
+        CreditAssignment,
+        Geometry,
+        ParameterUpdate,
+        StateDynamics,
+        Substrate,
+    )
+
+
+def _credit_from_config(config: CreditAssignmentConfig):  # ruff: ignore[too-many-return-statements]
+    """Instantiate the credit implementation named by ``config.credit_type``."""
+    return _spec_credit_from_config(config)
+
+
+def _geometry_spec_parts(
+    geometry_dict: dict,
+) -> tuple[GeometryConfig, dict[str, list] | None]:
+    """Split a serialized geometry spec into its config and trained params."""
+    serialized_params = geometry_dict.pop("params", None)
+    # JSON serialization converts tuples to lists; restore tuple types
+    for field in (
+        "hidden_dims",
+        "conv_channels",
+        "input_hw",
+        "pool_hw",
+        "lattice_dims",
+        "grid_hw",
+        "image_hw",
+    ):
+        if isinstance(geometry_dict.get(field), list):
+            geometry_dict[field] = tuple(geometry_dict[field])
+    # Restore connectivity.lattice_dims if present
+    connectivity = geometry_dict.get("connectivity")
+    if isinstance(connectivity, dict) and isinstance(
+        connectivity.get("lattice_dims"), list
+    ):
+        connectivity["lattice_dims"] = tuple(connectivity["lattice_dims"])
+    # Remove num_sites from connectivity if present (added by factory, not part of config)
+    if isinstance(connectivity, dict) and "num_sites" in connectivity:
+        del connectivity["num_sites"]
+    return GeometryConfig(**geometry_dict), serialized_params
+
+
+def _restore_geometry_params(
+    geometry: Geometry, serialized_params: dict[str, list] | None
+) -> None:
+    """Re-inject serialized parameters for an exact round-trip."""
+    if serialized_params is not None:
+        geometry.update_params({
+            k: torch.tensor(v) for k, v in serialized_params.items()
+        })
+
+
+def compose_system[  # ruff: ignore[complex-structure]
+    TS: Substrate,
+    TG: Geometry,
+    TD: StateDynamics,
+    TC: CreditAssignment,
+    TU: ParameterUpdate,
+](
+    substrate: TS,
+    geometry: TG,
+    dynamics: TD,
+    credit: TC,
+    update: TU,
+    *,
+    device: str | torch.device | None = None,
+    loss_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+) -> System[TS, TG, TD, TC, TU]:
+    """Compose a System from five orthogonal components.
+
+    Args:
+        device: Optional target device; parameters are placed on it at
+            construction (``None`` keeps components where they were built).
+        loss_fn: The task's declared loss. ``None`` keeps the pipeline's
+            cross-entropy fallback, which is only correct for classification.
+
+    This is the primary factory function for creating computronium systems
+    from the 5-D ontology primitives.
+
+    Example:
+        system = compose_system(
+            substrate=DigitalSubstrate(),
+            geometry=FeedforwardGeometry(GeometryConfig(input_dim=784, output_dim=10)),
+            dynamics=InstantaneousDynamics(),
+            credit=ThermodynamicContrast(),
+            update=EuclideanUpdate(),
+        )
+    """
+
+    @dataclasses.dataclass(frozen=False, slots=True)
+    class _ComposedSystem[
+        _TS: Substrate,
+        _TG: Geometry,
+        _TD: StateDynamics,
+        _TC: CreditAssignment,
+        _TU: ParameterUpdate,
+    ]:
+        substrate: _TS
+        geometry: _TG
+        dynamics: _TD
+        credit: _TC
+        update: _TU
+        _training: bool = True
+        # Attached training state (e.g. hyperopt mirrors trainer.optimizer here)
+        optimizer: object | None = None
+        # Optional kernel backend for accelerated training
+        _kernel_backend: KernelBackend | None = None
+        # The task's declared loss; ``None`` means the pipeline's CE fallback.
+        loss_fn: Callable[[Tensor, Tensor], Tensor] | None = None
+
+        def attach_kernel_backend(self, backend: KernelBackend) -> None:
+            """Attach a kernel backend for accelerated training.
+
+            The backend will be bound to this system's geometry via
+            ``backend.bind_system(self)``.
+            """
+            backend.bind_system(self)  # type: ignore[arg-type]
+            self._kernel_backend = backend
+
+        def detach_kernel_backend(self) -> None:
+            """Drop the attached rung; ``train_step`` returns to the reference."""
+            self._kernel_backend = None
+
+        def to_spec(self) -> dict:
+            """Serialize the System to a specification dictionary.
+
+            Returns:
+                Dictionary containing schema_version and all 5 axis configs.
+            """
+            geometry_dict = dataclasses.asdict(self.geometry.config)
+            # Include recurrent_weight from geometry if present (runtime state)
+            recurrent_weight = getattr(self.geometry, "_recurrent_weight", None)
+            if recurrent_weight is not None:
+                geometry_dict["recurrent_weight"] = recurrent_weight.tolist()
+
+            # Include all geometry parameters for exact round-trip
+            geometry_params = {}
+            for name, param in self.geometry.params.items():
+                geometry_params[name] = param.tolist()
+            geometry_dict["params"] = geometry_params
+
+            return {
+                "schema_version": "1.0",
+                "substrate": dataclasses.asdict(self.substrate.config),
+                "geometry": geometry_dict,
+                "dynamics": dataclasses.asdict(self.dynamics.config),
+                "credit": dataclasses.asdict(self.credit.config),
+                "update": dataclasses.asdict(self.update.config),
+            }
+
+        @classmethod
+        def from_spec(cls, spec: dict) -> System:
+            """Reconstruct a System from a specification dictionary.
+
+            Args:
+                spec: Dictionary with schema_version and 5 axis configs.
+
+            Returns:
+                A composed System instance.
+            """
+            if spec.get("schema_version") != "1.0":
+                raise ValueError(
+                    f"Unsupported schema version: {spec.get('schema_version')}"
+                )
+
+            from computronium.ontology import (
+                CreditAssignmentConfig,
+                ParameterUpdateConfig,
+                StateDynamicsConfig,
+                SubstrateConfig,
+            )
+
+            # Reconstruct substrate (class named by the explicit type tag)
+            substrate_cfg = SubstrateConfig(**spec["substrate"])
+            substrate = substrate_from_config(substrate_cfg)
+
+            # Reconstructed geometry
+            geometry_cfg, serialized_params = _geometry_spec_parts(spec["geometry"])
+            geometry = geometry_from_config(geometry_cfg)
+
+            _restore_geometry_params(geometry, serialized_params)
+
+            # Reconstruct dynamics (single-source registry lookup)
+            dynamics = dynamics_from_config(StateDynamicsConfig(**spec["dynamics"]))
+
+            # Reconstruct credit
+            credit_cfg = CreditAssignmentConfig(**spec["credit"])
+            credit = _credit_from_config(credit_cfg)
+
+            # Reconstruct update
+            update_cfg = ParameterUpdateConfig(**spec["update"])
+            update = update_from_config(update_cfg)
+
+            return compose_system(substrate, geometry, dynamics, credit, update)
+
+        def train_step(self, x: Tensor, y: Tensor, **graph_kwargs) -> dict[str, float]:
+            """Execute one training step through the family-neutral pipeline.
+
+            Extra keyword arguments (e.g., edge_index, batch for graph classification)
+            are forwarded to geometry.forward and dynamics.settle.
+            """
+            # Delegate to kernel backend if attached
+            if self._kernel_backend is not None:
+                return self._kernel_backend.train_step(x, y)
+            from computronium.core.pipeline import run_train_step
+
+            return run_train_step(
+                self.substrate,
+                self.geometry,
+                self.dynamics,
+                self.credit,
+                self.update,
+                x,
+                y,
+                loss_fn=self.loss_fn,
+                **graph_kwargs,
+            )
+
+        def forward(self, x: Tensor, *args, **kwargs) -> Tensor:
+            from computronium.core.pipeline import run_forward
+
+            return run_forward(
+                self.substrate, self.geometry, self.dynamics, x, *args, **kwargs
+            )
+
+        def __call__(self, x: Tensor, *args, **kwargs) -> Tensor:
+            """Enable calling the system like a function: model(x, *args, **kwargs)."""
+            return self.forward(x, *args, **kwargs)
+
+        def detach_state(self) -> None:
+            """Truncate the graph the geometry's buffers carry between steps."""
+            from computronium.ontology.system import detach_geometry_state
+
+            detach_geometry_state(self.geometry)
+
+        def parameters(self):
+            """Return an iterator over all learnable parameters (from geometry)."""
+            return self.geometry.params.values()
+
+        def named_parameters(self):
+            """Return an iterator over (name, parameter) pairs (nn.Module compat)."""
+            return iter(self.geometry.params.items())
+
+        def zero_grad(self, set_to_none: bool = True) -> None:
+            """Clear parameter gradients (torch.optim.Optimizer compat)."""
+            for param in self.geometry.params.values():
+                if set_to_none:
+                    param.grad = None
+                elif param.grad is not None:
+                    param.grad.zero_()
+
+        @property
+        def device(self) -> torch.device:
+            """Device of the learnable parameters (CPU when unparameterized)."""
+            for param in self.geometry.params.values():
+                return param.device
+            return torch.device("cpu")
+
+        def to(self, device: torch.device | str) -> _ComposedSystem:
+            """Move learnable parameters to ``device`` (nn.Module semantics).
+
+            The geometry is an ``nn.Module``; ``Module.to`` rebinds its
+            parameters in place, unlike a plain ``param.to`` which would only
+            mutate the returned dict view.
+            """
+            target = get_device(device)
+            geometry = self.geometry
+            if isinstance(geometry, nn.Module):
+                geometry.to(target)
+            self.substrate.config = dataclasses.replace(
+                self.substrate.config, device=str(target)
+            )
+            return self
+
+        @property
+        def training(self) -> bool:
+            """PyTorch compatibility: training mode flag."""
+            return self._training
+
+        def train(self, mode: bool = True) -> _ComposedSystem:
+            """Set training mode. Compatibility with PyTorch nn.Module interface."""
+            self._training = mode
+            return self
+
+        def eval(self) -> _ComposedSystem:
+            """Set evaluation mode. Compatibility with PyTorch nn.Module interface."""
+            self._training = False
+            return self
+
+    # TODO14 §8: credits with sequential recomputation (LocalContrastive)
+    # consume the update rule's ACTUAL displacement for their within-batch
+    # views; set_update_rule is credit-optional (duck-typed, no Protocol
+    # change for credits that don't propagate).
+    set_update_rule = getattr(credit, "set_update_rule", None)
+    if callable(set_update_rule):
+        set_update_rule(update)
+
+    set_substrate = getattr(credit, "set_substrate", None)
+    if callable(set_substrate):
+        set_substrate(substrate)
+
+    system = _ComposedSystem[TS, TG, TD, TC, TU](
+        substrate=substrate,
+        geometry=geometry,
+        dynamics=dynamics,
+        credit=credit,
+        update=update,
+        loss_fn=loss_fn,
+    )
+    if device is not None:
+        system.to(device)
+    return system  # type: ignore[return-value]
+
+
+# Convenience factory for common compositions
+def create_eqprop_system(
+    input_dim: int,
+    hidden_dim: int,
+    output_dim: int,
+    num_layers: int = 1,
+    beta: float = 0.5,
+    settle_steps: int = 30,
+    lr: float = 0.01,
+    update_momentum: float = 0.9,
+) -> System:
+    """Create an Equilibrium Propagation system (classic EqProp coordinate)."""
+    from computronium.ontology import (
+        CreditAssignmentConfig,
+        GeometryConfig,
+        ParameterUpdateConfig,
+        StateDynamicsConfig,
+        SubstrateConfig,
+    )
+
+    substrate = DigitalSubstrate(
+        SubstrateConfig(
+            precision="float32",
+            noise_level=0.0,
+            weight_bounds=None,
+            sparsity=0.0,
+            device="cpu",
+        )
+    )
+
+    dims = [hidden_dim] * max(num_layers, 1)
+    geometry_cfg = GeometryConfig.recurrent(
+        input_dim=input_dim,
+        output_dim=output_dim,
+        hidden_dims=tuple(dims),
+        init_scale=0.1,
+    )
+    geometry = RecurrentGeometry(
+        geometry_cfg,
+        hidden_dim=hidden_dim,
+    )
+
+    dynamics = EnergyMinimizationDynamics(
+        StateDynamicsConfig.energy_minimization(
+            max_steps=settle_steps,
+            convergence_threshold=1e-4,
+            convergence_start=5,
+            step_size=0.1,
+            beta=beta,
+            track_free_energy_per_iter=False,
+        )
+    )
+
+    credit = ThermodynamicContrast(
+        CreditAssignmentConfig(
+            credit_type="thermodynamic_contrast",
+            beta=beta,
+            feedback_matrix=None,
+            local_objective="ff",
+            orthogonal_init=False,
+            feedback_scale=0.01,
+        )
+    )
+
+    update = EuclideanUpdate(
+        ParameterUpdateConfig(
+            update_type="euclidean",
+            step_size=lr,
+            momentum=update_momentum,
+            ortho_steps=0,
+            spectral_norm=1.0,
+            fisher_damping=1e-3,
+            ewc_lambda=1000.0,
+        )
+    )
+
+    return compose_system(substrate, geometry, dynamics, credit, update)
+
+
+def create_backprop_system(
+    input_dim: int,
+    hidden_dim: int,
+    output_dim: int,
+    num_layers: int = 2,
+    lr: float = 0.001,
+) -> System:
+    """Create a standard Backprop system (baseline coordinate)."""
+    from computronium.ontology import (
+        BackpropCredit,
+        CreditAssignmentConfig,
+        GeometryConfig,
+        ParameterUpdateConfig,
+        StateDynamicsConfig,
+        SubstrateConfig,
+    )
+
+    substrate = DigitalSubstrate(
+        SubstrateConfig(
+            precision="float32",
+            noise_level=0.0,
+            weight_bounds=None,
+            sparsity=0.0,
+            device="cpu",
+        )
+    )
+
+    dims = [hidden_dim] * max(num_layers - 1, 1)
+    geometry = FeedforwardGeometry(
+        GeometryConfig(
+            input_dim=input_dim,
+            output_dim=output_dim,
+            hidden_dims=tuple(dims),
+            num_layers=num_layers,
+            topology_type="feedforward",
+            connectivity=None,
+            recurrent_weight=None,
+        )
+    )
+
+    dynamics = InstantaneousDynamics(StateDynamicsConfig.instantaneous())
+
+    credit = BackpropCredit(
+        CreditAssignmentConfig(
+            credit_type="gradient",
+            beta=0.5,
+            feedback_matrix=None,
+            local_objective="ff",
+            orthogonal_init=False,
+            feedback_scale=0.01,
+        )
+    )
+
+    update = EuclideanUpdate(
+        ParameterUpdateConfig(
+            update_type="euclidean",
+            step_size=lr,
+            momentum=0.9,
+            ortho_steps=0,
+            spectral_norm=1.0,
+            fisher_damping=1e-3,
+            ewc_lambda=1000.0,
+        )
+    )
+
+    return compose_system(substrate, geometry, dynamics, credit, update)
+
+
+def create_fa_system(
+    input_dim: int,
+    hidden_dim: int,
+    output_dim: int,
+    num_layers: int = 2,
+    lr: float = 0.001,
+    feedback_scale: float = 0.1,
+) -> System:
+    """Create a Feedback Alignment system."""
+    from computronium.ontology import (
+        CreditAssignmentConfig,
+        GeometryConfig,
+        ParameterUpdateConfig,
+        RandomProjectionsCredit,
+        StateDynamicsConfig,
+        SubstrateConfig,
+    )
+
+    substrate = DigitalSubstrate(
+        SubstrateConfig(
+            precision="float32",
+            noise_level=0.0,
+            weight_bounds=None,
+            sparsity=0.0,
+            device="cpu",
+        )
+    )
+
+    dims = [hidden_dim] * max(num_layers - 1, 1)
+    geometry = FeedforwardGeometry(
+        GeometryConfig(
+            input_dim=input_dim,
+            output_dim=output_dim,
+            hidden_dims=tuple(dims),
+            num_layers=num_layers,
+            topology_type="feedforward",
+            connectivity=None,
+            recurrent_weight=None,
+        )
+    )
+
+    dynamics = InstantaneousDynamics(StateDynamicsConfig.instantaneous())
+
+    credit = RandomProjectionsCredit(
+        CreditAssignmentConfig(
+            credit_type="random_projections",
+            beta=0.5,
+            feedback_matrix=None,
+            local_objective="ff",
+            orthogonal_init=False,
+            feedback_scale=feedback_scale,
+        )
+    )
+
+    update = EuclideanUpdate(
+        ParameterUpdateConfig(
+            update_type="euclidean",
+            step_size=lr,
+            momentum=0.9,
+            ortho_steps=0,
+            spectral_norm=1.0,
+            fisher_damping=1e-3,
+            ewc_lambda=1000.0,
+        )
+    )
+
+    return compose_system(substrate, geometry, dynamics, credit, update)
+
+
+def extract_config(system: System) -> dict[str, object]:
+    """Extract configuration from a composed System.
+
+    Returns a dictionary mapping layer names to their configuration objects.
+    This enables round-trip: System -> configs -> System.
+    """
+    return {
+        "substrate": system.substrate.config,
+        "geometry": system.geometry.config,
+        "dynamics": system.dynamics.config,
+        "credit": system.credit.config,
+        "update": system.update.config,
+    }
+
+
+def compose_system_from_configs(
+    substrate: SubstrateConfig,
+    geometry: GeometryConfig,
+    dynamics: StateDynamicsConfig,
+    credit: CreditAssignmentConfig,
+    update: ParameterUpdateConfig,
+    *,
+    loss_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+) -> System:
+    """Compose a System from five configuration objects.
+
+    This is the inverse of extract_config(), enabling the round-trip:
+    System --extract_config--> configs --compose_system_from_configs--> System
+
+    Args:
+        substrate: Substrate configuration
+        geometry: Geometry configuration
+        dynamics: StateDynamics configuration
+        credit: CreditAssignment configuration
+        update: ParameterUpdate configuration
+
+    Returns:
+        A composed System with default implementations for each layer.
+    """
+
+    # Instantiate substrate from config (class named by the explicit type tag)
+    substrate_instance = substrate_from_config(substrate)
+
+    # Instantiate geometry from config
+    geometry_instance = geometry_from_config(geometry)
+
+    # Instantiate dynamics from config (single-source registry lookup)
+    dynamics_instance = dynamics_from_config(dynamics)
+
+    # Instantiate credit from config
+    credit_instance = _credit_from_config(credit)
+
+    # Instantiate update from config
+    update_instance = _spec_update_from_config(update)
+
+    return compose_system(
+        substrate_instance,
+        geometry_instance,
+        dynamics_instance,
+        credit_instance,
+        update_instance,
+        loss_fn=loss_fn,
+    )
+
+
+def param_count(system: System) -> int:
+    """Learnable parameters in a composed system's geometry."""
+    return sum(param.numel() for param in system.geometry.params.values())
+
+
+__all__ = [
+    "compose_system",
+    "compose_system_from_configs",
+    "create_backprop_system",
+    "create_eqprop_system",
+    "create_fa_system",
+    "extract_config",
+    "param_count",
+]

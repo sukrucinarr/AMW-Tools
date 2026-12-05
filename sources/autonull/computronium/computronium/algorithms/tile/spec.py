@@ -1,0 +1,33 @@
+"""TileNet Algorithm Specification."""
+
+from computronium.acceleration.spec import (
+    ImplementationSpec,
+)
+
+SPEC = ImplementationSpec(
+    id="algorithm.tile",
+    kind="algorithm",
+    name="TileNet",
+    reference_entrypoint="computronium.algorithms.tile.reference.step",
+    kernel_entrypoint="computronium.algorithms.tile.kernel.step",
+    kernel_technology="triton",
+    supported_backends=("reference", "kernel"),
+    status="kernel_verified",
+    uses_primitives=(
+        "primitive.geometry.tile_mesh",
+        "primitive.state_dynamics.instantaneous",
+        "primitive.credit_assignment.gradient",
+        "primitive.parameter_update.euclidean",
+    ),
+    summary="TileNet: modular tiled architecture with local connectivity.",
+    equations="""
+    Tiles: groups of neurons with local connectivity
+    Routing: sparse inter-tile connections
+    """,
+    invariants=(
+        "structured sparsity within tiles",
+        "deterministic under fixed seed",
+    ),
+    notes="Kernel may accelerate tile routing operations.",
+    tags=("tile_net", "modular", "structured_sparsity", "geometry"),
+)

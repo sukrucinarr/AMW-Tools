@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="{{s.lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{s.title}}</title>
+<meta name="description" content="{{s.description}}">
+<meta property="og:title" content="{{s.title}}">
+<meta property="og:description" content="{{s.og_description}}">
+<meta property="og:url" content="https://autorekt.com{{s.path}}">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0e13">
+<link rel="alternate" type="text/markdown" href="{{s.path}}index.md">
+<link rel="alternate" hreflang="en" href="https://autorekt.com/">
+<link rel="alternate" hreflang="zh-CN" href="https://autorekt.com/zh/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="{{s.path}}"><img src="/favicon.svg" alt="" width="22" height="22"><span>autorekt</span></a>
+    <nav>
+      <a href="#install">{{s.nav_install}}</a>
+      <a href="#the-bottleneck-is-data-not-intelligence">{{s.nav_why}}</a>
+      <a href="#what-your-agent-sees">{{s.nav_examples}}</a>
+      <a href="#three-verbs">{{s.nav_commands}}</a>
+      <a href="#every-free-source-worth-reading">{{s.nav_sources}}</a>
+      <a class="md" href="{{s.path}}index.md">{{s.nav_markdown}}</a>
+      <a class="lang" href="{{s.other_path}}">{{s.other_lang}}</a>
+      <a class="gh" href="https://github.com/autorekt/autorekt">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section class="hero wrap">
+  <h1>{{TAGLINE}}</h1>
+  <p class="lead">{{LEAD}}</p>
+  <div class="cta">
+    <a class="btn primary" href="#install">{{s.install}}</a>
+    <a class="btn" href="https://github.com/autorekt/autorekt">{{s.github}}</a>
+    <button class="btn" type="button" id="copy-md">{{s.copy_md}}</button>
+  </div>
+  {{HERO}}
+  <p class="note">{{s.note}}</p>
+  <div class="joke">{{JOKE}}</div>
+</section>
+{{SECTIONS}}
+</main>
+
+<footer class="wrap foot">
+  <span>autorekt · {{LICENSE}} {{s.license}} · <a href="https://github.com/autorekt/autorekt">GitHub</a> · <a href="{{s.path}}index.md">Markdown</a> · <a href="/llms.txt">llms.txt</a></span>
+  <span>{{s.disclaimer}}</span>
+</footer>
+
+<script>
+function flash(b, text) {
+  var old = b.textContent;
+  b.textContent = text;
+  setTimeout(function () { b.textContent = old; }, 1500);
+}
+document.querySelectorAll("[data-copy]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    navigator.clipboard.writeText(b.previousElementSibling.textContent).then(function () { flash(b, "{{s.copied}}"); });
+  });
+});
+document.getElementById("copy-md").addEventListener("click", function () {
+  var b = this;
+  fetch("{{s.path}}index.md").then(function (r) { return r.text(); }).then(function (md) {
+    return navigator.clipboard.writeText(md);
+  }).then(function () { flash(b, "{{s.copied_md}}"); });
+});
+</script>
+</body>
+</html>

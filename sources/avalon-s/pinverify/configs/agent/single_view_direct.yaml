@@ -1,0 +1,61 @@
+# Single-View Direct Query Agent
+# Single-view direct query: one look per episode, no attribute decomposition
+# Ask the three description sentences in turn as Yes/No, no Unsure allowed, then vote
+
+# Prompt Templates (from prompts/ folder)
+prompt:
+    version: single_view_direct
+    extract_file: null  # no attribute decomposition
+    verify_file: "verify_v1.yaml"
+    nav_file: null  # no navigation needed
+    category_file: "category_v1.yaml"
+
+method:
+    name: "mllm"
+    agent_type: "single_view_direct"
+    
+    # no attribute decomposition
+    use_attribute_decomposition: false
+    
+    # direct query mode
+    query_mode: "direct"
+    
+    # Unsure is not allowed
+    allow_unsure: false
+    
+    # voting strategy
+    voting_strategy: "majority"
+    
+    # coarse category mode
+    coarse_mode: "infer"
+    bbox_mode: "dino"
+    input_mode: "env"
+    
+    # decision mode
+    decision_mode: "early_exit"
+
+env:
+    max_steps: 1
+    sectors: 6
+    view_priority: "far"
+
+dataset:
+    root: "./data/pv_dataset"
+    capture_subdir: "pin_capture"
+    image_gt_root: "./data/pv_dataset/image_gt"
+    category_cache_path: "./data/pv_dataset/category_cache.json"
+    split: "val"
+    index_file: "pv_index_50.jsonl"  # Options: pv_index_all.jsonl, pv_index_50.jsonl, pv_index_500.jsonl, pv_index_1000.jsonl
+    desc_db: "./data/pv_dataset/object_descriptions_with_category.json"
+
+output:
+    root: "./outputs/single_view_direct"
+    save_viz: true
+
+server:
+    qwen_text_url: "http://127.0.0.1:12182/qwen-text"
+    qwen_vl_url: "http://127.0.0.1:12182/qwen-vl"
+    gdino_url: "http://127.0.0.1:12183/groundingdino"
+
+evaluation:
+    unsure_as_negative: true

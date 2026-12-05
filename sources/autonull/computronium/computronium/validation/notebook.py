@@ -1,0 +1,327 @@
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+
+import numpy as np
+
+from computronium.core.logging import get_logger
+
+logger = get_logger()
+
+
+__all__ = [
+    "EvidenceLevel",
+    "TrackResult",
+    "TrackStatus",
+    "ValidationTrack",
+    "VerificationNotebook",
+    "logger",
+]
+
+
+class TrackStatus(StrEnum):
+    """Status of a verification track."""
+
+    PASS = "pass"  # ruff: ignore[hardcoded-password-string]
+    FAIL = "fail"
+    PARTIAL = "partial"
+    STUB = "stub"
+
+
+class EvidenceLevel(StrEnum):
+    """Level of evidence for a verification track."""
+
+    SMOKE = "smoke"
+    DIRECTIONAL = "directional"
+    CONCLUSIVE = "conclusive"
+
+
+@dataclass(frozen=True, slots=True)
+class TrackResult:
+    """Result of a verification track."""
+
+    track_id: int
+    name: str
+    status: str  # TrackStatus.PASS, .FAIL, .PARTIAL, .STUB
+    score: float  # 0-100
+    metrics: dict
+    evidence: str  # Markdown evidence block
+    time_seconds: float
+    improvements: list[str] = field(default_factory=list)
+    evidence_level: str = "smoke"  # EvidenceLevel.SMOKE, .DIRECTIONAL, .CONCLUSIVE
+    limitations: list[str] = field(default_factory=list)
+    reproducibility_hash: str | None = None
+
+
+class VerificationNotebook:
+    """Generates a comprehensive markdown evidence notebook."""
+
+    def __init__(self, title: str = "TorEqProp Verification Results"):
+        self.title = title
+        self.sections: list[str] = []
+        self.start_time = datetime.now()
+        self.track_results: list[TrackResult] = []
+
+    def add_header(self, seed: int = 42):
+        """Add title and metadata."""
+        self.sections.append(f"# {self.title}\n")
+        self.sections.append(
+            f"**Generated**: {self.start_time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+        )
+        self.sections.append(f"**Seed**: {seed} (deterministic)\n")
+        self.sections.append(
+            "**Reproducibility**: "
+            "All experiments use fixed seeds for exact reproduction.\n"
+        )
+        self.sections.append("---\n")
+
+    def add_section(self, title: str, content: str):
+        self.sections.append(f"\n## {title}\n\n{content}\n")
+
+    def add_subsection(self, title: str, content: str):
+        self.sections.append(f"\n### {title}\n\n{content}\n")
+
+    def add_table(self, headers: list[str], rows: list[list[str]]):
+        header_row = "| " + " | ".join(headers) + " |"
+        separator = "| " + " | ".join(["---"] * len(headers)) + " |"
+        data_rows = "\n".join(
+            "| " + " | ".join(str(c) for c in row) + " |" for row in rows
+        )
+        self.sections.append(f"\n{header_row}\n{separator}\n{data_rows}\n")
+
+    def add_chart(self, title: str, data: dict[str, float], max_width: int = 40):
+        if not data:
+            return
+        max_val = max(abs(v) for v in data.values()) or 1
+        scale = max_width / max_val
+
+        lines = [f"\n**{title}**\n```"]
+        max_label = max(len(str(k)) for k in data)
+
+        for label, value in data.items():
+            bar_len = int(abs(value) * scale)
+            bar = "█" * bar_len
+            lines.append(f"{label!s:<{max_label}} │ {bar} {value:.3f}")
+
+        lines.append("```\n")
+        self.sections.append("\n".join(lines))
+
+    def add_code_block(self, code: str, lang: str = ""):
+        self.sections.append(f"\n```{lang}\n{code}\n```\n")
+
+    def add_track_result(self, result: TrackResult):
+        """Add a track result to the notebook."""
+        self.track_results.append(result)
+
+        status_icon = {
+            "pass": "[OK] ",
+            "fail": "[FAIL] ",
+            "partial": "[WARN] ",
+            "stub": "[TODO] ",
+        }.get(result.status, "❓")
+        evidence_icon = {
+            "smoke": "[TEST] ",
+            "directional": "[DATA] ",
+            "conclusive": "[OK] ",
+        }.get(result.evidence_level, "❓")
+        evidence_label = {
+            "smoke": "Smoke Test",
+            "directional": "Directional",
+            "conclusive": "Conclusive",
+        }.get(result.evidence_level, "Unknown")
+
+        status_line = (
+            f"{status_icon} **Status**: {result.status.upper()} | "
+            f"**Score**: {result.score:.1f}/100 | "
+            f"**Time**: {result.time_seconds:.1f}s"
+        )
+        ev_line = f"{evidence_icon} **Evidence Level**: {evidence_label}"
+        content = f"\n{status_line}\n\n{ev_line}\n\n{result.evidence}\n"
+
+        # Add limitations if any
+        if result.limitations:
+            content += "\n**Limitations**:\n"
+            for lim in result.limitations:
+                content += f"- {lim}\n"
+
+        # Add reproducibility hash if available
+        if result.reproducibility_hash:
+            content += f"\n*Reproducibility Hash*: `{result.reproducibility_hash}`\n"
+
+        self.add_section(f"Track {result.track_id}: {result.name}", content)
+
+        # Add improvements if any
+        if result.improvements:
+            improvements_md = "\n".join(f"- {imp}" for imp in result.improvements)
+            self.add_subsection("Areas for Improvement", improvements_md)
+
+    def add_executive_summary(self):
+        """Add executive summary based on all track results."""
+        total = len(self.track_results)
+        passed = sum(1 for r in self.track_results if r.status == "pass")
+        partial = sum(1 for r in self.track_results if r.status == "partial")
+        failed = sum(1 for r in self.track_results if r.status == "fail")
+        stubs = sum(1 for r in self.track_results if r.status == "stub")
+
+        avg_score = (
+            np.mean([r.score for r in self.track_results]) if self.track_results else 0
+        )
+        total_time = sum(r.time_seconds for r in self.track_results)
+
+        summary = f"""
+## Executive Summary
+
+**Verification completed in {total_time:.1f} seconds.**
+
+### Overall Results
+
+| Metric | Value |
+|--------|-------|
+| Tracks Verified | {total} |
+| Passed | {passed} [OK]  |
+| Partial | {partial} [WARN]  |
+| Failed | {failed} [FAIL]  |
+| Stubs (TODO) | {stubs} [TODO]  |
+| Average Score | {avg_score:.1f}/100 |
+
+### Track Summary
+
+| # | Track | Status | Score | Time |
+|---|-------|--------|-------|------|
+"""
+        for r in self.track_results:
+            icon = {
+                "pass": "[OK] ",
+                "fail": "[FAIL] ",
+                "partial": "[WARN] ",
+                "stub": "[TODO] ",
+            }.get(r.status, "❓")
+            summary += (
+                f"| {r.track_id} | {r.name} | {icon} | "
+                f"{r.score:.0f} | {r.time_seconds:.1f}s |\n"
+            )
+
+        summary += "\n"
+
+        # Insert at position 2 (after header)
+        self.sections.insert(2, summary)
+
+    def save(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.add_executive_summary()
+        with Path(path).open("w", encoding="utf-8") as f:
+            f.write("\n".join(self.sections))
+        logger.info("[LOG]  Notebook saved to: %s", path)
+
+
+class ValidationTrack:
+    """Base class for validation tracks to ensure consistent interface."""
+
+    def __init__(
+        self,
+        name: str,
+        track_id: int,
+        description: str,
+        category: str = "core",
+        priority: str = "medium",
+        tags: list[str] | None = None,
+    ):
+        self.name = name
+        self.track_id = track_id
+        self.description = description
+        self.category = category
+        self.priority = priority
+        self.tags = tags or []
+
+    def validate(self) -> dict[str, object]:
+        """
+        Execute the validation logic.
+
+        Returns:
+            Dict containing validation results. Should generally include:
+            - success (bool)
+            - score (0-100 float)
+            - metrics (dict)
+            - evidence (str)
+            - improvements (list of str)
+        """
+        raise NotImplementedError("Subclasses must implement validate()")
+
+    def __call__(self, verifier) -> TrackResult:  # ruff: ignore[too-many-locals]
+        """
+        Callable interface compatible with the Verifier.
+        """
+        import time
+
+        start_time = time.time()
+
+        try:  # ruff: ignore[too-many-statements-in-try-clause]
+            # Execute validation
+            self.verifier = verifier
+            result_data = self.validate()
+            elapsed = time.time() - start_time
+
+            # Construct standard TrackResult
+            success_val = result_data.get("success", False)
+            status = (
+                "pass" if (isinstance(success_val, bool) and success_val) else "fail"
+            )
+
+            score_val = result_data.get("score", 100.0 if status == "pass" else 0.0)
+            score = (
+                float(score_val)
+                if isinstance(score_val, int | float)
+                else (100.0 if status == "pass" else 0.0)
+            )
+
+            metrics_raw = result_data.get("metrics", {})
+            metrics = dict(metrics_raw) if isinstance(metrics_raw, dict) else {}
+
+            evidence_val = result_data.get("evidence", "No evidence provided.")
+            evidence = (
+                str(evidence_val)
+                if evidence_val is not None
+                else "No evidence provided."
+            )
+            if "details" in result_data:
+                details_val = result_data["details"]
+                evidence += f"\n\n**Details**:\n{details_val!s}"
+
+            improvements_raw = result_data.get("improvements", [])
+            improvements = (
+                list(improvements_raw) if isinstance(improvements_raw, list) else []
+            )
+
+            evidence_level_raw = result_data.get("evidence_level", "directional")
+            evidence_level = (
+                str(evidence_level_raw)
+                if evidence_level_raw is not None
+                else "directional"
+            )
+
+            return TrackResult(
+                track_id=self.track_id,
+                name=self.name,
+                status=status,
+                score=score,
+                metrics=metrics,
+                evidence=evidence,
+                time_seconds=elapsed,
+                improvements=improvements,
+                evidence_level=evidence_level,
+            )
+
+        except (RuntimeError, ValueError, TypeError, KeyError) as e:
+            import traceback
+
+            traceback.print_exc()
+            return TrackResult(
+                track_id=self.track_id,
+                name=self.name,
+                status="fail",
+                score=0.0,
+                metrics={"error": str(e)},
+                evidence=f"**Error**: {e!s}\n\n```\n{traceback.format_exc()}\n```",
+                time_seconds=time.time() - start_time,
+            )

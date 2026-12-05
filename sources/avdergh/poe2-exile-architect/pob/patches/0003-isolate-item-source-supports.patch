@@ -1,0 +1,47 @@
+diff --git a/src/Modules/CalcSetup.lua b/src/Modules/CalcSetup.lua
+index 76c1bd3..c49544d 100644
+--- a/src/Modules/CalcSetup.lua
++++ b/src/Modules/CalcSetup.lua
+@@ -1963,8 +1963,17 @@ function calcs.initEnv(build, mode, override, specEnv)
+ 				build.skillsTab:ProcessSocketGroup(group)
+ 			end
+ 			if migratedLegacyGroups then
++				-- Cross-linked supports must keep their source-less slot owner. The
++				-- migration copies them into item skills; clearing the original slot
++				-- would silently disable sharing with the other linked equipment.
++				local linkedSupportSlots = { }
++				for _, mod in ipairs(env.modDB:Tabulate("LIST", nil, "LinkedSupport")) do
++					linkedSupportSlots[mod.mod.sourceSlot] = true
++				end
+ 				for legacyGroup in pairs(migratedLegacyGroups) do
+-					legacyGroup.slot = nil
++					if not linkedSupportSlots[legacyGroup.slot] then
++						legacyGroup.slot = nil
++					end
+ 				end
+ 			end
+ 
+@@ -2321,7 +2330,7 @@ function calcs.initEnv(build, mode, override, specEnv)
+ 										for _, crossLinkedSupportedSlot in ipairs(crossLinkedSupportGroup) do
+ 											if crossLinkedSupportedSlot == slotName and supportLists[crossLinkedSupportSlot] then
+ 												for _, otherSocketGroup in ipairs(build.skillsTab.socketGroupList) do
+-													if otherSocketGroup.slot and otherSocketGroup.slot == crossLinkedSupportSlot then
++													if not otherSocketGroup.source and otherSocketGroup.slot and otherSocketGroup.slot == crossLinkedSupportSlot then
+ 														for _, gem in ipairs(otherSocketGroup.gemList) do
+ 															if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then
+ 																t_insert(group.displayGemList, gem)
+@@ -2329,9 +2338,11 @@ function calcs.initEnv(build, mode, override, specEnv)
+ 														end
+ 													end
+ 												end
+-												for _, supportGroup in pairs(supportLists[crossLinkedSupportSlot]) do
+-													for _, supportEffect in ipairs(supportGroup) do
+-														addBestSupport(supportEffect, appliedSupportList, env.mode)
++												for supportSourceGroup, supportGroup in pairs(supportLists[crossLinkedSupportSlot]) do
++													if not supportSourceGroup.source then
++														for _, supportEffect in ipairs(supportGroup) do
++															addBestSupport(supportEffect, appliedSupportList, env.mode)
++														end
+ 													end
+ 												end
+ 											end

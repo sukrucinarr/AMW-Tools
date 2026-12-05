@@ -1,0 +1,694 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-data]
+# include-package-data alone resolves through MANIFEST.in or a VCS plugin, and
+# this project has neither: measured against a built wheel, every package .json
+# was being dropped. `ruler_table.json` is the load-bearing one -- without it
+# campaign._ruler_lr falls back to a flat 1e-2 for tasks calibrated at 1e-3.
+# The dashboard ships its built bundle: the server serves the three.js frontend
+# straight from the package, so a wheel without it has a blank dashboard.
+computronium = [
+    "**/*.json",
+    "experiment/execution/dashboard/templates/**/*",
+]
+
+[tool.setuptools.packages.find]
+include = ["computronium*"]
+
+[project]
+name = "computronium"
+version = "1.0.0"
+description = "Unified platform for exploring the full spectrum of bio-plausible learning rules across machine intelligence"
+readme = "README.md"
+requires-python = ">=3.14"
+license = {text = "MIT"}
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    # Core ML framework
+    "torch>=2.5",
+    # Numerical — pinned to pre-X86_V2 baseline for pre-Nehalem CPU compatibility
+    "numpy>=2.3.3,<2.4",
+    # CLI / progress / output
+    "tqdm",
+    # Configuration & validation
+    "pydantic>=2.0",
+    "omegaconf>=2.3",
+    "pyyaml",
+    # Platform packages (TODO20 Rule 6: one copy, adapters on legacy paths)
+    "ceec-core",
+    "psi-peft",
+    "stability",
+    "local-feedback",
+    "computronium-lab",
+    "optuna>=4.9.0",
+    "duckdb>=1.5.6",
+]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+ceec-core = { workspace = true }
+psi-peft = { workspace = true }
+stability = { workspace = true }
+local-feedback = { workspace = true }
+computronium-lab = { workspace = true }
+computronium = { workspace = true }
+
+[project.optional-dependencies]
+# --- Development tools ---
+dev = [
+    # Test framework
+    "pytest>=8.0",
+    "pytest-cov>=4.0",
+    "pytest-xdist",
+    "pytest-mock",
+    "hypothesis>=6.0",
+    # Code quality
+    "ruff>=0.6",
+    "pyright>=1.1.414",
+    "pre-commit",
+    "build",
+    "twine",
+    "pip-audit",
+    # Browser automation for dashboard screenshots
+    "playwright>=1.40.0",
+    "websockets>=13.0",
+    "aiohttp>=3.9",
+    # Test dependencies
+    "torchvision",
+    "scikit-learn",
+    "scipy",
+    "matplotlib",
+    "seaborn",
+    "pandas",
+    "optuna",
+    "tabulate>=0.9",
+    "rich",
+    "psutil",
+    "gymnasium",
+    "fastapi",
+    "uvicorn",
+    "onnxruntime",
+    "datasets",
+    "plotly>=6.9.0",
+    "umap-learn>=0.5.9",
+    "cryptography==50.0.0",
+]
+
+# --- Install profiles ---
+# `core` is the base install (training + experiment kernel); the extras below
+# add one capability each. `full` is the union for development.
+core = []  # training + experiment kernel: torch, numpy, duckdb, optuna, ...
+search = ["optuna>=4.9.0", "duckdb>=1.5.6", "tabulate>=0.9"]
+gpu = ["nvidia-ml-py>=13.615.71"]
+dashboard = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart>=0.0.32",
+    "plotly>=7.1.0",
+    "rich",
+]
+
+# --- Core feature groups ---
+nn = []  # ComputroniumLinear, pluggable credit rules — zero extra deps
+stability-guard = []  # alias for the stability workspace dep (extras name must not shadow it)
+
+# --- Domain / data ---
+vision = ["torchvision>=0.29.0"]
+lm = ["transformers", "datasets", "tokenizers"]
+rl = ["gymnasium"]
+spiking = ["snnTorch>=0.8", "cupy-cuda13x>=14.1.1"]
+
+# --- Training infrastructure ---
+lightning = ["pytorch-lightning>=2.6.6"]
+analysis = ["optuna", "tabulate>=0.9"]
+
+# --- ML/data utilities ---
+ml = ["scikit-learn", "pandas", "scipy", "fvcore>=0.1.5.post20221221"]
+
+# --- Terminal rendering (renderer layer; not a core import, see TODO35 §1.4) ---
+console = ["rich"]
+
+# --- Plotting & visualization ---
+plot = ["matplotlib", "seaborn", "plotly>=7.1.0"]
+
+# --- Deployment & serving ---
+deploy = ["fastapi", "uvicorn"]
+export = ["onnx", "onnxscript", "onnxruntime"]
+
+# --- Networking ---
+p2p = ["kademlia>=2.2.3", "grpcio>=1.62", "grpcio-tools>=1.62"]
+
+# --- System monitoring ---
+monitoring = ["psutil"]
+
+# --- Existing optional groups ---
+knowledgebase = ["gpytorch", "botorch", "sympy"]
+graphs = ["torch-geometric>=2.8.0.post1", "networkx"]
+llm = ["openai>=1.0"]
+
+# --- Full install ---
+full = [
+    "computronium[core,search,gpu,dashboard,vision,lm,rl,spiking,lightning,analysis,ml,plot,console,deploy,export,p2p,monitoring,knowledgebase,graphs,llm,nn]",
+]
+
+[project.urls]
+homepage = "https://github.com/autonull/computronium"
+repository = "https://github.com/autonull/computronium"
+documentation = "https://computronium.readthedocs.io"
+
+[project.scripts]
+comp = "computronium.cli.__main__:main"
+
+[dependency-groups]
+dev = [
+    "duckdb>=1.5.6",
+    "fastapi>=0.141.1",
+    # The acceptance campaign fixture is shared across xdist workers, so exactly
+    # one process may build the store (TODO48b R8). It was already installed
+    # transitively; a test that imports a package must declare it.
+    "filelock>=3.16",
+    "grpcio-tools>=1.83.0",
+    "httpx2>=2.12.0",
+    "hypothesis>=6.161.2",
+    "libcst>=1.9.0",
+    "markdown-it-py>=4.0.0",
+    "matplotlib>=3.11.1",
+    "pip-audit>=2.10.1",
+    "plotly>=7.0.0",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+    "selenium>=4.0",
+    "websockets>=17.3",
+    # Optional runtime deps exercised by the test suite. They are not part of
+    # the minimal `core` install, so CI's `uv sync --dev` names them here.
+    "torchvision>=0.29.0",
+    "pytorch-lightning>=2.6.6",
+    "torch-geometric>=2.8.0.post1",
+    "kademlia>=2.2.3",
+    "fvcore>=0.1.5.post20221221",
+    "nvidia-ml-py>=13.615.71",
+    "python-multipart>=0.0.32",
+]
+
+[tool.pytest.ini_options]
+# tests/acceptance holds U1-U5 — the suite that proves the kernel works. Leaving
+# it out means a bare `pytest` has never run the project's central claim (TODO46 D10).
+testpaths = ["tests/unit", "tests/property", "tests/primitives", "tests/acceleration", "tests/acceptance"]
+# NiceGUI Screen tests register pages in-test; no repo-root main.py (empty →
+# get_path_to_main_file returns None and the plugin's in-process ui.run path runs).
+main_file = ""
+markers = [
+    "slow: marks tests as slow (e.g. MNIST full epoch)",
+    "gpu: runs on CUDA device; skipped when GPU unavailable",
+    "gpu_only: requires CUDA; skipped on CPU-only machines",
+    "cpu_only: runs on CPU only; skipped when GPU required",
+    "benchmark: performance/parity benchmark producing JSONL",
+    "flaky: quarantined non-deterministic test (Sprint 5.6)",
+    "llm: requires a real LLM provider; skipped in CI",
+    "integration: integration tests requiring external deps or long runtime",
+    "demo: gallery demo — trains networks and re-pins docs/figures; run with -m demo",
+    "filterwarnings: builtin, registered for --strict-markers compat",
+    "timeout: marks tests with a timeout (requires pytest-timeout)",
+    "full_multi_axis: run full multi-axis execute_spec (slow)",
+    "probe: probe measurement script converted to test; run with -m probe",
+    "experiment: requires an experiment database; run with --experiment-db",
+    "fixes: test that fixes a defect (argument: GAP-XXX issue ID)",
+    "verifies: test that verifies a fix for a defect (argument: GAP-XXX issue ID)",
+]
+addopts = "-n 4 --strict-markers --durations=25 -m 'not slow and not benchmark and not llm and not demo' -p no:warnings"
+# pytest-timeout is the kill, and its signal method already dumps the stack of
+# the test it stops. faulthandler's own 120s dump fired on every test that
+# legitimately runs longer than the default -- it printed "Timeout (0:02:00)!"
+# for tests that then passed, which reads exactly like the failure it was
+# meant to diagnose. A test over the default now carries an explicit
+# `@pytest.mark.timeout(...)`; nothing else needed a second clock.
+faulthandler_timeout = 0
+timeout = 120
+timeout_method = "signal"
+
+[tool.coverage.run]
+source = ["computronium"]
+omit = [
+    "*/tests/*",
+    "*/test_*.py",
+    "*/acceleration/*",
+    "*/analysis/*",
+    "*/validation/*",
+    "*/cli/*",
+    "*/experiments/*",
+    "*/joint/*",
+    "*/plasticity/*",
+    "*/tile/*",
+    "*/autoscientist/*",
+    "*/models/native/*",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+preview = true
+exclude = [
+  "*.md",
+  "*_pb2.py",
+  "*_pb2_grpc.py",
+  ".cache",
+  "docs/archive",
+  "docs/generated",
+  "docs/notebooks",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "I",    # isort
+    "N",    # pep8-naming
+    "W",    # pycodestyle warnings
+    "UP",   # pyupgrade
+    "C4",   # flake8-comprehensions
+    "C90",   # mccabe complexity
+    "PLR",  # pylint refactoring
+    "PLE",  # pylint errors
+    "PLW",  # pylint warnings
+    "RUF",  # ruff-specific
+    "S",    # bandit security
+    "TC",  # flake8-type-checking
+    "TRY",  # tryceratops
+    "ARG",  # flake8-unused-arguments
+    "PTH",  # pathlib
+    "ERA",  # eradicate
+    "PGH",  # pygrep-hooks
+    "PIE",  # flake8-pie
+    "PYI",  # flake8-pyi
+    "Q",    # flake8-quotes
+    "RSE",  # flake8-raise
+    "SIM",  # flake8-simplify
+]
+ignore = [
+    "line-too-long",   # line-too-long — disabled forever (user directive 2026-09-03): the formatter handles what it can, the rest is noise
+    "magic-value-comparison", # magic-value-comparison — numeric research thresholds (0.5, 1e-4, ...) are the domain's first-class objects
+    "no-self-use", # no-self-use — protocol implementations keep a uniform method surface (self unused by design)
+    "unused-function-argument",  # unused-function-argument — math notation (W, G, V, X) is the domain's naming convention
+    "unused-method-argument",  # unused-method-argument — ditto
+    "non-lowercase-variable-in-function",    # non-lowercase-variable-in-function — ditto for local math variables
+    "invalid-argument-name",    # invalid-argument-name — ditto for argument names, plus Triton's DSL-mandated kernel params (BLOCK_*, *_ptr)
+    "raise-without-from-inside-except",    # unnecessary-paren-on-raise-exception — long messages in raise calls are the sanctioned error style (AGENTS.md)
+    "raise-vanilla-args",  # raise-vanilla-args — ditto; long descriptive messages stay at the raise site
+    "ambiguous-unicode-character-string",  # ambiguous-unicode-character-string — Greek/math symbols (β, θ, ≈) in strings are the domain language
+    "ambiguous-unicode-character-docstring",  # ambiguous-unicode-character-docstring — ditto
+    "ambiguous-unicode-character-comment",  # ambiguous-unicode-character-comment — ditto
+    "float-equality-comparison",  # float-equality-comparison — exact sentinel comparisons (== 0.0, != 2.0) against exactly-assigned configs are load-bearing (bitwise L5 locks)
+    "commented-out-code",  # commented-out-code — eradicate false positive on `# ruff: file-ignore[...]` directives in __init__.py
+    "too-many-statements-in-try-clause",  # too-many-statements-in-try-clause — the try block is the unit of failure isolation (guarded import ladders, I/O setup); counting statements inside it measures the ladder, not complexity
+    "unused-lambda-argument",  # unused-lambda-argument — lambda placeholders in callbacks (trackers, dashboards, sort keys) where the parameter is part of the callback contract
+    "try-consider-else",  # try-consider-else — try/except is used for control flow where the else clause adds indentation without a guard; the except is the contract
+    # Suppression-comment style rules (ruff 0.15 directive family): the repo
+    # uses ~1.5k legacy `# ruff: ignore[rule-name]` guard-rail comments;
+    # RUF100 marks them unused, RUF105/106 want the other directive form and
+    # RUF103 rejects it back. Canonical-form migration is Register C work;
+    # enabling these rules only churns guard-rails without lint signal.
+    "unused-noqa",  # unused-noqa
+    "invalid-suppression-comment",  # invalid-suppression-comment
+    # "RUF105",  # noqa-comments — new preview rule prefers `ruff: ignore`; canonical directive migration is Register C
+    # "RUF201",  # rule-codes-in-selectors — codes are the enforced canonical selector form (2026-09-16 mid-flight fix)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/**" = [
+    "assert",  # assert — demos exit 0 only when the demonstrated property holds
+    "typing-only-first-party-import", # demos are scripts: runtime imports keep the dependency explicit
+    "typing-only-standard-library-import",
+    "complex-structure",  # complex-structure — demo/audit scripts carry the whole workflow in one main()
+    "too-many-locals",  # too-many-locals — scripts accumulate config, paths and intermediate results
+    "too-many-statements",  # too-many-statements — scripts are long by construction
+    "too-many-return-statements",  # too-many-return-statements — early-exit validation chains
+    "too-many-branches",  # too-many-branches — CLI flag dispatch
+    "too-many-arguments",  # too-many-arguments — demo functions take the run config
+    "too-many-positional-arguments",  # too-many-positional-arguments — ditto
+    "too-many-nested-blocks",  # too-many-nested-blocks — matrix/loop sweeps nest
+    "suspicious-subprocess-import",  # suspicious-subprocess-import — scripts shell out to git/uv/system tools
+    "subprocess-without-shell-equals-true",  # subprocess-without-shell-equals-true — argv lists, validated paths
+    "start-process-with-partial-path",  # start-process-with-partial-path — executables resolved via shutil.which
+    "subprocess-run-without-check",  # subprocess-run-without-check — best-effort probes/tools; non-zero exit is handled
+    "try-except-pass",  # try-except-pass — optional capability probes (CUDA, dashboards) swallow absence
+    "suspicious-pickle-import",  # suspicious-pickle-import — local artifact caches, not untrusted input
+    "too-many-boolean-expressions",  # too-many-boolean-expressions — defect filters are explicit conjunctions
+    "hardcoded-temp-file",  # hardcoded-temp-file — scripts write to known /tmp/opencode paths
+]
+"scripts/probes/shoot_one_view.py" = [
+    "hardcoded-temp-file",    # hardcoded-temp-file — the probe writes to a known path under /tmp/opencode
+]
+"computronium/data/transforms.py" = [
+    "undefined-export",  # undefined-export — canonical transforms resolve through module __getattr__ (torchvision stays optional)
+]
+"computronium/__init__.py" = [
+    "star-arg-unpacking-after-keyword-arg",  # invalid-all-format — undefined-export — __all__ names resolve through the _LAZY import map
+]
+# Same shape as the root package: `__all__` is the static surface, `__getattr__`
+# resolves every name through `_symbol_to_module`. Ruff sees no binding and
+# reports undefined-export for all of them; the map is the binding.
+"computronium/experiment/__init__.py" = [
+    "undefined-export",
+    "non-empty-init-module",  # non-empty-init-module — lazy loading pattern by design
+]
+"computronium/harness/__init__.py" = [
+    "undefined-export",
+    "non-empty-init-module",  # non-empty-init-module — lazy loading pattern by design
+]
+"computronium/experiment/**/__init__.py" = [
+    "undefined-export",
+    "non-empty-init-module",  # non-empty-init-module — lazy loading pattern by design
+]
+"computronium/stubs/**/*.pyi" = [
+    "hardcoded-bind-all-interfaces",  # stubs for optional deps; binding to 0.0.0.0 is a stub convention
+    "docstring-in-stub",  # stubs may have module docstrings
+    "missing-newline-at-end-of-file",  # stubs may not have trailing newlines
+]
+"computronium/ontology/dynamics/__init__.py" = [
+    "mutable-class-default",  # implicit-namespace-package — DYNAMICS_REGISTRY lives beside its classes (R1.1)
+    "implicit-optional",  # non-empty-init-module — the registry is the single-source wiring point by design (TODO18 wiring lock)
+]
+"computronium/experiment/environment/diagnostics.py" = [
+    "suspicious-subprocess-import",  # subprocess used for uv version check (validated via shutil.which)
+    "subprocess-without-shell-equals-true",  # subprocess.run with validated executable path
+    "start-process-with-partial-path",  # ldconfig is system command; nvidia-smi via shutil.which
+    "complex-structure",  # check_torch has many branches for CUDA probing
+    "too-many-branches",  # check_torch has many branches for CUDA probing
+    "too-many-statements-in-try-clause",  # CUDA info gathering is multi-statement
+    "too-many-locals",  # run_diagnostics collects many check results
+]
+
+"computronium/acceleration/pc_kernels.py" = [
+    "too-many-statements",
+]
+"computronium/acceleration/{fa_kernels,ff_kernels,hebbian_kernels,kernels,snn_kernels,tile_kernels,triton_kernels,compile,kernel_backend}.py" = [
+    # too-many-statements-in-try-clause — guarded Triton import ladder
+    "unused-noqa",  # noqa-comments — the noqa is on a guarded import ladder
+]
+"computronium/acceleration/triton_kernels.py" = [
+    "unused-noqa",
+    "too-many-arguments", # too-many-arguments — kernel parameter surfaces are wide by design
+    "too-many-locals", # too-many-locals — ditto
+    "too-many-return-statements", # too-many-positional-arguments — ditto
+]
+"computronium/acceleration/microbench.py" = ["unused-noqa"]
+"computronium/acceleration/backends.py" = ["unused-noqa"]
+"computronium/acceleration/contrastive_kernels.py" = [
+    "too-many-locals",  # too-many-locals — kernel parameter surfaces are wide by design
+]
+"computronium/benchmarks/joint/compute_efficiency.py" = [
+    "assert",  # assert — internal audit invariant
+]
+"computronium/ontology/system.py" = ["collapsible-if"] # collapsible-if — validation clarity over brevity
+"computronium/ontology/credit/__init__.py" = [
+    "unused-method-argument",
+    "non-augmented-assignment",
+    "redefined-loop-name",
+    "non-empty-init-module",  # implementation module, not a thin re-export wrapper
+]
+"computronium/ontology/geometry.py" = ["unused-method-argument"]
+"computronium/ontology/substrate/_substrate.py" = ["unused-method-argument"]
+"computronium/ontology/update/__init__.py" = [
+    "unused-method-argument",
+    "non-empty-init-module",  # implementation module, not a thin re-export wrapper
+]
+"computronium/state/transitions.py" = ["unused-method-argument"]
+"computronium/domains/trainer.py" = [
+    "too-many-arguments", # too-many-arguments — trainer config is necessarily wide
+    "too-many-return-statements", # too-many-positional-arguments — ditto
+    "assert",    # assert — internal invariant guard
+]
+"computronium/domains/factory.py" = [
+    "assert",    # assert — internal invariant guard
+]
+"computronium/experiment/evidence/store/*.py" = [
+    "unused-noqa",
+    "hardcoded-sql-expression",    # hardcoded-sql-expression — parameterized queries by design
+    "too-many-public-methods",     # the public API is split across concern mixins
+]
+"computronium/experiment/evidence/mirror.py" = [
+    "hardcoded-sql-expression",    # hardcoded-sql-expression — the identifiers are the catalog's own
+]
+"computronium/experiment/execution/search_space.py" = [
+    "unused-noqa", "module-import-not-at-top-of-file", "typing-only-first-party-import", "typing-only-third-party-import", "typing-only-standard-library-import",
+    "too-many-branches", "too-many-statements", "too-many-locals", "too-many-nested-blocks", "unnecessary-generator-set", "unused-variable",
+]
+"computronium/experiment/execution/pipeline/*.py" = [
+    "too-many-statements-in-try-clause",
+    "complex-structure",        # _execute_batch_with_isolation is one failure-isolation state machine
+    "raise-within-try",
+]
+"computronium/experiment/execution/stages_impl.py" = [
+    "unused-noqa", "module-import-not-at-top-of-file", "typing-only-first-party-import", "typing-only-standard-library-import",
+    "too-many-branches", "too-many-statements", "too-many-locals", "complex-structure",
+    "suppressible-exception", "reimplemented-builtin", "if-stmt-min-max", "unused-variable",
+]
+"computronium/experiment/execution/compose.py" = ["unused-noqa"]
+"computronium/experiment/execution/policy.py" = []
+"computronium/experiment/execution/sysctx.py" = []
+"computronium/experiment/execution/optuna_adapter.py" = ["too-many-return-statements", "blanket-type-ignore"]
+"computronium/experiment/legality/engine.py" = []
+"computronium/experiment/legality/dsl.py" = ["unused-noqa"]
+"computronium/experiment/schema/primitives.py" = ["module-import-not-at-top-of-file"]
+"computronium/experiment/schema/harvest.py" = ["too-many-branches", "suppressible-exception", "try-consider-else", "redefined-loop-name"]
+"computronium/experiment/surface/conformance.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true", "start-process-with-partial-path", "if-else-block-instead-of-if-exp", "unused-variable"]
+"computronium/experiment/surface/operations.py" = []
+"computronium/experiment/surface/report.py" = [
+    "unused-noqa",
+    "complex-structure", "too-many-branches", "too-many-locals", "too-many-statements",
+    "too-many-nested-blocks", "subprocess-run-without-check",
+    "try-except-pass", "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true", "start-process-with-partial-path",
+]
+# The surface CLI's command modules, split out of the one cli.py. The
+# complexity findings are marked inline on the handler that carries them;
+# too-many-nested-blocks is reported on the nested block rather than on the
+# function, so it cannot be marked inline and is exempted here.
+"computronium/experiment/surface/_cli/*.py" = [
+    "too-many-nested-blocks",
+]
+"computronium/experiment/surface/_cli/_commands.py" = [
+    "hardcoded-sql-expression",  # hardcoded-sql-expression — the Dockerfile template is not a query
+]
+"computronium/cli/joint_validate.py" = [
+    "too-many-statements-in-try-clause",  # _validate_coordinate is a single validation function with many branches
+]
+"computronium/core/continual/runner.py" = ["too-many-arguments", "too-many-return-statements", "redefined-loop-name", "ambiguous-variable-name", "assert"]
+"computronium/core/continual/training.py" = ["typing-only-first-party-import", "too-many-locals"]
+"computronium/core/local_learning/settling.py" = ["too-many-arguments", "unused-unpacked-variable"]
+"computronium/core/presets.py" = ["too-many-statements"]
+"computronium/core/substrates/complex_substrate.py" = ["unused-noqa"]
+"computronium/core/system_trainer/factory.py" = ["complex-structure", "private-type-parameter"]
+"computronium/core/system_trainer/joint.py" = ["too-many-branches"]
+"computronium/core/tile/topology.py" = ["too-many-branches", "complex-structure"]
+"computronium/data/lm.py" = ["unused-noqa"]
+"computronium/deployment/serialization.py" = ["unused-noqa", "multiple-with-statements"]
+"computronium/models/deployments/config.py" = ["too-many-arguments"]
+"computronium/ontology/dynamics/_dynamics.py" = [
+    "non-augmented-assignment",
+    "too-many-arguments", "suppressible-exception", "if-else-block-instead-of-if-exp", "unused-noqa",
+    "complex-structure", "too-many-branches", "assert",
+]
+# The experiment loop, SEC sweeps and surface CLI carry one whole workflow
+# per module: the complexity metrics count the workflow, not a defect.
+# Subprocess use is deliberate (host commands, uv, git) and the probes
+# swallow optional-capability absence.
+"computronium/experiment/wave.py" = [
+    "complex-structure", "too-many-branches", "too-many-arguments", "too-many-locals",
+    "too-many-statements", "too-many-positional-arguments", "try-except-pass",
+    "suspicious-non-cryptographic-random-usage", "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true",
+]
+"computronium/experiment/sec_all_axes.py" = [
+    "complex-structure", "too-many-return-statements", "too-many-branches",
+    "too-many-locals", "too-many-statements", "too-many-nested-blocks", "try-except-pass",
+]
+"computronium/experiment/sec_loop.py" = [
+    "complex-structure", "too-many-branches", "too-many-locals", "too-many-statements",
+    "too-many-nested-blocks",
+]
+"computronium/experiment/sec_pilot.py" = ["complex-structure", "too-many-branches"]
+"computronium/experiment/sec_deep_dive.py" = ["too-many-statements"]
+"computronium/experiment/sec_interaction.py" = ["too-many-locals"]
+"computronium/experiment/templates/report/generator.py" = [
+    "complex-structure", "too-many-arguments", "too-many-positional-arguments",
+    "subprocess-run-without-check", "try-except-pass", "suspicious-subprocess-import",
+    "subprocess-without-shell-equals-true", "start-process-with-partial-path",
+]
+"computronium/experiment/kernel/evaluate.py" = [
+    "too-many-return-statements", "try-except-pass", "suppressible-exception",
+]
+"computronium/experiment/kernel/search_space.py" = [
+    "too-many-branches", "too-many-arguments", "too-many-statements", "hardcoded-password-string",
+]
+"computronium/experiment/kernel/compose.py" = ["too-many-arguments", "too-many-positional-arguments"]
+"computronium/experiment/kernel/resources.py" = ["too-many-locals"]
+"computronium/experiment/monitoring/alerts.py" = [
+    "complex-structure", "too-many-nested-blocks", "try-except-pass",
+]
+"computronium/experiment/schema/experiment_spec.py" = [
+    "subprocess-run-without-check", "suspicious-subprocess-import", "start-process-with-partial-path",
+]
+"computronium/experiment/surface/_cli/_registry.py" = [
+    "complex-structure", "too-many-statements", "suspicious-subprocess-import",
+    "start-process-with-partial-path", "verbose-log-message", "assert",
+]
+"computronium/experiment/surface/_cli/_campaign.py" = ["too-many-locals"]
+"computronium/experiment/cli/hypothesis_campaign.py" = [
+    "unused-async",  # unused-async — callback-contract placeholder
+]
+"computronium/primitives/fit.py" = ["try-except-pass"]
+"packages/ceec-core/src/ceec/builders.py" = ["complex-structure"]
+"computronium/p2p/grpc_service.py" = ["unused-noqa"]
+"computronium/utils.py" = ["suspicious-subprocess-import", "suppressible-exception"]
+"computronium/validation/notebook.py" = ["unused-noqa"]
+"computronium/validation/tracks/hardware_tracks.py" = ["non-augmented-assignment"]
+"computronium/validation/tracks/_signal_probe.py" = ["unused-noqa"]
+"computronium/validation/tracks/signal_tracks.py" = ["unused-noqa"]
+"computronium/validation/tracks/track_registry.py" = []
+"computronium/validation/verifier.py" = ["too-many-locals", "too-many-statements", "complex-structure", "if-else-block-instead-of-if-exp", "if-stmt-min-max", "in-dict-keys"]
+"computronium/ontology/_settle_kernel.py" = [
+    "non-augmented-assignment", # non-augmented-assignment — out-of-place adds are the settle graph-safety idiom (R5.3); `+=` on a graph tensor changes autograd semantics
+]
+"packages/*/tests/**/*.py" = [
+    "assert",   # assert in standalone-package tests
+]
+"scripts/probes/x_*.py" = [
+    "unsorted-imports",  # unsorted-imports — module-import-not-at-top-of-file — sys.path bootstrap before computronium imports
+    "single-line-implicit-string-concatenation", # single-line-implicit-string-concatenation — import block follows the sys.path insert by design
+]
+"scripts/{probes/**,audit_*.py}" = [
+    # Research probes and the audit_* diagnostics are sanctioned throwaways
+    # (AGENTS probe conventions): numbers-in-docstrings matter, lint polish
+    # does not. Security rules stay active; these close the style/complexity
+    # classes only. Audit scripts keep the explicit rebind form (`x = x * m`,
+    # not `x *= m`): the operand is a torch tensor, so `*=` mutates it in
+    # place, and the correctness of that depends on the line above staying
+    # unaliased -- TODO34 Pass 2 recorded the same decision for the
+    # production kernel.
+    "assert",    # assert — asserts are the probe's sanity gates
+    "hashlib-insecure-hash-function",    # hashlib-insecure-hash-function — md5 for non-cognitive cache keys
+    "too-many-return-statements", # too-many-return-statements — complexity budgets don't apply to one-off sweeps
+    "too-many-branches", # too-many-branches — ditto
+    "too-many-locals", # too-many-locals — ditto
+    "too-many-statements", # too-many-statements — ditto
+    "global-statement", # global-statement — probe-level module state by design
+    "redefined-loop-name", # redefined-loop-name — loop-var overwrite is a common probe idiom
+    "redefined-loop-name", # redefined-argument-from-local — manual counters read clearer in sweep loops
+    "asyncio-dangling-task",  # asyncio-dangling-task — fire-and-forget probe tasks
+    "ambiguous-variable-name",    # ambiguous-variable-name — single-letter math names (l, n) are the domain language
+    "unused-variable",    # unused-variable — assignments kept for side effects / future inspection
+    "unused-lambda-argument",  # unused-lambda-argument — lambda placeholders in tracker callbacks
+    "non-augmented-assignment",  # non-augmented-assignment — ditto; probes accumulate torch tensors out-of-place for the same graph-safety reason
+]
+"computronium/primitives/substrate/noisy/reference.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/sparse/reference.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/complex/reference.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/ternary/reference.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/geometry/spatial_lattice/reference.py" = [
+    "typing-only-first-party-import", # FeedforwardGeometry used in function signature and body; false positive
+]
+"computronium/primitives/substrate/noisy/kernel.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/sparse/kernel.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/complex/kernel.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"computronium/primitives/substrate/ternary/kernel.py" = [
+    "typing-only-first-party-import", # SubstrateSpec used in function signature and body; false positive
+]
+"tests/**/*.py" = [
+    "assert",   # assert in tests
+    "suspicious-subprocess-import",   # suspicious-subprocess-import — subprocess CLI smoke / wheel-acceptance tests
+    "subprocess-without-shell-equals-true",   # subprocess-without-shell-equals-true — ditto
+    "start-process-with-partial-path",   # start-process-with-partial-path — subprocess CLI smoke tests; partial-path executables (uv)
+    "suspicious-non-cryptographic-random-usage",   # suspicious-non-cryptographic-random-usage — random.Random in test samplers/fixtures
+    "magic-value-comparison", # magic-value-comparison — literal expected values in assertions
+    "complex-structure",  # complex-structure — test logic and fixtures are complex by design
+    "too-many-locals",  # too-many-locals — fixtures accumulate many values
+    "too-many-statements",  # too-many-statements — setup is verbose by design
+    "too-many-branches",  # too-many-branches — assertion ladders
+    "too-many-arguments",  # too-many-arguments — parametrized helpers
+    "too-many-positional-arguments",  # too-many-positional-arguments — ditto
+    "too-many-return-statements",  # too-many-return-statements — early-exit checks
+    "too-many-nested-blocks",  # too-many-nested-blocks — nested fixture assertions
+    "ambiguous-variable-name",  # ambiguous-variable-name — single-letter math names in tests
+    "redefined-argument-from-local",  # redefined-argument-from-local — fixture parameters rebound in setup
+    "too-many-public-methods",  # too-many-public-methods — test classes expose one method per case
+    "try-except-continue",  # try-except-continue — loop over cases tolerating expected failures
+    "type-comparison",  # type-comparison — tests compare exact types deliberately
+]
+
+[tool.ruff.lint.flake8-type-checking]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.pylint]
+max-args = 9
+max-branches = 12
+max-locals = 15
+max-returns = 6
+max-statements = 50
+max-positional-args = 9
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.format]
+preview = true
+indent-style = "space"
+line-ending = "lf"
+quote-style = "double"
+
+[tool.hypothesis]
+database = {file = ".hypothesis/example.db"}
+verbosity = "verbose"
+phases = ["generate", "shrink", "explain"]
+max_examples = 100
+deadline = 500
+print_blob = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
+
+[tool.pyright]
+typeCheckingMode = "basic"
+include = ["computronium"]
+exclude = ["**/tests/**", "**/docs/**", "**/scripts/**", "**/benchmarks/**"]
+stubPath = "computronium/stubs"
+reportMissingTypeStubs = false
+reportMissingImports = false

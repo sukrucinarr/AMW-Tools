@@ -1,0 +1,51 @@
+{
+  "name": "legends-geogrid",
+  "version": "0.3.3",
+  "type": "module",
+  "description": "legends-geogrid: open-source Google Maps rank checker, circular-lattice local rank tracker, Street View signage audit studio, and vector PDF strategy report engine.",
+  "license": "MIT",
+  "author": "Avalon Reset",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avalonreset/legends-geogrid.git"
+  },
+  "bugs": {
+    "url": "https://github.com/avalonreset/legends-geogrid/issues"
+  },
+  "homepage": "https://cto-legends.com/modules/legends-geogrid",
+  "engines": {
+    "node": ">=22.0.0",
+    "python": ">=3.11"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:runtime": "vite build --config vite.runtime.config.js",
+    "build:viewer": "vite build --config vite.viewer.config.js",
+    "build": "pnpm build:runtime && vite build && pnpm build:viewer",
+    "preview": "vite preview --host 127.0.0.1",
+    "check:python": "python -m compileall -q tools tests",
+    "test": "python -m unittest discover -s tests -v",
+    "test:viewer": "node --test tests/*.test.js",
+    "doctor": "python tools/geogrid_doctor.py",
+    "doctor:reports": "python tools/geogrid_doctor.py --reports",
+    "check:reports": "python tools/release_smoke.py",
+    "dryrun:sample": "python tools/bulk_geogrid_runner.py --prospects examples/sample-prospects.csv --run-id sample-dryrun --output-root bulk-runs --method standard --grid-size 5 --radius-km 2 --zoom 15 --depth 20",
+    "check": "pnpm audit --prod --audit-level high && pnpm build && pnpm check:python && pnpm test:viewer && pnpm test && pnpm doctor:reports && pnpm dryrun:sample && pnpm check:reports"
+  },
+  "dependencies": {
+    "@maplibre/maplibre-gl-leaflet": "0.1.4",
+    "leaflet": "^1.9.4",
+    "maplibre-gl": "6.15.0"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "postcss": "^8.5.18",
+    "vite": "^8.2.4"
+  },
+  "pnpm": {
+    "overrides": {
+      "source-map-js": ">=1.2.2"
+    }
+  }
+}

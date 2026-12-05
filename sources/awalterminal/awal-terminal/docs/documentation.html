@@ -1,0 +1,1284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — Awal Terminal</title>
+  <meta name="description" content="Awal Terminal documentation. Features, shortcuts, configuration, and more.">
+
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #0a0c10;
+      --bg-surface: #0e1016;
+      --bg-card: #141820;
+      --text: #e4e8f0;
+      --text-muted: #5a6478;
+      --accent: #3898f4;
+      --accent-light: #60a5fa;
+      --accent-glow: rgba(56, 152, 244, 0.35);
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --pink: #f472b6;
+      --radius: 16px;
+      --mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent-light); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Dot Grid Background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: radial-gradient(rgba(56, 152, 244, 0.06) 1px, transparent 1px);
+      background-size: 32px 32px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      opacity: 0.03;
+      background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Nav */
+    nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      padding: 16px 0;
+      background: rgba(10, 12, 16, 0.7);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    nav .container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .nav-brand img { width: 28px; height: 28px; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 20px !important;
+      font-size: 13px !important;
+      border-radius: 10px;
+      font-weight: 600;
+      transition: all 0.25s ease;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(8px);
+    }
+    .nav-cta:hover {
+      border-color: var(--accent);
+      background: rgba(56, 152, 244, 0.08);
+      text-decoration: none;
+    }
+
+    /* Layout */
+    .doc-layout {
+      display: flex;
+      margin-top: 72px;
+      min-height: calc(100vh - 72px);
+      position: relative;
+      z-index: 1;
+      max-width: 1040px;
+      margin-left: auto;
+      margin-right: auto;
+      padding: 0 24px;
+    }
+
+    /* Sidebar */
+    .doc-sidebar {
+      position: sticky;
+      top: 72px;
+      width: 220px;
+      min-width: 220px;
+      height: calc(100vh - 72px);
+      overflow-y: auto;
+      padding: 32px 16px 32px 24px;
+      border-right: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .doc-sidebar h4 {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .toc-list {
+      list-style: none;
+    }
+
+    .toc-list a {
+      display: block;
+      padding: 6px 0 6px 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+      border-left: 2px solid transparent;
+      transition: color 0.2s, border-color 0.2s;
+    }
+
+    .toc-list a:hover {
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .toc-list a.active {
+      color: var(--accent-light);
+      border-left-color: var(--accent);
+    }
+
+    /* Mobile TOC toggle */
+    .toc-toggle {
+      display: none;
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 200;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: var(--bg-surface);
+      color: var(--text);
+      font-size: 20px;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Main content */
+    .doc-content {
+      flex: 1;
+      min-width: 0;
+      padding: 40px 0 80px 48px;
+    }
+
+    .doc-content h1 {
+      font-size: 32px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+
+    .doc-content > .doc-lead {
+      color: var(--text-muted);
+      font-size: 15px;
+      margin-bottom: 48px;
+    }
+
+    .doc-section {
+      padding-top: 24px;
+      padding-bottom: 40px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    .doc-section:last-child { border-bottom: none; }
+
+    .doc-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      margin-bottom: 16px;
+      color: var(--text);
+    }
+
+    .doc-section h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 24px 0 10px;
+      color: var(--text);
+    }
+
+    .doc-section p {
+      color: var(--text);
+      font-size: 14px;
+      margin-bottom: 12px;
+      opacity: 0.85;
+    }
+
+    .doc-section ul, .doc-section ol {
+      margin: 0 0 16px 20px;
+      font-size: 14px;
+      opacity: 0.85;
+    }
+
+    .doc-section li { margin-bottom: 6px; }
+
+    /* Inline code */
+    code {
+      font-family: var(--mono);
+      font-size: 13px;
+      background: rgba(56, 152, 244, 0.1);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--accent-light);
+    }
+
+    /* Code blocks */
+    pre {
+      background: var(--bg-surface);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 10px;
+      padding: 16px 20px;
+      overflow-x: auto;
+      margin-bottom: 16px;
+    }
+
+    pre code {
+      background: none;
+      padding: 0;
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    /* Tables */
+    .doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+
+    .doc-table th {
+      text-align: left;
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .doc-table td {
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      color: var(--text);
+      opacity: 0.85;
+    }
+
+    .doc-table tr:last-child td { border-bottom: none; }
+
+    .doc-table tbody tr:hover { background: rgba(56, 152, 244, 0.04); }
+
+    /* Feature grid */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .feature-card {
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    .feature-card strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 4px;
+      color: var(--accent-light);
+    }
+
+    .feature-card span {
+      font-size: 13px;
+      color: var(--text);
+      opacity: 0.75;
+    }
+
+    /* Footer */
+    footer {
+      position: relative;
+      z-index: 1;
+      padding: 40px 0;
+      text-align: center;
+    }
+
+    footer::before {
+      content: '';
+      display: block;
+      width: 200px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+      margin: 0 auto 40px;
+    }
+
+    footer p { color: var(--text-muted); font-size: 13px; }
+    footer a { color: var(--text-muted); }
+    footer a:hover { color: var(--text); }
+
+    .footer-links {
+      display: flex;
+      gap: 28px;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    .footer-container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      .nav-links .nav-hide { display: none; }
+
+      .doc-sidebar {
+        position: fixed;
+        top: 72px;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: auto;
+        max-height: 60vh;
+        z-index: 50;
+        background: var(--bg);
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        transform: translateY(-100%);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.3s, opacity 0.3s;
+      }
+
+      .doc-sidebar.open {
+        transform: translateY(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .toc-toggle { display: flex; }
+
+      .doc-content {
+        padding: 32px 20px 80px;
+        max-width: 100%;
+      }
+
+      .feature-grid { grid-template-columns: 1fr; }
+
+      .doc-table { font-size: 12px; }
+      .doc-table th, .doc-table td { padding: 8px 10px; }
+    }
+  </style>
+</head>
+<body>
+
+  <nav>
+    <div class="container">
+      <a href="index.html" class="nav-brand">
+        <img src="assets/logomark-white.png" alt="Awal">
+        Awal Terminal
+      </a>
+      <div class="nav-links">
+        <a href="index.html" class="nav-hide">Home</a>
+        <a href="https://github.com/AwalTerminal/awal-terminal" class="nav-cta">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="doc-layout">
+    <!-- Sidebar TOC -->
+    <aside class="doc-sidebar" id="doc-sidebar">
+      <h4>Documentation</h4>
+      <ul class="toc-list">
+        <li><a href="#getting-started">Getting Started</a></li>
+        <li><a href="#terminal-basics">Terminal Basics</a></li>
+        <li><a href="#tabs">Tabs</a></li>
+        <li><a href="#quick-terminal">Quick Terminal</a></li>
+        <li><a href="#ai-features">AI Features</a></li>
+        <li><a href="#llm-integration">LLM Integration</a></li>
+        <li><a href="#ai-components">AI Components</a></li>
+        <li><a href="#large-paste-protection">Large Paste Protection</a></li>
+        <li><a href="#voice-input">Voice Input</a></li>
+        <li><a href="#screenshot-to-session">Screenshot to Session</a></li>
+        <li><a href="#mission-control">Mission Control</a></li>
+        <li><a href="#session-replay">Session Recording</a></li>
+        <li><a href="#automatic-updates">Automatic Updates</a></li>
+        <li><a href="#configuration">Configuration</a></li>
+        <li><a href="#keyboard-shortcuts">Keyboard Shortcuts</a></li>
+      </ul>
+    </aside>
+
+    <!-- Main content -->
+    <main class="doc-content">
+      <h1>Documentation</h1>
+      <p class="doc-lead">Everything you need to know about Awal Terminal.</p>
+
+      <!-- 1. Getting Started -->
+      <section class="doc-section" id="getting-started">
+        <h2>Getting Started</h2>
+        <h3>Installation</h3>
+        <p><strong>Homebrew (recommended):</strong></p>
+        <pre><code>brew tap AwalTerminal/tap
+brew install --cask awal-terminal</code></pre>
+        <p>No quarantine workarounds needed &mdash; Homebrew handles it automatically.</p>
+
+        <p><strong>Manual download:</strong></p>
+        <p>Download the latest <code>.zip</code> from the releases page. After extracting, <strong>right-click</strong> (or Control-click) the app, choose <strong>Open</strong>, then click <strong>Open</strong> in the dialog to bypass macOS Gatekeeper.</p>
+        <p>If that doesn't work, open Terminal and run:</p>
+        <pre><code>xattr -cr AwalTerminal.app</code></pre>
+        <p>Then drag the app to your <code>/Applications</code> folder.</p>
+
+        <h3>First Launch</h3>
+        <p>On first launch, Awal Terminal presents an LLM launcher menu where you can select your model: <strong>Claude</strong>, <strong>Gemini</strong>, <strong>Codex</strong>, or <strong>Shell</strong> (no AI). Pick a model and start your session.</p>
+
+        <h3>Resume Sessions</h3>
+        <p>The startup menu includes a <strong>Resume Session</strong> submenu for picking up where you left off. For Claude, it lists your most recent sessions per workspace with approximate turn counts and timestamps, then launches <code>claude --resume</code>. For Codex and Gemini, it opens their built-in session pickers (<code>codex resume</code> and <code>gemini --list-sessions</code>). Session data is loaded lazily &mdash; only when you open the submenu.</p>
+
+        <h3>Configuration</h3>
+        <p>The main config file lives at <code>~/.config/awal/config.toml</code>. You can also open the Preferences window with <code>Cmd+,</code> for a GUI editor.</p>
+
+        <h3>Permissions</h3>
+        <p>Awal Terminal may request the following macOS permissions:</p>
+        <table class="doc-table">
+          <thead><tr><th>Permission</th><th>Why</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Microphone</strong></td><td>Captures audio for voice input and dictation</td><td>First time you enable voice input</td></tr>
+            <tr><td><strong>Speech Recognition</strong></td><td>Transcribes voice audio into text using Apple's on-device SFSpeechRecognizer</td><td>First time you enable voice input</td></tr>
+            <tr><td><strong>Notifications</strong></td><td>Desktop alerts and dock badge when a model is waiting for input</td><td>First time a notification is triggered</td></tr>
+          </tbody>
+        </table>
+        <p>Both permissions can be managed in <strong>System Settings &gt; Privacy &amp; Security</strong>. Voice features are fully disabled by default and no permission prompts appear unless you opt in.</p>
+      </section>
+
+      <!-- 2. Terminal Basics -->
+      <section class="doc-section" id="terminal-basics">
+        <h2>Terminal Basics</h2>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <strong>GPU-Accelerated Rendering</strong>
+            <span>Metal-powered rendering at 120fps with triple buffering for smooth, tear-free output.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Scrollback Buffer</strong>
+            <span>10,000-line scrollback buffer. Scroll through your full session history.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Text Selection</strong>
+            <span>Click to place cursor, double-click for word, triple-click for line, Option+drag for block/column selection.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Search</strong>
+            <span>Cmd+F to open. Enter / Shift+Enter to navigate matches. Escape to close.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Hyperlinks</strong>
+            <span>OSC 8 hyperlink support. Cmd+click to open links in your browser.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Status Bar</strong>
+            <span>Right-click the path in the status bar for a context menu with quick navigation options.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Drag & Drop</strong>
+            <span>Drag a file into the terminal to paste its shell-escaped path.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Bracketed Paste</strong>
+            <span>Bracketed paste mode support for safe multi-line pasting.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Full Compatibility</strong>
+            <span>Works with vim, tmux, htop, and other full-screen terminal applications.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Tabs -->
+      <section class="doc-section" id="tabs">
+        <h2>Tabs</h2>
+
+        <h3>Tabs</h3>
+        <table class="doc-table">
+          <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><code>Cmd+T</code></td><td>New tab</td></tr>
+            <tr><td><code>Cmd+W</code></td><td>Close tab</td></tr>
+            <tr><td><code>Cmd+Shift+]</code></td><td>Next tab</td></tr>
+            <tr><td><code>Cmd+Shift+[</code></td><td>Previous tab</td></tr>
+            <tr><td>Drag tab</td><td>Reorder</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Custom Tab Colors &amp; Titles</h3>
+        <p>Right-click any tab to change its color from an 8-color palette or pick a custom color. You can also set a custom title for each tab via the right-click context menu.</p>
+
+        <h3>Worktree Isolation</h3>
+        <p>Each tab can optionally get its own git worktree, allowing you to work on multiple branches simultaneously without stashing or switching. Enable per-tab worktrees in your config:</p>
+        <pre><code>[tabs]
+worktree_isolation = true
+worktree_branch_prefix = "awal/tab"  # default prefix for worktree branches</code></pre>
+        <p>When creating a new tab with worktree isolation enabled, a prompt dialog lets you select the base branch for the worktree. Manage all worktrees from <strong>Shell &gt; Manage Worktrees</strong>, which provides a status overview, cleanup actions, and orphan worktree pruning.</p>
+        <p>Tabs automatically close when their LLM session process exits.</p>
+
+        <h3>Plan-Aware Tab Naming</h3>
+        <p>When an AI agent outputs a plan header (e.g. "Here is Claude's plan:"), Awal detects the plan title from the following line and shows a banner at the bottom of the terminal offering to rename the tab. Click <strong>Rename</strong> to apply the plan title as the tab name, or dismiss the banner to keep the current title. Previously dismissed titles won't re-trigger.</p>
+
+        <h3>Tab Groups</h3>
+        <p>Organize related tabs into named, color-coded groups. Groups keep their member tabs contiguous and can be collapsed to save space.</p>
+        <table class="doc-table">
+          <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><code>Cmd+Shift+G</code></td><td>Create a new group from the current tab</td></tr>
+            <tr><td><code>Cmd+Shift+.</code></td><td>Toggle collapse on the current tab's group</td></tr>
+          </tbody>
+        </table>
+        <p>Right-click any tab for additional group actions: add to group, remove from group, rename group, or ungroup. Drag a tab onto a group header to move it into that group. Tearing off a grouped tab moves the entire group to the new window.</p>
+        <p>Switch between a horizontal top bar and a vertical sidebar layout with the <code>tabs.orientation</code> config option:</p>
+        <pre><code>[tabs]
+orientation = "vertical"  # "horizontal" (default) or "vertical"</code></pre>
+        <p>You can also toggle the orientation from <strong>Preferences &gt; Tabs</strong>.</p>
+        <p>Show an animated activity indicator on tabs when AI is generating output with the <code>tabs.loading_indicator</code> config option:</p>
+        <pre><code>[tabs]
+loading_indicator = true  # false (default)</code></pre>
+
+      </section>
+
+      <!-- 4. Quick Terminal -->
+      <section class="doc-section" id="quick-terminal">
+        <h2>Quick Terminal</h2>
+        <p>Press <code>Ctrl+`</code> to toggle a quake-style dropdown terminal from the top of the screen (40% height). The quick terminal is persistent across app switches &mdash; it stays available even when you focus other applications.</p>
+      </section>
+
+      <!-- 5. AI Features -->
+      <section class="doc-section" id="ai-features">
+        <h2>AI Features</h2>
+
+        <h3>Smart Output Folding</h3>
+        <p>Awal Terminal automatically detects and collapses verbose regions in AI output to keep your terminal clean:</p>
+        <ul>
+          <li>Tool use blocks (Read, Write, Edit, Bash, Glob, Grep, Agent, etc.)</li>
+          <li>Tool output (box-drawing character regions)</li>
+          <li>Code blocks (fenced with language detection)</li>
+          <li>Thinking/reasoning blocks</li>
+          <li>Diffs (git-style)</li>
+          <li>Cost summaries, separators, and prompts</li>
+        </ul>
+        <p>Click column 0 to toggle any fold open or closed.</p>
+
+        <h3>Syntax Highlighting</h3>
+        <p>Code blocks in AI output are colorized with a One Dark-inspired scheme. Supported languages: Python, Rust, Swift, JavaScript/JSX, TypeScript/TSX, Go, C/C++, Java, Shell/Bash/Zsh, and Ruby.</p>
+
+        <h3>Smart Copy</h3>
+        <p>When you copy text from within a code block, Awal strips prompt decorations and fence markers automatically.</p>
+
+        <h3>AI Side Panel</h3>
+        <p>Toggle with <code>Cmd+Shift+I</code>. The side panel displays live session metrics:</p>
+        <ul>
+          <li><strong>Token usage</strong> &mdash; input, output, and total token counts with cost estimation:
+            <ul>
+              <li>Claude: $3/M input, $15/M output</li>
+              <li>Gemini: $1.25/M input, $5/M output</li>
+              <li>Codex: $2.50/M input, $10/M output</li>
+            </ul>
+          </li>
+          <li><strong>Context window</strong> &mdash; utilization bar (green &lt;50%, yellow 50-80%, red &gt;80%)</li>
+          <li><strong>Activity metrics</strong> &mdash; tool calls, code blocks, and diffs count</li>
+          <li><strong>Files referenced</strong> &mdash; extracted from tool labels</li>
+          <li><strong>Git changes tree</strong> &mdash; with status badges (M/A/D/R/?). Click a file to view its colored diff in a popover; double-click to copy its path</li>
+          <li><strong>Elapsed time</strong> &mdash; since session start</li>
+        </ul>
+
+        <h3>Remote Control</h3>
+        <p>Awal Terminal automatically detects when Claude Code enables remote control mode. When detected:</p>
+        <ul>
+          <li>A blue <strong>REMOTE</strong> badge appears in the status bar</li>
+          <li>Click the badge to open a QR code popover &mdash; scan it with your phone to connect to the session</li>
+          <li>The popover also shows the session URL with a <strong>Copy URL</strong> button</li>
+          <li>Use <strong>View &rarr; Enable Remote Control</strong> to send the <code>/remote-control</code> command to an active Claude session</li>
+          <li>Remote control state automatically resets when a new session starts</li>
+        </ul>
+
+        <h3>Stealth Mode</h3>
+        <p>Stealth mode covers all screens with a black overlay, hiding your terminal content while your session continues running safely in the background. Useful when you need to step away or share your screen without revealing terminal output.</p>
+        <ul>
+          <li>Activate from <strong>View &rarr; Stealth Mode</strong> (requires Prevent Sleep to be active)</li>
+          <li>A breathing LED indicator shows the terminal is still running behind the overlay</li>
+          <li>Press <strong>any key</strong> or <strong>click</strong> to dismiss the overlay and return to your session</li>
+          <li>Multi-monitor aware &mdash; all screens are covered simultaneously</li>
+        </ul>
+      </section>
+
+      <!-- 6. LLM Integration -->
+      <section class="doc-section" id="llm-integration">
+        <h2>LLM Integration</h2>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <strong>Multi-Model Support</strong>
+            <span>Claude (Anthropic), Gemini (Google), Codex (OpenAI), and Shell mode.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Model Switching</strong>
+            <span>Click the model name in the status bar to switch models on the fly.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Per-Model Profiles</strong>
+            <span>Create, rename, delete, and activate profiles. Stored in <code style="font-size:12px">~/Library/Application Support/Awal Terminal/profiles/</code></span>
+          </div>
+          <div class="feature-card">
+            <strong>Session Management</strong>
+            <span>Discovers Claude Code sessions from <code style="font-size:12px">~/.claude/projects/</code>, tracks tokens, turns, and tools used.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Token Tracking</strong>
+            <span>Session-scoped counting from JSONL session files (Claude only).</span>
+          </div>
+          <div class="feature-card">
+            <strong>Notifications</strong>
+            <span>Desktop alert + dock bounce when model is waiting for input (30s cooldown). Toggle via Shell menu.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. AI Components -->
+      <section class="doc-section" id="ai-components">
+        <h2>AI Components</h2>
+        <p>Awal Terminal can auto-detect your project stack (Go, Flutter, Swift, Python, etc.) and inject relevant AI components into your coding sessions. It also detects sub-stacks &mdash; frameworks like Next.js, Django, Flask, Vapor, NestJS, Remix, and more &mdash; for more targeted component injection. Components are loaded from shared Git registries and injected per model.</p>
+
+        <h3>Component Types</h3>
+        <table class="doc-table">
+          <thead><tr><th>Type</th><th>Format</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td>Skills</td><td><code>skills/&lt;name&gt;/SKILL.md</code></td><td>AI skill definitions with instructions</td></tr>
+            <tr><td>Rules</td><td><code>rules/&lt;name&gt;.md</code></td><td>Always-on coding conventions</td></tr>
+            <tr><td>Prompts</td><td><code>prompts/&lt;name&gt;.md</code></td><td>Reusable task templates</td></tr>
+            <tr><td>Agents</td><td><code>agents/&lt;name&gt;/agent.json</code></td><td>Autonomous task performers</td></tr>
+            <tr><td>MCP Servers</td><td><code>mcp-servers/&lt;name&gt;.json</code></td><td>Tool server configs (Claude only)</td></tr>
+            <tr><td>Hooks</td><td><code>hooks/pre-session/</code>, <code>hooks/post-session/</code>, <code>hooks/before-commit/</code></td><td>Scripts run at session start, end, or before commits</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Model Support</h3>
+        <p>Not all component types are available for every model. The table below shows how each type is injected per model:</p>
+        <table class="doc-table">
+          <thead><tr><th>Component</th><th>Claude</th><th>Codex / Gemini</th></tr></thead>
+          <tbody>
+            <tr><td>Skills</td><td>Plugin symlinks + slash commands</td><td>Copied to <code>~/.agents/skills/</code></td></tr>
+            <tr><td>Rules</td><td>Plugin directory</td><td>Bundled as <code>awal-rules</code> skill</td></tr>
+            <tr><td>Prompts</td><td>Slash commands</td><td>Not supported</td></tr>
+            <tr><td>Agents</td><td>Plugin directory</td><td>Not supported</td></tr>
+            <tr><td>MCP Servers</td><td>Claude settings</td><td>Not supported</td></tr>
+            <tr><td>Hooks</td><td>Claude settings</td><td>Not supported</td></tr>
+          </tbody>
+        </table>
+
+        <h3>How It Works</h3>
+        <ol>
+          <li>Awal detects your project type by scanning for marker files (e.g., <code>go.mod</code>, <code>pubspec.yaml</code>, <code>Package.swift</code>)</li>
+          <li>Sub-stacks are detected for frameworks like Next.js, Django, Flask, Vapor, NestJS, Remix, and more</li>
+          <li>Common components are loaded for all projects</li>
+          <li>Stack-specific components are loaded based on detected project type and sub-stacks</li>
+          <li>Components are injected into the AI session: Claude via the plugin system, Gemini via <code>--system-instruction-file</code>, Codex via <code>--instructions</code></li>
+        </ol>
+
+        <h3>Status Bar</h3>
+        <p>When AI components are active, the status bar shows the detected stack and component count (e.g., <code>flutter &middot; 3 skills, 2 rules</code>). Click it to see the full list of active components.</p>
+
+        <h3>Default Registry</h3>
+        <p>Awal ships with the <a href="https://github.com/AwalTerminal/awal-ai-components-registry">awal-components</a> registry pre-configured. It includes common coding rules, skills, and stack-specific components for Go, Flutter, Swift, Python, Rust, Node.js, Java, C#, Kotlin, PHP, Ruby, Zig, Elixir, and C++.</p>
+
+        <h3>Registry Types</h3>
+        <p>Awal supports three types of registries:</p>
+        <ul>
+          <li><strong>Git</strong> &mdash; Any Git repository that follows the registry structure. Cloned and pulled automatically.</li>
+          <li><strong>localskills</strong> &mdash; Skills from the <a href="https://localskills.dev">localskills</a> marketplace. The CLI is auto-installed via npm if not found.</li>
+          <li><strong>Local</strong> &mdash; A local directory on your machine, read in-place without cloning.</li>
+        </ul>
+
+        <h3>Custom Registries</h3>
+        <p>Add registries via <strong>AI Components &gt; Manage Components &gt; + Add</strong>, or in your config file:</p>
+        <pre><code>[ai_components]
+enabled = true
+auto_detect = true
+auto_sync = true
+sync_interval = 3600
+security_scan = true
+
+# Default registry (included out of the box)
+[ai_components.registry.awal-components]
+url = "https://github.com/AwalTerminal/awal-ai-components-registry.git"
+branch = "main"
+
+# Add your own Git registry
+[ai_components.registry.my-team]
+url = "https://github.com/my-org/ai-components.git"
+branch = "main"
+
+# localskills registry (auto-installs CLI via npm)
+[ai_components.registry.my-skill]
+type = "localskills"
+slugs = "ZpDEwZj1Yq"
+
+# Local directory registry
+[ai_components.registry.my-local]
+type = "local"
+path = "/path/to/local/registry"</code></pre>
+        <p>Multiple registries are merged — components from all registries are loaded together. Use the <strong>AI Components &gt; Manage Components</strong> menu to manage registries, browse loaded components, and configure sync settings.</p>
+
+        <h3>Security Scanning</h3>
+        <p>Awal scans registry contents for potentially dangerous patterns like shell commands, environment variable access, and network requests. Critical findings are blocked by default. Configure with <code>security_scan = true</code> and <code>block_critical = true</code> in your config.</p>
+        <p>Open the <strong>Security Rules Editor</strong> from the AI Components Manager to view all built-in detection rules, their severity levels, and pattern descriptions. Each rule has a checkbox to toggle it on or off &mdash; disabled rules are skipped during scans. You can also disable rules via the <code>disabled_rules</code> config key (comma-separated rule names).</p>
+        <p>Scan results are now persisted across sessions and automatically re-triggered when a registry mapping is resolved, so you always see up-to-date findings without manually re-scanning.</p>
+
+        <h3>Per-Component Toggles</h3>
+        <p>Disable individual components without removing their registry. Use the checkboxes in the AI Components Manager, or add component keys to the <code>disabled</code> list in your config:</p>
+        <pre><code>[ai_components]
+disabled = "my-registry/common/skill/some-skill, my-registry/node/rule/some-rule"</code></pre>
+
+        <h3>Import &amp; Export</h3>
+        <p>Share your registry configurations with teammates. Use <strong>AI Components &gt; Import &amp; Export</strong> to export your current setup or import a shared configuration bundle. Configure export behavior in your config:</p>
+        <pre><code>[ai_components.export]
+enabled = true          # Enable export functionality
+formats = "json,toml"   # Supported export formats
+target = "clipboard"     # Export target: "clipboard" or "file"</code></pre>
+
+        <h3>Hooks</h3>
+        <p>Hooks are shell scripts that run automatically at specific points in an AI session. Place them in the appropriate directory under your registry's stack folder:</p>
+        <ul>
+          <li><strong>Pre-session</strong> (<code>hooks/pre-session/</code>) &mdash; Runs when a session starts. Example: <code>flutter pub get</code> to ensure dependencies are up to date.</li>
+          <li><strong>Post-session</strong> (<code>hooks/post-session/</code>) &mdash; Runs when a session ends. Example: <code>dart format .</code> to auto-format code.</li>
+          <li><strong>Before-commit</strong> (<code>hooks/before-commit/</code>) &mdash; Runs before Bash tool calls (Claude only, via PreToolUse). Example: format staged files before they're committed.</li>
+        </ul>
+        <p>Hooks are injected into Claude's settings automatically. For other models, pre-session and post-session hooks are executed directly by Awal Terminal.</p>
+        <p><strong>Hook Approval Gate:</strong> Hooks from registries require explicit user approval before first execution. This prevents untrusted registries from running arbitrary scripts. Disable this with <code>require_hook_approval = false</code> in your <code>[ai_components]</code> config (default: <code>true</code>). All approval and revocation events are logged in an audit trail, accessible from the AI Components Manager.</p>
+
+        <h3>AI Components Manager</h3>
+        <p>Open the dedicated manager window from <strong>AI Components &gt; Manage Components</strong> in the menu bar. The manager lets you browse all loaded components across registries, view component details, and manage sync settings. You can also trigger a manual sync with <code>Cmd+Shift+Y</code>.</p>
+        <p>After a sync, a notification banner shows what changed &mdash; added, removed, and updated components &mdash; so you can review exactly what was modified.</p>
+        <p>Each registry has a colored status dot indicating its state. Hover over a dot to see its meaning, or refer to the legend row below the registry table:</p>
+        <ul>
+          <li><strong style="color:#4dcc66;">&#x25CF;</strong> <strong>Synced</strong> &mdash; standard structure, no warnings</li>
+          <li><strong style="color:#66b3ff;">&#x25CF;</strong> <strong>Mapped</strong> &mdash; custom mapping configured</li>
+          <li><strong style="color:#ffb333;">&#x25CF;</strong> <strong>Needs Mapping</strong> &mdash; non-standard structure, needs mapping</li>
+          <li><strong style="color:#ff4d4d;">&#x25CF;</strong> <strong>Error</strong> &mdash; sync failed or structure warnings</li>
+          <li><strong style="color:#808080;">&#x25CB;</strong> <strong>Not Cloned</strong> &mdash; registry has not been cloned yet</li>
+        </ul>
+
+        <h3>Stack Overrides</h3>
+        <p>Force specific stacks for a project path instead of auto-detection:</p>
+        <pre><code>[ai_components.overrides."/Users/me/my-project"]
+stacks = "go,flutter"</code></pre>
+
+        <h3>Registry Mapping</h3>
+        <p>Not all registries follow the standard directory structure that Awal expects. The <strong>Registry Mapping</strong> feature resolves non-standard repo layouts by letting you define rules that map repository paths to Awal component types (skills, rules, prompts, agents, MCP servers, hooks).</p>
+
+        <h4>Opening the Mapping Editor</h4>
+        <p>Go to <strong>AI Components &gt; Manage Components</strong>, select a registry, then click the <strong>"Mapping&hellip;"</strong> button in the toolbar.</p>
+
+        <h4>Editor Layout</h4>
+        <ul>
+          <li><strong>File tree (left)</strong> &mdash; Browse the registry's directory structure and select paths to map.</li>
+          <li><strong>Mapping rules table (right)</strong> &mdash; View, add, edit, and delete mapping rules. Each rule maps a glob pattern to a component type.</li>
+          <li><strong>Preview (bottom)</strong> &mdash; Shows which components would be resolved from the current mapping rules.</li>
+        </ul>
+
+        <h4>Auto-Detection</h4>
+        <p>Before you need to create manual mappings, Awal tries to detect the structure automatically:</p>
+        <ul>
+          <li>Standard directory layout (e.g. <code>skills/</code>, <code>rules/</code>, <code>prompts/</code>)</li>
+          <li><code>claude-plugin</code> manifests in the repository</li>
+          <li>In-repo <code>.awal-mapping.json</code> files provided by registry authors</li>
+        </ul>
+        <p>Manual mappings are only needed when none of these methods apply.</p>
+
+        <h4>Mapping Storage</h4>
+        <p>Mappings are stored per-registry at <code>~/.config/awal/mappings/{registryName}.mapping.json</code>.</p>
+      </section>
+
+      <!-- Large Paste Protection -->
+      <section class="doc-section" id="large-paste-protection">
+        <h2>Large Paste Protection</h2>
+        <p>When you paste text that exceeds a configurable character threshold (default: 100,000 characters), Awal Terminal shows a confirmation dialog instead of pasting immediately. This prevents accidentally flooding your terminal or AI session with massive content.</p>
+        <p>The dialog offers four options:</p>
+        <ul>
+          <li><strong>Save to File &amp; Paste Path</strong> &mdash; Saves the clipboard content to a temporary file and pastes the file path instead.</li>
+          <li><strong>Paste All</strong> &mdash; Pastes the full content as-is.</li>
+          <li><strong>Paste Truncated</strong> &mdash; Pastes only the first N characters (default: 10,000), configurable via <code>paste.truncate_length</code>.</li>
+          <li><strong>Cancel</strong> &mdash; Aborts the paste.</li>
+        </ul>
+        <p>Configure thresholds in <code>config.toml</code>:</p>
+        <pre><code>[paste]
+warning_threshold = 100000   # Show dialog above this many characters
+truncate_length = 10000      # Characters to keep when truncating</code></pre>
+      </section>
+
+      <!-- 8. Voice Input -->
+      <section class="doc-section" id="voice-input">
+        <h2>Voice Input</h2>
+        <p>Awal Terminal includes voice input powered by Apple's on-device speech recognition (SFSpeechRecognizer).</p>
+
+        <h3>How It Works</h3>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <strong>Push-to-Talk</strong>
+            <span>Hold Ctrl+Shift+Space (configurable) to record. Release to transcribe.</span>
+          </div>
+          <div class="feature-card">
+            <strong>Dictation Mode</strong>
+            <span>Transcribed text is typed directly as terminal input.</span>
+          </div>
+          <div class="feature-card">
+            <strong>On-Device Processing</strong>
+            <span>All transcription happens locally via Apple's SFSpeechRecognizer. No data leaves your machine.</span>
+          </div>
+        </div>
+
+        <h3>Voice Commands</h3>
+        <table class="doc-table">
+          <thead><tr><th>Command</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td>scroll up / scroll down</td><td>Scroll terminal</td></tr>
+            <tr><td>scroll top / scroll bottom</td><td>Jump to top/bottom</td></tr>
+            <tr><td>clear</td><td>Clear terminal</td></tr>
+            <tr><td>cancel / stop / kill</td><td>Send Ctrl+C</td></tr>
+            <tr><td>new tab</td><td>Open new tab</td></tr>
+            <tr><td>close tab</td><td>Close current tab</td></tr>
+            <tr><td>next tab / previous tab</td><td>Switch tabs</td></tr>
+            <tr><td>switch tab N</td><td>Switch to tab N</td></tr>
+            <tr><td>toggle side panel</td><td>Toggle AI side panel</td></tr>
+            <tr><td>find [text] / search [text]</td><td>Open search</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- Screenshot to Session -->
+      <section class="doc-section" id="screenshot-to-session">
+        <h2>Screenshot to Session</h2>
+        <p>Quickly capture a screen region and paste its file path into the active terminal session. This is especially useful when working with AI agents that accept image paths as input.</p>
+
+        <h3>How to Use</h3>
+        <ul>
+          <li>Press <code>Cmd+Shift+S</code> or click the <strong>camera icon</strong> in the status bar.</li>
+          <li>The macOS screenshot selection UI appears &mdash; drag to select a region.</li>
+          <li>The captured image&rsquo;s file path is pasted into the terminal. Press Enter to confirm.</li>
+          <li>Press Escape during selection to cancel &mdash; nothing is pasted.</li>
+        </ul>
+
+        <h3>Details</h3>
+        <ul>
+          <li>Screenshots are saved as temporary PNG files and cleaned up when the app quits.</li>
+          <li>The file path is shell-escaped, so paths with spaces or special characters work correctly.</li>
+          <li>No trailing newline is added &mdash; you can review or edit the path before pressing Enter, matching drag-and-drop behavior.</li>
+          <li>The camera icon appears in the status bar alongside voice controls when an AI session is active.</li>
+        </ul>
+      </section>
+
+      <!-- Mission Control -->
+      <section class="doc-section" id="mission-control">
+        <h2>Mission Control</h2>
+        <p>Mission Control is a dashboard window that gives you a bird's-eye view of every active AI agent running across all tabs and windows. Toggle it with <code>Cmd+Shift+D</code>.</p>
+
+        <h3>Dashboard Overview</h3>
+        <p>The Mission Control window displays a live-updating table of all active AI agents with the following columns:</p>
+        <ul>
+          <li><strong>Tab / Window</strong> &mdash; which tab and window the agent is running in</li>
+          <li><strong>Model</strong> &mdash; the LLM model in use (Claude, Gemini, Codex, etc.)</li>
+          <li><strong>Status</strong> &mdash; real-time status indicator (thinking, tool use, idle, waiting for input)</li>
+          <li><strong>Tokens</strong> &mdash; input and output token counts for the session</li>
+          <li><strong>Cost</strong> &mdash; estimated spend for the session based on model pricing</li>
+          <li><strong>Elapsed</strong> &mdash; time since the agent session started</li>
+          <li><strong>Kill Switch</strong> &mdash; a button to immediately terminate the agent process</li>
+        </ul>
+
+        <h3>Aggregate Metrics</h3>
+        <p>The top of the dashboard shows aggregate totals across all active agents: total tokens consumed, total estimated cost, and the number of active sessions. This makes it easy to monitor overall spend at a glance.</p>
+
+        <h3>Per-Tab Token Tracking</h3>
+        <p>Each tab independently tracks its own token usage and cost. These per-tab metrics feed into both the AI side panel and the Mission Control dashboard, so you always know exactly what each agent session is consuming.</p>
+      </section>
+
+      <!-- Session Recording -->
+      <section class="doc-section" id="session-replay">
+        <h2>Session Recording</h2>
+        <p>Record your AI coding sessions and export them as shareable GIFs. Perfect for demos, documentation, and team reviews.</p>
+
+        <h3>Recording</h3>
+        <ul>
+          <li>Press <code>Cmd+Option+Shift+R</code> to start recording. A red dot indicator appears in the status bar.</li>
+          <li>Press <code>Cmd+Option+Shift+R</code> again to stop recording.</li>
+          <li>An export dialog appears automatically &mdash; choose where to save the GIF.</li>
+          <li>Progress is shown in the status bar during export. The file is revealed in Finder on completion.</li>
+        </ul>
+
+        <h3>Export Details</h3>
+        <ul>
+          <li><strong>GIF</strong> &mdash; optimized animated GIF, ideal for embedding in pull requests, READMEs, and chat</li>
+          <li><strong>Idle compression</strong> &mdash; long idle periods are automatically compressed so you see only the action</li>
+        </ul>
+      </section>
+
+      <!-- Automatic Updates -->
+      <section class="doc-section" id="automatic-updates">
+        <h2>Automatic Updates</h2>
+        <p>Awal Terminal includes a built-in update checker that keeps you informed about new releases without interrupting your workflow.</p>
+
+        <h3>How It Works</h3>
+        <p>The app checks GitHub Releases for new versions automatically on launch and every 4 hours while running. When a newer version is detected, a green badge appears in the status bar to let you know an update is available.</p>
+
+        <h3>Update Dialog</h3>
+        <p>Click the green badge or use <strong>Awal Terminal &gt; Check for Updates&hellip;</strong> from the App menu to open the update dialog. The dialog displays the release notes for the new version so you can review what has changed before updating.</p>
+
+        <h3>Installation Methods</h3>
+        <p>Awal Terminal detects how it was installed and offers the appropriate update path:</p>
+        <ul>
+          <li><strong>Homebrew installations</strong> &mdash; The dialog shows an <strong>Update via Homebrew</strong> button that runs the cask upgrade for you.</li>
+          <li><strong>Manual installations</strong> &mdash; The dialog shows a <strong>Download Update</strong> button that takes you to the latest release download.</li>
+        </ul>
+
+        <h3>Manual Check</h3>
+        <p>You can check for updates at any time via the <strong>Awal Terminal &gt; Check for Updates&hellip;</strong> menu item, regardless of the automatic check schedule.</p>
+      </section>
+
+      <!-- 8. Configuration -->
+      <section class="doc-section" id="configuration">
+        <h2>Configuration</h2>
+        <p>The config file is located at <code>~/.config/awal/config.toml</code>. You can also use the Preferences window (<code>Cmd+,</code>) which provides a GUI with structured tree and raw text editing modes.</p>
+
+        <pre><code>[font]
+family = "JetBrains Mono"
+size = 13.0
+
+[theme]
+bg = "#1e1e1e"
+fg = "#d5d5d5"
+cursor = "#cccccc"
+selection = "#6366f1"
+accent = "#6366f1"
+tab_bar_bg = "#161616"
+tab_active_bg = "#232323"
+status_bar_bg = "#161616"
+
+[colors]
+0 = "#1e1e1e"    # black
+1 = "#f7768e"    # red
+2 = "#a6e22e"    # green
+3 = "#e6c07b"    # yellow
+# ... 4-15 for remaining ANSI colors
+
+[keybindings]
+new_tab = "cmd+t"
+command_palette = "cmd+shift+p"
+# any action = "modifier+key"
+
+[voice]
+enabled = false
+push_to_talk_key = "ctrl+shift+space"
+vad_threshold = 0.02
+language = "en"
+dictation_auto_enter = false
+dictation_auto_space = true
+
+[paste]
+warning_threshold = 100000
+truncate_length = 10000
+
+[tabs]
+random_colors = true
+# random_color_palette = "#E55353, #3498DB, #27AE60"
+confirm_close = true
+loading_indicator = true
+worktree_isolation = false
+# worktree_branch_prefix = "awal/tab"
+
+[quit]
+confirm_close = true
+
+[system]
+prevent_sleep = false
+
+[ai_components]
+enabled = true
+auto_detect = true
+auto_sync = true
+sync_interval = 3600
+security_scan = true
+block_critical = true
+require_hook_approval = true
+remote_control = false
+disabled_rules = "rule-name-1, rule-name-2"
+tool_names = "Bash, Read, Write"
+
+[recording]
+max_duration = 300
+
+[ai_components.registry.awal-components]
+url = "https://github.com/AwalTerminal/awal-ai-components-registry.git"
+branch = "main"
+
+[ai_components.registry.my-skill]
+type = "localskills"
+slugs = "ZpDEwZj1Yq"</code></pre>
+
+        <h3>Theme Colors</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><code>bg</code></td><td>Terminal background color</td></tr>
+            <tr><td><code>fg</code></td><td>Default foreground/text color</td></tr>
+            <tr><td><code>cursor</code></td><td>Cursor color</td></tr>
+            <tr><td><code>selection</code></td><td>Selection highlight color</td></tr>
+            <tr><td><code>accent</code></td><td>Accent color for UI elements</td></tr>
+            <tr><td><code>tab_bar_bg</code></td><td>Tab bar background</td></tr>
+            <tr><td><code>tab_active_bg</code></td><td>Active tab background</td></tr>
+            <tr><td><code>status_bar_bg</code></td><td>Status bar background</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Font Settings</h3>
+        <p>Set <code>family</code> to any installed monospace font and <code>size</code> to a float value (e.g., <code>13.0</code>).</p>
+
+        <h3>Keybindings</h3>
+        <p>Any action can be rebound with the format <code>action = "modifier+key"</code>. Available actions:</p>
+        <ul>
+          <li><code>new_tab</code>, <code>close_tab</code>, <code>next_tab</code>, <code>prev_tab</code>, <code>rename_tab</code></li>
+          <li><code>find</code>, <code>copy</code>, <code>paste</code>, <code>preferences</code>, <code>quit</code></li>
+          <li><code>toggle_side_panel</code>, <code>quick_terminal</code>, <code>push_to_talk</code>, <code>sync_components</code></li>
+          <li><code>settings</code>, <code>manage_components</code>, <code>command_palette</code>, <code>screenshot</code></li>
+          <li><code>mission_control</code>, <code>start_recording</code>, <code>remote_control</code></li>
+        </ul>
+
+        <h3>Voice Settings</h3>
+        <p>Enable voice input by setting <code>enabled = true</code> under <code>[voice]</code>. Voice uses push-to-talk mode with on-device speech recognition (Apple SFSpeechRecognizer). Configure the hotkey, sensitivity threshold, and language.</p>
+
+        <h3>AI Components Settings</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>enabled</code></td><td>Enable AI component injection</td><td><code>true</code></td></tr>
+            <tr><td><code>auto_detect</code></td><td>Auto-detect project stack from marker files</td><td><code>true</code></td></tr>
+            <tr><td><code>auto_sync</code></td><td>Auto-sync registries on session start</td><td><code>true</code></td></tr>
+            <tr><td><code>sync_interval</code></td><td>Minimum seconds between auto-syncs</td><td><code>3600</code></td></tr>
+            <tr><td><code>security_scan</code></td><td>Scan registries for dangerous patterns</td><td><code>true</code></td></tr>
+            <tr><td><code>block_critical</code></td><td>Block components with critical security findings</td><td><code>true</code></td></tr>
+            <tr><td><code>disabled</code></td><td>Comma-separated list of disabled component keys</td><td>(empty)</td></tr>
+            <tr><td><code>require_hook_approval</code></td><td>Require explicit approval before running registry hooks</td><td><code>true</code></td></tr>
+            <tr><td><code>remote_control</code></td><td>Enable remote control detection for Claude sessions</td><td><code>false</code></td></tr>
+          </tbody>
+        </table>
+        <p>Add registries with <code>[ai_components.registry.&lt;name&gt;]</code> sections. Git registries use <code>url</code> and <code>branch</code>; localskills registries use <code>type = "localskills"</code> and <code>slugs</code>; local registries use <code>type = "local"</code> and <code>path</code>.</p>
+
+        <h3>Tab Settings</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>random_colors</code></td><td>Automatically assign a random color to each new tab</td><td><code>false</code></td></tr>
+            <tr><td><code>random_color_palette</code></td><td>Comma-separated hex colors for random assignment (uses built-in 8-color palette if omitted)</td><td>(built-in)</td></tr>
+            <tr><td><code>confirm_close</code></td><td>Show a confirmation dialog before closing a tab</td><td><code>false</code></td></tr>
+            <tr><td><code>worktree_isolation</code></td><td>Give each new tab its own git worktree</td><td><code>false</code></td></tr>
+            <tr><td><code>worktree_branch_prefix</code></td><td>Branch name prefix for tab worktrees</td><td><code>"awal/tab"</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>Paste Settings</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>paste.warning_threshold</code></td><td>Show confirmation dialog for pastes above this many characters</td><td><code>100000</code></td></tr>
+            <tr><td><code>paste.truncate_length</code></td><td>Number of characters to keep when using "Paste Truncated"</td><td><code>10000</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>Quit Settings</h3>
+        <p>When <code>quit.confirm_close</code> is enabled, Awal Terminal shows a confirmation dialog before quitting if any tabs have active sessions. This prevents accidentally losing in-progress work.</p>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>quit.confirm_close</code></td><td>Show a confirmation dialog before quitting the app</td><td><code>true</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>System Settings</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>system.prevent_sleep</code></td><td>Prevent macOS from sleeping during active terminal sessions. Automatically enabled during remote control sessions regardless of this setting</td><td><code>false</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>Recording Settings</h3>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>recording.max_duration</code></td><td>Maximum recording duration in seconds (0 = no limit)</td><td><code>300</code></td></tr>
+          </tbody>
+        </table>
+
+        <h3>Danger Mode</h3>
+        <p>Danger Mode skips all AI tool confirmation prompts, allowing the AI to execute commands, edit files, and make changes without asking for permission. When enabled, new sessions launch with unrestricted permissions (e.g., <code>--dangerously-skip-permissions</code> for Claude).</p>
+        <p>Visual indicators appear when Danger Mode is active: a red accent line on the tab bar, a warning banner in the side panel, and a badge in the status bar.</p>
+        <table class="doc-table">
+          <thead><tr><th>Key</th><th>Description</th><th>Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>ai_components.danger_mode</code></td><td>Enable Danger Mode for new AI sessions</td><td><code>false</code></td></tr>
+          </tbody>
+        </table>
+        <p>You can also toggle Danger Mode from the <strong>View</strong> menu. For safety, Danger Mode always resets to off when the app launches.</p>
+      </section>
+
+      <!-- 9. Keyboard Shortcuts -->
+      <section class="doc-section" id="keyboard-shortcuts">
+        <h2>Keyboard Shortcuts</h2>
+        <table class="doc-table">
+          <thead><tr><th>Category</th><th>Shortcut</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td>General</td><td><code>Cmd+,</code></td><td>Preferences</td></tr>
+            <tr><td>General</td><td><code>Cmd+Q</code></td><td>Quit</td></tr>
+            <tr><td>General</td><td><code>Cmd+F</code></td><td>Find</td></tr>
+            <tr><td>General</td><td><code>Cmd+C</code></td><td>Copy</td></tr>
+            <tr><td>General</td><td><code>Cmd+Shift+C</code></td><td>Copy as Markdown</td></tr>
+            <tr><td>General</td><td><code>Cmd+V</code></td><td>Paste</td></tr>
+            <tr><td>General</td><td><code>Cmd+Shift+P</code></td><td>Command Palette</td></tr>
+            <tr><td>Windows</td><td><code>Cmd+N</code></td><td>New window</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+T</code></td><td>New tab</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+W</code></td><td>Close tab</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+Shift+R</code></td><td>Rename tab</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+Shift+]</code></td><td>Next tab</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+Shift+[</code></td><td>Previous tab</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+Shift+G</code></td><td>New tab group</td></tr>
+            <tr><td>Tabs</td><td><code>Cmd+Shift+.</code></td><td>Toggle group collapse</td></tr>
+<tr><td>AI</td><td><code>Cmd+Shift+I</code></td><td>Toggle AI side panel</td></tr>
+            <tr><td>AI</td><td><code>Cmd+Shift+D</code></td><td>Toggle Mission Control</td></tr>
+            <tr><td>AI</td><td><code>Cmd+Option+Shift+R</code></td><td>Start/stop session recording</td></tr>
+            <tr><td>AI</td><td><code>Cmd+Shift+Y</code></td><td>Sync AI Components</td></tr>
+
+            <tr><td>Terminal</td><td><code>Ctrl+`</code></td><td>Quick terminal</td></tr>
+            <tr><td>AI</td><td><code>Cmd+Shift+S</code></td><td>Screenshot to Session</td></tr>
+            <tr><td>Voice</td><td><code>Ctrl+Shift+Space</code></td><td>Push-to-talk</td></tr>
+            <tr><td>View</td><td><code>Cmd+=</code></td><td>Zoom in</td></tr>
+            <tr><td>View</td><td><code>Cmd+-</code></td><td>Zoom out</td></tr>
+            <tr><td>View</td><td><code>Cmd+0</code></td><td>Actual size (reset zoom)</td></tr>
+            <tr><td>Search</td><td><code>Enter</code></td><td>Next match</td></tr>
+            <tr><td>Search</td><td><code>Shift+Enter</code></td><td>Previous match</td></tr>
+            <tr><td>Search</td><td><code>Escape</code></td><td>Close search</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+  </div>
+
+  <footer>
+    <div class="footer-container">
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="https://github.com/AwalTerminal/awal-terminal">GitHub</a>
+        <a href="https://github.com/AwalTerminal/awal-terminal/blob/main/LICENSE">License</a>
+      </div>
+      <p>Made by <a href="https://www.linkedin.com/in/brahim-guaali" target="_blank" rel="noopener">Brahim</a></p>
+    </div>
+  </footer>
+
+  <button class="toc-toggle" id="toc-toggle" aria-label="Toggle table of contents">&#9776;</button>
+
+  <script>
+    // Mobile TOC toggle
+    const toggle = document.getElementById('toc-toggle');
+    const sidebar = document.getElementById('doc-sidebar');
+    toggle.addEventListener('click', () => {
+      sidebar.classList.toggle('open');
+    });
+
+    // Close sidebar when clicking a link (mobile)
+    sidebar.querySelectorAll('a').forEach(a => {
+      a.addEventListener('click', () => {
+        if (window.innerWidth <= 768) sidebar.classList.remove('open');
+      });
+    });
+
+    // Scroll spy
+    const tocLinks = document.querySelectorAll('.toc-list a');
+    const sections = document.querySelectorAll('.doc-section');
+
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const id = entry.target.id;
+          tocLinks.forEach(link => {
+            link.classList.toggle('active', link.getAttribute('href') === '#' + id);
+          });
+        }
+      });
+    }, { rootMargin: '-80px 0px -60% 0px', threshold: 0 });
+
+    sections.forEach(section => observer.observe(section));
+  </script>
+
+</body>
+</html>

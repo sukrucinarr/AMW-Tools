@@ -1,0 +1,199 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <AssemblyName>KaiROS.AI.WinUI</AssemblyName>
+    <RootNamespace>KaiROS.AI.WinUI</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x86;x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
+    <Platform>x64</Platform>
+
+    <!-- Package Identity -->
+    <PackageId>34488AvnishKumar.KaiROSAI</PackageId>
+
+    <!-- Version and Assembly Info -->
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>KaiROS AI</Product>
+    <Company>KaiROS</Company>
+    <Copyright>Copyright © 2024 KaiROS</Copyright>
+    <Description>Local AI Assistant powered by LLamaSharp - Run LLMs privately on your own hardware</Description>
+
+    <!-- Suppress duplicate native lib warning from multiple LLamaSharp backends -->
+    <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
+  </PropertyGroup>
+
+  <!--
+    Sentry DSN is a secret and must never be committed to this public repo.
+    It's baked into the assembly via AssemblyMetadataAttribute (read at runtime through
+    reflection, see App.xaml.cs) instead of a custom pre-compile target, because WinUI 3's
+    two-pass XAML compiler snapshots the Compile item list before custom targets like
+    BeforeTargets="CoreCompile" run, so generated .g.cs sources aren't visible to it.
+    Local/dev builds with no KAIROS_SENTRY_DSN env var simply ship with Sentry disabled.
+  -->
+  <PropertyGroup>
+    <KairosSentryDsn Condition="'$(KairosSentryDsn)' == ''">$(KAIROS_SENTRY_DSN)</KairosSentryDsn>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SentryDsn</_Parameter1>
+      <_Parameter2>$(KairosSentryDsn)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
+    <PackageReference Include="DocumentFormat.OpenXml" Version="3.4.1" />
+    <PackageReference Include="H.NotifyIcon.WinUI" Version="2.2.0" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.12.4" />
+    <PackageReference Include="itext7" Version="9.5.0" />
+    <PackageReference Include="LLamaSharp" Version="0.27.0" />
+    <PackageReference Include="Sentry" Version="6.12.0" />
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.27.0" />
+    <!--
+      Cuda12 backend: reference the .Windows sub-package directly instead of the
+      meta-package "LLamaSharp.Backend.Cuda12", which pulls in both .Windows AND
+      .Linux as dependencies.  The Linux native .so files have no purpose in a
+      Windows MSIX and historically caused Microsoft Store certification failures.
+    -->
+    <PackageReference Include="LLamaSharp.Backend.Cuda12.Windows" Version="0.27.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260209005" />
+    <PackageReference Include="System.Management" Version="10.0.3" />
+  </ItemGroup>
+
+  <!--
+    Workaround for MakePri bug with duplicate native DLLs in LLamaSharp backends.
+    Without this, the multiple llama.dll/ggml*.dll files under runtimes/<rid>/native/
+    (noavx, avx, avx2, avx512, cuda12, vulkan) get indexed into the .pri file. Large
+    PRI tables can crash WinUI 3 at startup with 0xc000027b, AND on some hardware can
+    cause LLamaSharp's native type initializer to fail when the loader hits a poisoned
+    resource lookup.  This target excludes runtimes/** entries from PRI generation.
+  -->
+  <Target Name="RemoveDuplicateNativeLibsForMakePri" BeforeTargets="_GenerateProjectPriConfigurationFiles">
+    <ItemGroup>
+      <_OutputsWithTargetPath Include="@(PackagingOutputs)" Condition="'%(PackagingOutputs.TargetPath)' != ''" />
+      <PackagingOutputs Remove="@(_OutputsWithTargetPath)" Condition="$([System.String]::new('%(_OutputsWithTargetPath.TargetPath)').StartsWith('runtimes'))" />
+      <PackagingOutputs Include="%(_OutputsWithTargetPath.Identity)" Condition="$([System.String]::new('%(_OutputsWithTargetPath.TargetPath)').StartsWith('runtimes'))">
+        <TargetPath>%(_OutputsWithTargetPath.TargetPath)</TargetPath>
+        <ExcludeFromMakePri>true</ExcludeFromMakePri>
+      </PackagingOutputs>
+    </ItemGroup>
+  </Target>
+
+  <!--
+    CRITICAL: Strip foreign-platform native libraries from the MSIX package.
+
+    LLamaSharp NuGet packages (Backend.Cpu / Cuda12 / Vulkan) ship native libraries
+    for Windows + Linux + macOS in runtimes/<rid>/native/.  When building a Windows
+    MSIX, only runtimes/win-<arch> for the current platform should be included.
+    Without this filter, ~488 MB of .so / .dylib files end up in the package, which:
+      * doubles the package size,
+      * pollutes the PRI resource index with hundreds of irrelevant entries,
+      * causes Microsoft Store certification to fail when the cert pipeline
+        re-processes the .msixupload (sideload works because no re-processing).
+
+    Approach: physically delete foreign-platform runtime folders from the build
+    output directory after copy but before the AppX layout is generated.  This is
+    blunt but reliable — works regardless of how the NuGet runtimes get pulled in.
+  -->
+  <PropertyGroup>
+    <_KaiRosKeepRid Condition="'$(Platform)' == 'x64'">win-x64</_KaiRosKeepRid>
+    <_KaiRosKeepRid Condition="'$(Platform)' == 'x86'">win-x86</_KaiRosKeepRid>
+    <_KaiRosKeepRid Condition="'$(Platform)' == 'ARM64'">win-arm64</_KaiRosKeepRid>
+  </PropertyGroup>
+
+  <Target Name="StripForeignPlatformRuntimes"
+          BeforeTargets="_GenerateProjectPriConfigurationFiles;GenerateAppxPackageRecipe;CopyFilesToPublishDirectory"
+          AfterTargets="ComputeFilesToPublish;ComputeResolvedFilesToPublishList"
+          Condition="'$(_KaiRosKeepRid)' != ''">
+    <ItemGroup>
+      <!-- 1. Strip from build output (bin\) -->
+      <_KaiRosForeignBinDirs Include="$([System.IO.Directory]::GetDirectories('$(OutDir)runtimes'))"
+                             Exclude="$(OutDir)runtimes\$(_KaiRosKeepRid);$(OutDir)runtimes/$(_KaiRosKeepRid)"
+                             Condition="Exists('$(OutDir)runtimes')" />
+      <!-- 2. Strip from publish output -->
+      <_KaiRosForeignPubDirs Include="$([System.IO.Directory]::GetDirectories('$(PublishDir)runtimes'))"
+                             Exclude="$(PublishDir)runtimes\$(_KaiRosKeepRid);$(PublishDir)runtimes/$(_KaiRosKeepRid)"
+                             Condition="'$(PublishDir)' != '' and Exists('$(PublishDir)runtimes')" />
+      <!-- 3. Strip from intermediate AppX layout if it already exists -->
+      <_KaiRosForeignAppxDirs Include="$([System.IO.Directory]::GetDirectories('$(OutDir)AppX\runtimes'))"
+                              Exclude="$(OutDir)AppX\runtimes\$(_KaiRosKeepRid);$(OutDir)AppX\runtimes/$(_KaiRosKeepRid)"
+                              Condition="Exists('$(OutDir)AppX\runtimes')" />
+      <!-- 4. Filter publish item lists so subsequent copy steps don't re-add foreign files -->
+      <_KaiRosForeignPublishItems Include="@(ResolvedFileToPublish)"
+                                  Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^runtimes[\\/](?!$(_KaiRosKeepRid)[\\/])'))" />
+      <ResolvedFileToPublish Remove="@(_KaiRosForeignPublishItems)" />
+    </ItemGroup>
+    <Message Importance="high"
+             Text="StripForeignPlatformRuntimes [$(MSBuildProjectName)]: keep=$(_KaiRosKeepRid); bin=@(_KaiRosForeignBinDirs->Count()), publish=@(_KaiRosForeignPubDirs->Count()), appx=@(_KaiRosForeignAppxDirs->Count()), items=@(_KaiRosForeignPublishItems->Count())" />
+    <RemoveDir Directories="@(_KaiRosForeignBinDirs)" />
+    <RemoveDir Directories="@(_KaiRosForeignPubDirs)" />
+    <RemoveDir Directories="@(_KaiRosForeignAppxDirs)" />
+  </Target>
+
+  <!--
+    Defining the "Msix" ProjectCapability here allows the Single-project MSIX Packaging
+    Tools extension to be activated for this project even if the Windows App SDK Nuget
+    package has not yet been restored.
+  -->
+  <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <ProjectCapability Include="Msix" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+  </ItemGroup>
+
+  <!--
+    Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
+    Explorer "Package and Publish" context menu entry to be enabled for this project even if
+    the Windows App SDK Nuget package has not yet been restored.
+  -->
+  <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
+    <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Remove="Assets\app.ico" />
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <!-- Publish Properties -->
+  <PropertyGroup>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
+    <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
+    <PublishTrimmed>False</PublishTrimmed>
+    <!-- IL trimming is disabled: WinUI classic {Binding} depends on reflection to resolve
+         ViewModel properties at runtime. The trimmer strips property accessors it considers
+         unreachable, which breaks all data-bound views in Release MSIX packages.
+         Package size impact is minimal compared to bundled LLM model weights. -->
+    <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
+    <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+    <AppxPackageSigningEnabled>True</AppxPackageSigningEnabled>
+    <AppxPackageSigningTimestampDigestAlgorithm>SHA256</AppxPackageSigningTimestampDigestAlgorithm>
+    <AppxAutoIncrementPackageRevision>True</AppxAutoIncrementPackageRevision>
+    <GenerateTestArtifacts>True</GenerateTestArtifacts>
+    <AppxBundle>Never</AppxBundle>
+    <HoursBetweenUpdateChecks>0</HoursBetweenUpdateChecks>
+  </PropertyGroup>
+</Project>

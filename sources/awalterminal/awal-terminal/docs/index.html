@@ -1,0 +1,2406 @@
+<!DOCTYPE html>
+<!--
+  Awal Terminal — Promotional Website
+  Single static HTML file. Zero dependencies.
+
+  GitHub Pages setup:
+  1. Go to repo Settings > Pages
+  2. Source: "Deploy from a branch"
+  3. Branch: main, folder: /website (or symlink to /docs)
+  4. Optionally configure a custom domain (e.g. awal.sh)
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Awal Terminal — The LLM-native terminal emulator</title>
+  <meta name="description" content="Built for developers who work with AI. Rust core. Metal GPU. macOS native.">
+
+  <!-- Favicons -->
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Awal Terminal">
+  <meta property="og:description" content="The LLM-native terminal emulator. Built for developers who work with AI.">
+  <meta property="og:image" content="https://awalterminal.github.io/Awal-terminal/assets/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <!-- Progressive enhancement: Inter + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg: #0a0c10;
+      --bg-surface: #0e1016;
+      --bg-card: #141820;
+      --text: #e4e8f0;
+      --text-muted: #5a6478;
+      --accent: #3898f4;
+      --accent-light: #60a5fa;
+      --accent-glow: rgba(56, 152, 244, 0.35);
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --pink: #f472b6;
+      --radius: 16px;
+      --mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: var(--accent-light); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    section { padding: 120px 0; }
+
+    /* ── Scroll Progress Bar ── */
+    #scrollProgress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 2px;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--cyan));
+      z-index: 200;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+    #scrollProgress.visible { opacity: 1; }
+
+    /* ── Cursor Spotlight ── */
+    #cursorGlow {
+      position: fixed;
+      width: 600px;
+      height: 600px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 152, 244, 0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 1;
+      transform: translate(-50%, -50%);
+      will-change: transform;
+      transition: opacity 0.3s;
+    }
+
+    /* ── Particle Canvas ── */
+    #particleCanvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* ── Noise texture overlay ── */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      opacity: 0.03;
+      background: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    section, footer { position: relative; z-index: 1; }
+
+    /* ── Section Dividers ── */
+    .section-divider {
+      position: relative;
+      height: 1px;
+      max-width: 600px;
+      margin: 0 auto;
+      background: linear-gradient(90deg, transparent, rgba(56, 152, 244, 0.3), transparent);
+      z-index: 1;
+    }
+
+    /* ── Floating decorative elements (parallax) ── */
+    .deco {
+      position: absolute;
+      pointer-events: none;
+      will-change: transform;
+      z-index: 0;
+    }
+
+    .deco-line {
+      width: 200px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(56, 152, 244, 0.15), transparent);
+      transform: rotate(-15deg);
+    }
+
+    .deco-circle {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 1px solid rgba(56, 152, 244, 0.06);
+    }
+
+    .deco-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(56, 152, 244, 0.2);
+    }
+
+    /* ── Buttons ��─ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 32px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      transition: all 0.25s ease;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: inherit;
+      will-change: transform;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #2563eb);
+      color: #fff;
+      box-shadow: 0 2px 20px var(--accent-glow);
+    }
+    .btn-primary:hover {
+      text-decoration: none;
+      box-shadow: 0 8px 40px var(--accent-glow);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(8px);
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent);
+      background: rgba(56, 152, 244, 0.08);
+      text-decoration: none;
+    }
+
+    /* ── Nav ── */
+    nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      padding: 16px 0;
+      background: rgba(10, 12, 16, 0.7);
+      backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      transition: background 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+    }
+
+    nav.nav-scrolled {
+      background: rgba(10, 12, 16, 0.95);
+      border-bottom-color: rgba(56, 152, 244, 0.1);
+      box-shadow: 0 4px 30px rgba(0, 0, 0, 0.3);
+    }
+
+    nav .container {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .nav-brand img { width: 28px; height: 28px; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      list-style: none;
+    }
+
+    .nav-links a {
+      color: var(--text-muted);
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .nav-cta {
+      padding: 8px 20px !important;
+      font-size: 13px !important;
+    }
+
+    /* ── Hero ── */
+    .hero {
+      padding: 180px 0 100px;
+      text-align: center;
+      position: relative;
+      overflow: visible;
+    }
+
+    /* Animated gradient orbs (parallax layers) */
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      opacity: 0.4;
+      pointer-events: none;
+      animation: float 20s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    .orb-1 {
+      width: 500px; height: 500px;
+      background: radial-gradient(circle, var(--accent) 0%, transparent 70%);
+      top: -10%; left: 20%;
+      animation-delay: 0s;
+    }
+
+    .orb-2 {
+      width: 400px; height: 400px;
+      background: radial-gradient(circle, #2563eb 0%, transparent 70%);
+      top: 10%; right: 10%;
+      animation-delay: -7s;
+    }
+
+    .orb-3 {
+      width: 300px; height: 300px;
+      background: radial-gradient(circle, var(--cyan) 0%, transparent 70%);
+      bottom: 0; left: 40%;
+      opacity: 0.2;
+      animation-delay: -14s;
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      33% { transform: translate(30px, -20px) scale(1.05); }
+      66% { transform: translate(-20px, 15px) scale(0.95); }
+    }
+
+    .hero .container { position: relative; z-index: 1; }
+
+    .hero-content { will-change: transform; }
+
+    .hero h1 {
+      font-size: clamp(42px, 7vw, 72px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, #fff 0%, #bfdbfe 50%, var(--accent-light) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    /* ── ASCII Block Logo ── */
+    .ascii-logo {
+      display: inline-grid;
+      grid-template-columns: repeat(40, 1fr);
+      gap: 2px;
+      margin-bottom: 32px;
+      --block: clamp(6px, 1.2vw, 12px);
+    }
+
+    .ascii-logo span {
+      width: var(--block);
+      height: var(--block);
+      border-radius: 2px;
+      opacity: 0;
+      transform: scale(0);
+      transition: opacity 0.4s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .ascii-logo span.revealed {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .ascii-logo .on {
+      background: linear-gradient(135deg, #c0c0c8, #8a8a96);
+    }
+
+    .ascii-logo .hi {
+      background: linear-gradient(135deg, #e8e8ec, #b0b0bc);
+    }
+
+    .ascii-logo .off {
+      background: transparent;
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Shimmer removed — cascade reveal is sufficient */
+
+    /* ── Hero Tagline (character-by-character reveal) ── */
+    .hero-tagline {
+      font-family: var(--mono);
+      font-size: clamp(15px, 2.5vw, 18px);
+      color: var(--accent-light);
+      font-weight: 500;
+      margin-bottom: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .hero-tagline .char {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(8px);
+      filter: blur(4px);
+      transition: opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease;
+    }
+    .hero-tagline .char.revealed {
+      opacity: 1;
+      transform: translateY(0);
+      filter: blur(0);
+    }
+    .hero-tagline .char.space {
+      width: 0.3em;
+    }
+
+    .hero-tagline .typed-prefix {
+      color: var(--green);
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1.1em;
+      background: var(--accent-light);
+      margin-left: 2px;
+      vertical-align: text-bottom;
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .hero-sub {
+      font-size: 17px;
+      color: var(--text-muted);
+      max-width: 480px;
+      margin: 0 auto 44px;
+      line-height: 1.7;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.6s ease 0.8s, transform 0.6s ease 0.8s;
+    }
+    .hero-sub.revealed {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hero-actions {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 0.6s ease 1s, transform 0.6s ease 1s;
+    }
+    .hero-actions.revealed {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* ── Live Terminal Demo ── */
+    .terminal-demo {
+      margin-top: 72px;
+      text-align: left;
+      will-change: transform, opacity, filter;
+      opacity: 0;
+      transform: translateY(30px);
+      transition: opacity 0.8s ease 1.2s, transform 0.8s ease 1.2s;
+    }
+    .terminal-demo.revealed {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .awal-window {
+      background: #1e1e1e;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow:
+        0 8px 80px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(255, 255, 255, 0.08);
+      position: relative;
+    }
+
+    /* CRT boot effects */
+    .awal-window::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(255, 255, 255, 0.008) 2px,
+        rgba(255, 255, 255, 0.008) 4px
+      );
+      pointer-events: none;
+      z-index: 10;
+      border-radius: 10px;
+    }
+
+    /* Scan line animation */
+    .awal-window .scanline {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(56, 152, 244, 0.3), rgba(255, 255, 255, 0.1), rgba(56, 152, 244, 0.3), transparent);
+      z-index: 11;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .awal-window .scanline.animate {
+      opacity: 1;
+      animation: scanDown 0.5s ease-out forwards;
+    }
+    @keyframes scanDown {
+      from { top: 0; opacity: 1; }
+      to { top: 100%; opacity: 0; }
+    }
+
+    /* Screen flash */
+    .awal-window .screen-flash {
+      position: absolute;
+      inset: 0;
+      background: white;
+      z-index: 12;
+      pointer-events: none;
+      opacity: 0;
+      border-radius: 10px;
+    }
+    .awal-window .screen-flash.animate {
+      animation: flashOn 0.4s ease-out forwards;
+    }
+    @keyframes flashOn {
+      0% { opacity: 0; }
+      15% { opacity: 0.06; }
+      40% { opacity: 0; }
+      55% { opacity: 0.03; }
+      100% { opacity: 0; }
+    }
+
+    /* macOS titlebar */
+    .awal-titlebar {
+      display: flex;
+      align-items: center;
+      padding: 10px 14px;
+      background: #2b2b2b;
+    }
+
+    .awal-dots { display: flex; gap: 7px; }
+    .awal-dot { width: 12px; height: 12px; border-radius: 50%; }
+    .awal-dot.r { background: #ff5f57; }
+    .awal-dot.y { background: #febc2e; }
+    .awal-dot.g { background: #28c840; }
+
+    .awal-titlebar-text {
+      flex: 1;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #6b6b6b;
+      margin-right: 52px;
+    }
+
+    /* Tab bar */
+    .awal-tabs {
+      display: flex;
+      align-items: stretch;
+      background: #2b2b2b;
+      border-bottom: 1px solid #3a3a3a;
+      padding: 0 8px;
+      gap: 2px;
+    }
+
+    .awal-tab {
+      padding: 6px 16px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: #6b6b6b;
+      border-radius: 6px 6px 0 0;
+      position: relative;
+    }
+
+    .awal-tab.active {
+      background: #3a3a3a;
+      color: #cccccc;
+    }
+
+    .awal-tab-new {
+      padding: 6px 10px;
+      color: #6b6b6b;
+      font-size: 14px;
+    }
+
+    /* Terminal body */
+    .awal-body {
+      padding: 20px 24px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.7;
+      min-height: 180px;
+      color: #cccccc;
+      /* Subtle chromatic aberration */
+      text-shadow: 0.3px 0 rgba(56, 152, 244, 0.15), -0.3px 0 rgba(244, 114, 182, 0.1);
+    }
+
+    .awal-banner-box {
+      display: inline-block;
+      border: 1px solid #e8956a;
+      border-radius: 8px;
+      padding: 12px 20px;
+      margin-bottom: 4px;
+    }
+
+    .awal-banner-title {
+      font-size: 12px;
+      margin-bottom: 10px;
+    }
+
+    .awal-banner-content {
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .awal-line { opacity: 0; animation: typeLine 0.3s ease forwards; }
+    .awal-line:nth-child(1) { animation-delay: 1.8s; }
+    .awal-line:nth-child(2) { animation-delay: 2.3s; }
+    .awal-line:nth-child(3) { animation-delay: 2.7s; }
+    .awal-line:nth-child(4) { animation-delay: 3.9s; }
+    .awal-line:nth-child(5) { animation-delay: 3.9s; }
+    .awal-line:nth-child(6) { animation-delay: 4.7s; }
+    .awal-line:nth-child(7) { animation-delay: 4.7s; }
+
+    @keyframes typeLine {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Typewriter effect */
+    .awal-typewriter {
+      display: inline-block;
+      overflow: hidden;
+      white-space: nowrap;
+      vertical-align: bottom;
+      max-width: 0;
+      animation:
+        typewrite 0.8s steps(12) 3.1s forwards,
+        blink-caret 0.6s step-end 3.1s 3;
+      border-right: 2px solid transparent;
+    }
+
+    @keyframes typewrite {
+      0% { max-width: 0; border-right-color: #cccccc; }
+      99% { max-width: 12ch; border-right-color: #cccccc; }
+      100% { max-width: 12ch; border-right-color: transparent; }
+    }
+
+    /* Response reveal */
+    .awal-reveal {
+      display: inline;
+      opacity: 0;
+      animation: revealText 0.4s ease 4.3s forwards;
+    }
+
+    @keyframes revealText {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* Blinking cursor */
+    @keyframes blink-caret {
+      0%, 100% { border-right-color: #cccccc; }
+      50% { border-right-color: transparent; }
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1.1em;
+      background: #cccccc;
+      vertical-align: text-bottom;
+      animation: cursor-blink 1s step-end infinite 5s;
+      opacity: 0;
+    }
+
+    @keyframes cursor-blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .t-prompt { color: var(--green); }
+    .t-cmd { color: #cccccc; }
+    .t-dim { color: #555555; }
+    .t-accent { color: var(--accent-light); }
+    .t-cyan { color: var(--cyan); }
+    .t-output { color: #a6adc8; }
+    .t-pink { color: var(--pink); }
+    .t-yellow { color: #f9e2af; }
+    .t-orange { color: #e8956a; }
+    .t-white { color: #cccccc; }
+    .t-chevron, .t-indicator {
+      display: inline-block;
+      width: 1.5ch;
+      text-align: left;
+    }
+    .t-chevron { color: #cccccc; }
+    .t-response { color: #cccccc; }
+
+    /* Status bar */
+    .awal-statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 14px;
+      background: #1e1e1e;
+      border-top: 1px solid #3a3a3a;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #6b6b6b;
+    }
+
+    .awal-statusbar .model {
+      color: var(--accent-light);
+    }
+
+    .awal-statusbar-section {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* ── Horizontal Scroll Showcase ── */
+    .showcase {
+      padding-top: 20px;
+      padding-bottom: 0;
+      position: relative;
+    }
+
+    .showcase-scroll-runway {
+      height: 550vh;
+      position: relative;
+    }
+
+    .showcase-sticky {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+      padding: 80px 0 40px;
+    }
+
+    .showcase-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent-light);
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .showcase h2 {
+      text-align: center;
+      font-size: clamp(28px, 4vw, 40px);
+      font-weight: 700;
+      margin-bottom: 48px;
+      letter-spacing: -0.02em;
+    }
+
+    .showcase-track {
+      display: flex;
+      gap: 40px;
+      padding: 0 calc(50vw - 400px);
+      will-change: transform;
+      transition: none;
+    }
+
+    .showcase-slide {
+      flex: 0 0 800px;
+      max-width: 800px;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.4s ease;
+      transform: scale(0.92);
+      opacity: 0.5;
+    }
+
+    .showcase-slide.active {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    .showcase-slide img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .showcase-slide .screenshot-caption {
+      padding: 16px 20px;
+      background: rgba(0, 0, 0, 0.6);
+      color: var(--text-muted);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .showcase-dots {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .showcase-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .showcase-dot.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      transform: scale(1.2);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* ── Benchmark ─�� */
+    .benchmark {
+      text-align: center;
+      padding: 80px 0;
+    }
+    .benchmark-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent-light);
+      text-align: center;
+      margin-bottom: 16px;
+    }
+    .benchmark h2 {
+      text-align: center;
+      font-size: clamp(28px, 4vw, 40px);
+      margin-bottom: 40px;
+    }
+    .benchmark-table-wrap {
+      overflow-x: auto;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(8px);
+      background: rgba(14, 16, 22, 0.4);
+    }
+    .benchmark-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      min-width: 560px;
+    }
+    .benchmark-table th,
+    .benchmark-table td {
+      padding: 12px 16px;
+      text-align: center;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .benchmark-table th {
+      background: var(--bg-surface);
+      font-weight: 600;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .benchmark-table th.highlight {
+      background: var(--accent);
+      color: #fff;
+    }
+    /* Awal column glow */
+    .benchmark-table th.highlight.glow-pulse {
+      animation: columnGlow 2s ease-in-out infinite;
+    }
+    @keyframes columnGlow {
+      0%, 100% { box-shadow: 0 0 0 rgba(56, 152, 244, 0); }
+      50% { box-shadow: 0 0 20px rgba(56, 152, 244, 0.4); }
+    }
+    .benchmark-table td {
+      background: var(--bg-card);
+    }
+    .benchmark-table td.highlight {
+      background: rgba(56,152,244,0.1);
+      color: #fff;
+      font-weight: 600;
+    }
+    .benchmark-table .metric-label {
+      text-align: left;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    .benchmark-table .check {
+      color: #34d399;
+      font-weight: 700;
+      display: inline-block;
+      transform: scale(0);
+      transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .benchmark-table .check.pop { transform: scale(1); }
+    .benchmark-table .cross {
+      color: rgba(255,255,255,0.2);
+      display: inline-block;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .benchmark-table .cross.pop { opacity: 1; }
+
+    /* Table row wipe reveal */
+    .benchmark-table tbody tr {
+      opacity: 0;
+      transform: translateX(-20px);
+      transition: opacity 0.5s ease, transform 0.5s ease;
+    }
+    .benchmark-table tbody tr.revealed {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    /* ── Features (sticky header + 3D tilt cards) ── */
+    .features {
+      overflow: visible;
+      position: relative;
+    }
+
+    .features-header {
+      position: sticky;
+      top: 80px;
+      z-index: 2;
+      padding-bottom: 32px;
+    }
+
+    .features-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent-light);
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    /* Clip-path reveal for features heading */
+    .features-header .clip-reveal {
+      clip-path: inset(0 100% 0 0);
+      transition: clip-path 1s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .features-header .clip-reveal.revealed {
+      clip-path: inset(0 0% 0 0);
+    }
+    /* Ensure it's visible if JS hasn't run or reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      .features-header .clip-reveal { clip-path: none; }
+    }
+
+    .features h2 {
+      text-align: center;
+      font-size: clamp(28px, 4vw, 40px);
+      font-weight: 700;
+      margin-bottom: 0;
+      letter-spacing: -0.02em;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      position: relative;
+      z-index: 1;
+      perspective: 1000px;
+    }
+
+    .feature-card {
+      background: linear-gradient(135deg, rgba(14, 16, 22, 0.6), rgba(20, 24, 32, 0.4));
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: var(--radius);
+      padding: 32px 28px;
+      transition: box-shadow 0.35s ease, border-color 0.35s ease;
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(12px);
+      transform-style: preserve-3d;
+      will-change: transform;
+      --mouse-x: 50%;
+      --mouse-y: 50%;
+    }
+
+    /* Mouse-tracking border glow (Linear-style) */
+    .feature-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: var(--radius);
+      padding: 1px;
+      background: radial-gradient(
+        400px circle at var(--mouse-x) var(--mouse-y),
+        rgba(56, 152, 244, 0.3),
+        transparent 60%
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    .feature-card:hover::before {
+      opacity: 1;
+    }
+
+    /* Mouse-tracking light overlay */
+    .feature-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: var(--radius);
+      background: radial-gradient(
+        300px circle at var(--mouse-x) var(--mouse-y),
+        rgba(56, 152, 244, 0.04),
+        transparent 60%
+      );
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .feature-card:hover::after { opacity: 1; }
+
+    .feature-card:hover {
+      box-shadow: 0 12px 40px rgba(56, 152, 244, 0.12);
+      border-color: rgba(56, 152, 244, 0.1);
+    }
+
+    .feature-icon-wrap {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 20px;
+      font-size: 22px;
+      position: relative;
+      transform: translateZ(0);
+      transition: transform 0.35s ease;
+    }
+
+    .feature-card:hover .feature-icon-wrap {
+      transform: translateZ(20px) scale(1.05);
+    }
+
+    .feature-icon-wrap.gpu { background: rgba(56, 152, 244, 0.12); color: var(--accent-light); }
+    .feature-icon-wrap.fold { background: rgba(244, 114, 182, 0.12); color: var(--pink); }
+    .feature-icon-wrap.ai { background: rgba(34, 211, 238, 0.12); color: var(--cyan); }
+    .feature-icon-wrap.tabs { background: rgba(52, 211, 153, 0.12); color: var(--green); }
+    .feature-icon-wrap.code { background: rgba(251, 191, 36, 0.12); color: #fbbf24; }
+    .feature-icon-wrap.quick { background: rgba(167, 139, 250, 0.12); color: #a78bfa; }
+    .feature-icon-wrap.voice { background: rgba(251, 113, 133, 0.12); color: #fb7185; }
+    .feature-icon-wrap.notify { background: rgba(253, 186, 116, 0.12); color: #fdba74; }
+    .feature-icon-wrap.profiles { background: rgba(147, 197, 253, 0.12); color: #93c5fd; }
+    .feature-icon-wrap.theme { background: rgba(196, 181, 253, 0.12); color: #c4b5fd; }
+    .feature-icon-wrap.git { background: rgba(248, 113, 113, 0.12); color: #f87171; }
+    .feature-icon-wrap.search { background: rgba(110, 231, 183, 0.12); color: #6ee7b7; }
+    .feature-icon-wrap.components { background: rgba(52, 211, 153, 0.12); color: #34d399; }
+    .feature-icon-wrap.mission { background: rgba(251, 191, 36, 0.12); color: #fbbf24; }
+    .feature-icon-wrap.replay { background: rgba(244, 114, 182, 0.12); color: var(--pink); }
+    .feature-icon-wrap.tokens { background: rgba(56, 152, 244, 0.12); color: var(--accent-light); }
+
+    .feature-card h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-card p {
+      font-size: 14px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    /* ── Tech Stack ── */
+    .tech {
+      text-align: center;
+      padding: 80px 0;
+      position: relative;
+    }
+
+    .tech::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 0;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(56, 152, 244, 0.3), transparent);
+    }
+
+    .tech::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(56, 152, 244, 0.3), transparent);
+    }
+
+    .tech-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--accent-light);
+      margin-bottom: 24px;
+    }
+
+    .tech-stack {
+      display: flex;
+      gap: 32px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .tech-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .tech-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: var(--bg-card);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-family: var(--mono);
+      font-weight: 500;
+      color: var(--text);
+      transition: all 0.3s ease;
+    }
+
+    .tech-icon:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 20px rgba(56, 152, 244, 0.15);
+    }
+
+    .tech-item span:last-child {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .tech p {
+      color: var(--text-muted);
+      font-size: 15px;
+      margin-top: 16px;
+      max-width: 500px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* ── CTA / Download (circle reveal) ── */
+    .cta {
+      text-align: center;
+      position: relative;
+    }
+
+    .cta-glow {
+      position: absolute;
+      width: 600px;
+      height: 400px;
+      background: radial-gradient(ellipse, var(--accent-glow) 0%, transparent 70%);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      opacity: 0.3;
+      pointer-events: none;
+    }
+
+    .cta .container { position: relative; z-index: 1; }
+
+    /* Circle expand reveal */
+    .cta-reveal {
+      clip-path: circle(0% at 50% 50%);
+      transition: clip-path 1s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .cta-reveal.revealed {
+      clip-path: circle(100% at 50% 50%);
+    }
+
+    .cta h2 {
+      font-size: clamp(32px, 5vw, 48px);
+      font-weight: 800;
+      margin-bottom: 12px;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #fff 0%, #60a5fa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .cta p {
+      color: var(--text-muted);
+      margin-bottom: 36px;
+      font-size: 17px;
+    }
+
+    .cta-actions {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 20px;
+      padding: 6px 16px;
+      font-size: 13px;
+      color: var(--text-muted);
+      font-family: var(--mono);
+    }
+
+    .badge svg { opacity: 0.5; }
+
+    /* ── Footer ── */
+    footer {
+      padding: 40px 0;
+      text-align: center;
+    }
+
+    footer::before {
+      content: '';
+      display: block;
+      width: 200px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+      margin: 0 auto 40px;
+    }
+
+    footer p { color: var(--text-muted); font-size: 13px; }
+    footer a { color: var(--text-muted); }
+    footer a:hover { color: var(--text); }
+
+    .footer-links {
+      display: flex;
+      gap: 28px;
+      justify-content: center;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+
+    /* ── Scroll Fade-in (enhanced with directional slide) ── */
+    .fade-in {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.7s cubic-bezier(0.4, 0, 0.2, 1), transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .fade-in.visible {
+      opacity: 1;
+      transform: translateY(0) translateX(0);
+    }
+
+    /* Feature cards: slide in from sides */
+    .feature-card.fade-in {
+      transform: translateY(24px) translateX(-30px);
+    }
+    .feature-card.fade-in:nth-child(3n+2) {
+      transform: translateY(30px) translateX(0);
+    }
+    .feature-card.fade-in:nth-child(3n) {
+      transform: translateY(24px) translateX(30px);
+    }
+
+    /* Staggered children */
+    .stagger > .fade-in:nth-child(1) { transition-delay: 0s; }
+    .stagger > .fade-in:nth-child(2) { transition-delay: 0.06s; }
+    .stagger > .fade-in:nth-child(3) { transition-delay: 0.12s; }
+    .stagger > .fade-in:nth-child(4) { transition-delay: 0.18s; }
+    .stagger > .fade-in:nth-child(5) { transition-delay: 0.24s; }
+    .stagger > .fade-in:nth-child(6) { transition-delay: 0.30s; }
+    .stagger > .fade-in:nth-child(7) { transition-delay: 0.36s; }
+    .stagger > .fade-in:nth-child(8) { transition-delay: 0.42s; }
+    .stagger > .fade-in:nth-child(9) { transition-delay: 0.48s; }
+    .stagger > .fade-in:nth-child(10) { transition-delay: 0.54s; }
+    .stagger > .fade-in:nth-child(11) { transition-delay: 0.60s; }
+    .stagger > .fade-in:nth-child(12) { transition-delay: 0.66s; }
+    .stagger > .fade-in:nth-child(13) { transition-delay: 0.72s; }
+    .stagger > .fade-in:nth-child(14) { transition-delay: 0.78s; }
+    .stagger > .fade-in:nth-child(15) { transition-delay: 0.84s; }
+    .stagger > .fade-in:nth-child(16) { transition-delay: 0.90s; }
+    .stagger > .fade-in:nth-child(17) { transition-delay: 0.96s; }
+    .stagger > .fade-in:nth-child(18) { transition-delay: 1.02s; }
+
+    /* ── Responsive ── */
+    @media (max-width: 768px) {
+      section { padding: 72px 0; }
+      .hero { padding: 140px 0 72px; }
+      nav .nav-links .nav-hide { display: none; }
+
+      .features-grid { grid-template-columns: 1fr; gap: 16px; perspective: none; }
+      .features-header { position: relative; top: auto; background: none; }
+
+      .feature-card.fade-in,
+      .feature-card.fade-in:nth-child(3n+2),
+      .feature-card.fade-in:nth-child(3n) {
+        transform: translateY(24px) translateX(0);
+      }
+
+      .hero-actions { flex-direction: column; align-items: center; }
+      .btn { width: 100%; max-width: 280px; justify-content: center; }
+
+      .orb-1 { width: 300px; height: 300px; left: 5%; }
+      .orb-2 { width: 250px; height: 250px; }
+
+      .tech-stack { gap: 20px; }
+      .benchmark-table-wrap { -webkit-overflow-scrolling: touch; }
+      .benchmark-table { font-size: 13px; }
+
+      .showcase-scroll-runway { height: auto; }
+      .showcase-sticky { position: relative; height: auto; padding: 40px 0; }
+      .showcase-track {
+        padding: 0 24px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        -webkit-overflow-scrolling: touch;
+        gap: 16px;
+      }
+      .showcase-slide {
+        flex: 0 0 85vw;
+        max-width: 85vw;
+        scroll-snap-align: center;
+        transform: scale(1);
+        opacity: 1;
+      }
+
+      #cursorGlow { display: none; }
+      #particleCanvas { display: none; }
+    }
+
+    @media (min-width: 769px) and (max-width: 1024px) {
+      .features-grid { grid-template-columns: repeat(2, 1fr); }
+      .feature-card.fade-in:nth-child(3n) {
+        transform: translateY(24px) translateX(0);
+      }
+      .showcase-slide { flex: 0 0 600px; max-width: 600px; }
+      .showcase-track { padding: 0 calc(50vw - 300px); }
+    }
+
+    /* ── Reduced Motion ── */
+    @media (prefers-reduced-motion: reduce) {
+      .orb { animation: none; }
+      .fade-in { opacity: 1; transform: none; transition: none; }
+      .feature-card.fade-in,
+      .feature-card.fade-in:nth-child(3n+2),
+      .feature-card.fade-in:nth-child(3n) { opacity: 1; transform: none; }
+      .awal-line { opacity: 1; animation: none; }
+      .awal-typewriter { max-width: none; animation: none; border: none; }
+      .awal-reveal { opacity: 1; animation: none; }
+      .ascii-logo span { opacity: 1; transform: none; transition: none; }
+      .hero-tagline .char { opacity: 1; transform: none; filter: none; transition: none; }
+      .hero-sub, .hero-actions, .terminal-demo { opacity: 1; transform: none; transition: none; }
+      .showcase-scroll-runway { height: auto; }
+      .showcase-sticky { position: relative; height: auto; padding: 40px 0; }
+      .showcase-track { overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 24px; }
+      .showcase-slide { scroll-snap-align: center; transform: scale(1); opacity: 1; }
+      .benchmark-table tbody tr { opacity: 1; transform: none; }
+      .benchmark-table .check { transform: scale(1); }
+      .benchmark-table .cross { opacity: 1; }
+      .cta-reveal { clip-path: circle(100% at 50% 50%); }
+      .features-header .clip-reveal { clip-path: inset(0 0% 0 0); }
+      #cursorGlow, #particleCanvas { display: none; }
+      #scrollProgress { display: none; }
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ════ Scroll Progress Bar ════ -->
+  <div id="scrollProgress"></div>
+
+  <!-- ════ Cursor Spotlight ════ -->
+  <div id="cursorGlow"></div>
+
+  <!-- ════ Particle Canvas ════ -->
+  <canvas id="particleCanvas"></canvas>
+
+  <!-- ════ Decorative parallax elements ════ -->
+  <div class="deco deco-line" style="top: 35%; left: -5%;" data-parallax="0.08"></div>
+  <div class="deco deco-line" style="top: 55%; right: -3%; transform: rotate(20deg);" data-parallax="0.12"></div>
+  <div class="deco deco-circle" style="top: 25%; right: 8%;" data-parallax="0.06"></div>
+  <div class="deco deco-circle" style="top: 70%; left: 5%; width: 120px; height: 120px;" data-parallax="0.1"></div>
+  <div class="deco deco-dot" style="top: 40%; left: 15%;" data-parallax="0.15"></div>
+  <div class="deco deco-dot" style="top: 60%; right: 20%;" data-parallax="0.18"></div>
+  <div class="deco deco-dot" style="top: 80%; left: 30%;" data-parallax="0.1"></div>
+
+  <!-- ════ Nav ════ -->
+  <nav id="mainNav">
+    <div class="container">
+      <a href="#" class="nav-brand">
+        <img src="assets/logomark-white.png" alt="Awal">
+        Awal Terminal
+      </a>
+      <div class="nav-links">
+        <a href="#features" class="nav-hide">Features</a>
+        <a href="#download" class="nav-hide">Download</a>
+        <a href="documentation.html" class="nav-hide">Docs</a>
+        <a href="https://github.com/AwalTerminal/awal-terminal" class="btn btn-secondary nav-cta">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ════ Hero ════ -->
+  <section class="hero" id="hero">
+    <div class="orb orb-1" data-parallax="0.15"></div>
+    <div class="orb orb-2" data-parallax="0.25"></div>
+    <div class="orb orb-3" data-parallax="0.2"></div>
+    <div class="container">
+      <div class="hero-content" id="heroContent">
+        <div class="ascii-logo" role="img" aria-label="AWAL" id="ascii-logo"></div>
+        <p class="hero-tagline" id="heroTagline"></p>
+        <p class="hero-sub" id="heroSub">Fast, native, and built for AI-first development.</p>
+        <div class="hero-actions" id="heroActions">
+          <a href="#" onclick="showDownloadModal(event)" class="btn btn-primary magnetic-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download for macOS
+          </a>
+          <a href="https://github.com/AwalTerminal/awal-terminal" class="btn btn-secondary magnetic-btn">
+            View on GitHub
+          </a>
+        </div>
+      </div>
+
+      <!-- Live terminal demo -->
+      <div class="terminal-demo" id="terminalDemo">
+        <div class="awal-window" id="awalWindow">
+          <div class="screen-flash"></div>
+          <div class="scanline"></div>
+          <div class="awal-titlebar">
+            <div class="awal-dots">
+              <span class="awal-dot r"></span>
+              <span class="awal-dot y"></span>
+              <span class="awal-dot g"></span>
+            </div>
+            <span class="awal-titlebar-text">Claude &mdash; /</span>
+          </div>
+          <div class="awal-tabs">
+            <div class="awal-tab">Gemini &mdash; cool-project</div>
+            <div class="awal-tab">Codex &mdash; project-212</div>
+            <div class="awal-tab active">Claude &mdash; /</div>
+            <div class="awal-tab">Shell &mdash; Documents</div>
+            <div class="awal-tab-new">+</div>
+          </div>
+          <div class="awal-body">
+            <div class="awal-banner-box awal-line">
+              <div class="awal-banner-title t-orange">Claude Code v2.1.70</div>
+              <div class="awal-banner-content">
+                <div class="t-white">Welcome back <span id="randomName"></span>!</div>
+                <div class="t-dim" style="margin-top: 4px;">Opus 4.6 &middot; Claude Max</div>
+                <div class="t-dim">~/Projects/awal</div>
+              </div>
+            </div>
+            <div class="awal-line">&nbsp;</div>
+            <div class="awal-line"><span class="t-chevron">&#10095;</span><span class="awal-typewriter">hello claude</span></div>
+            <div class="awal-line">&nbsp;</div>
+            <div class="awal-line"><span class="t-dim t-indicator">&#9632;</span><span class="awal-reveal"> Hello! How can I help you today?</span></div>
+            <div class="awal-line">&nbsp;</div>
+            <div class="awal-line"><span class="t-chevron">&#10095;</span><span class="cursor"></span></div>
+          </div>
+          <div class="awal-statusbar">
+            <div class="awal-statusbar-section">
+              <span class="model">Claude</span>
+              <span class="t-dim">MIC &middot;&middot;&middot;&middot;&middot;</span>
+              <span class="t-dim">|</span>
+              <span>/</span>
+            </div>
+            <div class="awal-statusbar-section">
+              <span>5.6k ctx &middot; 13 out</span>
+              <span class="t-dim">|</span>
+              <span>0:30</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════ Section Divider ════ -->
+  <div class="section-divider"></div>
+
+  <!-- ════ Screenshot Showcase (horizontal scroll) ════ -->
+  <section class="showcase" id="screenshots">
+    <div class="container" style="max-width: 100%; padding: 0;">
+      <div style="max-width: 1040px; margin: 0 auto; padding: 0 24px;">
+        <p class="showcase-label fade-in">Preview</p>
+        <h2 class="fade-in">See it in action</h2>
+      </div>
+      <div class="showcase-scroll-runway" id="showcaseRunway">
+        <div class="showcase-sticky">
+          <div class="showcase-track" id="showcaseTrack">
+            <div class="showcase-slide" data-index="0">
+              <img src="assets/1.png" alt="Awal Terminal — Workspace selector with tab sidebar">
+              <p class="screenshot-caption">Workspace selector with recent projects, tab sidebar &amp; multi-provider sessions</p>
+            </div>
+            <div class="showcase-slide" data-index="1">
+              <img src="assets/2.png" alt="Awal Terminal — Claude session with AI side panel">
+              <p class="screenshot-caption">Claude session with side panel, token tracking, file references &amp; remote control</p>
+            </div>
+            <div class="showcase-slide" data-index="2">
+              <img src="assets/2.5.png" alt="Awal Terminal — Horizontal tab bar with tab groups">
+              <p class="screenshot-caption">Horizontal tab bar with tab groups, worktree isolation &amp; multiple sessions</p>
+            </div>
+            <div class="showcase-slide" data-index="3">
+              <img src="assets/3.png" alt="Awal Terminal — Security Rules editor">
+              <p class="screenshot-caption">Security Rules editor with regex patterns, severity levels &amp; target matching</p>
+            </div>
+            <div class="showcase-slide" data-index="4">
+              <img src="assets/4.png" alt="Awal Terminal — Remote Control with QR code">
+              <p class="screenshot-caption">Remote Control — scan a QR code to manage sessions from your phone</p>
+            </div>
+            <div class="showcase-slide" data-index="5">
+              <img src="assets/5.png" alt="Awal Terminal — AI Components manager">
+              <p class="screenshot-caption">AI Components manager with registries, skills, rules, prompts &amp; agents</p>
+            </div>
+            <div class="showcase-slide" data-index="6">
+              <img src="assets/6.png" alt="Awal Terminal — Mission Control dashboard">
+              <p class="screenshot-caption">Mission Control — all active agents, spend tracking &amp; context usage at a glance</p>
+            </div>
+          </div>
+          <div class="showcase-dots" id="showcaseDots">
+            <button class="showcase-dot active" aria-label="Show screenshot 1"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 2"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 3"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 4"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 5"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 6"></button>
+            <button class="showcase-dot" aria-label="Show screenshot 7"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════ Section Divider ═══��� -->
+  <div class="section-divider"></div>
+
+  <!-- ════ Features ════ -->
+  <section class="features" id="features">
+    <div class="container">
+      <div class="features-header">
+        <div class="clip-reveal" id="featuresClipReveal">
+          <p class="features-label">Features</p>
+          <h2>Built different</h2>
+        </div>
+      </div>
+      <div class="features-grid stagger" id="featuresGrid">
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap gpu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
+          <h3>GPU-Accelerated Rendering</h3>
+          <p>Metal-powered rendering at 120fps with glyph atlas caching, triple-buffering, and ligature support.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap fold">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+          </div>
+          <h3>Smart Output Folding</h3>
+          <p>AI responses automatically fold into collapsible, labeled sections — tool calls, diffs, thinking, and more.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap components">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          </div>
+          <h3>AI Components</h3>
+          <p>Auto-detect your project stack and inject skills, rules, prompts, and hooks from git, localskills, or local registries. Visual mapping editor, security rules editor, colored status dots with legend, and import/export built in.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap mission">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          </div>
+          <h3>Mission Control</h3>
+          <p>Dashboard showing all active AI agents across tabs and windows. Real-time status, total spend, tokens, and per-agent kill switches.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap replay">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+          </div>
+          <h3>Session Recording</h3>
+          <p>Record AI coding sessions and export as GIF with idle compression. Stop recording and save directly from the status bar.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap ai">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </div>
+          <h3>AI Side Panel</h3>
+          <p>Live token tracking, cost estimation, file references, git changes tree, and activity stats in one panel.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap profiles">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <h3>LLM Profiles</h3>
+          <p>Switch between Claude, Gemini, Codex, or plain Shell. Create custom profiles with per-model config.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap tokens">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          </div>
+          <h3>Per-Tab Token Tracking</h3>
+          <p>Each tab independently tracks token usage and cost. Feeds into the side panel and Mission Control for full spend visibility.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap voice">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          </div>
+          <h3>Voice &amp; Screenshot Input</h3>
+          <p>Push-to-talk voice input with on-device transcription. Screenshot-to-session captures a region and pastes the path.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap tabs">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+          </div>
+          <h3>Multi-Window &amp; Tabs</h3>
+          <p>Multiple independent windows with Cmd+N. Tab groups with collapse/expand and vertical sidebar layout. Drag tabs between windows or tear off entire groups.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap git">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+          </div>
+          <h3>Git Integration</h3>
+          <p>Live git status in the status bar and side panel. Per-tab worktree isolation for parallel workstreams.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap code">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </div>
+          <h3>Syntax Highlighting</h3>
+          <p>Code blocks get language-aware syntax highlighting with diff rendering and one-click copy.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap quick">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></svg>
+          </div>
+          <h3>Quick Terminal</h3>
+          <p>Quake-style dropdown terminal with a global hotkey. Available instantly, from anywhere on your Mac.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap theme">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="2.5"/><path d="M17.08 9.49a5 5 0 1 1-6.56 0"/><circle cx="12" cy="17" r="5"/></svg>
+          </div>
+          <h3>Fully Themeable</h3>
+          <p>Customize colors, fonts, keybindings, and ANSI palette. Everything lives in a single config file.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap search">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </div>
+          <h3>Find &amp; Notifications</h3>
+          <p>Search terminal output with real-time highlighting, plus desktop alerts when long-running tasks finish.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap fold">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+          </div>
+          <h3>Command Palette</h3>
+          <p>Cmd+Shift+P opens a fuzzy-searchable palette for every action. Copy as Markdown preserves code fences and formatting.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap ai">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </div>
+          <h3>Smart Autocomplete</h3>
+          <p>File path and command history completions as you type, with a popup menu and keyboard navigation.</p>
+        </div>
+        <div class="feature-card fade-in">
+          <div class="feature-icon-wrap ai">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2"/><path d="M7 7h10v10H7z"/><path d="M7 2v5"/><path d="M17 2v5"/><path d="M7 17v5"/><path d="M17 17v5"/><path d="M2 7h5"/><path d="M2 17h5"/><path d="M17 7h5"/><path d="M17 17h5"/></svg>
+          </div>
+          <h3>Remote Control</h3>
+          <p>Auto-detect Claude Code remote control, scan a QR code to connect from your phone, and manage sessions from the menu.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════ Section Divider ════ -->
+  <div class="section-divider"></div>
+
+  <!-- ════ Benchmark ════ -->
+  <section class="benchmark" id="benchmark">
+    <div class="container fade-in">
+      <p class="benchmark-label">Comparison</p>
+      <h2>How Awal compares</h2>
+      <div class="benchmark-table-wrap">
+        <table class="benchmark-table" id="benchmarkTable">
+          <thead>
+            <tr>
+              <th></th>
+              <th class="highlight" id="awalHeader">Awal</th>
+              <th>iTerm2</th>
+              <th>Warp</th>
+              <th>Ghostty</th>
+              <th>Alacritty</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="metric-label">AI assistant</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">Multi-provider AI</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">AI components</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">Voice input</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">GPU-accelerated</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">Tabs</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">Open source</td>
+              <td class="highlight"><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+            </tr>
+            <tr>
+              <td class="metric-label">Cross-platform</td>
+              <td class="highlight"><span class="cross">&#10005;</span></td>
+              <td><span class="cross">&#10005;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+              <td><span class="check">&#10003;</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════ Tech Stack ════ -->
+  <section class="tech fade-in">
+    <div class="container">
+      <p class="tech-label">Architecture</p>
+      <div class="tech-stack">
+        <div class="tech-item">
+          <div class="tech-icon">Rs</div>
+          <span>Rust</span>
+        </div>
+        <div class="tech-item">
+          <div class="tech-icon">Sw</div>
+          <span>Swift</span>
+        </div>
+        <div class="tech-item">
+          <div class="tech-icon">Mt</div>
+          <span>Metal</span>
+        </div>
+      </div>
+      <p>High-performance terminal core in Rust. Native macOS UI in Swift. GPU rendering via Metal shaders.</p>
+    </div>
+  </section>
+
+  <!-- ════ Download CTA ════ -->
+  <section class="cta" id="download">
+    <div class="cta-glow"></div>
+    <div class="container cta-reveal" id="ctaReveal">
+      <h2>Ready to try it?</h2>
+      <p>Free and open source. Always will be.</p>
+      <div class="cta-actions">
+        <a href="#" onclick="showDownloadModal(event)" class="btn btn-primary magnetic-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download for macOS
+        </a>
+        <a href="https://github.com/AwalTerminal/awal-terminal" class="btn btn-secondary magnetic-btn">Build from Source</a>
+      </div>
+      <div style="margin-top:1.5rem; background:var(--bg-surface); border:1px solid rgba(255,255,255,0.06); border-radius:12px; padding:1.25rem 1.5rem; max-width:480px; margin-left:auto; margin-right:auto; text-align:left;">
+        <p style="color:var(--text); font-size:0.95rem; font-weight:600; margin-bottom:0.5rem;">Or install with Homebrew</p>
+        <pre style="background:var(--bg); border:1px solid rgba(255,255,255,0.06); border-radius:8px; padding:0.75rem 1rem; font-family:'JetBrains Mono',monospace; font-size:0.85rem; color:var(--green); overflow-x:auto; margin:0;"><code>brew tap AwalTerminal/tap
+brew install --cask awal-terminal</code></pre>
+        <p style="color:var(--text-muted); font-size:0.8rem; margin-top:0.5rem;">No quarantine workarounds needed.</p>
+      </div>
+      <span class="badge" style="margin-top:1.25rem;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        macOS 14 Sonoma+
+      </span>
+    </div>
+  </section>
+
+  <!-- ════ Footer ════ -->
+  <footer>
+    <div class="container">
+      <div class="footer-links">
+        <a href="https://github.com/AwalTerminal/awal-terminal">GitHub</a>
+        <a href="https://github.com/AwalTerminal/awal-terminal/blob/main/LICENSE">License</a>
+      </div>
+      <p>Made by <a href="https://www.linkedin.com/in/brahim-guaali" target="_blank" rel="noopener">Brahim</a></p>
+    </div>
+  </footer>
+
+  <!-- ════ Scripts ════ -->
+  <script>
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobile = window.innerWidth <= 768;
+    let mouseX = 0, mouseY = 0;
+
+    // ── Random welcome name ──
+    (() => {
+      const names = [
+        "Alex","Amira","Arun","Bella","Carlos","Chloe","Daniel","Elena","Fatima","Gabriel",
+        "Hana","Hugo","Ines","James","Karim","Layla","Leo","Luna","Marco","Maya",
+        "Nadia","Noah","Omar","Priya","Quinn","Rosa","Ravi","Samir","Sofia","Tariq",
+        "Uma","Victor","Wren","Xena","Yuki","Zara","Aiden","Dina","Elias","Freya",
+        "Gio","Hector","Isla","Juno","Kai","Lina","Malik","Noor","Olivia","Sami"
+      ];
+      const el = document.getElementById("randomName");
+      if (el) el.textContent = names[Math.floor(Math.random() * names.length)];
+    })();
+
+    // ── ASCII Logo Cascade Reveal ──
+    (() => {
+      const art = [
+        "  \u2588\u2588\u2588\u2588    \u2588\u2588      \u2588\u2588    \u2588\u2588\u2588\u2588    \u2588\u2588      ",
+        "\u2588\u2588    \u2588\u2588  \u2588\u2588      \u2588\u2588  \u2588\u2588    \u2588\u2588  \u2588\u2588      ",
+        "\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  \u2588\u2588  \u2588\u2588  \u2588\u2588  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  \u2588\u2588      ",
+        "\u2588\u2588    \u2588\u2588  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  \u2588\u2588    \u2588\u2588  \u2588\u2588      ",
+        "\u2588\u2588    \u2588\u2588  \u2588\u2588\u2588\u2588  \u2588\u2588\u2588\u2588  \u2588\u2588    \u2588\u2588  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588",
+      ];
+      const el = document.getElementById('ascii-logo');
+      const spans = [];
+      const centerR = 2, centerC = 20;
+
+      art.forEach((row, r) => {
+        for (let c = 0; c < 40; c++) {
+          const span = document.createElement('span');
+          const isFilled = row[c] === '\u2588';
+          if (isFilled) {
+            span.className = (r === 0 || r === art.length - 1 || c === 0 || c === 39) ? 'hi' : 'on';
+            const dist = Math.sqrt(Math.pow(r - centerR, 2) + Math.pow((c - centerC) * 0.5, 2));
+            spans.push({ span, dist });
+          } else {
+            span.className = 'off';
+          }
+          el.appendChild(span);
+        }
+      });
+
+      // Cascade reveal with staggered delays
+      if (!prefersReducedMotion) {
+        spans.sort((a, b) => a.dist - b.dist);
+        spans.forEach((item, i) => {
+          setTimeout(() => item.span.classList.add('revealed'), 100 + i * 15);
+        });
+        // Cascade complete
+      } else {
+        spans.forEach(item => item.span.classList.add('revealed'));
+      }
+    })();
+
+    // ── Hero Tagline Character-by-Character Reveal ──
+    (() => {
+      const tagline = document.getElementById('heroTagline');
+      if (!tagline) return;
+
+      const promptSpan = document.createElement('span');
+      promptSpan.className = 'char t-prompt';
+      promptSpan.textContent = '$';
+      tagline.appendChild(promptSpan);
+
+      const spaceSpan = document.createElement('span');
+      spaceSpan.className = 'char space';
+      spaceSpan.innerHTML = '&nbsp;';
+      tagline.appendChild(spaceSpan);
+
+      const text = 'the LLM-native terminal';
+      const chars = [];
+      for (const ch of text) {
+        const span = document.createElement('span');
+        span.className = ch === ' ' ? 'char space' : 'char';
+        span.textContent = ch === ' ' ? '\u00A0' : ch;
+        tagline.appendChild(span);
+        chars.push(span);
+      }
+
+      const cursorEl = document.createElement('span');
+      cursorEl.className = 'cursor';
+      cursorEl.style.width = '2px';
+      cursorEl.style.height = '1.1em';
+      cursorEl.style.background = 'var(--accent-light)';
+      cursorEl.style.opacity = '0';
+      tagline.appendChild(cursorEl);
+
+      if (!prefersReducedMotion) {
+        const baseDelay = 600; // after ASCII logo
+        setTimeout(() => {
+          promptSpan.classList.add('revealed');
+          spaceSpan.classList.add('revealed');
+        }, baseDelay);
+
+        chars.forEach((span, i) => {
+          setTimeout(() => span.classList.add('revealed'), baseDelay + 150 + i * 25);
+        });
+
+        setTimeout(() => { cursorEl.style.opacity = '1'; }, baseDelay + 150 + chars.length * 25 + 100);
+
+        // Reveal sub text and actions
+        setTimeout(() => {
+          document.getElementById('heroSub')?.classList.add('revealed');
+        }, baseDelay + 150 + chars.length * 25 + 200);
+        setTimeout(() => {
+          document.getElementById('heroActions')?.classList.add('revealed');
+        }, baseDelay + 150 + chars.length * 25 + 400);
+        setTimeout(() => {
+          document.getElementById('terminalDemo')?.classList.add('revealed');
+          // Trigger boot sequence
+          const flash = document.querySelector('.screen-flash');
+          const scan = document.querySelector('.scanline');
+          if (flash) flash.classList.add('animate');
+          if (scan) setTimeout(() => scan.classList.add('animate'), 200);
+        }, baseDelay + 150 + chars.length * 25 + 600);
+      } else {
+        promptSpan.classList.add('revealed');
+        spaceSpan.classList.add('revealed');
+        chars.forEach(span => span.classList.add('revealed'));
+        cursorEl.style.opacity = '1';
+        document.getElementById('heroSub')?.classList.add('revealed');
+        document.getElementById('heroActions')?.classList.add('revealed');
+        document.getElementById('terminalDemo')?.classList.add('revealed');
+      }
+    })();
+
+    // ── Intersection Observer for fade-in ──
+    const fadeObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          fadeObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+    document.querySelectorAll('.fade-in').forEach(el => fadeObserver.observe(el));
+
+    // ── Features clip-path reveal (observe the section, reveal the heading) ──
+    const featClip = document.getElementById('featuresClipReveal');
+    const featSection = document.getElementById('features');
+    if (featClip && featSection) {
+      const clipObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            featClip.classList.add('revealed');
+            clipObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.01 });
+      clipObserver.observe(featSection);
+    }
+
+    // ── CTA circle reveal (observe the parent section) ──
+    const ctaRevealEl = document.getElementById('ctaReveal');
+    const ctaSection = document.getElementById('download');
+    if (ctaRevealEl && ctaSection) {
+      const ctaObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            ctaRevealEl.classList.add('revealed');
+            ctaObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.01 });
+      ctaObserver.observe(ctaSection);
+    }
+
+    // ── Benchmark table row reveal + check pop ──
+    (() => {
+      const table = document.getElementById('benchmarkTable');
+      if (!table) return;
+      const rows = table.querySelectorAll('tbody tr');
+      const header = document.getElementById('awalHeader');
+
+      const benchObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            // Reveal rows with stagger
+            rows.forEach((row, i) => {
+              setTimeout(() => {
+                row.classList.add('revealed');
+                // Pop checkmarks and crosses within this row
+                setTimeout(() => {
+                  row.querySelectorAll('.check, .cross').forEach(el => el.classList.add('pop'));
+                }, 150);
+              }, i * 100);
+            });
+            // Glow pulse on Awal header
+            if (header) {
+              setTimeout(() => header.classList.add('glow-pulse'), 200);
+            }
+            benchObserver.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.2 });
+
+      benchObserver.observe(table);
+    })();
+
+    // Smooth nav scroll
+    document.querySelectorAll('nav a[href^="#"]').forEach(link => {
+      link.addEventListener('click', e => {
+        e.preventDefault();
+        const target = document.querySelector(link.getAttribute('href'));
+        if (target) target.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
+
+    // ── Cursor Spotlight (mouse-tracking glow) ──
+    (() => {
+      if (isMobile || prefersReducedMotion) return;
+      const glow = document.getElementById('cursorGlow');
+      if (!glow) return;
+
+      document.addEventListener('mousemove', (e) => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+        glow.style.transform = `translate(${e.clientX - 300}px, ${e.clientY - 300}px)`;
+      }, { passive: true });
+    })();
+
+    // ── 3D Tilt on Feature Cards ──
+    (() => {
+      if (isMobile || prefersReducedMotion) return;
+      const cards = document.querySelectorAll('.feature-card');
+
+      cards.forEach(card => {
+        card.addEventListener('mousemove', (e) => {
+          const rect = card.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          const centerX = rect.width / 2;
+          const centerY = rect.height / 2;
+
+          const rotateY = ((x - centerX) / centerX) * 8;
+          const rotateX = ((centerY - y) / centerY) * 8;
+
+          card.style.transform = `perspective(800px) rotateX(${rotateX}deg) rotateY(${rotateY}deg)`;
+          card.style.setProperty('--mouse-x', x + 'px');
+          card.style.setProperty('--mouse-y', y + 'px');
+        });
+
+        card.addEventListener('mouseleave', () => {
+          card.style.transition = 'transform 0.4s ease';
+          card.style.transform = 'perspective(800px) rotateX(0deg) rotateY(0deg)';
+          setTimeout(() => { card.style.transition = ''; }, 400);
+        });
+      });
+    })();
+
+    // ── Magnetic Buttons ──
+    (() => {
+      if (isMobile || prefersReducedMotion) return;
+      const btns = document.querySelectorAll('.magnetic-btn');
+
+      btns.forEach(btn => {
+        const parent = btn.parentElement;
+        btn.addEventListener('mousemove', (e) => {
+          const rect = btn.getBoundingClientRect();
+          const centerX = rect.left + rect.width / 2;
+          const centerY = rect.top + rect.height / 2;
+          const dx = (e.clientX - centerX) * 0.25;
+          const dy = (e.clientY - centerY) * 0.25;
+          btn.style.transform = `translate(${dx}px, ${dy}px)`;
+        });
+
+        btn.addEventListener('mouseleave', () => {
+          btn.style.transition = 'transform 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94)';
+          btn.style.transform = 'translate(0, 0)';
+          setTimeout(() => { btn.style.transition = ''; }, 500);
+        });
+      });
+    })();
+
+    // ── Particle Field Canvas ──
+    (() => {
+      if (isMobile || prefersReducedMotion) return;
+      const canvas = document.getElementById('particleCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+
+      let w, h;
+      function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      const particles = [];
+      const count = 50;
+
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          size: Math.random() * 1.5 + 0.5,
+          speedY: -(Math.random() * 0.3 + 0.1),
+          sway: Math.random() * Math.PI * 2,
+          swaySpeed: Math.random() * 0.002 + 0.001,
+          opacity: Math.random() * 0.3 + 0.05,
+        });
+      }
+
+      // Shooting star
+      let shootingStar = null;
+      function maybeShootingStar() {
+        if (Math.random() < 0.002 && !shootingStar) {
+          shootingStar = {
+            x: Math.random() * w * 0.8,
+            y: Math.random() * h * 0.3,
+            speedX: 3 + Math.random() * 3,
+            speedY: 1 + Math.random() * 2,
+            life: 1,
+            decay: 0.015 + Math.random() * 0.01,
+          };
+        }
+      }
+
+      let lastFrame = 0;
+      const interval = 1000 / 30; // 30fps
+
+      function animate(timestamp) {
+        if (document.hidden) { requestAnimationFrame(animate); return; }
+        if (timestamp - lastFrame < interval) { requestAnimationFrame(animate); return; }
+        lastFrame = timestamp;
+
+        ctx.clearRect(0, 0, w, h);
+
+        for (const p of particles) {
+          p.y += p.speedY;
+          p.sway += p.swaySpeed;
+          p.x += Math.sin(p.sway) * 0.2;
+
+          // Mouse repulsion
+          const dx = p.x - mouseX;
+          const dy = p.y - (mouseY + window.scrollY - window.scrollY);
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 150 && dist > 0) {
+            const force = (150 - dist) / 150 * 0.5;
+            p.x += (dx / dist) * force;
+            p.y += (dy / dist) * force;
+          }
+
+          if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+          if (p.x < -10) p.x = w + 10;
+          if (p.x > w + 10) p.x = -10;
+
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(96, 165, 250, ${p.opacity})`;
+          ctx.fill();
+        }
+
+        // Shooting star
+        maybeShootingStar();
+        if (shootingStar) {
+          const s = shootingStar;
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(s.x - s.speedX * 8, s.y - s.speedY * 8);
+          ctx.strokeStyle = `rgba(96, 165, 250, ${s.life * 0.6})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 1.5, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${s.life * 0.8})`;
+          ctx.fill();
+
+          s.x += s.speedX;
+          s.y += s.speedY;
+          s.life -= s.decay;
+          if (s.life <= 0) shootingStar = null;
+        }
+
+        requestAnimationFrame(animate);
+      }
+      requestAnimationFrame(animate);
+    })();
+
+    // ── Parallax + Hero scale/fade + Nav + Showcase + Scroll Progress ──
+    (() => {
+      if (prefersReducedMotion) return;
+
+      const nav = document.getElementById('mainNav');
+      const hero = document.getElementById('hero');
+      const heroContent = document.getElementById('heroContent');
+      const terminalDemo = document.getElementById('terminalDemo');
+      const parallaxEls = document.querySelectorAll('[data-parallax]');
+      const showcaseRunway = document.getElementById('showcaseRunway');
+      const showcaseTrack = document.getElementById('showcaseTrack');
+      const showcaseSlides = document.querySelectorAll('.showcase-slide');
+      const showcaseDots = document.querySelectorAll('.showcase-dot');
+      const scrollProgress = document.getElementById('scrollProgress');
+
+      let ticking = false;
+
+      function onScroll() {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => {
+          const scrollY = window.scrollY;
+          const vh = window.innerHeight;
+          const docH = document.documentElement.scrollHeight;
+
+          // ── Scroll progress bar ──
+          if (scrollProgress) {
+            const progress = scrollY / (docH - vh) * 100;
+            scrollProgress.style.width = progress + '%';
+            scrollProgress.classList.toggle('visible', scrollY > vh * 0.5);
+          }
+
+          // ── Nav scroll effect ──
+          if (nav) nav.classList.toggle('nav-scrolled', scrollY > vh * 0.3);
+
+          // ── Parallax layers ──
+          if (!isMobile) {
+            parallaxEls.forEach(el => {
+              const rate = parseFloat(el.dataset.parallax) || 0.1;
+              el.style.transform = `translateY(${scrollY * rate}px)`;
+            });
+          }
+
+          // ── Hero scale/fade on scroll ──
+          if (hero && terminalDemo && !isMobile) {
+            const heroHeight = hero.getBoundingClientRect().height;
+            const progress = Math.max(0, Math.min(1, scrollY / (heroHeight * 0.7)));
+
+            const scale = 1 - progress * 0.12;
+            const opacity = 1 - progress * 1.2;
+            const blur = progress * 6;
+            terminalDemo.style.transform = `scale(${scale})`;
+            terminalDemo.style.opacity = Math.max(0, opacity);
+            terminalDemo.style.filter = `blur(${blur}px)`;
+
+            if (heroContent) {
+              heroContent.style.transform = `translateY(${-scrollY * 0.15}px)`;
+            }
+          }
+
+          // ── Horizontal scroll showcase ──
+          if (showcaseRunway && showcaseTrack && !isMobile) {
+            const runwayRect = showcaseRunway.getBoundingClientRect();
+            const runwayTop = runwayRect.top;
+            const runwayHeight = runwayRect.height - vh;
+
+            if (runwayTop <= 0 && runwayTop >= -runwayHeight) {
+              const progress = Math.abs(runwayTop) / runwayHeight;
+              const slideWidth = 800 + 40;
+              const totalTravel = (showcaseSlides.length - 1) * slideWidth;
+              const translateX = -progress * totalTravel;
+              showcaseTrack.style.transform = `translateX(${translateX}px)`;
+
+              const activeIndex = Math.round(progress * (showcaseSlides.length - 1));
+              showcaseSlides.forEach((slide, i) => slide.classList.toggle('active', i === activeIndex));
+              showcaseDots.forEach((dot, i) => dot.classList.toggle('active', i === activeIndex));
+            }
+          }
+
+          ticking = false;
+        });
+      }
+
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // Showcase dot clicks
+      showcaseDots.forEach((dot, i) => {
+        dot.addEventListener('click', () => {
+          if (isMobile) return;
+          const runwayHeight = showcaseRunway.getBoundingClientRect().height - window.innerHeight;
+          const targetScroll = showcaseRunway.offsetTop + (i / (showcaseSlides.length - 1)) * runwayHeight;
+          window.scrollTo({ top: targetScroll, behavior: 'smooth' });
+        });
+      });
+    })();
+
+    // ���─ Mobile showcase: update dots on scroll ─��
+    (() => {
+      if (!isMobile && !prefersReducedMotion) return;
+      const track = document.getElementById('showcaseTrack');
+      const dots = document.querySelectorAll('.showcase-dot');
+      if (!track || !dots.length) return;
+
+      track.addEventListener('scroll', () => {
+        const scrollLeft = track.scrollLeft;
+        const slide = track.querySelector('.showcase-slide');
+        if (!slide) return;
+        const slideWidth = slide.offsetWidth + 16;
+        const activeIndex = Math.round(scrollLeft / slideWidth);
+        dots.forEach((dot, i) => dot.classList.toggle('active', i === activeIndex));
+      }, { passive: true });
+    })();
+  </script>
+
+  <!-- Download modal -->
+  <div id="downloadModal" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(0,0,0,0.7); backdrop-filter:blur(8px); align-items:center; justify-content:center;">
+    <div style="background:var(--bg-card); border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:2rem; max-width:480px; width:90%; position:relative; box-shadow:0 24px 80px rgba(0,0,0,0.5);">
+      <button onclick="closeDownloadModal()" style="position:absolute; top:1rem; right:1rem; background:none; border:none; color:var(--text-muted); font-size:1.5rem; cursor:pointer; line-height:1;">&times;</button>
+      <h3 style="color:var(--text); font-size:1.25rem; margin-bottom:0.5rem;">Almost there</h3>
+      <p id="modalMessage" style="color:var(--text-muted); font-size:0.9rem; line-height:1.6; margin-bottom:0.5rem;"></p>
+      <p style="color:var(--text-muted); font-size:0.9rem; line-height:1.6; margin-bottom:0.75rem;">After unzipping, <strong style="color:var(--text);">right-click</strong> the app and choose <strong style="color:var(--text);">Open</strong>, then click <strong style="color:var(--text);">Open</strong> in the dialog.</p>
+      <p style="color:var(--text-muted); font-size:0.85rem; line-height:1.6; margin-bottom:0.75rem;">If that doesn't work, open Terminal and run:</p>
+      <div style="position:relative;">
+        <pre style="background:var(--bg); border:1px solid rgba(255,255,255,0.06); border-radius:8px; padding:0.75rem 1rem; font-family:'JetBrains Mono',monospace; font-size:0.85rem; color:var(--green); overflow-x:auto;"><code>xattr -cr AwalTerminal.app</code></pre>
+        <button onclick="copyCommand(this)" style="position:absolute; top:0.5rem; right:0.5rem; background:var(--bg-surface); border:1px solid rgba(255,255,255,0.1); border-radius:6px; color:var(--text-muted); padding:0.3rem 0.6rem; font-size:0.75rem; cursor:pointer; font-family:'JetBrains Mono',monospace;">Copy</button>
+      </div>
+      <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.75rem; margin-bottom:1.25rem;">Your download has started.</p>
+      <button onclick="closeDownloadModal()" class="btn btn-primary" style="display:inline-flex; width:100%; justify-content:center; border:none; cursor:pointer;">Got it</button>
+    </div>
+  </div>
+  <script>
+    function showDownloadModal(e) {
+      e.preventDefault();
+      const messages = [
+        "We're not on the App Store yet \u2014 but we're working on it. \ud83d\ude09",
+        "Apple hasn't met us yet. When they do, it'll be love at first terminal. \ud83d\udc9c",
+        "App Store? Soon. For now, you get the indie experience. \ud83c\udfb8",
+        "Think of this as the VIP early-access version. \ud83c\udf9f\ufe0f",
+        "We skipped the App Store line. You're welcome. \ud83d\ude0e",
+        "No App Store, no rules. Just vibes and fast rendering. \u26a1",
+        "Unsigned but unmatched. That's our vibe. \u2728",
+        "The app is safe \u2014 Apple just hasn't stamped the paperwork yet. \ud83d\udcdd",
+        "Consider this the developer's cut \u2014 raw and unfiltered. \ud83c\udfac",
+        "We put our budget into GPU shaders, not Apple fees. Priorities. \ud83c\udfa8",
+      ];
+      document.getElementById('modalMessage').textContent = messages[Math.floor(Math.random() * messages.length)];
+      const m = document.getElementById('downloadModal');
+      m.style.display = 'flex';
+      const a = document.createElement('a');
+      a.href = 'https://github.com/AwalTerminal/awal-terminal/releases/latest/download/AwalTerminal.zip';
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+    function closeDownloadModal() { document.getElementById('downloadModal').style.display = 'none'; }
+    function copyCommand(btn) {
+      navigator.clipboard.writeText('xattr -cr AwalTerminal.app');
+      btn.textContent = 'Copied!';
+      setTimeout(() => btn.textContent = 'Copy', 2000);
+    }
+    document.getElementById('downloadModal').addEventListener('click', function(e) {
+      if (e.target === this) closeDownloadModal();
+    });
+  </script>
+
+</body>
+</html>

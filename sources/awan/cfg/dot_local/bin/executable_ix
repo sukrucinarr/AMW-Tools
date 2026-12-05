@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+
+# Examples:
+#     ix hello.txt              # paste file (name/ext will be set).
+#     echo Hello world. | ix    # read from STDIN (won't set name/ext).
+#     ix -n 1 self_destruct.txt # paste will be deleted after one read.
+#     ix -i ID hello.txt        # replace ID, if you have permission.
+#     ix -d ID
+
+ix() {
+    local -a opts=()
+    local OPTIND
+    local id=""
+    [ -f "$HOME/.netrc" ] && opts+=(-n)
+    while getopts ":hd:i:n:" x; do
+        case $x in
+            h) echo "ix [-d ID] [-i ID] [-n N] [opts]"; return;;
+            d) curl "${opts[@]}" -X DELETE "https://ix.io/$OPTARG"; return;;
+            i) opts+=(-X PUT); id="$OPTARG";;
+            n) opts+=(-F "read:1=$OPTARG");;
+            \?) printf 'ix: invalid option -- %s\n' "$OPTARG" >&2; return 2;;
+            :) printf 'ix: option -%s requires an argument\n' "$OPTARG" >&2; return 2;;
+        esac
+    done
+    shift $(($OPTIND - 1))
+    [ -t 0 ] && {
+        if [ "$#" -gt 0 ]; then
+            local filename="$1"
+            shift
+            curl "${opts[@]}" -F "f:1=@$filename" "$@" "https://ix.io/$id"
+            return
+        fi
+        echo "^C to cancel, ^D to send."
+    }
+    curl "${opts[@]}" -F 'f:1=<-' "$@" "https://ix.io/$id"
+}
+
+ix "$@"
