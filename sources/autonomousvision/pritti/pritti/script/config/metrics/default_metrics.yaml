@@ -1,0 +1,44 @@
+hydra:
+  run:
+    dir: ${output_dir}
+  output_subdir: ${output_dir}/code/hydra           # Store hydra's config breakdown here for debugging
+  searchpath:                                       # Only <exp_dir> in these paths are discoverable
+    - pkg://pritti.script.config.common
+    - pkg://pritti.script.experiments
+    - pkg://pritti.script.config.autoencoder  # there must exist a __init__.py file inside all these pkg directories
+
+defaults:
+  - default_experiment
+  - default_common
+
+  # Data Loading
+  - data_loader: default_data_loader  # they will be imported from pritti.script.config.autoencoder pkg
+  - data_augmentation: lvae_no_augmentation
+
+  - override /autoencoder_model: lvae_model  # override because it is also defined inside default_common
+
+experiment_name: ${py_func}_metrics
+
+autoencoder_checkpoint: null
+
+# Cache parameters
+cache:
+  autoencoder_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/autoencoder_cache         # Local/remote path to store all preprocessed artifacts from the data pipeline
+  voxel_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/voxel_cache
+  semantic_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/semantic_cache
+
+  # Reconstruction Metrics
+  reconstructed_samples_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/reconstructed_samples_cache
+  reconstructed_samples_cache_split: "val"
+
+  # Generative Metrics
+  real_samples_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/autoencoder_cache
+  generated_samples_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/generated_samples_cache
+  generated_samples_cache_size: 50000
+  num_samples: 50000  # number of samples to calculate generative metrics for
+  distance_threshold: 1
+  reference_split: "train"  # options: ["train", "val", "all"]
+
+
+# Mandatory parameters
+py_func: ???

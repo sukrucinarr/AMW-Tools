@@ -1,0 +1,47 @@
+hydra:
+  run:
+    dir: ${output_dir}
+  output_subdir: ${output_dir}/code/hydra           # Store hydra's config breakdown here for debugging
+  searchpath:                                       # Only <exp_dir> in these paths are discoverable
+    - pkg://pritti.script.config.common
+    - pkg://pritti.script.experiments
+
+defaults:
+  - default_experiment
+  - default_common
+
+  # Trainer and callbacks
+  - lightning: default_lightning
+  - callbacks: default_callbacks
+
+  # Optimizer settings
+  - optimizer: adamw  # [adam, adamw] supported optimizers
+  - lr_scheduler: multistep_lr  # [one_cycle_lr, multistep_lr] supported lr_schedulers
+  - warm_up_lr_scheduler: null  # [linear_warm_up, constant_warm_up] supported warm up lr schedulers
+
+  # Data Loading
+  - data_loader: default_data_loader
+
+  # Objectives and metrics
+  - objective: null
+  - metrics: null
+  - matching: null
+  - data_augmentation: null
+  - data_augmentation_scheduler: null  # [default_augmentation_schedulers, stepwise_augmentation_probability_scheduler, stepwise_noise_parameter_scheduler] supported data augmentation schedulers
+
+experiment_name: ${py_func}_autoencoder
+objective_aggregate_mode: ??? # How to aggregate multiple objectives, can be 'mean', 'max', 'sum'
+
+autoencoder_checkpoint: null
+
+# Cache parameters
+cache:
+  autoencoder_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/autoencoder_cache         # Local/remote path to store all preprocessed artifacts from the data pipeline
+  voxel_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/voxel_cache
+  latent_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/latent_cache
+  reconstructed_samples_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/reconstructed_samples_cache
+  reconstructed_samples_cache_split: "val"
+  latent_samples_cache_split: "train"
+
+# Mandatory parameters
+py_func: ???

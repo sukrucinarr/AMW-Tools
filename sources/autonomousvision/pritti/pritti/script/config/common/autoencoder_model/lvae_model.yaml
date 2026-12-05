@@ -1,0 +1,134 @@
+_target_: pritti.autoencoder.modeling.models.lvae.lvae_model.LVAEModel
+_convert_: 'all'
+
+config:
+  _target_: pritti.autoencoder.modeling.models.lvae.lvae_config.LVAEConfig
+    
+  # Number of queries per category
+  num_vegetation_cuboid_queries: 178
+  num_vegetation_ellipsoid_queries: 159
+  num_vehicle_big_queries: 2
+  num_vehicle_small_queries: 18
+  num_two_wheelers_queries: 6
+  num_human_queries: 5
+  num_construction_big_queries: 16
+  num_construction_small_queries: 77
+  num_pole_queries: 19
+  num_traffic_control_queries: 17
+  num_object_queries: 17
+
+  # Ground primitives colors
+  ground_color: [81, 0, 81]
+  terrain_color: [152, 251, 152]
+  sidewalk_color: [244, 35, 232]
+  parking_color: [250, 170, 160]
+  road_color: [128, 64, 128]
+  vegetation_cuboid_color: [107, 142, 35]
+  vegetation_ellipsoid_color: [107, 142, 35]
+  vehicle_big_color: [0, 60, 100]
+  vehicle_small_color: [0, 0, 142]
+  two_wheelers_color: [119, 11, 32]
+  human_color: [220, 20, 60]
+  construction_big_color: [70, 70, 70]
+  construction_small_color: [102, 102, 156]
+  pole_color: [153, 153, 153]
+  traffic_control_color: [250, 170, 30]
+  object_color: [0, 128, 192]
+
+  latent_channels: 64
+  latent_frame: [32, 32]
+  split_latent: True
+
+  pixel_frame: [256, 256]
+
+  # Diffusers Encoder
+  in_channels: 10
+  down_block_types: ["DownEncoderBlock2D", "DownEncoderBlock2D", "DownEncoderBlock2D", "DownEncoderBlock2D"]
+  block_out_channels: [64, 128, 256, 512]
+  layers_per_block: 1
+  act_fn: "silu"
+  norm_num_groups: 32
+  sample_size: 32
+  use_quant_conv: True
+  double_z: False
+
+  # Diffusers Decoder
+  out_channels: [5, 5]
+  up_block_types: ["UpDecoderBlock2D", "UpDecoderBlock2D", "UpDecoderBlock2D", "UpDecoderBlock2D"]
+  num_common_blocks: 4
+  use_post_quant_conv: True
+  mid_block_add_attention: True
+
+  # Diffusers VAE Training
+  lambda_kl: 1e-6
+  lambda_mask: 1.0
+  lambda_height: 9.0
+  reconstruction_loss: 'l1'  # NOTE: ['mse', 'l1'] options
+
+  # Vector Projector
+  n_heads: 8
+  num_encoder_layers: 6
+  encoder_dim: 512
+  d_ffn: 1024
+  dropout_prob: 0.0
+
+  # DETR decoder
+  patch_size: 1
+  d_model: 512
+  num_heads: 8
+  enc_layers: 0
+  dec_layers: 6
+  dim_feedforward: 1024
+  dropout: 0.0
+  activation: "relu"
+  normalize_before: False
+  position_embedding: "sine"
+  head_d_ffn: 1024
+  head_num_layers: 3
+
+  # Objective
+  apply_gt_mask: True
+  norm_by_count: False
+  norm_by_count_new: True
+
+  normalize_by_all: False
+
+  # Matching weights
+  bce_weight_matching: 6.0
+  l1_center_weight_matching: 3.0
+  l1_cholesky_weight_matching: 3.0
+
+  # Objective weights
+
+  # Low queries count
+  bce_weight_objective_low: 1.0
+  l1_center_weight_objective_low: 3.0
+  l1_cholesky_weight_objective_low: 2.0
+
+  # Medium queries count
+  bce_weight_objective_medium: 3.0
+  l1_center_weight_objective_medium: 9.0
+  l1_cholesky_weight_objective_medium: 7.0
+
+  # High queries count
+  bce_weight_objective_high: 5.0
+  l1_center_weight_objective_high: 15.0
+  l1_cholesky_weight_objective_high: 12.0
+
+  # voxelization
+  grid_shape: [256, 256, 32]
+  voxel_size: 0.25
+  voxel_z_offset: 0.5
+
+  # Evaluation
+  dist_fcn: "center_distance"
+  dist_ths: [0.5, 1.0, 2.0, 4.0]
+  dist_th_tp: 2.0
+  min_recall: 0.1
+  min_precision: 0.1
+  max_boxes_per_sample: 500
+  mean_ap_weight: 5
+  verbose: False
+  plot_examples: 0  # Number of sample_tokens to visualize as open3d meshes
+  render_curves: False
+

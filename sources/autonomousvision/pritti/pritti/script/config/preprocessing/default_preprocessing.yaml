@@ -1,0 +1,36 @@
+hydra:
+  run:
+    dir: ${output_dir}
+  output_subdir: ${output_dir}/code/hydra           # Store hydra's config breakdown here for debugging
+  searchpath:                                       # Only <exp_dir> in these paths are discoverable
+    - pkg://pritti.script.config.common
+    - pkg://pritti.script.experiments      # Put experiments configs in script/experiments/<exp_dir>
+
+defaults:
+  - default_experiment
+  - default_common
+
+  # Trainer and callbacks
+  - feature_builders: default_feature_builders
+
+experiment_name: preprocessing
+
+# Cache parameters
+cache:
+  autoencoder_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/autoencoder_cache # path to store all preprocessed artifacts from the data pipeline
+  voxel_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/voxel_cache
+  semantic_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/semantic_cache
+  rendering_cache_path: ${oc.env:PRITTI_CACHE_ROOT}/rendering_cache
+  force_feature_computation: false # Recompute features even if a cache exists
+
+# Reference sampling parameters (for generative metrics)
+reference_sampling:
+  distance_threshold: 10
+  num_samples: 1000  # for fps-based sampling strategy
+
+# Visualization parameters
+visualization_split: "val"
+visualization_num_samples: 100
+
+# Mandatory parameters
+py_func: ???

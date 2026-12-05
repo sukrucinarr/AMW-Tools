@@ -1,0 +1,897 @@
+
+<html lang="en">
+<head>
+<!-- Required meta tags -->
+<meta charset="utf-8">
+<meta name="viewport"
+	content="width=device-width, initial-scale=1, shrink-to-fit=no">
+<!-- Optional JavaScript -->
+<!-- jQuery first, then Popper.js, then Bootstrap JS -->
+
+<link rel="stylesheet" href="/automatiko/css/bootstrap.min.css">
+<link rel="stylesheet" href="/automatiko/css/all.css">
+<script src="/automatiko/js/jquery.min.js"></script>
+<script src="/automatiko/js/popper.min.js"></script>
+<script src="/automatiko/js/bootstrap.min.js"></script>
+
+<!-- optional script that can allow to use more advanced authorization setup such as keycloak etc -->
+<script src="/js/automatiko-authorization.js"></script>
+
+<style>
+.active-card {
+     border: 5px solid black;
+ }
+.notify-badge{
+    position: absolute;
+    right:-10px;
+    top:-15px;
+    background:black;
+    text-align: center;
+    border-radius: 30px 30px 30px 30px;
+    color:white;
+    padding:5px 10px;
+    font-size:20px;
+}
+.hidden {
+  display: none;
+}
+.shown {
+  display: block;
+}
+</style>
+
+<script>
+	var instancesCollapsed = false;
+	var hasMore = false;
+	var currentPage = 1;
+	var currentProcess;
+	var currentPIDiv;
+	var status = 'active';
+	var selectedProcessId;
+	
+	
+	function prettifyJson(json, prettify) {
+		if (typeof json !== 'string') {
+			if (prettify) {
+				json = JSON.stringify(json, undefined, 4);
+			} else {
+				json = JSON.stringify(json);
+			}
+		}
+		return json
+				.replace(
+						/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+						function(match) {
+							let cls = "<span>";
+							if (/^"/.test(match)) {
+								if (/:$/.test(match)) {
+									cls = "<span class='text-danger'>";
+								} else {
+									cls = "<span>";
+								}
+							} else if (/true|false/.test(match)) {
+								cls = "<span class='text-primary'>";
+							} else if (/null/.test(match)) {
+								cls = "<span class='text-info'>";
+							}
+							return cls + match + "</span>";
+						});
+	}
+
+	
+	$(document).ready(function() {
+		$.ajax({
+			url : '/management/processes',
+			type : 'GET',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+
+				loadProcessCards(data);
+			},
+		});
+	});
+
+	let loadInstances = function(id, divId, state) {
+		
+		if (id != currentProcess) {			
+			currentPage = 1;
+			$("#" + currentPIDiv).empty();
+			instancesCollapsed = false;
+			$("#card_" + currentProcess).removeClass('active-card');
+			$(".collapse, .atk_inst").removeClass('show');
+		}
+
+		if (!instancesCollapsed) {
+			status = state;
+			$(".collapse, .atk_inst").addClass('show');
+			currentProcess = id;
+			currentPIDiv = divId;
+			$("#card_" + id).addClass('active-card');
+			instancesCollapsed = true;
+			$("#" + divId).empty();
+			$.ajax({
+				url : '/management/processes/' + id + '/instances?status=' + status,
+				type : 'GET',
+				dataType : 'json',
+				crossDomain : true,
+				success : function(data) {
+
+					loadProcessInstanceTable(data, divId, id);
+					
+				},
+			});
+		} else {
+			status = 'active';
+			currentPage = 1;
+			instancesCollapsed = false;
+			$("#card_" + id).removeClass('active-card');
+			$(".collapse, .atk_inst").removeClass('show');
+		}
+	}
+
+	let loadInstance = function(id, instanceId) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '?status=' + status,
+			type : 'GET',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				showDetails(data);
+
+			},
+		});
+
+	}
+	
+	let loadSubInstance = function(id, instanceId, state) {
+
+		var mappedStatus = 'pending';
+		if (state === 2) {
+			mappedStatus = 'completed'
+		} else if (state === 3) {
+			mappedStatus = 'aborted'
+		} else if (state === 4) {
+			mappedStatus = 'suspended'
+		} else if (state === 5) {
+			mappedStatus = 'error'
+		} else {
+			mappedStatus = 'active'
+		}
+		
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '?status=' + mappedStatus,
+			type : 'GET',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				showDetails(data);
+
+			},
+		});
+
+	}
+	
+	let abortInstance = function(id, instanceId) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '?status=' + status,
+			type : 'DELETE',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				$('#instanceDetailsModal').modal('hide');
+				loadInstances(currentProcess, currentPIDiv);
+			},
+		});
+
+	}
+	
+	let abortSubInstance = function(id, instanceId, state) {
+		var mappedStatus = 'pending';
+		if (state === 2) {
+			mappedStatus = 'completed'
+		} else if (state === 3) {
+			mappedStatus = 'aborted'
+		} else if (state === 4) {
+			mappedStatus = 'suspended'
+		} else if (state === 5) {
+			mappedStatus = 'error'
+		} else {
+			mappedStatus = 'active'
+		}
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '?status=' + mappedStatus,
+			type : 'DELETE',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				$('#instanceDetailsModal').modal('hide');
+				loadInstances(currentProcess, currentPIDiv);
+			},
+		});
+
+	}
+	
+	let exportInstance = function(id, instanceId) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '/export?status=' + status,
+			type : 'GET',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				var blob=new Blob([JSON.stringify(data)], {type: "application/json"});
+			    var link=document.createElement('a');
+			    link.href=window.URL.createObjectURL(blob);
+			    link.download=instanceId + ".json";
+			    link.click();
+			},
+		});
+
+	}
+	
+	let retryInstance = function(id, instanceId, errorId) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '/retrigger/' + errorId,
+			type : 'POST',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				loadInstance(id, instanceId);
+			},
+		});
+
+	}
+	
+	let skipInstance = function(id, instanceId, errorId) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '/skip/' + errorId,
+			type : 'POST',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {				
+				loadInstance(id, instanceId);
+			},
+		});
+
+	}
+	
+	let variableVersion = function(id, instanceId, varName) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '/variables/' + varName + "/versions?status=" + status,
+			type : 'GET',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {	
+				
+				var content = '<ol class="list-group list-group-flush">';
+				data.forEach(function(item, index) {
+					var i = index;
+					content += '<p class="text-right"><b>Version: ' + ++index + '</b>&nbsp;&nbsp;&nbsp;';
+					content += '<button type="button" class="btn btn-outline-dark btn-sm" onclick="restoreVariableVersion(\''+ id + '\', \'' + instanceId + '\', \'' + varName + '\', \'' + i + '\')">Make this current value</button></p>';
+					content += '<li class="list-group-item"><pre>' + prettifyJson(item, true) + '</pre></li>';
+				});
+			    content += '</ol>';
+				
+				$("#piVariableVersions_" + varName)
+				.html(content);
+			},
+		});
+
+	}
+	
+	let restoreVariableVersion = function(id, instanceId, varName, index) {
+
+		$.ajax({
+			url : '/management/processes/' + id + '/instances/' + instanceId + '/variables/' + varName + "/versions/" + index + "?status=" + status,
+			type : 'POST',
+			dataType : 'json',
+			crossDomain : true,
+			success : function(data) {
+				
+				$("#piVariableVersions_" + varName).empty();
+				
+				var content = '<ol class="list-group list-group-flush">';
+				data.forEach(function(item, index) {
+					var i = index;
+					content += '<p class="text-right"><b>Version: ' + ++index + '</b>&nbsp;&nbsp;&nbsp;';
+					content += '<button type="button" class="btn btn-outline-dark btn-sm" onclick="restoreVariableVersion(\''+ id + '\', \'' + instanceId + '\', \'' + varName + '\', \'' + i + '\')">Make this current value</button></p>';
+					content += '<li class="list-group-item"><pre>' + prettifyJson(item, true) + '</pre></li>';
+				});
+			    content += '</ol>';
+				
+				$("#piVariableVersions_" + varName)
+				.html(content);
+			},
+		});
+
+	}
+	
+	function importInstance() {		  
+       var file = document.querySelector('input[type=file]').files[0];
+	   var reader = new FileReader();
+
+	   reader.addEventListener("load", function () {
+	   // convert image file to base64 string
+	   var data = atob(reader.result.toString().replace(/^data:(.*,)?/, ''));
+	   $.ajax({
+			url : '/management/processes/' + selectedProcessId + '/instances',
+			data: data,
+			type : 'POST',
+			dataType : 'json',
+			contentType: 'application/json',
+			crossDomain : true,
+			success : function(data) {
+				$('#successImport').removeClass('hidden');
+				resetUploadFile();
+				$('#uploadModal').modal('hide');
+			},
+			error : function(data) {
+				console.log(data.responseJSON.message);
+				$('#failureMessage').text(data.responseJSON.message);
+				$('#failureImport').removeClass('hidden');
+				resetUploadFile();
+				$('#uploadModal').modal('hide');
+			}
+		 });
+
+	   }, false);
+
+	  if (file) {
+	      reader.readAsDataURL(file);
+	  }
+	}
+	
+	let resetUploadFile = function() {
+		selectedProcessId = null;
+	}
+	
+	let selectProcessForImport = function(id) {
+		selectedProcessId = id;
+	}
+	
+	let showProcessImage = function(src) {
+		$('#processImageDisplay').attr('src', src);
+		$('#processImageDisplayLink').attr('href', src);
+		$('#imageModal').modal();
+	}
+
+	let showDetails = function(instanceData) {
+
+		// clear modal's data
+		$("#piTags").empty();
+		$("#piSubinstances").empty();
+		$("#piVariables").empty();
+		$("#piError").empty();
+
+		$("#piTitle").text(
+				instanceData.description + " (" + instanceData.id + ")");
+		$("#piImage").replaceWith(
+				'<object id="piImage" data="' + instanceData.image
+						+ '" height="400" width="90%"></object>');
+		$('#piImageLink').attr('href', instanceData.image);
+		
+		if (instanceData.state === 1 || instanceData.state === 5) { 
+		$("#piActions-abort").attr('onclick', 'abortInstance(\''
+				+ instanceData.processId + '\', \''
+				+ instanceData.id
+				+ '\')');
+			$("#piActions-abort").show();
+		} else {
+			$("#piActions-abort").hide();
+		}
+		$("#piActions-export").attr('onclick', 'exportInstance(\''
+				+ instanceData.processId + '\', \''
+				+ instanceData.id
+				+ '\')');
+		
+
+		let tags = '';
+		instanceData.tags
+				.forEach(function(item) {
+					tags += '<span class="badge badge-dark">' + item
+							+ '</span> &nbsp;';
+				});
+		$("#piTags").append(tags);
+		// build subprocesses table
+		$('#piSubinstances').append(
+				'<thead>' + '<tr>' + '  <th scope="col">#</th>'
+						+ '  <th scope="col">Id</th>'
+						+ '  <th scope="col">Key</th>'
+						+ '  <th scope="col">Description</th>'
+						+ '  <th scope="col">Tags</th>'
+						+ '  <th scope="col"></th>' + '</tr>' + '</thead>'
+						+ '<tbody ></tbody>');
+		instanceData.subprocesses
+				.forEach(function(item, index) {
+					let tags = '';
+					item.tags.forEach(function(item) {
+						tags += '<span class="badge badge-light">' + item
+								+ '</span> &nbsp;';
+					});
+					let abortButton = '';
+					if (item.state === 1 || item.state === 5) {
+						abortButton = '&nbsp;&nbsp;<button type="button" class="btn btn-sm btn-danger" onclick="abortSubInstance(\''
+						+ item.processId + '\', \''
+						+ instanceData.id + ':' + item.id
+						+ '\', ' + item.state +')"><i class="fa fa-trash"></i></button>';
+					}
+					$('#piSubinstances')
+							.append(
+									'<tr>' + ' <th scope="row">'
+											+ ++index
+											+ '</th>'
+											+ ' <td>'
+											+ item.id
+											+ '</td>'
+											+ ' <td>'
+											+ item.businessKey
+											+ '</td>'
+											+ ' <td>'
+											+ item.description
+											+ '</td>'
+											+ ' <td>'
+											+ tags
+											+ '</td>'
+											+ ' <td><button type="button" class="btn btn-sm btn-light" onclick="loadSubInstance(\''
+											+ item.processId + '\', \''
+											+ instanceData.id + ':' + item.id
+											+ '\', ' + item.state +')"><i class="fa fa-info-circle"></i></button>'
+											+ abortButton
+											+ '</td></tr>');
+				});
+
+		// display variables as json			
+		$("#piVariables")
+				.html(
+						"<pre>" + prettifyJson(instanceData.variables, true)
+								+ "</pre>");
+		
+		// display variables that are versioned			
+		let versions = '<div id="accordion">';
+
+		instanceData.versionedVariables.forEach(function(item) {
+				versions += '';
+				versions += '  <div class="card">';
+				versions += '    <div class="card-header" id="heading_'+item+'">';
+				versions += '      <h5 class="mb-0">';
+				versions += '        <button style="text-decoration: none;color:black" class="btn btn-link btn-lg btn-block" data-toggle="collapse" data-target="#collapse_'+item+'" aria-expanded="true" aria-controls="collapse_'+item+'" onclick="variableVersion(\''+ instanceData.processId + '\', \'' + instanceData.id + '\', \'' + item + '\')">';
+				versions += 'Versions for variable <b>' + item + '</b>';
+				versions += '        </button>';
+				versions += '      </h5>';
+				versions += '    </div>';
+				versions += '    <div id="collapse_'+item+'" class="collapse" aria-labelledby="heading_'+item+'" data-parent="#accordion">';
+				versions += '      <div class="card-body" id="piVariableVersions_' + item + '">';
+				versions += '    </div>';
+				versions += '   </div>';
+				versions += ' </div>';
+			});
+			versions += '</div>';
+		$("#piVariableVersions")
+				.html(versions);
+		
+		// display error information
+		if (instanceData.failed) {
+			var errorHtml = '<div class="container">';
+			instanceData.errors.forEach(function(item) {
+				errorHtml += '<div class="row"><div class="col-12"><div class="float-right"><button type="button" class="btn btn-sm btn-dark" onclick="retryInstance(\''+ instanceData.processId + '\', \''+ instanceData.id + '\', \''+ item.errorId + '\');">Retry</button>&nbsp;&nbsp;<button type="button" class="btn btn-sm btn-danger" onclick="skipInstance(\''+ instanceData.processId + '\', \''+ instanceData.id + '\', \''+ item.errorId + '\');">Skip</button></div></div></div>' + 
+				'<div class="row"><div class="col-12"><hr/></div></div>' +
+				'<div class="row"><b>Error Id:</b>&nbsp;&nbsp;' + item.errorId + '</div>' +
+				'<div class="row"><b>Failed node id:</b>&nbsp;&nbsp;' + item.failedNodeId + '</div>' +
+				'<div class="row"><pre style="background-color:lightgrey;width:100%">' + item.errorMessage + '</pre></div>' +
+				'<div class="row"><hr/></div>' + 
+				'<div class="row"><pre style="background-color:lightgrey;width:100%">' + item.errorDetails + '</pre></div>'
+				'<div class="row"><hr/></div>';
+			});
+			errorHtml += '</div>';
+			$("#piError")
+				.html(errorHtml);
+		}
+		
+		$('#collapseInstanceData').collapse();
+		$('#collapseInstanceDataVersions').collapse();		
+		$('#collapseSubprocesses').collapse();
+		$('#collapseError').collapse();
+				
+		// lastly show modal
+		$('#instanceDetailsModal').modal();
+		$('#instanceDetailsModal').on('shown.bs.modal', function (event) {
+			$('#collapseInstanceDataVersions').removeClass("show");
+			$('#collapseSubprocesses').removeClass("show");
+			$('#collapseError').removeClass("show");
+		 });
+
+	};
+
+	let loadProcessInstanceTable = function(data, divId, processId) {
+		$('#' + divId).append(
+				'<thead>' + '<tr>' + '  <th scope="col">#</th>'
+						+ '  <th scope="col">Id</th>'
+						+ '  <th scope="col">Key</th>'
+						+ '  <th scope="col">Description</th>'
+						+ '  <th scope="col">Tags</th>'
+						+ '  <th scope="col"></th>' + '</tr>' + '</thead>'
+						+ '<tbody ></tbody>');
+		
+		hasMore = data.length == 10;
+		data
+				.forEach(function(item, index) {
+					let tags = '';
+					item.tags.forEach(function(item) {
+						tags += '<span class="badge badge-light">' + item
+								+ '</span> &nbsp;';
+					});
+					
+					var instanceId = item.compositeId;
+					
+					var data = '<tr'
+					+ (item.failed ? ' class="bg-danger"' : '')
+					+ '>'
+							+ ' <th scope="row">'
+							+ (++index + ((currentPage - 1) * 10))
+							+ '</th>'
+							+ ' <td>'
+							+ instanceId
+							+ '</td>'
+							+ ' <td>'
+							+ item.businessKey
+							+ '</td>'
+							+ ' <td>'
+							+ item.description
+							+ '</td>'
+							+ ' <td>'
+							+ tags
+							+ '</td>'
+							+ ' <td><button type="button" class="btn btn-sm btn-light" onclick="loadInstance(\''
+							+ processId + '\', \'' + instanceId
+							+ '\')"><i class="fa fa-info-circle"></i></button>';
+							if (item.state === 1 || item.state === 5) {
+								data += '&nbsp;&nbsp;<button type="button" class="btn btn-sm btn-danger" onclick="abortInstance(\''
+								+ processId + '\', \'' + instanceId
+								+ '\')"><i class="fa fa-trash"></i></button></td>';
+							}
+							data += '</td></tr>'
+					$('#' + divId).append(data);
+				});
+				
+				$('#' + divId)
+				.append('<tr><td colspan="6"><nav aria-label="Procss instance list navigation">'
+			  + '<ul class="pagination pagination-sm justify-content-center">'
+			  + '  <li id="prev_' + processId+ '" class="page-item">'
+			  + '    <a class="page-link" href="#" tabindex="-1" onclick="prevPage(\''
+				+ processId + '\', \'' + divId
+				+ '\')">Previous</a>'
+			  + '  </li>'
+			  + '  <li class="page-item">'
+			  + '    <a class="page-link" href="#" onclick="nextPage(\''
+				+ processId + '\', \'' + divId
+				+ '\')">Next</a>'
+			  + '  </li>'
+			  + '</ul>'
+			  + '</nav></td></tr>'
+				);
+	}
+
+	let loadProcessCards = function(data) {
+		var $cards = $('#processes');
+		var $newRow;
+		var rowCount = 0;
+		var lastRow = true;
+		data
+				.forEach(function(item, index) {
+					lastRow = true;
+					if (index++ % 3 == 0) {
+						$newRow = $('<div class="row row-cols-1 row-cols-md-3">').appendTo($cards);
+						rowCount++;
+					}
+					$newRow
+							.append('<div class="col mb-4"><div id="card_' + item.id +'" class="card h-100"><span class="notify-badge">' + item.activeInstances +'</span>'
+									+ '<a href="#imageModeal" data-toggle="modal" data-target="#imageModeal"  aria-haspopup="true" aria-expanded="false" onclick="showProcessImage(\'' + item.image + '\')"><img class="card-img-top" src="' + item.image +'" alt="Missing process image" height="200"></a>'
+									+ '<div class="card-body">'
+									+ '  <h5 class="card-title">'
+									+ item.name
+									+ '</h5>'
+									+ '  <p class="card-text">'
+									+ item.description
+									+ '</p>'
+
+									+ '</div>'
+									+ '<div class="card-footer d-flex flex-column">'
+									+ '<div class="dropdown">'
+									+ '  <button class="btn btn-dark btn-sm dropdown-toggle" type="button" id="dropdownMenuButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">'
+									+ '    Instances'
+									+ '  </button>'
+									+ ' <div class="dropdown-menu" aria-labelledby="dropdownMenuButton">'
+									
+									+ '<a class="dropdown-item" onclick="loadInstances(\''
+									+ item.id
+									+ '\', \'tableinstances_'
+									+ rowCount
+									+ '\', \'active\');" href="#instances_'
+									+ rowCount
+									+ '" role="button" aria-controls="instances_"'
+									+ item.id
+									+ '">'
+									+ 'Active'
+									+ '</a>'
+									
+									+ '<a class="dropdown-item" onclick="loadInstances(\''
+									+ item.id
+									+ '\', \'tableinstances_'
+									+ rowCount
+									+ '\', \'completed\');" href="#instances_'
+									+ rowCount
+									+ '" role="button" aria-controls="instances_"'
+									+ item.id
+									+ '">'
+									+ 'Completed'
+									+ '</a>'
+									
+									+ '<a class="dropdown-item" onclick="loadInstances(\''
+									+ item.id
+									+ '\', \'tableinstances_'
+									+ rowCount
+									+ '\', \'aborted\');" href="#instances_'
+									+ rowCount
+									+ '" role="button" aria-controls="instances_"'
+									+ item.id
+									+ '">'
+									+ 'Aborted'
+									+ '</a>'
+									
+									+ '<a class="dropdown-item" onclick="loadInstances(\''
+									+ item.id
+									+ '\', \'tableinstances_'
+									+ rowCount
+									+ '\', \'error\');" href="#instances_'
+									+ rowCount
+									+ '" role="button" aria-controls="instances_"'
+									+ item.id
+									+ '">'
+									+ 'In error'
+									+ '</a>'
+									
+									+ '  </div>'
+									+ '<button type="button" class="btn btn-dark btn-sm float-right" title="Import workflow instance" data-toggle="modal" data-target="#uploadModal" onclick="selectProcessForImport(\'' + item.id +'\')"><i class="fas fa-upload"></i></button>'
+									+ '</div>'									
+									+ '<div id="expanded_' + item.id +'"></div>'
+									+ '</div>');
+					if (index % 3 == 0) {
+						lastRow = false;
+						$newRow = $(
+								'<div class="w-100 py-2"><div class="collapse atk_inst" id="instances_' + rowCount +'"><table class="table table-bordered table-dark" id="tableinstances_' + rowCount +'"></table></div></div>')
+								.appendTo($cards);
+					}
+				});
+
+		if (lastRow) {
+			$newRow = $(
+					'<div class="w-100 py-2"><div class="collapse atk_inst" id="instances_' + rowCount +'"><table class="table table-dark" id="tableinstances_' + rowCount +'"></table></div></div>')
+					.appendTo($cards);
+		}
+	};
+	
+	let nextPage = function(id, divId) {
+		if (hasMore) {
+			currentPage++;
+			instancesCollapsed = true;
+			$("#" + divId).empty();
+			$.ajax({
+				url : '/management/processes/' + id + '/instances?page=' + currentPage + "&status=" + status,
+				type : 'GET',
+				dataType : 'json',
+				crossDomain : true,
+				success : function(data) {
+	
+					loadProcessInstanceTable(data, divId, id);
+				},
+			});
+		}
+	}
+	
+	let prevPage = function(id, divId) {
+		if (currentPage > 1) {
+			currentPage--;
+			instancesCollapsed = true;
+			$("#" + divId).empty();
+			$.ajax({
+				url : '/management/processes/' + id + '/instances?page=' + currentPage + "&status=" + status,
+				type : 'GET',
+				dataType : 'json',
+				crossDomain : true,
+				success : function(data) {
+
+					loadProcessInstanceTable(data, divId, id);
+				},
+			});
+		}
+	}
+</script>
+<title>Manage processes :: Automatiko</title>
+</head>
+<body>
+
+	<div class="jumbotron jumbotron-fluid">
+	<div class="container">
+		<div class="m-4">
+		<div id="successImport" class="hidden alert alert-success alert-dismissible fade show">
+		    Instance has been imported successfully.
+		    <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+		    	<span aria-hidden="true">&times;</span>
+		  </button>
+		</div>
+		<div id="failureImport" class="hidden alert alert-danger alert-dismissible fade show">
+		    Instance failed to import<p id="failureMessage"></p>
+		    <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+		    	<span aria-hidden="true">&times;</span>
+		  </button>
+		</div>
+		</div>
+		
+			<h1 class="display-4">Available processes in the service</h1>
+			<p class="lead">Following section provides information about
+				currently available processes of this service.</p>
+		</div>
+
+		<div class="container" id="processes"></div>
+
+	</div>
+
+
+	<!-- process instance details scrollable modal -->
+	<div id="instanceDetailsModal" class="modal" tabindex="-1">
+		<div class="modal-dialog modal-xl">
+			<div class="modal-content">
+				<div class="modal-header">
+					<h5 id="piTitle" class="modal-title">Process instance details</h5>
+					<button type="button" class="close" data-dismiss="modal"
+						aria-label="Close">
+						<span aria-hidden="true">&times;</span>
+					</button>
+				</div>
+				<div class="modal-body">
+					<div class="container">
+		
+						<div class="row">
+							<div class="col-12">
+								<div id="piActions" class="float-right">
+									<button id="piActions-export" type="button" class="btn btn-sm btn-secondary">Export</button>
+									<button id="piActions-abort" type="button" class="btn btn-sm btn-danger">Abort</button>
+								</div>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<hr />
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<div id="piTags" class="float-right"></div>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<object id="piImage" type="image/svg+xml" data="" height="400"
+									width="90%"> missing image </object>
+								<a id="piImageLink" href="#"  target="_blank"><span class="float-right" style="color:black">Open in new window&nbsp;</span></a>
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<hr />
+							</div>
+						</div>						
+						<div class="row" title="Click to expand or collapse">
+							<div class="col-12">
+								<div class="page-header">
+									<h3><a class="link-dark" data-toggle="collapse" href="#collapseInstanceData" aria-expanded="false" aria-controls="collapseInstanceData" style="text-decoration: none;color:black">Instance data</a></h3>
+								</div>
+							</div>
+						</div>
+						<div class="row" id="collapseInstanceData" class="collapse show" >
+							<div class="col-12" id="piVariables"></div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<hr />
+							</div>
+						</div>
+						<div class="row" title="Click to expand or collapse">
+							<div class="col-12">
+								<div class="page-header">
+									<h3><a class="link-dark" data-toggle="collapse" href="#collapseInstanceDataVersions" aria-expanded="false" aria-controls="collapseInstanceDataVersions" style="text-decoration: none;color:black">Instance data versions</a></h3>
+								</div>
+							</div>
+						</div>
+						<div class="row" id="collapseInstanceDataVersions" class="collapse show" >
+							<div class="col-12" id="piVariableVersions"></div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<hr />
+							</div>
+						</div>
+						<div class="row" title="Click to expand or collapse">
+							<div class="col-12">
+								<div class="page-header">
+									<h3><a class="link-dark" data-toggle="collapse" href="#collapseSubprocesses" aria-expanded="false" aria-controls="collapseSubprocesses" style="text-decoration: none;color:black">Subprocesses</a></h3>
+								</div>
+							</div>
+						</div>
+						<div class="row" id="collapseSubprocesses" class="collapse show" >
+							<div class="col-12">
+								<table class="table table-dark" id="piSubinstances"></table>
+							</div>
+						</div>
+						<div class="row" title="Click to expand or collapse">
+							<div class="col-12">
+								<hr />
+							</div>
+						</div>
+						<div class="row">
+							<div class="col-12">
+								<div class="page-header">
+									<h3><a class="link-dark" data-toggle="collapse" href="#collapseError" aria-expanded="false" aria-controls="collapseError" style="text-decoration: none;color:black">Error</a></h3>
+								</div>
+							</div>
+						</div>
+						<div class="row" id="collapseError" class="collapse show" >
+							<div class="col-12" id="piError"></div>
+						</div>
+					</div>
+				</div>
+				<div class="modal-footer">
+					<button type="button" class="btn btn-secondary btn-sm"
+						data-dismiss="modal">Close</button>
+				</div>
+			</div>
+		</div>
+	</div>
+	
+		<!-- Upload Modal -->
+	<div class="modal fade" id="uploadModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">
+	  <div class="modal-dialog" role="document">
+	    <div class="modal-content">
+	      <div class="modal-header">
+	        <h5 class="modal-title" id="uploadModalLabel">Import workflow instance</h5>
+	        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+	          <span aria-hidden="true">&times;</span>
+	        </button>
+	      </div>
+	      <div class="modal-body">
+	       	<input type="file" id="uploadedFile" name="uploadedFile"/>
+	      </div>
+	      <div class="modal-footer">
+	        <button type="button" class="btn btn-outline-dark btn-sm" data-dismiss="modal" onclick="resetUploadFile()">Close</button>
+	        <button type="button" class="btn btn-dark btn-sm" onclick="importInstance()">Import</button>
+	      </div>
+	    </div>
+	  </div>
+	</div>
+	
+	<!-- process image modal -->
+	<div id="imageModal" class="modal" tabindex="-1">
+		<div class="modal-dialog modal-xl">
+			<div class="modal-content">
+				<div class="modal-header">
+					<button type="button" class="close" data-dismiss="modal"
+						aria-label="Close">
+						<span aria-hidden="true">&times;</span>
+					</button>
+				</div>
+				<div class="modal-body">
+					<img id="processImageDisplay" src="" alt="Missing process image" />
+				</div>
+				<hr/>
+				<a id="processImageDisplayLink" href="#"  target="_blank"><span class="float-right" style="color:black">Open in new window&nbsp;</span></a>						
+			</div>
+		</div>
+	</div>
+</body>
+</html>
