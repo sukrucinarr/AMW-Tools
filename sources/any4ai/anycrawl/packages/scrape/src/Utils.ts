@@ -1,0 +1,172 @@
+import { Configuration, KeyValueStore, log, RequestQueueV2 } from "crawlee";
+import { basename, join, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import IORedis from "ioredis";
+import { Job } from "bullmq";
+import type { EngineOptions } from "./types/engine.js";
+
+/**
+ * Utility class for storing global instances
+ */
+export class Utils {
+    private static instance: Utils;
+    private keyValueStore: KeyValueStore | undefined = undefined;
+    private queueMap: Map<string, RequestQueueV2> = new Map();
+    private redisConnection: IORedis.Redis | undefined = undefined;
+
+    private constructor() {
+        this.configureCrawleeStorageDirectory();
+    }
+
+    static getInstance(): Utils {
+        if (!Utils.instance) {
+            Utils.instance = new Utils();
+        }
+        return Utils.instance;
+    }
+
+    public async initializeKeyValueStore(): Promise<void> {
+        if (!this.keyValueStore) {
+            this.keyValueStore = await KeyValueStore.open(this.getStorageName());
+            log.info("KeyValueStore initialized");
+        }
+    }
+
+    /**
+     * Get the KeyValueStore instance
+     * @returns The KeyValueStore instance
+     */
+    public async getKeyValueStore(): Promise<KeyValueStore> {
+        if (!this.keyValueStore) {
+            await this.initializeKeyValueStore();
+        }
+        return this.keyValueStore!;
+    }
+
+    /**
+     * Set the storage directory
+     */
+    public setStorageDirectory = () => {
+        this.configureCrawleeStorageDirectory();
+    };
+
+    private configureCrawleeStorageDirectory(): void {
+        const config = Configuration.getGlobalConfig();
+        config.set("storageClientOptions", {
+            localDataDirectory: this.getCrawleeStorageDirectory(),
+        });
+    }
+
+    public getLocalStorageDirectory(): string {
+        return resolve(process.env.ANYCRAWL_LOCAL_STORAGE_DIR || join(process.cwd(), "../../storage"));
+    }
+
+    public getCrawleeStorageDirectory(): string {
+        return resolve(
+            process.env.ANYCRAWL_CRAWLEE_STORAGE_DIR
+            || process.env.CRAWLEE_STORAGE_DIR
+            || this.getLocalStorageDirectory()
+        );
+    }
+
+    public getPublicFileStoreDirectory(): string {
+        return join(this.getLocalStorageDirectory(), "key_value_stores", this.getStorageName());
+    }
+
+    public getPublicFilePath(key: string): string {
+        if (!key || key === "." || key === ".." || key.includes("/") || key.includes("\\") || basename(key) !== key) {
+            throw new Error(`Invalid public storage key: ${key}`);
+        }
+        return join(this.getPublicFileStoreDirectory(), key);
+    }
+
+    public async writePublicFile(key: string, data: Buffer | Uint8Array | string): Promise<string> {
+        const filePath = this.getPublicFilePath(key);
+        await mkdir(this.getPublicFileStoreDirectory(), { recursive: true });
+        await writeFile(filePath, data);
+        return filePath;
+    }
+
+    /**
+     * Get a queue by name
+     * @param name The name of the queue
+     * @returns The queue
+     */
+    public async getQueue(name: string): Promise<RequestQueueV2> {
+        let queue = this.queueMap.get(name);
+        if (!queue) {
+            queue = await RequestQueueV2.open(`${name}_queue`);
+            this.queueMap.set(name, queue);
+            log.info(`Initialized queue for ${name}`);
+        }
+        return queue;
+    }
+
+    /**
+     * Get the shared Redis connection (singleton)
+     * @returns The Redis connection
+     */
+    public getRedisConnection(): IORedis.Redis {
+        if (!this.redisConnection) {
+            this.redisConnection = new IORedis.default(process.env.ANYCRAWL_REDIS_URL!, {
+                maxRetriesPerRequest: null,
+            });
+            // Always keep an 'error' listener attached. Without one, ioredis emits
+            // an unhandled 'error' event on connection blips, which surfaces as an
+            // uncaughtException and (via index.ts) tears down the whole process.
+            this.redisConnection.on("error", (err) => {
+                log.error(`[Redis] connection error: ${err instanceof Error ? err.message : String(err)}`);
+            });
+        }
+        return this.redisConnection;
+    }
+
+    /**
+     * A fail-fast Redis connection, separate from the shared BullMQ one.
+     *
+     * The shared connection sets `maxRetriesPerRequest: null` because BullMQ
+     * requires it, which also makes ioredis queue commands until it reconnects
+     * instead of rejecting them. Callers that must degrade gracefully when Redis
+     * is down (rate limiters, gates) need commands to fail rather than hang.
+     */
+    public createFailFastRedisConnection(): IORedis.Redis {
+        const connection = new IORedis.default(process.env.ANYCRAWL_REDIS_URL!, {
+            maxRetriesPerRequest: 1,
+            enableOfflineQueue: false,
+            connectTimeout: 2000,
+        });
+        connection.on("error", (err: Error) => {
+            log.error(`[Redis] fail-fast connection error: ${err.message}`);
+        });
+        return connection;
+    }
+
+    public async once(job: Job, options?: EngineOptions) {
+        let queueName = `temporary_scrape_${job.id}`;
+        const queue = await Utils.getInstance().getQueue(queueName);
+        await queue.addRequest({
+            url: job.data.url,
+            label: queueName,
+            userData: {
+                jobId: job.id,
+                engine: job.data.engine,
+                queueName: "scrape",
+                type: "temporary_scrape",
+                options: {},
+            },
+        });
+        const { EngineQueueManager } = await import("./managers/EngineQueue.js");
+        const engine = await EngineQueueManager.getInstance().createEngine(
+            job.data.engine,
+            queue,
+            options
+        );
+        await engine.init();
+        await engine.run();
+        await queue.drop();
+    }
+
+    public getStorageName(): string {
+        return process.env.ANYCRAWL_NAME_KEY_VALUE_STORE || 'AnyCrawl';
+    }
+}

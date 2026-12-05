@@ -1,0 +1,782 @@
+---
+title: Busca
+description: API de SERP para consultar mecanismos de busca e obter resultados estruturados.
+icon: Search
+---
+
+## Introdução
+
+A API Search do AnyCrawl permite acessar resultados de mecanismos de busca por programação. Pensada para LLMs, devolve dados limpos e estruturados para análise e processamento por IA.
+
+A API **responde de imediato, de forma síncrona** — sem polling nem webhooks. Suporta **vários mecanismos** e **várias páginas de resultados** em uma única requisição.
+
+### Recursos principais
+
+- **Vários motores**: hoje Google; outros planejados
+- **Otimizada para LLM**: JSON estruturado
+- **Idiomas e regiões**: busca em diferentes locales
+- **Várias páginas**: um único request pode trazer várias páginas de resultados
+- **Desempenho**: **alta concorrência nativa** com processamento assíncrono
+- **Resposta imediata**: API **síncrona**
+- **Resultados completos**: itens de resultado e sugestões de busca
+
+## Endpoint da API
+
+```
+POST https://api.anycrawl.dev/v1/search
+```
+
+## Exemplos de uso
+
+#### Busca básica (Google, padrão)
+
+```bash tab="cURL"
+curl -X POST "https://api.anycrawl.dev/v1/search" \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type": "application/json" \
+  -d '{
+    "query": "OpenAI ChatGPT"
+  }'
+```
+
+```javascript tab="JavaScript"
+const response = await fetch("https://api.anycrawl.dev/v1/search", {
+    method: "POST",
+    headers: {
+        Authorization: "Bearer <your-api-key>",
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        query: "OpenAI ChatGPT",
+    }),
+});
+const result = await response.json();
+console.log(result);
+```
+
+```python tab="Python"
+import requests
+
+response = requests.post(
+    "https://api.anycrawl.dev/v1/search",
+    headers={
+        "Authorization": "Bearer <your-api-key>",
+        "Content-Type": "application/json"
+    },
+    json={
+        "query": "OpenAI ChatGPT"
+    }
+)
+print(response.json())
+```
+
+#### Busca com várias páginas
+
+```bash tab="cURL"
+curl -X POST "https://api.anycrawl.dev/v1/search" \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type": "application/json" \
+  -d '{
+    "query": "machine learning tutorials",
+    "pages": 3,
+    "limit": 10
+  }'
+```
+
+```javascript tab="JavaScript"
+const response = await fetch("https://api.anycrawl.dev/v1/search", {
+    method: "POST",
+    headers: {
+        Authorization: "Bearer <your-api-key>",
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        query: "machine learning tutorials",
+        pages: 3,
+        limit: 10,
+    }),
+});
+const result = await response.json();
+console.log(result);
+```
+
+```python tab="Python"
+import requests
+
+response = requests.post(
+    "https://api.anycrawl.dev/v1/search",
+    headers={
+        "Authorization": "Bearer <your-api-key>",
+        "Content-Type": "application/json"
+    },
+    json={
+        "query": "machine learning tutorials",
+        "pages": 3,
+        "limit": 10
+    }
+)
+print(response.json())
+```
+
+#### Busca com idioma/região
+
+```bash tab="cURL"
+curl -X POST "https://api.anycrawl.dev/v1/search" \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type": "application/json" \
+  -d '{
+    "query": "AnyCrawl",
+    "lang": "zh",
+    "pages": 2
+  }'
+```
+
+```javascript tab="JavaScript"
+const response = await fetch("https://api.anycrawl.dev/v1/search", {
+    method: "POST",
+    headers: {
+        Authorization: "Bearer <your-api-key>",
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        query: "AnyCrawl",
+        lang: "zh",
+        pages: 2,
+    }),
+});
+const result = await response.json();
+console.log(result);
+```
+
+```python tab="Python"
+import requests
+
+response = requests.post(
+    "https://api.anycrawl.dev/v1/search",
+    headers={
+        "Authorization": "Bearer <your-api-key>",
+        "Content-Type": "application/json"
+    },
+    json={
+        "query": "AnyCrawl",
+        "lang": "zh",
+        "pages": 2
+    }
+)
+print(response.json())
+```
+
+#### Busca com paginação
+
+```bash tab="cURL"
+curl -X POST "https://api.anycrawl.dev/v1/search" \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type": "application/json" \
+  -d '{
+    "query": "web scraping tools",
+    "offset": 20,
+    "limit": 10
+  }'
+```
+
+```javascript tab="JavaScript"
+const response = await fetch("https://api.anycrawl.dev/v1/search", {
+    method: "POST",
+    headers: {
+        Authorization: "Bearer <your-api-key>",
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        query: "web scraping tools",
+        offset: 20,
+        limit: 10,
+    }),
+});
+const result = await response.json();
+console.log(result);
+```
+
+```python tab="Python"
+import requests
+
+response = requests.post(
+    "https://api.anycrawl.dev/v1/search",
+    headers={
+        "Authorization": "Bearer <your-api-key>",
+        "Content-Type": "application/json"
+    },
+    json={
+        "query": "web scraping tools",
+        "offset": 20,
+        "limit": 10
+    }
+)
+print(response.json())
+```
+
+#### Busca com Safe Search
+
+```bash tab="cURL"
+curl -X POST "https://api.anycrawl.dev/v1/search" \
+  -H "Authorization: Bearer <your-api-key>" \
+  -H "Content-Type": "application/json" \
+  -d '{
+    "query": "educational content",
+    "safe_search": 0
+  }'
+```
+
+```javascript tab="JavaScript"
+const response = await fetch("https://api.anycrawl.dev/v1/search", {
+    method: "POST",
+    headers: {
+        Authorization: "Bearer <your-api-key>",
+        "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+        query: "educational content",
+        safe_search: 0,
+    }),
+});
+const result = await response.json();
+console.log(result);
+```
+
+```python tab="Python"
+import requests
+
+response = requests.post(
+    "https://api.anycrawl.dev/v1/search",
+    headers={
+        "Authorization": "Bearer <your-api-key>",
+        "Content-Type": "application/json"
+    },
+    json={
+        "query": "educational content",
+        "safe_search": 0
+    }
+)
+print(response.json())
+```
+
+## Parâmetros da requisição
+
+| Parâmetro       | Tipo           | Obrigatório | Padrão  | Descrição                                                                                                                           |
+| --------------- | -------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`         | string         | Sim      | -        | Consulta de busca                                                                                                    |
+| `template_id`   | string         | Não       | -        | ID do template para esta busca                                                                                                    |
+| `variables`     | object         | Não       | -        | Variáveis do template (com `template_id`)                                                                         |
+| `engine`        | enum           | Não       | `google` | Motor de busca. Hoje: `google`                                                                                   |
+| `limit`         | number         | Não       | 10       | Máximo de resultados por página                                                                                                    |
+| `offset`        | number         | Não       | 0        | Resultados a pular (paginação)                                                                                            |
+| `pages`         | number         | Não       | 1        | Páginas de resultados (mín.: 1, máx.: 20)                                                                           |
+| `lang`          | string         | Não       | `en`     | Locale (ex.: 'en', 'zh', 'es', 'fr')                                                                     |
+| `country`       | string         | Não       | -        | País (ex.: 'US', 'GB', 'CN')                                                                            |
+| `timeRange`     | enum           | Não       | -        | Filtro de tempo: `day`, `week`, `month`, `year`                                                                                     |
+| `sources`       | enum           | Não       | -        | Fontes: `web`, `images`, `news` (SearXNG)                                                                                     |
+| `safe_search`   | number \| null | Não       | null     | Safe Search no Google: `0` (off), `1` (médio), `2` (alto) ou null (padrão). Só Google. |
+
+### Opcional: `scrape_options` nas URLs dos resultados
+
+Se informado, cada URL de resultado pode ser raspada com as mesmas opções de `/v1/scrape` (sem `url` no topo). Opções só de navegador são ignoradas sem motor de navegador.
+
+| Campo               | Tipo                     | Padrão        | Observações                                                                                                                                       |
+| ------------------- | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine`            | enum                     | -              | Motor de scrape: `auto`, `cheerio`, `playwright`, `puppeteer`                                                                 |
+| `formats`           | array of enum            | `["markdown"]` | Formatos: `markdown`, `html`, `text`, `screenshot`, `screenshot@fullPage`, `rawHtml`, `json`, `summary`, `links`                                          |
+| `timeout`           | number                   | `60000`        | Timeout (ms)                                                                                                                    |
+| `wait_for`          | number                   | -              | Atraso (ms); navegadores; prioridade menor que `wait_for_selector`                                                 |
+| `wait_until`        | enum                     | -              | Espera da navegação: `load`, `domcontentloaded`, `networkidle`, `commit`                                           |
+| `wait_for_selector` | string, object, or array | -              | Seletores (só navegadores). Mesma semântica que em `/v1/scrape`. |
+| `include_tags`      | array of string          | -              | Incluir só elementos com seletores CSS                                                                                              |
+| `exclude_tags`      | array of string          | -              | Excluir elementos com seletores CSS                                                                                                   |
+| `only_main_content` | boolean                  | `true`         | Só conteúdo principal (`include_tags` tem precedência)                                  |
+| `proxy`             | string (URI)             | -              | Proxy opcional                                                                                                                          |
+| `json_options`      | object                   | -              | Extração JSON (schema, user_prompt, schema_name, schema_description)                                               |
+| `extract_source`    | enum                     | `markdown`     | Origem do JSON: `markdown` ou `html`                                                                                 |
+| `ocr_options`       | boolean                  | `false`        | OCR só em imagens markdown; não altera `html`/`rawHtml`.                                         |
+| `max_age`           | number                   | -              | Idade do cache (ms). `0` pula leitura; omita para o padrão                                                                    |
+| `store_in_cache`    | boolean                  | `true`         | Gravar Page Cache por resultado raspado                                                                                           |
+| `template_id`       | string                   | -              | ID de template **scrape** para acompanhamentos (como `/v1/scrape`). URLs fora de `allowedDomains` são ignoradas. |
+| `variables`         | object                   | -              | Variáveis desse template scrape (com `template_id`). |
+
+### Motor de busca suportado
+
+#### `google` (padrão)
+
+- **Uso**: busca geral na web
+- **Vantagens**: resultados amplos; vários idiomas e regiões
+- **Recursos**: resultados e sugestões; Safe Search (off/médio/alto)
+- **Recomendado para**: pesquisa, descoberta de conteúdo
+- **Safe Search**: `safe_search` 0, 1, 2 ou null (padrão)
+
+## Formato da resposta
+
+### Sucesso (HTTP 200)
+
+#### Busca bem-sucedida
+
+```json
+{
+    "success": true,
+    "data": [
+        {
+            "title": "AlsoAsked: People Also Ask keyword research tool",
+            "url": "https://alsoasked.com/",
+            "description": "Find the questions people also ask. Enter a question, brand or search query. e.g. 'keyword research'.",
+            "source": "Google Search Result"
+        },
+        {
+            "title": "OpenAI ChatGPT Features and Benefits",
+            "url": "https://openai.com/chatgpt",
+            "description": "ChatGPT is an AI assistant that can help with writing, research, and problem-solving.",
+            "source": "Google Search Result"
+        },
+        {
+            "title": "Keyword tool",
+            "source": "Google Suggestions"
+        }
+    ]
+}
+```
+
+#### Tipos de resultado
+
+A API devolve:
+
+1. **Resultados de busca**: título, URL, descrição e fonte
+2. **Sugestões**: consultas relacionadas do mecanismo
+
+### Erros
+
+#### 400 — Validação
+
+```json
+{
+    "success": false,
+    "error": "Validation error",
+    "details": {
+        "issues": [
+            {
+                "field": "engine",
+                "message": "Invalid enum value. Expected 'google', received 'invalid'",
+                "code": "invalid_enum_value"
+            }
+        ],
+        "messages": ["Invalid enum value. Expected 'google', received 'invalid'"]
+    }
+}
+```
+
+#### 401 — Autenticação
+
+```json
+{
+    "success": false,
+    "error": "Invalid API key"
+}
+```
+
+#### 402 — Pagamento necessário
+
+```json
+{
+    "success": false,
+    "error": "Insufficient credits. Please upgrade your plan or purchase more credits."
+}
+```
+
+#### 403 — Recurso não disponível no seu plano
+
+Somente no serviço hospedado. Retornado quando `scrape_options` solicita um recurso que o seu plano não inclui — atualmente `proxy: "stealth"`, que exige o plano Hobby ou superior.
+
+```json
+{
+    "success": false,
+    "error": "stealth_proxy_not_allowed",
+    "message": "Stealth proxy is not available on your plan. Upgrade to Hobby or above to use proxy: stealth."
+}
+```
+
+#### 429 — Limite de concorrência atingido
+
+Somente no serviço hospedado. Retornado quando a chave de API já tem tantas requisições em execução quanto o plano permite. Nada foi iniciado e nenhum crédito foi cobrado — tente novamente assim que uma das suas requisições em andamento terminar.
+
+```json
+{
+    "success": false,
+    "error": "Concurrency limit reached",
+    "message": "Your plan allows 2 concurrent requests. Retry when an in-flight request finishes, or upgrade your plan.",
+    "limit": 2
+}
+```
+
+## Boas práticas
+
+### Escolha do motor
+
+1. **Busca geral** → `google` (único suportado hoje)
+2. **Vários idiomas** → ajuste `lang`
+3. **Mais cobertura** → use várias páginas de resultados
+
+### Desempenho
+
+- **Lotes**: use `pages` para várias páginas em uma chamada
+- **Idioma**: localize resultados com `lang`
+- **Consulta**: termos específicos melhoram a qualidade
+
+### Tratamento de erros
+
+```javascript
+try {
+    const response = await fetch("/v1/search", {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer YOUR_API_KEY",
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            query: "artificial intelligence",
+            pages: 2,
+        }),
+    });
+
+    const result = await response.json();
+
+    if (result.success) {
+        // Handle successful result
+        console.log("Found results:", result.data.length);
+
+        // Separate search results from suggestions
+        const searchResults = result.data.filter((item) => item.url);
+        const suggestions = result.data.filter((item) => !item.url);
+
+        console.log("Search Results:", searchResults.length);
+        console.log("Suggestions:", suggestions.length);
+    } else {
+        // Handle search failure
+        console.error("Search failed:", result.error);
+    }
+} catch (error) {
+    // Handle network error
+    console.error("Request failed:", error);
+}
+```
+
+## Alta concorrência
+
+A API processa buscas concorrentes em paralelo.
+
+- **Serviço hospedado (anycrawl.dev):** cada chave de API pode executar um número limitado de requisições ao mesmo tempo, conforme o seu [plano](https://anycrawl.dev/price). Uma requisição além desse limite é rejeitada imediatamente com [`429`](#429--limite-de-concorrência-atingido) — tente novamente assim que uma das suas requisições em andamento terminar.
+- **Auto-hospedado:** sem limite de concorrência por padrão.
+
+Mantenha o número de requisições paralelas dentro do limite do seu plano:
+
+```javascript
+// Concurrent searching example
+const queries = ["machine learning", "artificial intelligence", "data science"];
+
+const searchPromises = queries.map((query) =>
+    fetch("/v1/search", {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer YOUR_API_KEY",
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query, engine: "google", pages: 2 }),
+    }).then((res) => res.json())
+);
+
+// All requests execute concurrently and return immediately
+const results = await Promise.all(searchPromises);
+console.log(`Completed ${results.length} searches simultaneously`);
+```
+
+## Limites de taxa e créditos
+
+- **Concorrência:** no serviço hospedado, o número de requisições que uma chave de API pode executar ao mesmo tempo depende do seu [plano](https://anycrawl.dev/price); requisições além dele retornam `429`. Instâncias auto-hospedadas não têm limite por padrão.
+- Acompanhe o uso pelos cabeçalhos e `BillingChargeDetails`.
+
+### Modelo de créditos (busca + raspagens de acompanhamento opcionais)
+
+1. **`search_pages`** — corresponde a **`pages`** (geralmente 1 crédito por página por padrão).
+2. **`template_per_call`** — com **`template_id`** no corpo (template **search**): `pricing.perCall` uma vez por requisição.
+3. Com **`scrape_options`** e acompanhamentos bem-sucedidos:
+   - **`search_result_scrape`** — `completed_scrape_count ×` unidade de motor (`calculateScrapeCredits`).
+   - **`search_result_scrape_template`** — com **`scrape_options.template_id`**: `pricing.perCall` do template scrape por sucesso. **Apenas templates search:** `metadata.charge_scrape_template_credits: false` desativa esta linha (a linha de motor continua).
+
+Especificação completa: repositório **`docs/api/search-scrape-credits-and-templates.md`**.
+
+## Perguntas frequentes
+
+### Quando usar configurações de idioma diferentes?
+
+- **Inglês (`en`)**: resultados globais e conteúdo internacional
+- **Chinês (`zh`)**: conteúdo em chinês e foco na China
+- **Variantes regionais** (ex.: `en-GB`, `fr-CA`): resultados por país
+
+### Por que algumas buscas retornam poucos resultados?
+
+Possíveis causas:
+
+- Consulta muito específica ou termos raros
+- Descompasso entre idioma da query e `lang`
+- Limitações do mecanismo para certos tópicos ou regiões
+- Problemas de rede
+
+### Como buscar com região específica?
+
+A API ajusta regiões com base em `lang`. Sugestões:
+
+- Códigos que combinem com a região alvo (ex.: `en-GB` para o Reino Unido)
+- Inclua termos regionais na query quando fizer sentido
+
+### Diferença entre resultados e sugestões?
+
+- **Resultados**: entradas com título, URL, descrição e fonte
+- **Sugestões**: consultas relacionadas, muitas vezes sem URL — úteis para expandir a query
+
+### Há limite de taxa para buscas concorrentes?
+
+No serviço hospedado, sim: cada chave de API pode executar um número limitado de requisições ao mesmo tempo, conforme o seu [plano](https://anycrawl.dev/price). Requisições além do limite retornam `429 Concurrency limit reached` imediatamente — tente novamente assim que uma requisição em andamento terminar. Instâncias auto-hospedadas não têm limite de concorrência por padrão.
+
+## Suporte a idiomas e regiões
+
+A API de busca aceita o parâmetro `lang` para vários idiomas e regiões. Abaixo estão todos os locales suportados:
+
+### Principais idiomas
+
+- `all` - Todos os idiomas
+
+#### **Inglês** 🌐
+
+- `en` - Inglês global
+- `en-AU` - Inglês (Austrália) 🇦🇺
+- `en-CA` - Inglês (Canadá) 🇨🇦
+- `en-GB` - Inglês (Reino Unido) 🇬🇧
+- `en-IE` - Inglês (Irlanda) 🇮🇪
+- `en-IN` - Inglês (Índia) 🇮🇳
+- `en-NZ` - Inglês (Nova Zelândia) 🇳🇿
+- `en-PH` - Inglês (Filipinas) 🇵🇭
+- `en-PK` - Inglês (Paquistão) 🇵🇰
+- `en-SG` - Inglês (Singapura) 🇸🇬
+- `en-US` - Inglês (Estados Unidos) 🇺🇸
+- `en-ZA` - Inglês (África do Sul) 🇿🇦
+
+#### **Chinês** 🌐
+
+- `zh` - Chinês global
+- `zh-CN` - Chinês (China) 🇨🇳
+- `zh-HK` - Chinês (Hong Kong) 🇭🇰
+- `zh-TW` - Chinês (Taiwan) 🇹🇼
+
+#### **Espanhol** 🌐
+
+- `es` - Espanhol global
+- `es-AR` - Espanhol (Argentina) 🇦🇷
+- `es-CL` - Espanhol (Chile) 🇨🇱
+- `es-CO` - Espanhol (Colômbia) 🇨🇴
+- `es-ES` - Espanhol (Espanha) 🇪🇸
+- `es-MX` - Espanhol (México) 🇲🇽
+- `es-PE` - Espanhol (Peru) 🇵🇪
+
+#### **Francês** 🌐
+
+- `fr` - Francês global
+- `fr-BE` - Francês (Bélgica) 🇧🇪
+- `fr-CA` - Francês (Canadá) 🇨🇦
+- `fr-CH` - Francês (Suíça) 🇨🇭
+- `fr-FR` - Francês (França) 🇫🇷
+
+#### **Alemão** 🌐
+
+- `de` - Alemão global
+- `de-AT` - Alemão (Áustria) 🇦🇹
+- `de-BE` - Alemão (Bélgica) 🇧🇪
+- `de-CH` - Alemão (Suíça) 🇨🇭
+- `de-DE` - Alemão (Alemanha) 🇩🇪
+
+#### **Português** 🌐
+
+- `pt` - Português global
+- `pt-BR` - Português (Brasil) 🇧🇷
+- `pt-PT` - Português (Portugal) 🇵🇹
+
+#### **Italiano** 🌐
+
+- `it` - Italiano global
+- `it-CH` - Italiano (Suíça) 🇨🇭
+- `it-IT` - Italiano (Itália) 🇮🇹
+
+#### **Japonês** 🌐
+
+- `ja` - Japonês global
+- `ja-JP` - Japonês (Japão) 🇯🇵
+
+#### **Coreano** 🌐
+
+- `ko` - Coreano global
+- `ko-KR` - Coreano (Coreia do Sul) 🇰🇷
+
+#### **Russo** 🌐
+
+- `ru` - Russo global
+- `ru-RU` - Russo (Rússia) 🇷🇺
+
+### Idiomas europeus
+
+#### **Holandês** 🌐
+
+- `nl` - Holandês global
+- `nl-BE` - Holandês (Bélgica) 🇧🇪
+- `nl-NL` - Holandês (Países Baixos) 🇳🇱
+
+#### **Polonês** 🌐
+
+- `pl` - Polonês global
+- `pl-PL` - Polonês (Polônia) 🇵🇱
+
+#### **Tcheco** 🌐
+
+- `cs` - Tcheco global
+- `cs-CZ` - Tcheco (República Tcheca) 🇨🇿
+
+#### **Húngaro** 🌐
+
+- `hu` - Húngaro global
+- `hu-HU` - Húngaro (Hungria) 🇭🇺
+
+#### **Romeno** 🌐
+
+- `ro` - Romeno global
+- `ro-RO` - Romeno (Romênia) 🇷🇴
+
+#### **Grego** 🌐
+
+- `el` - Grego global
+- `el-GR` - Grego (Grécia) 🇬🇷
+
+#### **Búlgaro** 🌐
+
+- `bg` - Búlgaro global
+- `bg-BG` - Búlgaro (Bulgária) 🇧🇬
+
+#### **Croata** 🌐
+
+- `hr` - Croata global
+
+#### **Eslovaco** 🌐
+
+- `sk` - Eslovaco global
+
+#### **Esloveno** 🌐
+
+- `sl` - Esloveno global
+
+#### **Estoniano** 🌐
+
+- `et` - Estoniano global
+- `et-EE` - Estoniano (Estônia) 🇪🇪
+
+#### **Letão** 🌐
+
+- `lv` - Letão global
+
+#### **Lituano** 🌐
+
+- `lt` - Lituano global
+
+#### **Finlandês** 🌐
+
+- `fi` - Finlandês global
+- `fi-FI` - Finlandês (Finlândia) 🇫🇮
+
+#### **Sueco** 🌐
+
+- `sv` - Sueco global
+- `sv-SE` - Sueco (Suécia) 🇸🇪
+
+#### **Norueguês** 🌐
+
+- `nb` - Norueguês (bokmål)
+- `nb-NO` - Norueguês bokmål (Noruega) 🇳🇴
+
+#### **Dinamarquês** 🌐
+
+- `da` - Dinamarquês global
+- `da-DK` - Dinamarquês (Dinamarca) 🇩🇰
+
+#### **Islandês** 🌐
+
+- `is` - Islandês global
+
+### Outros idiomas
+
+#### **Árabe** 🌐
+
+- `ar` - Árabe global
+- `ar-SA` - Árabe (Arábia Saudita) 🇸🇦
+
+#### **Hebraico** 🇮🇱
+
+- `he` - Hebraico
+
+#### **Turco** 🌐
+
+- `tr` - Turco global
+- `tr-TR` - Turco (Turquia) 🇹🇷
+
+#### **Persa** 🌐
+
+- `fa` - Persa
+
+#### **Hindi** 🌐
+
+- `hi` - Hindi
+
+#### **Urdu** 🌐
+
+- `ur` - Urdu
+
+#### **Tailandês** 🌐
+
+- `th` - Tailandês global
+- `th-TH` - Tailandês (Tailândia) 🇹🇭
+
+#### **Vietnamita** 🌐
+
+- `vi` - Vietnamita global
+- `vi-VN` - Vietnamita (Vietnã) 🇻🇳
+
+#### **Indonésio** 🌐
+
+- `id` - Indonésio global
+- `id-ID` - Indonésio (Indonésia) 🇮🇩
+
+#### **Idiomas da Índia**
+
+- `kn` - Canará 🌐
+- `ml` - Malaiala 🌐
+- `mr` - Marata 🌐
+- `ta` - Tâmil 🌐
+- `te` - Telugu 🌐
+
+#### **Outros idiomas europeus**
+
+- `af` - Africâner 🌐
+- `be` - Bielorrusso 🌐
+- `ca` - Catalão 🌐
+- `cy` - Galês 🌐
+- `eu` - Basco 🌐
+- `ga` - Irlandês 🌐
+- `gd` - Gaélico escocês 🌐
+- `gl` - Galego 🌐
+- `sq` - Albanês 🌐
+- `uk` - Ucraniano 🌐
+
+### Notas de uso
+
+- **Códigos globais** (ex.: `en`, `zh`, `es`) ampliam os resultados sem restrição de país
+- **Códigos com país** (ex.: `en-US`, `zh-CN`, `es-MX`) retornam resultados localizados para a região
+- A API escolhe automaticamente o domínio Google e as definições de idioma adequadas ao locale
+- Para melhores resultados, alinhe o parâmetro `lang` ao idioma da sua consulta

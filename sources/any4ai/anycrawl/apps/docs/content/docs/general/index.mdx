@@ -1,0 +1,84 @@
+---
+title: Quick Start
+description: Learn how to use AnyCrawl's web scraping and crawling API to extract LLM-ready data from any website
+icon: Album
+---
+
+## Introduction
+
+Born for LLMs. A multi-threaded, high-performance crawler & scraper that's ready to use out of the box. With a developer-friendly OpenAPI, it delivers clean, structured data perfectly optimized for LLMs.
+
+AnyCrawl has below features:
+
+<Cards>
+
+<Card icon={<CpuIcon className="text-purple-300" />} title="High performance">
+    High performance, multi-threaded.
+</Card>
+
+<Card icon={<GithubIcon className="text-blue-300" />} title="Fully open-source">
+    Open source, available on Github.
+</Card>
+
+<Card icon={<OpenAIIcon />} title='LLM-Friendly'>
+Clean, structured data for LLMs.
+</Card>
+<Card icon={<OpenAPIIcon />} title='OpenAPI'>
+OpenAPI friendly.
+
+</Card>
+
+</Cards>
+
+## API Conventions
+
+### Parameter Naming
+
+AnyCrawl API follows consistent naming conventions:
+
+- **Request Parameters**: Primarily `snake_case`
+  - Common examples: `webhook_url`, `event_types`, `cron_expression`, `max_retries`
+  - Note: a few endpoint-specific fields use existing camelCase names (for example, `timeRange` in Search).
+
+- **Response Fields**: Use `snake_case` format
+  - Example: `task_id`, `webhook_id`, `next_execution_at`, `task_type`, `cron_expression`, `is_active`
+
+For request bodies, rely on each endpoint's parameter table/OpenAPI as the source of truth.
+
+### Response Format
+
+All API responses follow a standard structure:
+
+```json
+{
+  "success": true,
+  "data": { ... },
+  "message": "Optional message"
+}
+```
+
+- `success`: Boolean indicating if the request was successful
+- `data`: The response payload (object or array)
+- `message`: Optional human-readable message
+
+### Error Responses
+
+Error responses include detailed information:
+
+```json
+{
+  "success": false,
+  "error": "Error type",
+  "message": "Human-readable error message",
+  "details": { ... }
+}
+```
+
+Common HTTP status codes:
+- `200` - Success
+- `400` - Bad Request (validation errors)
+- `401` - Unauthorized (invalid API key)
+- `402` - Payment Required (insufficient credits)
+- `404` - Not Found
+- `429` - Too Many Requests (rate limit exceeded)
+- `500` - Internal Server Error

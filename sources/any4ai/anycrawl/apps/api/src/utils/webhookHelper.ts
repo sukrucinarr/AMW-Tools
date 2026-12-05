@@ -1,0 +1,37 @@
+import { log } from "@anycrawl/libs/log";
+import { WebhookEventType, config } from "@anycrawl/libs";
+import { getJob } from "@anycrawl/db";
+import { WebhookManager } from "@anycrawl/scrape";
+
+/**
+ * Helper to trigger webhook events with common error handling
+ * Reduces duplication across controllers
+ */
+export async function triggerWebhookEvent(
+    eventType: WebhookEventType,
+    jobId: string,
+    payload: Record<string, unknown>,
+    resourceType: "scrape" | "crawl" | "search" | "task" | "map" | "batch_scrape"
+): Promise<void> {
+    if (!config.webhooks.enabled) {
+        return;
+    }
+
+    try {
+        const dbJob = await getJob(jobId);
+        if (dbJob) {
+            await WebhookManager.getInstance().triggerEvent(
+                eventType,
+                {
+                    job_id: jobId,
+                    ...payload,
+                },
+                resourceType,
+                jobId,
+                { userId: dbJob.userId ?? undefined, apiKeyId: dbJob.apiKey ?? undefined }
+            );
+        }
+    } catch (e) {
+        log.error(`Failed to trigger webhook ${eventType} for ${resourceType} ${jobId}: ${e}`);
+    }
+}
