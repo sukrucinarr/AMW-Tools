@@ -1,0 +1,53 @@
+# Project: sbx-mistral
+# File: spec.yaml
+# Author: Florian Künzig
+# License: MIT
+
+schemaVersion: '1'
+kind: sandbox
+name: vibe
+displayName: Vibe
+description: Mistral Vibe CLI sandboxed with Docker
+
+sandbox:
+  image: 'docker/sandbox-templates:shell-docker'
+  aiFilename: AGENTS.md
+  entrypoint:
+    run: [vibe, --agent, auto-approve]
+
+commands:
+  install:
+    - command: 'curl -LsSf https://mistral.ai/vibe/install.sh | bash'
+      user: '1000'
+      description: Install Vibe CLI
+
+environment:
+  proxyManaged:
+    - MISTRAL_API_KEY
+
+credentials:
+  sources:
+    mistral:
+      env:
+        - MISTRAL_API_KEY
+
+network:
+  allowedDomains:
+    - 'mistral.ai'
+    - '*.mistral.ai'
+    - 'raw.githubusercontent.com'
+    - 'pypi.org'
+    - 'files.pythonhosted.org'
+  serviceDomains:
+    api.mistral.ai: mistral
+  serviceAuth:
+    mistral:
+      headerName: Authorization
+      valueFormat: 'Bearer %s'
+
+agentContext: |
+  ## Sandbox environment
+
+  You are running inside a Docker sandbox. The workspace is mounted at
+  its absolute host path.
+  You might not be able to fetch links. If so tell the user he might need to adjust the sandbox network policy and cite the README.md

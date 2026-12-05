@@ -1,0 +1,218 @@
+/* Small adjustments on top of pydata-sphinx-theme. */
+
+/* Landing page: the logo is the title, so keep the h1 for screen readers only. */
+section#tigre > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.navbar-brand img {
+  height: 2rem;
+}
+
+/* TIGRE orange. #FC7F00 is the logo's orange: used for fills, with dark text on
+   top (7.3:1). Text links use a darker orange in light mode (#B05300, 5.1:1 on
+   white) and a lighter one in dark mode (#FF9A33, 8.9:1). */
+html[data-theme="light"] {
+  --pst-color-primary: #B05300;
+  --pst-color-primary-bg: #FFE8D1;
+  --pst-color-secondary: #8A3F00;
+  --pst-color-secondary-bg: #FFE8D1;
+  --pst-color-link: #B05300;
+  --pst-color-link-hover: #7A3700;
+  --pst-color-link-higher-contrast: #8A3F00;  /* links in tables */
+  --pst-color-accent: #FC7F00;
+  --pst-color-inline-code-links: #B05300;
+  --sd-color-primary: #FC7F00;
+  --sd-color-primary-highlight: #E06F00;
+  --sd-color-primary-text: #111111;
+  --sd-color-secondary: #111111;
+  --sd-color-secondary-highlight: #333333;
+  --sd-color-secondary-text: #FFFFFF;
+}
+
+html[data-theme="dark"] {
+  --pst-color-primary: #FF9A33;
+  --pst-color-primary-bg: #3A2310;
+  --pst-color-secondary: #FFB866;
+  --pst-color-secondary-bg: #3A2310;
+  --pst-color-link: #FF9A33;
+  --pst-color-link-hover: #FFC285;
+  --pst-color-link-higher-contrast: #FFB866;
+  --pst-color-accent: #FC7F00;
+  --pst-color-inline-code-links: #FF9A33;
+  --sd-color-primary: #FC7F00;
+  --sd-color-primary-highlight: #FF9A33;
+  --sd-color-primary-text: #111111;
+  --sd-color-secondary: #F4F4F4;
+  --sd-color-secondary-highlight: #FFFFFF;
+  --sd-color-secondary-text: #111111;
+}
+
+/* Latest-release link in the navbar. */
+.tigre-version.nav-link {
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--pst-color-border);
+  border-radius: 999px;
+  color: var(--pst-color-text-muted);
+  white-space: nowrap;
+}
+.tigre-version.nav-link:hover {
+  color: var(--pst-color-link-hover);
+  border-color: var(--pst-color-link-hover);
+  text-decoration: none;
+}
+
+/* Landing page: gallery strip. Plain images on black, each linked to its
+   gallery section, with a short name under it. */
+.tigre-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+@media (max-width: 700px) {
+  .tigre-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.tigre-strip a {
+  display: block;
+  color: var(--pst-color-text-base);
+  text-decoration: none;
+}
+.tigre-strip img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  background: #000;
+  border-radius: 0.25rem;
+}
+.tigre-strip span {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.9rem;
+}
+.tigre-strip a:hover span { color: var(--pst-color-link-hover); text-decoration: underline; }
+.tigre-strip span.tigre-strip-methods {
+  margin-top: 0.1rem;
+  font-size: 0.8rem;
+  color: var(--pst-color-text-muted);
+}
+.tigre-strip a:hover span.tigre-strip-methods { color: var(--pst-color-text-muted); text-decoration: none; }
+.tigre-strip a:focus-visible { outline: 3px solid var(--pst-color-accent); outline-offset: 3px; border-radius: 0.25rem; }
+html[data-theme="dark"] .tigre-strip img { filter: none; }
+
+/* Demo pages: sphinx-gallery's "Go to the end to download the full example code"
+   note sits above the title of every demo; the download links stay at the end. */
+.sphx-glr-download-link-note {
+  display: none;
+}
+
+/* Demos index: plain images with the title under them, like the home page's
+   "From real scans" strip. No frames, shadows or hover overlays. The whole
+   tile stays one link (sphinx-gallery stretches the link over it). */
+.sphx-glr-thumbnails {
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 1.5rem 1rem;
+}
+.sphx-glr-thumbcontainer,
+.sphx-glr-thumbcontainer:hover {
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  text-align: left;
+  align-items: stretch;
+  gap: 0;
+}
+.sphx-glr-thumbcontainer[tooltip]::before,
+.sphx-glr-thumbcontainer[tooltip]::after,
+.sphx-glr-thumbcontainer[tooltip]:hover::before,
+.sphx-glr-thumbcontainer[tooltip]:hover::after { display: none; }
+.sphx-glr-thumbcontainer img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: #FFFFFF;
+  border: 1px solid var(--pst-color-border);
+  border-radius: 0.25rem;
+}
+.bd-content .sphx-glr-thumbcontainer .sphx-glr-thumbnail-title {
+  position: static;
+  margin-top: 0.4rem;
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 400;
+  text-align: left;
+  color: var(--pst-color-text-base);
+}
+.sphx-glr-thumbcontainer:hover .sphx-glr-thumbnail-title {
+  color: var(--pst-color-link-hover);
+  text-decoration: underline;
+}
+.sphx-glr-thumbcontainer:focus-within {
+  outline: 3px solid var(--pst-color-accent);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+/* Code tabs (home and install pages): a quiet frame; orange only on the active tab. */
+.bd-content .sd-tab-set > .sd-tab-content {
+  box-shadow: none;
+  border: 1px solid var(--pst-color-border);
+  border-radius: 0 0.4rem 0.4rem 0.4rem;
+  padding: 0.25rem;
+}
+.bd-content .sd-tab-set > input:checked + label {
+  border-color: var(--pst-color-accent);
+  color: var(--pst-color-text-base);
+}
+.bd-content .sd-tab-set > .sd-tab-content div.highlight,
+.bd-content .sd-tab-set > .sd-tab-content pre {
+  margin: 0;
+  border: none;
+}
+
+/* Papers: dark titles that turn orange on hover, venue and year in grey. */
+section#papers-using-tigre li strong a {
+  color: var(--pst-color-text-base);
+  text-decoration: none;
+}
+section#papers-using-tigre li strong a:hover {
+  color: var(--pst-color-link-hover);
+  text-decoration: underline;
+}
+section#papers-using-tigre li em {
+  color: var(--pst-color-text-muted);
+}
+section#papers-using-tigre li {
+  margin-bottom: 0.35rem;
+}
+
+/* Footer links. */
+.tigre-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.9rem;
+}
+.tigre-footer-links a {
+  color: var(--pst-color-text-muted);
+  text-decoration: none;
+}
+.tigre-footer-links a:hover {
+  color: var(--pst-color-link-hover);
+  text-decoration: underline;
+}

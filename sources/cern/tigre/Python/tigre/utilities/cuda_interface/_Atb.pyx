@@ -1,0 +1,131 @@
+cimport numpy as np
+import numpy as np
+# Import definitions from .pxd files
+from tigre.utilities.cuda_interface._types cimport Geometry as c_Geometry, convert_to_c_geometry, free_c_geometry
+from tigre.utilities.cuda_interface._gpuUtils cimport GpuIds as c_GpuIds, convert_to_c_gpuids, free_c_gpuids
+
+
+# Numpy must be initialized. When using numpy from C or Cython you must
+# _always_ do that, or you will have segfaults
+np.import_array()
+
+include "_tigre_warnings.pxi"
+
+cdef extern from "voxel_backprojection.hpp":
+    cdef int voxel_backprojection(float* projections, c_Geometry geo, float* result,float * alphas,int nalpha, const c_GpuIds& gpuids, bint gpuData) except +
+cdef extern from "voxel_backprojection2.hpp":
+    cdef int voxel_backprojection2(float* projections, c_Geometry geo, float* result,float * alphas,int nalpha, const c_GpuIds& gpuids, bint gpuData) except +
+cdef extern from "voxel_backprojection_parallel.hpp":
+    cdef int voxel_backprojection_parallel(float* projections, c_Geometry geo, float* result,float * alphas,int nalpha, const c_GpuIds& gpuids, bint gpuData, bint matched) except +
+
+
+def cuda_raise_errors(error_code):
+    if error_code:
+        # Imported here, not at module level: importing tigre from a compiled
+        # module at load time is circular when the module is imported first.
+        from tigre.utilities.errors import TigreCudaCallError
+        raise TigreCudaCallError('Atb:',error_code)
+
+
+
+def _Atb_ext(np.ndarray[np.float32_t, ndim=3] projections, geometry, np.ndarray[np.float32_t, ndim=2] angles, backprojection_type="FDK", mode="cone", gpuids=None):
+
+    cdef c_GpuIds* c_gpuids = convert_to_c_gpuids(gpuids)
+    if not c_gpuids:
+        raise MemoryError("Error loading gpuIds")
+    
+    cdef int total_projections = angles.shape[0]
+
+    cdef c_Geometry* c_geometry = convert_to_c_geometry(geometry, total_projections)
+
+    angles = np.ascontiguousarray(angles)
+
+    # Each factor cast to size_t: with only the first one cast, Cython multiplies the others as NumPy scalars, which
+    # are 32-bit on Windows with NumPy 1.x (np.array([1024, 1024, 1024])): the size wrapped to 0 and Atb crashed.
+    cdef size_t nVoxels = <size_t>geometry.nVoxel[0] * <size_t>geometry.nVoxel[1] * <size_t>geometry.nVoxel[2]
+    # The result is allocated by NumPy, not malloc. On Linux, NumPy asks for huge pages (2 MB) for large arrays, so
+    # copying the result from the GPU into it touches far fewer fresh pages: for a 512^3 image, 257 page faults instead
+    # of 131072, about 95 ms less per call (Quadro RTX 6000 server). The array is the same as before.
+    try:
+        model = np.empty((int(geometry.nVoxel[0]), int(geometry.nVoxel[1]), int(geometry.nVoxel[2])), dtype=np.float32)
+    except MemoryError:
+        free_c_geometry(c_geometry)
+        free_c_gpuids(c_gpuids)
+        raise MemoryError("Atb: not enough host memory for the result ({} bytes)".format(nVoxels * sizeof(float)))
+    cdef float* c_model = <float*> np.PyArray_DATA(<np.ndarray> model)
+
+    cdef float* c_angles = <float*> angles.data
+
+    # TODO: Error if backprojection_type isn't FDK or matched
+    if backprojection_type == "matched":
+        krylov_proj = True
+    elif backprojection_type == "FDK":
+        krylov_proj = False
+    else:
+        print("Warning: Unknown backprojector, using default matched")
+        krylov_proj = True
+
+    if mode == "parallel":
+        cone_beam = False
+    elif mode == "cone":
+        cone_beam = True
+    else:
+        print("Warning: Unknown mode, using default cone beam")
+        cone_beam = True
+        
+    projections = np.ascontiguousarray(projections)
+
+    cdef float* c_projections = <float*> projections.data
+
+    # A CUDA error raises RuntimeError (#853); free what this call allocated first.
+    try:
+        if cone_beam:
+            if krylov_proj:
+                cuda_raise_errors(voxel_backprojection2(c_projections, c_geometry[0], c_model, c_angles, total_projections, c_gpuids[0], False))
+            else:
+                cuda_raise_errors(voxel_backprojection(c_projections, c_geometry[0], c_model, c_angles, total_projections, c_gpuids[0], False))
+        else:
+            cuda_raise_errors(voxel_backprojection_parallel(c_projections, c_geometry[0], c_model, c_angles, total_projections, c_gpuids[0], False, krylov_proj))
+    except BaseException:
+        free_c_geometry(c_geometry)
+        free_c_gpuids(c_gpuids)
+        raise
+    finally:
+        _raise_tigre_warnings()
+
+    free_c_geometry(c_geometry)
+    free_c_gpuids(c_gpuids)
+
+    return model
+
+# GPU arrays (tigre.Ax/Atb with a PyTorch or CuPy CUDA array, see
+# tigre/utilities/_gpu_arrays.py). The pointers are C-contiguous float32 GPU
+# memory on the single device in gpuids; the caller has finished writing the
+# input. Returns once the GPU has finished writing the output.
+def _Atb_ext_gpu(size_t projections_ptr, size_t img_ptr, geometry, np.ndarray[np.float32_t, ndim=2] angles, backprojection_type="FDK", mode="cone", gpuids=None):
+    cdef c_GpuIds* c_gpuids = convert_to_c_gpuids(gpuids)
+    if not c_gpuids:
+        raise MemoryError("Error loading gpuIds")
+    cdef int total_projections = angles.shape[0]
+    cdef c_Geometry* c_geometry = convert_to_c_geometry(geometry, total_projections)
+    if not c_geometry:
+        free_c_gpuids(c_gpuids)
+        raise MemoryError("Error reading the geometry")
+    angles = np.ascontiguousarray(angles)
+    cdef float* c_angles = <float*> angles.data
+    cdef float* c_projections = <float*> projections_ptr
+    cdef float* c_img = <float*> img_ptr
+    krylov_proj = backprojection_type != "FDK"
+    cone_beam = mode != "parallel"
+    try:
+        if cone_beam:
+            if krylov_proj:
+                cuda_raise_errors(voxel_backprojection2(c_projections, c_geometry[0], c_img, c_angles, total_projections, c_gpuids[0], True))
+            else:
+                cuda_raise_errors(voxel_backprojection(c_projections, c_geometry[0], c_img, c_angles, total_projections, c_gpuids[0], True))
+        else:
+            cuda_raise_errors(voxel_backprojection_parallel(c_projections, c_geometry[0], c_img, c_angles, total_projections, c_gpuids[0], True, krylov_proj))
+    finally:
+        free_c_geometry(c_geometry)
+        free_c_gpuids(c_gpuids)
+        _raise_tigre_warnings(True, 3)

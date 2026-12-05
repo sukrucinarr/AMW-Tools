@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>dcm-anon — DICOM anonymizer with an audit your DPO can verify</title>
+<meta name="description" content="Open-source DICOM anonymizer (PS3.15) that ships a verbatim-cited GDPR Art. 35 DPIA / HIPAA Safe Harbor compliance manifest. MIT, single pip install, runs offline.">
+<meta name="theme-color" content="#0b1320">
+<link rel="canonical" href="https://ces107.github.io/dcm-anon/">
+<style>
+:root{--bg:#0b1320;--fg:#e9eef6;--mut:#9aa6b8;--ac:#7ad3a8;--bord:#1e2a3d;--card:#111b2e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,Segoe UI,Inter,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--ac);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:760px;margin:0 auto;padding:48px 24px}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+h2{font-size:20px;margin:40px 0 10px;letter-spacing:-.005em}
+h3{font-size:15px;margin:24px 0 6px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+p{margin:10px 0}
+.lede{font-size:18px;color:var(--mut);margin-top:0}
+ul{margin:8px 0 14px;padding-left:20px}
+li{margin:6px 0}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0a1422;border:1px solid var(--bord);padding:1px 6px;border-radius:4px;color:#cfe6d6}
+pre{background:#0a1422;border:1px solid var(--bord);padding:14px 16px;border-radius:8px;overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+.card{background:var(--card);border:1px solid var(--bord);border-radius:12px;padding:22px 24px;margin:24px 0}
+.cta{display:inline-block;background:var(--ac);color:#08221a;font-weight:600;padding:10px 18px;border-radius:8px;margin-right:8px;margin-top:6px}
+.cta.alt{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.cta:hover{text-decoration:none;filter:brightness(1.06)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.foot{color:var(--mut);font-size:13px;margin-top:48px;padding-top:18px;border-top:1px solid var(--bord)}
+.kicker{display:inline-block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ac);border:1px solid var(--ac);padding:3px 8px;border-radius:999px;margin-bottom:16px}
+.muted{color:var(--mut)}
+.small{font-size:13px}
+.warn{background:#1a1106;border:1px solid #3a2611;color:#e5c896;padding:10px 14px;border-radius:8px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<span class="kicker">v0.7.0 · MIT · open source · <a href="https://doi.org/10.5281/zenodo.20267651" style="color:inherit;text-decoration:underline">DOI 10.5281/zenodo.20267651</a></span>
+
+<h1>DICOM anonymization with an audit trail your DPO can verify.</h1>
+
+<p class="lede">PS3.15 Basic Profile + UID coherence + a verbatim-cited GDPR/HIPAA compliance manifest. MIT-licensed Python CLI, runs offline, no telemetry, single dependency.</p>
+
+<div class="row">
+  <a class="cta" href="https://github.com/Ces107/dcm-anon">View the code</a>
+  <a class="cta alt" href="https://huggingface.co/spaces/cpereiro/dcm-anon">Try the demo</a>
+  <a class="cta alt" href="#early-access">Reserve early access</a>
+</div>
+
+<h2>Compliance manifest</h2>
+<p>Every PS3.15 action (X / Z / U / D) that runs on your study is mapped to the literal text of the regulation that authorizes it — GDPR Art. 4(5), HIPAA Safe Harbor §164.514(b)(2), EU AI Act Art. 10. Re-verified against EUR-Lex / eCFR / gdpr-info.eu on 2026-05-13. SHA-256 chain over the audit log + manifest so an auditor can verify integrity from the JSON alone.</p>
+
+<h2>v0.7.0</h2>
+<p>Deterministic per-patient <strong>date shifting</strong> for longitudinal cohorts (<code>--date-shift</code>, PS3.15 Retain Modified Dates), a genuinely fail-closed multilingual face gate, and a tightened independent verifier. <a href="https://github.com/Ces107/dcm-anon/blob/main/CHANGELOG.md">Changelog.</a></p>
+
+<h2>v0.3.5 highlights</h2>
+<ul>
+  <li>PS3.15 Basic Application Level Confidentiality Profile, full Table E.1-1 (2024 ed.): 143 tags plus curve / overlay groups (50xx, 60xx) via range mask.</li>
+  <li>Consistent UID remapping across Study / Series / SOP, with <code>file_meta.MediaStorageSOPInstanceUID</code> kept in sync so DICOMDIR and WADO-RS references survive.</li>
+  <li>Sequence (SQ) recursion — nested PHI inside <code>RequestAttributesSequence</code>, <code>ReferencedStudySequence</code>, etc. is scrubbed, not silently skipped.</li>
+  <li>Independent post-run residual verification (<code>--verify-output</code>) using a separate PHI tag list curated from HHS OCR Safe Harbor + TCIA. Defeats the "tool vouches for itself" failure mode.</li>
+  <li>Pixel OCR not included by default. Private tags not scrubbed. SR content not scanned. Documented in the README.</li>
+</ul>
+
+<h3>Install</h3>
+<pre>pip install dcm-anonymizer
+# CLI command is dcm-anon; PyPI dist is dcm-anonymizer
+# because dcm-anon is similar-name-blocked by PyPI.</pre>
+
+<p>GDPR Art. 35 requires a DPIA for any large-scale processing of special-category health data. EDPB pseudonymisation guidelines and HHS OCR de-identification guidance both push de-id to the source site. Without a machine-verifiable mapping between technical action and regulatory clause, "we anonymized correctly" is hand-waving. <code>dcm-anon</code> emits that mapping.</p>
+
+<h2 id="early-access">Reserve early access (hosted batch)</h2>
+
+<div class="card">
+  <p class="muted small">The OSS CLI is and will stay free, and it is the complete, working product today — install it and use it. A hosted service (<a href="https://github.com/Ces107/dcm-anon-vault">dcm-anon-vault</a>, self-hostable now via Docker/Fly.io) is <strong>in preparation</strong> as a managed tier for teams that want hosted deployment, multi-user API keys, DICOM SR content scanning, and retained SHA-256 audit logs. It is not purchasable yet and there is nothing to pay for — paid pricing will be published only when the managed tier and its DPA actually ship. This page is for gauging interest and shaping that roadmap, not for taking your money.</p>
+
+  <p style="margin:14px 0 6px" class="small muted">Drop me a line with a one-paragraph context: what you're trying to anonymize, what regulatory regime you're under, and what the gap is today. I read every one and reply within a week.</p>
+  <p style="margin-top:14px">
+  <a class="cta" href="mailto:dcm.anonimizer@gmail.com?subject=dcm-anon%20early%20access&amp;body=Org%20type%3A%20%0A%20%20(research%20lab%20%2F%20hospital%20%2F%20SaMD%20startup%20%2F%20vendor%20%2F%20consulting%20%2F%20other)%0A%0AVolume%20estimate%20(studies%2Fmo)%3A%20%0A%0AWhat%20problem%20were%20you%20solving%20when%20you%20found%20dcm-anon%3F%0A%0A%0AHow%20did%20you%20hear%20about%20it%3F%0A">Email reserve</a>
+  <a class="cta alt" href="https://github.com/Ces107/dcm-anon/issues/new?template=early-access.md&title=Early+access+inquiry">Open an issue instead</a>
+  </p>
+  <p class="muted small" style="margin-top:14px">Or email <a href="mailto:dcm.anonimizer@gmail.com?subject=dcm-anon%20early%20access">dcm.anonimizer@gmail.com</a> directly.</p>
+</div>
+
+<p class="small">This is an engineering tool. It implements PS3.15 correctly and produces auditable artifacts that your DPO / IRB / notified-body reviewer can verify. It is NOT legal advice and does NOT certify compliance — that's your QMS and counsel's call.</p>
+<p class="small">GDPR output classification: <strong>pseudonymous</strong>, not anonymous, per Art. 4(5). HIPAA mode: Safe Harbor only (§164.514(b)(2)); not a substitute for Expert Determination. Operated from the EU.</p>
+
+<div class="foot">
+  <p>Built by César Pereiro · UPV biomed alumni · async only, no calls during validation phase.</p>
+  <p>
+    <a href="https://github.com/Ces107/dcm-anon">GitHub</a> ·
+    <a href="https://pypi.org/project/dcm-anonymizer/">PyPI</a> ·
+    <a href="https://huggingface.co/spaces/cpereiro/dcm-anon">HF Space</a> ·
+    <a href="https://news.ycombinator.com/item?id=48176820">HN thread</a> ·
+    <a href="https://riunet.upv.es/handle/10251/226903">Related TFG (fairness in SaMD)</a>
+  </p>
+</div>
+</div>
+</body>
+</html>
