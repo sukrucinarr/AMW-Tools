@@ -1,0 +1,50 @@
+{
+  "name": "hopbot",
+  "productName": "HopBot",
+  "version": "0.2.0",
+  "description": "A crew of AI agents with their own names, memory, screens and servers",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "build:native": "node scripts/build-native.js",
+    "start": "npm run build:native && electron .",
+    "test": "node --env-file=test/test.env --test --test-timeout=30000 \"test/*.test.js\"",
+    "relay": "node src/relay/cli.js",
+    "server": "node src/server/cli.js",
+    "bundle:server": "node scripts/build-server-bundle.mjs",
+    "test:remote": "node scripts/remote-install-check.mjs",
+    "test:e2e": "node scripts/e2e-wizard.mjs",
+    "test:screen": "node scripts/screen-live-check.mjs",
+    "test:e2e-screen": "node scripts/e2e-screen.mjs",
+    "dist:mac": "npm run build:native && electron-builder --config electron-builder.config.cjs --mac --publish never && node scripts/notarize-dmgs.mjs",
+    "dist:win": "node scripts/build-native.js && electron-builder --config electron-builder.config.cjs --win --publish never",
+    "release:mac": "npm run dist:mac && npm run publish:mac",
+    "release:win": "node scripts/build-native.js && electron-builder --config electron-builder.config.cjs --win --publish always",
+    "publish:mac": "node scripts/publish-mac.mjs",
+    "verify:mac": "node scripts/verify-mac-build.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.135.0",
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@novnc/novnc": "1.7.0",
+    "dompurify": "^3.4.17",
+    "electron-updater": "6.8.10",
+    "marked": "^18.1.1",
+    "pdfjs-dist": "^6.4.299",
+    "qrcode-generator": "^2.0.4",
+    "ssh2": "^1.17.0",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "electron": "^44.9.1",
+    "electron-builder": "26.17.0"
+  },
+  "bin": {
+    "hopbot-server": "src/server/cli.js"
+  },
+  "author": {
+    "name": "The HopBot Authors"
+  }
+}

@@ -1,0 +1,2710 @@
+:root {
+  --void: #050505;
+  --shell: #0a0a0b;
+  --panel: #0e0e10;
+  --raise: #161618;
+  --raise-2: #1d1d20;
+  --line: #252528;
+  --line-soft: #1a1a1c;
+  --txt: #e4e4e6;
+  --txt-2: #9a9aa0;
+  --txt-3: #66666d;
+  --accent: #4c8dff;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body {
+  background: var(--shell);
+  color: var(--txt);
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-size: 12px;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+/*
+ * A form control does not inherit the document's font unless it is told to. Only
+ * `button` was, so every input, select and textarea fell back to the browser's
+ * own — Arial at 13.33px — and a placeholder came out visibly larger than the
+ * value that replaced it. The specific rules below still set their own sizes;
+ * this is the floor they sit on.
+ */
+input, select, textarea { font: inherit; color: inherit; }
+::placeholder { font: inherit; color: var(--txt-3); opacity: 1; }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+::-webkit-scrollbar { width: 9px; }
+::-webkit-scrollbar-thumb { background: #2a2a2e; border: 2px solid var(--panel); border-radius: 6px; }
+
+.app { height: 100%; display: grid; grid-template-rows: 38px 1fr 25px; }
+.middle {
+  display: grid;
+  grid-template-columns: 46px 272px minmax(0, 1fr) 290px;
+  min-height: 0;
+  border-block: 1px solid var(--line);
+}
+.grow { flex: 1; }
+.muted { color: var(--txt-3); }
+.small { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 10.5px; }
+.hint { padding: 8px 11px; color: var(--txt-3); font-size: 10.5px; line-height: 1.6; }
+.tag {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  color: var(--txt-3);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 0 4px;
+}
+
+/* title bar */
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 11px;
+  background: var(--panel);
+}
+.brand { display: flex; align-items: center; gap: 7px; color: var(--accent); }
+.brand b {
+  color: var(--txt);
+  font-size: 12.5px;
+  letter-spacing: 0.19em;
+  text-transform: uppercase;
+}
+.titlebar .doc {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--txt-2);
+}
+.titlebar button {
+  height: 23px;
+  padding-inline: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--txt-2);
+  font-size: 11px;
+}
+.titlebar button.primary { background: #2e6fe0; border-color: #3f7fe8; color: #fff; }
+.titlebar .repo-link {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  color: var(--txt-2);
+  text-decoration: none;
+}
+.titlebar .repo-link:hover,
+.titlebar .repo-link:focus-visible { background: var(--raise); color: var(--txt); }
+
+/* rail */
+.rail {
+  background: var(--panel);
+  border-inline-end: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-block: 6px;
+}
+.rail button {
+  position: relative;
+  width: 34px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  color: var(--txt-3);
+}
+.rail svg { width: 16px; height: 16px; }
+.rail button:hover { background: var(--raise); color: var(--txt); }
+.rail button.on { background: rgba(76, 141, 255, 0.13); color: var(--accent); }
+/*
+ * A tinted square says "hovered" as readily as it says "open". The bar in the
+ * margin is the part that only ever means the pane behind it is the one showing.
+ */
+.rail button.on::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -6px;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* panels */
+.panel, .inspector {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+.panel { border-inline-end: 1px solid var(--line); }
+.inspector { border-inline-start: 1px solid var(--line); }
+/* The heading is fixed and the body scrolls under it. */
+.pbody { flex: 1; min-height: 0; overflow: auto; }
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  flex: none;
+  padding-inline: 11px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  color: var(--txt-2);
+}
+.phead .cap { color: var(--txt-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phead .tag { margin-inline-start: auto; text-transform: none; letter-spacing: 0; }
+
+/* Small caps headings, the one typographic device the whole sidebar shares. */
+.cap {
+  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+}
+
+/* A section folds, so a four-screen panel can be got past. */
+.sect { border-bottom: 1px solid var(--line-soft); }
+/*
+ * A plain heading inside a section, for the few that do not fold.
+ *
+ * When sections were rebuilt around `.shead` this rule went with the old ones,
+ * and every `h2` still in the markup fell back to the browser's default — 1.5em
+ * and bold, which is how "Canvas" ended up twice the size of the panel title
+ * above it.
+ */
+.sect h2 {
+  margin: 0;
+  padding: 8px 11px 4px;
+  font-family: "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+}
+.shead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 11px;
+  text-align: start;
+}
+.shead:hover { background: var(--raise); }
+.shead .chev { width: 9px; height: 9px; flex: none; color: var(--txt-3); transition: transform 0.15s; }
+.shead .tag { margin-inline-start: auto; }
+.sect.closed .chev { transform: rotate(-90deg); }
+.sect.closed .sbody { display: none; }
+.sbody { padding-bottom: 7px; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 3px 11px;
+  color: var(--txt-2);
+}
+.row .k { width: 88px; flex: none; font-size: 11px; }
+/* A flex item will not shrink below its content unless it is allowed to, and a
+   select holding a long option name pushed the whole row past the panel edge. */
+.row select, .row .text, .row input { min-width: 0; }
+.row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.row b, .row .num {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--txt-2);
+  min-width: 46px;
+  text-align: end;
+  font-weight: 400;
+}
+.row select {
+  flex: 1;
+  height: 24px;
+  background: var(--void);
+  color: var(--txt);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 11.5px;
+  /*
+   * The browser's own arrow is drawn in the platform's colours, which on a dark
+   * panel is a light grey lozenge. Two gradients make a small chevron that
+   * belongs to this palette.
+   */
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #66666d 50%),
+    linear-gradient(135deg, #66666d 50%, transparent 50%);
+  background-position: calc(100% - 12px) 10px, calc(100% - 8px) 10px;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  padding-inline: 7px 22px;
+  cursor: pointer;
+}
+.row select:hover { border-color: #3a3a40; }
+.row select:focus { border-color: var(--accent); outline: none; }
+
+/* A checkbox row. The whole label is the target, not the 12px box. */
+.chk {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  font-size: 11.5px;
+  color: var(--txt-2);
+  cursor: pointer;
+}
+.chk:hover { color: var(--txt); }
+.chk input {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  position: relative;
+  border: 1px solid #34343a;
+  border-radius: 2px;
+  background: var(--void);
+  cursor: pointer;
+}
+.chk input:checked { background: var(--accent); border-color: var(--accent); }
+.chk input:checked::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 3.5px;
+  top: 1px;
+  width: 3px;
+  height: 6px;
+  border: solid #06101f;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+/* One of a few choices, all of them visible. */
+.seg {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  padding: 1px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.seg button {
+  flex: 1;
+  height: 20px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  color: var(--txt-3);
+  white-space: nowrap;
+}
+.seg button:hover { color: var(--txt); }
+.seg button.on { background: var(--raise-2); color: var(--txt); box-shadow: inset 0 0 0 1px #2e2e33; }
+
+.row.buttons { gap: 6px; }
+.row button {
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--line);
+  background: var(--raise);
+  color: var(--txt-2);
+  border-radius: 3px;
+  font-size: 11px;
+}
+.row button:hover { background: var(--raise-2); color: var(--txt); border-color: #3a3a40; }
+.row button.on { border-color: var(--accent); color: var(--txt); }
+
+/*
+ * A row of buttons where exactly one is true at a time — a view mode, a
+ * projection — is a segmented control, not three buttons. Three separate boxes
+ * read as three things you can do; one box with a lit section reads as one
+ * setting with three positions, which is what these are.
+ */
+.row.buttons.choice {
+  gap: 1px;
+  padding-inline: 11px;
+}
+.row.buttons.choice > * {
+  margin: 0;
+  border-radius: 0;
+  border-inline-end-width: 0;
+}
+.row.buttons.choice > *:first-child { border-start-start-radius: 3px; border-end-start-radius: 3px; }
+.row.buttons.choice > *:last-child {
+  border-inline-end-width: 1px;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+.row.buttons.choice button.on {
+  background: var(--raise-2);
+  border-color: var(--accent);
+  /* The lit section owns the seam with its neighbour, or the accent is clipped. */
+  border-inline-end-width: 1px;
+  margin-inline-end: -1px;
+  position: relative;
+  z-index: 1;
+}
+
+/*
+ * Ranges, drawn rather than inherited. `accent-color` gives the platform's own
+ * slider, which is a fat light-grey track on a dark panel.
+ */
+.row input[type="range"] {
+  appearance: none;
+  height: 16px;
+  background: none;
+  cursor: pointer;
+  accent-color: auto;
+}
+.row input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: #2a2a2e;
+}
+.row input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--txt);
+  border: 2px solid var(--panel);
+  box-shadow: 0 0 0 1px #34343a;
+}
+.row input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
+.row input[type="range"]::-moz-range-track { height: 2px; border-radius: 2px; background: #2a2a2e; }
+.row input[type="range"]::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--txt);
+}
+
+/* layer tree */
+.slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+}
+.slot i { flex: 1; height: 1px; background: var(--line); }
+.node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding-inline-end: 9px;
+  color: var(--txt-2);
+  cursor: pointer;
+}
+.node:hover { background: var(--raise); }
+/*
+ * Superseded by the rebuilt row further down. Kept only for the states that
+ * rule does not set — and with no `box-shadow`, because an inset shadow is
+ * measured in physical pixels and does not mirror under `dir="rtl"`: the
+ * selection bar stayed on the left while the whole panel moved right.
+ */
+.node.on { background: rgba(76, 141, 255, 0.13); color: var(--txt); }
+.node.off .name { color: var(--txt-3); text-decoration: line-through; }
+.node.system { cursor: default; padding-inline-start: 8px; }
+.node .eye { width: 14px; color: var(--txt-3); font-size: 10px; }
+.node.on .eye { color: var(--accent); }
+.node .swatch { width: 14px; height: 11px; border-radius: 2px; flex: none; }
+.node .swatch.folder { border: 1px solid var(--txt-3); background: none; }
+.node .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* basemap gallery */
+.gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 10px 11px; }
+.card { border: 1px solid var(--line); border-radius: 3px; overflow: hidden; padding: 0; }
+.card.on { border-color: var(--accent); }
+.card .thumb { display: block; height: 52px; overflow: hidden; }
+.card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card .label {
+  display: block;
+  padding: 4px 6px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--txt-2);
+  text-align: start;
+}
+.card.on .label { color: var(--txt); }
+
+/* inspector extras */
+.classes { display: flex; gap: 2px; padding: 4px 11px 8px; }
+.classes span { flex: 1; height: 13px; border-radius: 2px; }
+.ops { margin: 0; padding: 2px 11px 8px; list-style: none; }
+.ops li {
+  display: flex;
+  gap: 8px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  color: var(--txt-3);
+  line-height: 1.8;
+}
+.ops em { font-style: normal; color: var(--txt-2); }
+
+/* map */
+/* `overflow: hidden` as well as clamping the pointer: the rubber band is
+   absolutely positioned in here, and one bug away from painting over the
+   panels either side. */
+.mapwrap { position: relative; min-width: 0; background: var(--void); overflow: hidden; }
+/*
+ * Behind the map rather than on it.
+ *
+ * The renderer's canvas is transparent wherever nothing was drawn, which under
+ * a globe projection with the sky turned off is everything around the planet.
+ * A flat black rectangle there looks like a fault; this is what shows through
+ * instead. It costs no WebGL and no request: the stars are four repeating
+ * radial gradients, offset against each other so the repeat does not read as a
+ * grid, over a very dark blue that is not quite black.
+ */
+.map {
+  position: absolute;
+  inset: 0;
+  background-color: #05070f;
+  background-image:
+    radial-gradient(1.1px 1.1px at 17% 23%, rgba(255, 255, 255, 0.85), transparent 100%),
+    radial-gradient(1px 1px at 63% 71%, rgba(214, 230, 255, 0.7), transparent 100%),
+    radial-gradient(1.4px 1.4px at 82% 14%, rgba(255, 248, 232, 0.75), transparent 100%),
+    radial-gradient(0.9px 0.9px at 39% 88%, rgba(255, 255, 255, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 8% 62%, rgba(190, 214, 255, 0.6), transparent 100%),
+    radial-gradient(circle at 50% 45%, #0d1430 0%, #05070f 70%);
+  background-size: 220px 190px, 310px 260px, 170px 240px, 260px 200px, 390px 300px, 100% 100%;
+}
+.attribution {
+  position: absolute;
+  bottom: 3px;
+  inset-inline-end: 6px;
+  font-size: 9px;
+  color: var(--txt-3);
+  background: rgba(5, 5, 5, 0.55);
+  padding: 1px 5px;
+  border-radius: 2px;
+}
+.scalebar {
+  position: absolute;
+  bottom: 14px;
+  inset-inline-start: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--txt-2);
+  text-shadow: 0 0 4px #050505;
+}
+.scalebar i { display: block; height: 5px; border: 1px solid var(--txt-2); border-top: 0; }
+.compass { position: absolute; top: 14px; inset-inline-end: 14px; width: 56px; height: 56px; z-index: 2; }
+
+/* status */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: var(--panel);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--txt-3);
+}
+.status > span { padding-inline: 10px; }
+.status > span + span:not(.grow) { border-inline-start: 1px solid var(--line-soft); }
+
+/* add data */
+/*
+ * It says what it does. A bare `+` in the corner of a panel is a guess the user
+ * has to make, and there is room here for the two words that settle it.
+ */
+.phead .add {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--raise);
+  color: var(--txt-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.phead .add svg { width: 11px; height: 11px; }
+.phead .add:hover { background: var(--raise-2); color: var(--txt); border-color: var(--accent); }
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.68);
+  display: grid;
+  place-items: center;
+}
+.modal {
+  width: 640px;
+  max-width: 92vw;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.mhead {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding-inline: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.mhead b { font-weight: 500; font-size: 12.5px; }
+.mhead .close { margin-inline-start: auto; color: var(--txt-3); }
+.mtabs { display: flex; gap: 2px; padding: 7px 11px 0; border-bottom: 1px solid var(--line); }
+.mtabs button {
+  padding: 5px 11px;
+  color: var(--txt-3);
+  border-bottom: 2px solid transparent;
+  font-size: 11.5px;
+}
+.mtabs button.on { color: var(--txt); border-bottom-color: var(--accent); }
+.mbody { padding: 14px; overflow: auto; }
+.mbody .row { padding: 0 0 8px; }
+.mbody .text {
+  flex: 1;
+  height: 26px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--txt);
+  padding-inline: 8px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+.mbody button.primary {
+  height: 26px;
+  padding-inline: 12px;
+  background: #2e6fe0;
+  border: 1px solid #3f7fe8;
+  border-radius: 2px;
+  color: #fff;
+  font-size: 11.5px;
+  flex: none;
+}
+.mbody button.primary:disabled { opacity: 0.5; cursor: default; }
+.drop {
+  display: grid;
+  gap: 4px;
+  place-items: center;
+  padding: 30px;
+  border: 1px dashed #34343a;
+  border-radius: 4px;
+  background: var(--void);
+  cursor: pointer;
+  text-align: center;
+}
+.drop b { font-weight: 500; }
+.drop span { color: var(--txt-3); font-size: 10.5px; }
+.error {
+  margin-top: 10px;
+  padding: 7px 9px;
+  border: 1px solid rgba(240, 97, 107, 0.35);
+  border-radius: 3px;
+  background: rgba(240, 97, 107, 0.08);
+  color: #f0616b;
+  font-size: 11px;
+}
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 0; }
+.facts div { border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; }
+.facts dt { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--txt-3); }
+.facts dd {
+  margin: 2px 0 0;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+.picker {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--void);
+}
+.picker li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  cursor: pointer;
+  font-size: 11px;
+}
+.picker li:last-child { border-bottom: none; }
+/*
+ * In the table of contents this list is one item among several, so it takes the
+ * pane's own inset. Flush to the edges it was the only thing in the panel that
+ * did not line up with anything above it.
+ */
+.picker.inset { margin: 0 11px; }
+.row.buttons.inset { padding: 8px 11px 2px; }
+.picker li:hover { background: var(--raise); }
+.picker li.on { background: rgba(76, 141, 255, 0.13); }
+/*
+ * The title gives up space last. It used to be the first thing to collapse —
+ * a layer called Airports read as "Airp…" beside a full line of geometry type,
+ * feature count and CRS, which is the wrong way round: the name is what
+ * somebody is looking for and the rest is what they read once they found it.
+ */
+.picker b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--txt-2);
+}
+.picker li.on b { color: var(--txt); }
+.picker span {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  color: var(--txt-3);
+}
+.picker em { flex: none; font-style: normal; font-size: 9px; color: var(--accent); }
+.mfoot { display: flex; justify-content: flex-end; padding-top: 12px; }
+
+.warn {
+  margin: 9px 11px;
+  padding: 7px 9px;
+  border: 1px solid rgba(232, 177, 76, 0.3);
+  border-radius: 3px;
+  background: rgba(232, 177, 76, 0.07);
+  color: #e8b14c;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.mapcontrols {
+  position: absolute;
+  top: 78px;
+  inset-inline-end: 14px;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  padding: 3px;
+  background: rgba(12, 12, 13, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.mapcontrols button {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  color: var(--txt-2);
+}
+.mapcontrols button:hover { background: var(--raise); color: var(--txt); }
+.mapcontrols svg { width: 15px; height: 15px; }
+.row button.danger:hover { border-color: rgba(240, 97, 107, 0.4); color: #f0616b; }
+.gallery { grid-template-columns: 1fr 1fr; }
+
+/* layer actions */
+.node .more {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 2px;
+  color: var(--txt-3);
+  opacity: 0;
+  line-height: 1;
+}
+.node:hover .more, .node.on .more { opacity: 1; }
+.node .more:hover { background: var(--raise-2); color: var(--txt); }
+.menuscrim { position: fixed; inset: 0; z-index: 30; }
+.layermenu {
+  position: fixed;
+  z-index: 31;
+  margin: 0;
+  padding: 4px;
+  min-width: 178px;
+  list-style: none;
+  background: #141416;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+.layermenu li { display: block; }
+.layermenu button {
+  width: 100%;
+  padding: 5px 9px;
+  text-align: start;
+  border-radius: 2px;
+  color: var(--txt-2);
+  font-size: 11.5px;
+}
+.layermenu button:hover { background: rgba(76, 141, 255, 0.13); color: var(--txt); }
+.layermenu button.danger:hover { background: rgba(240, 97, 107, 0.12); color: #f0616b; }
+
+/* attribute dock */
+.app:has(.dock) { grid-template-rows: 38px 1fr auto 25px; }
+.dock {
+  display: flex;
+  flex-direction: column;
+  height: 240px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  min-height: 0;
+}
+.dock header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding-inline: 11px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.dock header b { font-weight: 500; font-size: 11.5px; }
+.dock header button {
+  height: 21px;
+  padding-inline: 9px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--raise);
+  color: var(--txt-2);
+  font-size: 10.5px;
+}
+.dock header button:disabled { opacity: 0.4; cursor: default; }
+.tablewrap { flex: 1; overflow: auto; }
+.dock table { border-collapse: collapse; width: 100%; font-size: 11px; }
+.dock thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #131315;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 9px;
+  /* Header and cell are centred together, so a column reads as one column. */
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+}
+.dock thead th:hover { color: var(--txt); }
+.dock tbody td {
+  padding: 4px 9px;
+  border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap;
+  text-align: center;
+  color: var(--txt-2);
+}
+.dock tbody td.num {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  color: var(--txt);
+  /*
+   * A number column stays monospaced so the digits line up under each other,
+   * which is the whole reason to reach for a mono face in a table. It used to
+   * be flush right; it is centred with the rest now, and the fixed advance
+   * width keeps the figures in step regardless.
+   */
+  font-variant-numeric: tabular-nums;
+}
+.dock tbody tr:hover td { background: rgba(76, 141, 255, 0.05); }
+.dock .rownum { color: var(--txt-3); font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.dock tbody i { color: var(--txt-3); font-style: normal; font-size: 10px; }
+
+/* problems */
+.problem {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  /*
+   * `inset-inline: 60px` with `max-width: 620px` made this a 620px box whatever
+   * was in it, so a short message sat in the middle of a wide empty panel and a
+   * long one had nowhere to go. It is now as wide as its text, up to whatever
+   * the map can spare.
+   */
+  width: max-content;
+  max-width: min(620px, calc(100% - 120px));
+  padding: 8px 11px;
+  background: rgba(20, 12, 12, 0.94);
+  border: 1px solid rgba(240, 97, 107, 0.35);
+  border-radius: 3px;
+  color: #f0a0a5;
+  font-size: 11px;
+  line-height: 1.5;
+}
+/* A renderer's complaint is one long unbroken token more often than not. */
+.problem span { min-width: 0; overflow-wrap: anywhere; }
+.problem button { color: var(--txt-3); flex: none; }
+
+/* ---------------------------------------------------------------- drawing */
+
+.drawlist { list-style: none; margin: 0; padding: 2px 11px 6px; }
+.drawlist li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.drawlist li:last-child { border-bottom: 0; }
+.drawlist .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.drawlist .name {
+  flex: 1 1 auto;
+  /* The measurement can be long enough to squeeze the name out of existence. */
+  min-width: 62px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawlist .value {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  color: var(--txt-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawlist button {
+  color: var(--txt-3);
+  padding: 1px 3px;
+  border-radius: 2px;
+  flex: none;
+  font-size: 11px;
+}
+.drawlist button:hover { background: var(--raise-2); color: var(--txt); }
+.drawlist button.danger:hover { color: #f0616b; }
+
+/* A drawing in progress needs its instructions on the map, not in the panel. */
+.drawhint {
+  position: absolute;
+  top: 14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(10, 10, 11, 0.92);
+  backdrop-filter: blur(6px);
+  text-align: center;
+}
+.drawhint b { font-weight: 500; font-size: 11.5px; }
+.drawhint span { color: var(--txt-3); font-size: 10.5px; }
+
+.row button.link {
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-align: start;
+}
+.row button.link:hover { text-decoration: underline; }
+
+/* ---------------------------------------------------------------- overview */
+
+.minimap {
+  position: absolute;
+  inset-block-end: 34px;
+  inset-inline-end: 14px;
+  width: 168px;
+  height: 118px;
+  z-index: 3;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--void);
+}
+.minimapholder { position: absolute; inset: 0; }
+/* The main map is always in the middle of the overview, so the box can be too. */
+.minimapbox {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38px;
+  height: 27px;
+  margin: -13.5px 0 0 -19px;
+  border: 1px solid var(--accent);
+  background: rgba(76, 141, 255, 0.12);
+  pointer-events: none;
+}
+
+.status .lock { color: #f0b849; }
+
+/* ------------------------------------------------------------ presentation */
+
+/*
+ * Everything but the map gets out of the way, and comes back on the same key.
+ *
+ * The row template is a single track rather than a row per hidden thing. It used
+ * to be `0 1fr 0`, which looks right and is not: `display: none` takes an
+ * element out of the grid altogether, so with the title bar gone the map became
+ * the *first* item and was auto-placed into the leading zero-height track. The
+ * map was 1280 wide and 0 tall, which on a black background is indistinguishable
+ * from presentation mode doing nothing at all. One track cannot be picked wrong.
+ */
+.app.presenting,
+.app.presenting:has(.dock) { grid-template-rows: minmax(0, 1fr); }
+.app.presenting .titlebar,
+.app.presenting .status,
+.app.presenting .rail,
+.app.presenting .panel,
+.app.presenting .inspector { display: none; }
+
+/* ------------------------------------------------------- wide attribute tables */
+
+/*
+ * Natural Earth's populated places has thirty eight columns. The table used to
+ * grow sideways until the pager and the close button were off the screen with no
+ * way back, so: the header sticks, the row number column sticks, the body scrolls
+ * in both directions inside a box that can be dragged taller, and columns can be
+ * switched off.
+ */
+.dock { position: relative; min-height: 120px; }
+.dockgrip {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 5px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+.dockgrip:hover { background: var(--accent); opacity: 0.5; }
+
+.dock header { flex-wrap: nowrap; overflow: hidden; }
+.tablesearch {
+  width: 168px;
+  flex: none;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt);
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11px;
+}
+.tablesearch::placeholder { color: var(--txt-3); }
+.dock header button.on { border-color: var(--accent); color: var(--txt); }
+
+.columnpicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  max-height: 92px;
+  overflow: auto;
+  flex: none;
+}
+.columnpicker label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--txt-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.columnpicker button {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  color: var(--txt-3);
+}
+
+.tablewrap { overflow: auto; }
+.dock table { table-layout: auto; width: max-content; min-width: 100%; }
+.dock thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Long values get an ellipsis rather than a column three screens wide. */
+.dock tbody td {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock .rownum {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--panel);
+  text-align: end;
+  min-width: 44px;
+}
+.dock thead .rownum { z-index: 3; }
+.dock tbody tr { cursor: pointer; }
+.dock tbody tr.on td { background: rgba(255, 209, 102, 0.13); }
+.dock tbody tr.on .rownum { background: rgba(255, 209, 102, 0.13); }
+
+/* ---------------------------------------------------------------- appearance */
+
+.row input[type="color"] {
+  width: 30px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+  flex: none;
+}
+.row input[type="number"].num {
+  width: 74px;
+  flex: none;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt);
+  padding: 2px 6px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+.row .grow.small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--txt-2);
+}
+
+/* ---------------------------------------------------------------- empty state */
+
+.empty { padding: 22px 14px; text-align: center; }
+.empty b { display: block; font-weight: 500; margin-bottom: 5px; }
+.empty p {
+  color: var(--txt-3);
+  font-size: 10.5px;
+  line-height: 1.6;
+  margin-bottom: 11px;
+}
+.empty .row.buttons { justify-content: center; padding: 0; }
+.empty button.primary { border-color: var(--accent); color: var(--txt); }
+
+/* The project name is editable, so it has to look like it without shouting. */
+input.doc {
+  flex: none;
+  width: 220px;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--txt-2);
+  font: inherit;
+  padding: 2px 6px;
+  margin-inline-start: 12px;
+}
+input.doc:hover { border-color: var(--line); }
+input.doc:focus { border-color: var(--accent); color: var(--txt); outline: none; }
+
+/* ---------------------------------------------------------------- crash */
+
+.crash {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: var(--shell);
+}
+.crash > div { max-width: 460px; }
+.crash b { display: block; font-weight: 500; margin-bottom: 8px; }
+.crash p { color: var(--txt-3); font-size: 11px; line-height: 1.7; margin-bottom: 10px; }
+.crash pre {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  color: var(--txt-2);
+  overflow-x: auto;
+  margin-bottom: 10px;
+}
+.crash .detail {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  color: #f0616b;
+  word-break: break-word;
+}
+.crash .row.buttons { padding: 4px 0 0; }
+.crash button.primary { border-color: var(--accent); color: var(--txt); }
+
+/* A catalogue entry that is already on the map is shown, not hidden. */
+.picker li.used { opacity: 0.45; cursor: default; }
+.picker li.used:hover { background: none; }
+.picker li.used em { color: var(--txt-3); }
+
+/* ------------------------------------------------ presentation mode, fixed */
+
+/*
+ * Hiding the panels was not enough: `.middle` is a grid with fixed columns, so
+ * `display: none` on the children left four tracks exactly where they were and
+ * the map never grew. The tracks have to collapse too, and the map is placed
+ * rather than left to auto-placement for the same reason the rows are.
+ */
+.app.presenting .middle {
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr);
+  /* Nothing above or below it any more, so the rules are two pixels of nothing. */
+  border-block: 0;
+}
+.app.presenting .mapwrap { grid-column: 1; min-height: 0; }
+.app.presenting .dock { display: none; }
+
+/* The catalogue lives in a 272px sidebar, so nothing in it may run off the end. */
+.picker li { min-width: 0; }
+.picker b,
+.picker span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker li { position: relative; padding-inline-end: 46px; }
+.picker em {
+  position: absolute;
+  inset-inline-end: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* ---------------------------------------------------------------- identify */
+
+.identify {
+  position: absolute;
+  z-index: 6;
+  max-width: 280px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(10, 10, 11, 0.95);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.identify header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+.identify header b { font-weight: 500; }
+.identify header button { color: var(--txt-3); margin-inline-start: auto; }
+.identify dl { margin: 0; padding: 6px 9px; max-height: 220px; overflow: auto; }
+.identify dl > div { display: flex; gap: 8px; padding: 2px 0; }
+.identify dt { color: var(--txt-3); font-size: 10px; min-width: 88px; flex: none; }
+.identify dd {
+  margin: 0;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.identify footer { padding: 6px 9px; border-top: 1px solid var(--line); display: flex; gap: 5px; }
+.identify footer button {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  color: var(--txt-2);
+}
+.identify footer button:hover { border-color: var(--accent); color: var(--txt); }
+
+/* ---------------------------------------------------------------- legend */
+
+.legend {
+  position: absolute;
+  inset-block-end: 34px;
+  inset-inline-start: 14px;
+  z-index: 3;
+  min-width: 132px;
+  max-width: 210px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(10, 10, 11, 0.9);
+  backdrop-filter: blur(6px);
+  padding: 7px 9px;
+}
+.legend h3 {
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+  font-weight: 400;
+  margin-bottom: 5px;
+}
+.legend section + section { margin-top: 7px; }
+.legend b {
+  display: block;
+  font-weight: 500;
+  font-size: 10.5px;
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legend .key { display: flex; align-items: center; gap: 5px; padding: 1px 0; }
+.legend .key i {
+  width: 12px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+  display: block;
+}
+/* A marker's key is the glyph itself, so it needs room a colour chip does not. */
+.legend .key i.glyph {
+  width: 12px;
+  height: 12px;
+  background: none;
+  font-style: normal;
+  font-size: 11px;
+  line-height: 12px;
+  text-align: center;
+}
+.legend .key span {
+  font-size: 10px;
+  color: var(--txt-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------- table of contents, rebuilt */
+
+/*
+ * The row was two lines and 34px tall, with the geometry and the class count
+ * spelled out under the name. It read well and it fitted eight layers on a
+ * screen. The mockup's row is one line and 26px, which fits eleven, and the
+ * detail it drops is on the row's tooltip and in the inspector — both a
+ * shorter reach than scrolling.
+ */
+
+.treesearch { padding: 8px 11px 4px; }
+.treesearch input {
+  width: 100%;
+  height: 24px;
+  padding-inline: 7px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt);
+  font-size: 11.5px;
+}
+.treesearch input:hover { border-color: #3a3a40; }
+.treesearch input:focus { border-color: var(--accent); outline: none; }
+
+.slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px 4px;
+  /* The heading stays put while its own layers scroll past underneath it. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+.slot .cap { white-space: nowrap; }
+.slot i { flex: 1; height: 1px; background: var(--line); display: block; }
+
+.node {
+  display: flex;
+  align-items: center;
+  /*
+   * Five, not six. The panel is 272px and the row carries a grip, a chevron, an
+   * eye, a symbol, a name and up to two tags; a pixel of gap in six places is
+   * six pixels of layer name.
+   */
+  gap: 5px;
+  height: 28px;
+  padding-inline: 8px;
+  color: var(--txt-2);
+  cursor: pointer;
+  user-select: none;
+  border-inline-start: 2px solid transparent;
+  /*
+   * A row that lights up instantly reads as a click even when the pointer only
+   * passed over it. A tenth of a second is enough to tell the two apart.
+   */
+  transition: background 0.1s ease;
+}
+.node:hover { background: var(--raise); }
+.node.on {
+  /* `to inline-end`, not `90deg`: the fade has to run away from the accent bar,
+     and the accent bar changes sides with the writing direction. */
+  background: linear-gradient(
+    to inline-end,
+    rgba(76, 141, 255, 0.18),
+    rgba(76, 141, 255, 0.06) 60%,
+    transparent
+  );
+  color: var(--txt);
+  border-inline-start-color: var(--accent);
+}
+.node.on .name { color: var(--txt); font-weight: 500; }
+.node.lifting { opacity: 0.4; }
+.node.target { box-shadow: inset 0 2px 0 var(--accent); }
+
+.node .grip {
+  width: 9px;
+  flex: none;
+  color: #3a3a40;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -1px;
+  cursor: grab;
+}
+.node:hover .grip { color: var(--txt-3); }
+
+.node .eye {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--txt-3);
+}
+.node .eye svg { width: 12px; height: 12px; }
+.node.on .eye { color: var(--accent); }
+.node.off .eye { color: #3a3a40; }
+
+/* The symbology miniature. It is drawn, not filled with one colour. */
+.node .sym { flex: none; display: block; }
+.node .sym.folder { color: #6e9bd8; }
+.node.off .sym { filter: grayscale(1); opacity: 0.4; }
+
+/* The fold chevron, and the empty slot that keeps layers aligned under it. */
+.node .fold {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--txt-3);
+  border-radius: 2px;
+}
+.node .fold svg { width: 9px; height: 9px; transition: transform 0.15s; }
+.node.closed .fold svg { transform: rotate(-90deg); }
+.node .fold:hover { color: var(--txt); }
+.node.group .name { font-weight: 500; color: var(--txt); }
+
+/*
+ * The children of a group, with a rule down the side.
+ *
+ * Indentation alone stops being readable at the second level, because the eye
+ * has nothing to run down. The line is what makes the nesting legible.
+ */
+.kids {
+  margin-inline-start: 15px;
+  padding-inline-start: 3px;
+  border-inline-start: 1px solid var(--line-soft);
+}
+
+/*
+ * A layer that is on but out of its scale range.
+ *
+ * The commonest "why is my data missing" in a GIS, and the answer is usually in
+ * a panel nobody opened. The row is dimmed and says which.
+ */
+.node.unscaled .name { color: var(--txt-3); }
+.node.unscaled .sym { opacity: 0.35; }
+/*
+ * Named `flag` and not `warn`: `.warn` is already the inspector's warning
+ * paragraph, with its own margins, padding and size, and `.tag.warn` inherited
+ * every one of them — the tag came out as a 28px box that pushed the layer name
+ * into an ellipsis.
+ */
+.tag.flag {
+  color: #e8b14c;
+  border-color: rgba(232, 177, 76, 0.32);
+  background: rgba(232, 177, 76, 0.1);
+}
+
+.node .name {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /*
+   * Each name gets the direction of its own first letter.
+   *
+   * A layer called "Population density" inside a right-to-left interface is
+   * still English, and truncating it from the *front* — "…lation density" —
+   * throws away the half that identifies it. `plaintext` reads the first strong
+   * character of each string and lays that string out accordingly, so an English
+   * name clips at its end and a Persian one clips at its own.
+   */
+  unicode-bidi: plaintext;
+}
+.node.off .name { color: var(--txt-3); text-decoration: line-through; text-decoration-color: #3a3a40; }
+
+/* The tag is reference, not decoration, so it fades rather than competing. */
+.node .tag { flex: none; opacity: 0.75; }
+.node:hover .tag, .node.on .tag { opacity: 1; }
+
+.node .more {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 2px;
+  color: var(--txt-3);
+  opacity: 0;
+  line-height: 1;
+}
+.node:hover .more, .node.on .more { opacity: 1; }
+.node .more:hover { background: var(--raise-2); color: var(--txt); }
+
+/* The basemap row is not draggable, but it still lines up with the rest. */
+.node.system { cursor: default; padding-inline-start: 34px; }
+
+/* ---------------------------------------------------------------- markers */
+
+.glyphs {
+  display: grid;
+  /*
+   * `repeat(8, 1fr)` is `minmax(auto, 1fr)`, and a grid item's auto minimum is
+   * its content — so eight emoji wider than the panel pushed the whole grid out
+   * through the right-hand edge. A zero minimum lets the track win, and
+   * auto-fill keeps the buttons a sensible size at any panel width.
+   */
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  gap: 3px;
+  padding: 4px 11px 8px;
+  /* The set is long enough to be worth scrolling rather than owning the panel. */
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.glyphs button {
+  aspect-ratio: 1;
+  min-width: 0;
+  /*
+   * A button carries the browser's own padding — 1px 6px — which left about
+   * 14px of content box for a 15px glyph, so the emoji sat wedged against the
+   * edges of its cell instead of in the middle of it. Flex centring on a box
+   * with no padding of its own puts it where the highlight ring is.
+   */
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  font-size: 15px;
+  /*
+   * An emoji font's line box is much taller than its glyph and is not
+   * symmetrical about it, so a line height of 1 is what keeps the picture
+   * centred rather than sitting high in its cell.
+   */
+  line-height: 1;
+}
+.glyphs button:hover { background: var(--raise); }
+.glyphs button.on { border-color: var(--accent); background: rgba(76, 141, 255, 0.13); }
+
+/* The open data tab is a long list, so its sections need breathing room. */
+.mbody .sect { border-bottom: 0; padding-bottom: 0; margin-bottom: 6px; }
+.mbody .picker { max-height: none; }
+
+/* ------------------------------------------------------------ feature tip */
+
+/*
+ * The name of the feature under the pointer.
+ *
+ * `pointer-events: none` is the whole trick: a box that follows the cursor and
+ * can be hit is a box the cursor is immediately hovering instead of the map, so
+ * the feature underneath un-hovers, the tooltip disappears, the feature hovers
+ * again, and the thing flickers at frame rate.
+ */
+.featuretip {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  max-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: rgba(10, 10, 11, 0.94);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.featuretip b {
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--txt);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.featuretip span {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ draw overlay */
+
+/*
+ * Live drawing feedback, above the canvas.
+ *
+ * The layer itself takes no pointer events — it covers the whole map, and a map
+ * you cannot click is not a map. Only the handles opt back in, which is what
+ * makes dragging a vertex a plain DOM drag rather than a hit test per frame.
+ */
+.drawoverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* The segment being dragged out of the last placed vertex. */
+.draftband {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  /*
+   * A dark stroke under a light one, so the band is legible over a satellite
+   * basemap as well as over a dark canvas. Cheaper and sharper than a filter.
+   */
+  paint-order: stroke;
+}
+/* A ring is closed whether you draw the last edge or not, so it is shown. */
+.draftclosing {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 2 5;
+  opacity: 0.6;
+}
+.draftfill {
+  fill: rgba(90, 209, 154, 0.16);
+  stroke: none;
+}
+
+/* Where the click will land, which is not always where the mouse is. */
+.snap circle {
+  fill: none;
+  stroke: #ffd166;
+  stroke-width: 1.6;
+}
+.snap path { stroke: #ffd166; stroke-width: 1.6; }
+.snap .dot { fill: #ffd166; stroke: none; }
+/* An edge snap is a weaker claim than a vertex snap, and says so. */
+.snap.edge circle { stroke-dasharray: 3 3; }
+
+.handles .vertex {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  pointer-events: auto;
+  cursor: grab;
+}
+.handles .vertex:hover { fill: var(--accent); }
+.handles .on .vertex { stroke: #ffd166; }
+.handles .on .vertex:hover { fill: #ffd166; }
+
+/* A midpoint is not a vertex yet, so it is hollow and quieter. */
+.handles .midpoint {
+  fill: rgba(10, 10, 11, 0.7);
+  stroke: #ffd166;
+  stroke-width: 1.3;
+  stroke-dasharray: 2 2;
+  pointer-events: auto;
+  cursor: copy;
+}
+.handles .midpoint:hover { fill: #ffd166; stroke-dasharray: none; }
+
+/* The numbers, next to the pointer, while the shape is being made. */
+.drawreadout {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: rgba(10, 10, 11, 0.94);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.drawreadout > div { display: contents; }
+.drawreadout span {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--txt-3);
+  align-self: center;
+}
+.drawreadout b {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--txt);
+  text-align: end;
+}
+
+/* A drawing picked for editing is marked in the list as well as on the map. */
+.drawlist li.on {
+  background: rgba(255, 209, 102, 0.1);
+  /* Logical, not an inset shadow: this has to move to the other side in RTL. */
+  border-inline-start: 2px solid #ffd166;
+}
+.drawlist li { cursor: pointer; padding-inline: 4px; }
+.drawlist input[type="color"] {
+  width: 16px;
+  height: 14px;
+  padding: 0;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: none;
+  cursor: pointer;
+}
+
+/*
+ * Something to pick a whole shape up by.
+ *
+ * Invisible, but a real target: a fat stroke along a line and the interior of a
+ * ring. Asking somebody to grab a shape by its 1.5px outline is asking them to
+ * miss.
+ */
+.handles .shapegrab {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 14;
+  stroke-linejoin: round;
+  pointer-events: auto;
+  cursor: move;
+}
+.handles .shapegrab.line, .handles .shapegrab.point { fill: none; }
+.handles .on .shapegrab:hover { stroke: rgba(255, 209, 102, 0.18); }
+
+/* ---------------------------------------------------------------- filter */
+
+.rules { list-style: none; margin: 0; padding: 2px 11px 6px; display: grid; gap: 5px; }
+.rules li {
+  display: grid;
+  /*
+   * Column and test on the first line, value and the remove button on the
+   * second. Four controls across a 290px panel gives each of them about sixty
+   * pixels, which is not enough to read a column name in.
+   */
+  grid-template-columns: 1fr auto;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--void);
+}
+.rules li select:first-child { grid-column: 1 / -1; }
+.rules li select,
+.rules li .text {
+  width: 100%;
+  height: 24px;
+  min-width: 0;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt);
+  padding-inline: 7px;
+  font-size: 11.5px;
+}
+.rules li .text { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; }
+.rules li select:hover, .rules li .text:hover { border-color: #3a3a40; }
+.rules li select:focus, .rules li .text:focus { border-color: var(--accent); outline: none; }
+.rules li button.danger {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt-3);
+  font-size: 11px;
+}
+.rules li button.danger:hover { border-color: rgba(240, 97, 107, 0.4); color: #f0616b; }
+
+/* The same filter, as the server sees it. */
+.sql {
+  margin: 0 11px 8px;
+  padding: 7px 9px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--txt-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- title bar */
+
+.titlebar .steps { display: flex; gap: 1px; }
+.titlebar button.icon {
+  width: 24px;
+  height: 23px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--txt-2);
+}
+.titlebar button.icon svg { width: 14px; height: 14px; }
+.titlebar button.icon:hover:not(:disabled) { background: var(--raise); color: var(--txt); }
+/* Disabled, not hidden: "there is nothing to undo" is information. */
+.titlebar button.icon:disabled { opacity: 0.32; cursor: default; }
+.titlebar .small { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+/* ---------------------------------------------------------------- 3D models */
+
+/*
+ * A text input in a sidebar row.
+ *
+ * The dialogs and the filter editor each styled their own; the panels never
+ * did, so the Go to field was the browser's own box in the middle of a styled
+ * row, and the model link would have been another. This is the one the rows
+ * share.
+ */
+.pbody .row .text {
+  flex: 1;
+  height: 24px;
+  background: var(--raise);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--txt);
+  padding-inline: 7px;
+  font-size: 11.5px;
+}
+.pbody .row .text:hover { border-color: #3a3a40; }
+.pbody .row .text:focus { border-color: var(--accent); outline: none; }
+.pbody .row button.primary {
+  flex: none;
+  padding-inline: 12px;
+  background: #2e6fe0;
+  border-color: #3f7fe8;
+  color: #fff;
+}
+.pbody .row button.primary:hover:not(:disabled) { background: #3f7fe8; color: #fff; }
+.pbody .row button.primary:disabled { opacity: 0.5; cursor: default; }
+
+/* The catalogue, in the panel rather than in a dialog. */
+.pane .picker.samples { margin: 2px 11px 8px; max-height: none; }
+.picker.samples li:hover em { color: var(--txt); }
+
+/* Six decimal places of latitude do not fit in the number box built for a width. */
+.row input[type="number"].num.wide { width: 110px; }
+.row input[type="number"].num:focus { border-color: var(--accent); outline: none; }
+
+/*
+ * The list of placements. It is the drawings' list — the same row, the same
+ * rhythm — with an eye where the colour chip was, because a model has no
+ * colour to pick, and a reading of its height where a drawing has its length.
+ */
+.drawlist.models li {
+  cursor: pointer;
+  padding-inline: 4px;
+  border-radius: 2px;
+  border-inline-start: 2px solid transparent;
+  transition: background 0.1s ease;
+}
+.drawlist.models li:hover { background: var(--raise); }
+.drawlist.models li.on {
+  background: linear-gradient(to inline-end, rgba(76, 141, 255, 0.18), rgba(76, 141, 255, 0.06) 60%, transparent);
+  border-inline-start-color: var(--accent);
+}
+.drawlist.models li.on .name { color: var(--txt); font-weight: 500; }
+.drawlist.models li.off .name { color: var(--txt-3); text-decoration: line-through; text-decoration-color: #3a3a40; }
+.drawlist.models .eye {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.drawlist.models .eye svg { width: 12px; height: 12px; }
+.drawlist.models li.off .eye { color: #3a3a40; }
+.drawlist.models .value.loading { color: var(--txt-3); }
+.drawlist.models .tag { flex: none; }
+.drawlist.models .name { unicode-bidi: plaintext; }
+
+/* live assets */
+
+/*
+ * The connection light.
+ *
+ * Four states, and colour is not the only thing that separates them: `retrying`
+ * pulses and `off` is hollow, so the row still reads on a monochrome display and
+ * for the eight percent of men who cannot tell the green from the amber.
+ */
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--txt-3);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+.dot.off { background: none; border: 1px solid var(--txt-3); box-shadow: none; }
+.dot.connecting { background: #d9a441; animation: breathe 1.4s ease-in-out infinite; }
+.dot.live { background: #3ddc97; }
+.dot.retrying { background: #d9a441; animation: breathe 0.9s ease-in-out infinite; }
+.dot.failed { background: #e0574a; }
+
+@keyframes breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/*
+ * Held still for anyone who would rather it did not move. A pulsing dot in the
+ * corner of the eye is a small thing to most people and not a small thing to
+ * everyone, and the state is carried by colour and fill as well.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .dot.connecting, .dot.retrying { animation: none; }
+}
+
+.node.live .swatch { width: 11px; height: 11px; }
+
+.feedstate { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.feedstate .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.assets { margin: 0; padding: 0 11px 6px; list-style: none; }
+.assets li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.assets li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assets li:last-child { border-bottom: 0; }
+.assets li.stale .name { color: var(--txt-3); }
+
+/* ==================================================================
+   Imagery browser, in the sidebar
+   ================================================================== */
+
+/*
+ * Two columns down the side rather than a strip along the bottom. A horizontal
+ * row shows six thumbnails and hides the rest behind a scroll nobody discovers;
+ * a column shows a dozen, which is the number that makes a gap in a date range
+ * visible at all.
+ */
+.browser { border-top: 1px solid var(--line); margin-top: 8px; padding: 10px 10px 16px; }
+.browser > header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+.browser > header .cap { color: var(--txt-2); }
+.browser .count { font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--txt-3); }
+.browser .count em { font-style: normal; opacity: 0.7; }
+.browser .attrs {
+  margin-inline-start: auto; border: 0; background: none; cursor: pointer;
+  color: var(--txt-3); font-size: 10.5px;
+}
+.browser .attrs:hover { color: var(--accent); text-decoration: underline; }
+
+.browser .filters { display: grid; gap: 6px; margin-bottom: 10px; }
+.browser .dates { display: flex; align-items: center; gap: 5px; }
+.browser .dates input { flex: 1; min-width: 0; font-size: 10.5px; }
+.browser .line { display: flex; align-items: center; gap: 6px; }
+.browser .line select { flex: 1; font-size: 10.5px; }
+.browser .clear {
+  border: 0; background: none; cursor: pointer; color: var(--txt-3); font-size: 10.5px;
+}
+.browser .clear:hover { color: var(--txt); text-decoration: underline; }
+.browser .undated {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 10.5px; color: var(--txt-3); cursor: pointer;
+}
+.browser .pad { padding: 6px 2px; }
+
+.thumbs {
+  list-style: none; padding: 0; margin: 0;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px;
+}
+.thumb {
+  border: 1px solid var(--line); border-radius: 3px;
+  background: var(--void); overflow: hidden; cursor: pointer;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+.thumb:hover { border-color: #4a4a52; }
+.thumb.sel { border-color: #38d6c0; box-shadow: 0 0 0 1px rgba(56, 214, 192, 0.3); }
+/* Which of them the mosaic rule is actually drawing with. */
+.thumb.drawn .shot::after {
+  content: ""; position: absolute; inset-inline-start: 0; top: 0; bottom: 0;
+  width: 2px; background: #38d6c0;
+}
+.thumb .shot { position: relative; aspect-ratio: 4 / 3; background: #111114; }
+.thumb .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .broken {
+  width: 100%; height: 100%; display: grid; place-items: center;
+  color: var(--txt-3); font-size: 9.5px;
+}
+.thumb .gsd, .thumb .cov {
+  position: absolute; top: 4px;
+  font-family: "IBM Plex Mono", monospace; font-size: 8.5px;
+  padding: 1px 3px; border-radius: 2px; background: rgba(5, 5, 5, 0.68);
+}
+.thumb .gsd { inset-inline-start: 4px; color: #c8c8ce; }
+.thumb .cov { inset-inline-end: 4px; color: #38d6c0; }
+.thumb .cov.low { color: #e8b14c; }
+.thumb .caption { padding: 5px 6px 6px; display: grid; gap: 1px; }
+.thumb .date {
+  font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--txt-2);
+}
+/* A date somebody typed reads differently from one the file stated. */
+.thumb .date.mine { color: #38d6c0; }
+.thumb .date.none { color: #e8b14c; }
+.thumb .name {
+  font-size: 9.5px; color: var(--txt-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.imagery-dock .idtabs .cap { color: var(--txt-2); }
+.imagery-dock .idtabs .n {
+  font-family: "IBM Plex Mono", monospace; font-size: 9.5px;
+  color: var(--txt-3); background: var(--raise); border-radius: 2px; padding: 0 4px;
+}
+.idtable th.sortable { cursor: pointer; }
+.idtable th.sortable:hover { color: var(--txt); }
+.idtable th .srt { color: var(--accent); margin-inline-start: 4px; }
+
+/* The imagery table is the same furniture as the layer attribute table, so it
+   inherits `.dock`; only the cell types differ. */
+.imagery-dock header .n {
+  font-family: "IBM Plex Mono", monospace; font-size: 9.5px;
+  color: var(--txt-3); background: var(--raise); border-radius: 2px; padding: 0 4px;
+}
+.imagery-dock header .spacer { flex: 1; }
+.idtable table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 11px; }
+.idtable thead th {
+  position: sticky; top: 0; z-index: 1; background: #131315;
+  border-bottom: 1px solid var(--line); padding: 5px 9px;
+  /* Header and cell centred together, so a column reads as one column —
+     the same rule the layer attribute table already follows. */
+  text-align: center; white-space: nowrap;
+  font-family: "IBM Plex Sans Condensed", sans-serif; font-size: 9.5px;
+  letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-3);
+}
+.idtable th.sortable { cursor: pointer; }
+.idtable th.sortable:hover { color: var(--txt); }
+.idtable th .srt { color: var(--accent); margin-inline-start: 4px; }
+.idtable tbody td {
+  padding: 4px 9px; border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap; color: var(--txt-2); text-align: center;
+}
+.idtable tbody tr { cursor: pointer; }
+.idtable tbody tr:hover td { background: rgba(76, 141, 255, 0.05); }
+.idtable tbody tr.sel td { background: rgba(56, 214, 192, 0.09); color: var(--txt); }
+.idtable td.m { font-family: "IBM Plex Mono", monospace; }
+.idtable td.n { font-family: "IBM Plex Mono", monospace; color: var(--txt); }
+.idtable td.small { font-size: 10px; color: var(--txt-3); }
+.idtable td .none { color: #e8b14c; }
+
+/* Footprints over the canvas. Not layers in the style: a function of what the
+   server answered for the current view, so it costs no operations. */
+/*
+ * Clipped to the map, not overflowing it.
+ *
+ * `overflow: visible` was there so a footprint larger than the screen still drew
+ * its visible edges — but an SVG that overflows paints over whatever is next to
+ * it, so zooming into an image sent its outline across the sidebars and the
+ * inspector. Clipping loses nothing: the part of an outline that is off the map
+ * is not on the map.
+ */
+.footprints { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+.footprint { fill: none; stroke-width: 1; pointer-events: stroke; cursor: pointer; }
+.footprint.other { stroke: rgba(154, 154, 160, 0.28); stroke-dasharray: 5 4; }
+.footprint.drawn { stroke: rgba(56, 214, 192, 0.5); }
+/*
+ * Outline only, never a wash.
+ *
+ * The selected footprint used to carry a 7% teal fill, which over a satellite
+ * image is a green cast across the whole scene — and the one thing imagery must
+ * not do is lie about its colour. The stroke says which one is selected without
+ * touching a pixel of the picture.
+ */
+.footprint.sel { stroke: #38d6c0; stroke-width: 2; fill: none; }
+.footprint.hover { stroke: #fff; stroke-width: 2; fill: none; }
+
+/* How much of the view the mosaic rule actually fills. */
+.coverage { margin: 9px 0 4px; }
+.covbar { height: 3px; background: var(--line-soft); border-radius: 2px; overflow: hidden; }
+.covbar i { display: block; height: 100%; background: #38d6c0; transition: width 0.25s; }
+.covbar.part i { background: #e8b14c; }
+
+.sect .scope {
+  font-family: "IBM Plex Sans Condensed", sans-serif;
+  font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.tag.good { color: #38d6c0; border-color: rgba(56, 214, 192, 0.3); }
+.tag.mine { color: var(--accent); border-color: rgba(76, 141, 255, 0.3); }
+.tag.none { color: #e8b14c; border-color: rgba(232, 177, 76, 0.3); }
+
+.stack { display: block; margin-block: 6px; }
+.stack .k { display: block; margin-bottom: 5px; font-size: 11px; color: var(--txt-2); }
+.stack textarea, .stack input { width: 100%; }
+.between { color: var(--txt-3); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
+
+.readfile {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 3px; background: var(--void); margin-bottom: 6px;
+}
+.readfile.undated { border-color: rgba(232, 177, 76, 0.3); }
+.readfile .name {
+  flex: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+}
+
+/* The scope switch and the filter disclosure. */
+.browser .scope {
+  display: flex; background: var(--void); border: 1px solid var(--line);
+  border-radius: 3px; padding: 1px; gap: 1px; margin-bottom: 7px;
+}
+.browser .scope button {
+  flex: 1; height: 21px; border: 0; border-radius: 2px; background: none;
+  color: var(--txt-3); font-size: 10.5px; cursor: pointer;
+}
+.browser .scope button:hover { color: var(--txt); }
+.browser .scope button.on {
+  background: var(--raise-2); color: var(--txt); box-shadow: inset 0 0 0 1px #2e2e33;
+}
+.browser .disclose {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  border: 0; background: none; cursor: pointer; padding: 4px 0;
+  color: var(--txt-2); font-size: 10.5px;
+}
+.browser .disclose:hover { color: var(--txt); }
+.browser .disclose .chev { color: var(--txt-3); font-size: 9px; width: 9px; }
+.browser .disclose .badge {
+  font-family: "IBM Plex Mono", monospace; font-size: 9px;
+  background: var(--accent-soft, rgba(76, 141, 255, 0.13)); color: var(--accent);
+  border-radius: 8px; padding: 0 5px;
+}
+.browser .filters.shut { display: none; }
+.browser .clear:disabled { opacity: 0.35; cursor: default; text-decoration: none; }
+
+/* ==================================================================
+   Showcase
+   ================================================================== */
+
+/*
+ * Most of what this application does is invisible from a map of country
+ * outlines, so each card carries a drawing of what it turns on. A schematic
+ * rather than a screenshot: a screenshot goes stale the first time the palette
+ * changes and is a lie about this install's data.
+ */
+.showcase { padding: 14px 10px 18px; border-top: 1px solid var(--line-soft); margin-top: 10px; }
+.showcase header { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.showcase header .cap { color: var(--txt-3); }
+.hideall {
+  margin-inline-start: auto; border: 0; background: none; cursor: pointer;
+  color: var(--txt-3); font-size: 10.5px;
+}
+.hideall:hover { color: var(--txt-2); text-decoration: underline; }
+
+.showcase ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.showcase li {
+  position: relative;
+  /* The drawing and the words side by side. A stacked card is twice as tall for
+     the same content, and four of those bury the layer tree above them. */
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--void);
+  padding: 8px;
+  transition: border-color 0.14s;
+}
+.showcase li:hover { border-color: #34343a; }
+.showcase .shot {
+  border: 0; padding: 0; background: none; cursor: pointer;
+  border-radius: 2px; overflow: hidden; line-height: 0;
+}
+.showcase .shot svg { display: block; border-radius: 2px; }
+.showcase .words { min-width: 0; padding-inline-end: 14px; }
+.showcase b { font-size: 11.5px; font-weight: 500; display: block; margin-bottom: 3px; }
+.showcase p { font-size: 10.5px; color: var(--txt-3); line-height: 1.5; margin: 0 0 7px; }
+.showcase .try {
+  height: 21px; padding-inline: 9px;
+  border: 1px solid var(--line); border-radius: 2px;
+  background: var(--raise); color: var(--txt-2);
+  font-size: 10.5px; cursor: pointer;
+}
+.showcase .try:hover { background: var(--raise-2); color: var(--txt); border-color: var(--accent); }
+/* Always visible rather than revealed on hover: a prompt you cannot obviously
+   get rid of stops being help and becomes furniture. */
+.showcase .dismiss {
+  position: absolute; top: 5px; inset-inline-end: 5px;
+  width: 19px; height: 19px; border: 0; border-radius: 2px;
+  background: none; color: var(--txt-3); font-size: 10.5px; cursor: pointer;
+}
+.showcase .dismiss:hover { background: var(--raise); color: var(--txt); }
+
+/* ------------------------------------------------------------------ fixes */
+
+/*
+ * The inspector is a fixed column, so anything inside it that can be wider than
+ * the column has to be told it cannot be. A monospaced filename and a two-up
+ * grid of facts are both wider than 308 pixels given the chance, and a grid
+ * item's default `min-width: auto` lets them take it.
+ */
+.inspector .facts { min-width: 0; }
+.inspector .facts div { min-width: 0; overflow: hidden; }
+.inspector .facts dd { overflow-wrap: anywhere; word-break: break-word; }
+.inspector textarea,
+.inspector input,
+.inspector select { max-width: 100%; box-sizing: border-box; }
+.inspector .stack { min-width: 0; }
+.inspector .pair { min-width: 0; }
+
+/* A dot that is always in the layout, lit when the catalogue is being read. */
+.browser .pulse {
+  width: 6px; height: 6px; border-radius: 50%; flex: none;
+  background: transparent; transition: background 0.2s;
+}
+.browser .pulse.on { background: #38d6c0; box-shadow: 0 0 0 2px rgba(56, 214, 192, 0.15); }
+
+.browser .legend {
+  display: flex; align-items: baseline; gap: 6px;
+  font-size: 10px; color: var(--txt-3); line-height: 1.5;
+  margin: 0 0 8px;
+}
+.browser .legend i {
+  flex: none; width: 2px; height: 10px; background: #38d6c0; border-radius: 1px;
+  position: relative; top: 1px;
+}
+
+/* ==================================================================
+   Table of contents — two-line rows
+   ================================================================== */
+
+/*
+ * A row now says what the layer is as well as what it is called. Geometry, how
+ * it is classified, whether it is filtered, whether it is drawn at this scale:
+ * the things somebody scans a table of contents looking for. On one line there
+ * was room for none of them and a six-character tag had to choose between them.
+ */
+.node {
+  height: auto;
+  min-height: 44px;
+  align-items: center;
+  padding-block: 6px;
+  gap: 7px;
+}
+
+.node .rowtext { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.node .name {
+  flex: none;
+  font-size: 11.5px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node .sub {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow: hidden;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 9.5px;
+  line-height: 1.3;
+  color: var(--txt-3);
+}
+.node .sub em {
+  font-style: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Separators between the facts, not before the first one. */
+.node .sub em + em::before { content: "· "; color: #3a3a40; }
+.node .sub .warn { color: #e8b14c; }
+.node .sub .flag { color: #f0616b; }
+.node.on .sub { color: var(--txt-2); }
+
+/* A hidden layer is dimmed whole, so the state reads from across the panel and
+   not only from the switch. */
+.node.off { opacity: 0.55; }
+.node.off .name { color: var(--txt-3); text-decoration: none; }
+
+/* The menu is a permanent affordance. Revealed on hover it is invisible to
+   anyone who has not already found it, which is everybody at first. */
+.node .more { opacity: 1; color: var(--txt-3); }
+.node:hover .more, .node.on .more { opacity: 1; color: var(--txt-2); }
+.node .more:hover { background: var(--raise-2); color: var(--txt); }
+
+/* The tag moved to the second line, so the old slot is gone. */
+.node > .tag { display: none; }
+
+/*
+ * Anything sitting straight inside a section rather than in a `.row`.
+ *
+ * `.sbody` has no horizontal padding — the inset comes from `.row`'s own
+ * `padding: 3px 11px`. So a paragraph, a full-width input or a grid of facts
+ * placed at section level ran to both edges of the panel while the labelled
+ * rows above it sat neatly inset, which read as a broken panel rather than as a
+ * missing rule.
+ */
+.inspector .sbody > .hint,
+.inspector .sbody > .stack,
+.inspector .sbody > .facts,
+.inspector .sbody > .pair,
+.inspector .sbody > .coverage,
+.inspector .sbody > .seg { padding-inline: 11px; }
+
+.inspector .sbody > .stack { margin-block: 7px; }
+.inspector .sbody > .facts { margin-top: 10px; }
+.inspector .sbody > .hint + .hint { margin-top: 6px; }
+
+/* ------------------------------------------------------- the row's tail */
+
+/*
+ * Nothing on the left but the layer itself: the grip, the symbol, the name.
+ * The controls live at the trailing edge, which is where the eye ends its pass
+ * across a row and where a pointer already is after reading one.
+ */
+.node .tail { display: flex; align-items: center; gap: 1px; flex: none; }
+.node .ico {
+  width: 25px;
+  height: 25px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--txt-3);
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+.node .ico svg { width: 14px; height: 14px; }
+.node .ico:hover { background: var(--raise-2); color: var(--txt); }
+.node .ico.more { font-size: 13px; }
+
+/*
+ * Teal for drawn, not blue.
+ *
+ * Blue is selection everywhere in this interface — the selected row, the accent
+ * edge, the focus ring. If "drawn" were blue as well, a selected hidden layer
+ * and an unselected drawn one would carry the same colour in two places and
+ * mean opposite things. Teal is already what the imagery panel uses for "this
+ * is what is on the map".
+ */
+.node .ico.eye.on { color: var(--signal, #38d6c0); }
+.node .ico.eye { color: #45454d; }
+.node .ico.eye:hover { background: var(--raise-2); color: var(--txt-2); }
+.node .ico.eye.on:hover { color: #5fe6d3; }
+
+/*
+ * A hidden layer, said four ways at once: the icon changes shape, its colour
+ * drops out, the row dims, and a hatch runs behind it. One signal in a small
+ * box was what made the previous version unreadable across twenty rows — the
+ * answer has to arrive before you have focused on anything.
+ *
+ * The hatch is the part that does the work. It is below notice on one row and
+ * unmistakable as a block of four.
+ */
+.node.off {
+  opacity: 0.62;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 7px,
+    rgba(255, 255, 255, 0.016) 7px 14px
+  );
+}
+.node.off:hover {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--raise) 0 7px,
+    rgba(255, 255, 255, 0.03) 7px 14px
+  );
+}
+.node.off .swatch, .node.off .symbol { opacity: 0.3; filter: grayscale(1); }
+.node.off .name { color: var(--txt-3); text-decoration: none; }
+
+/* --------------------------------------------- the selected row's actions */
+
+/*
+ * A strip under the row you are working on, and only that one.
+ *
+ * A table of contents has exactly one row in play at a time, and that is the
+ * row that can afford twenty more pixels. Five buttons on every row would be a
+ * panel of icons; five buttons on one row is one row growing, once, when you
+ * deliberately chose it.
+ *
+ * Words rather than glyphs: "Browse images" says what it will do, and no icon
+ * does.
+ */
+.rowacts {
+  display: flex;
+  gap: 5px;
+  padding: 0 9px 8px 34px;
+  background: rgba(76, 141, 255, 0.13);
+  border-inline-start: 2px solid var(--accent);
+}
+.rowacts button {
+  height: 20px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--raise);
+  box-shadow: inset 0 0 0 1px #26262c;
+  color: var(--txt-3);
+  font-size: 10px;
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s, box-shadow 0.12s;
+}
+.rowacts button:hover { background: var(--raise-2); color: var(--txt); box-shadow: inset 0 0 0 1px #3d3d46; }
+/* The one that is specific to this kind of layer reads first. */
+.rowacts button.primary { background: var(--raise-2); color: var(--txt-2); box-shadow: inset 0 0 0 1px #2e2e36; }
+.rowacts button.primary:hover { color: var(--txt); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ----------------------------------------------- atoms the imagery panels use */
+
+/*
+ * These were used from the first imagery commit and never given a rule, so the
+ * buttons in the inspector rendered as bare text and the upload progress bar as
+ * nothing at all. Neither shows up in a typecheck or a build; only in looking.
+ */
+.mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+.btn {
+  height: 24px;
+  padding-inline: 9px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--raise);
+  color: var(--txt-2);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.btn:hover { background: var(--raise-2); color: var(--txt); border-color: #3a3a40; }
+.btn.danger:hover { color: #f0616b; border-color: rgba(240, 97, 107, 0.4); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Conversion progress while a GeoTIFF is being warped. */
+.bar { height: 3px; background: var(--line-soft); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width 0.3s; }
+
+/* --------------------------------------------------- selection, and inputs */
+
+/*
+ * No accent bar on the selected row.
+ *
+ * The row already changes background, and the inspector on the other side of
+ * the window is showing that layer — two signals for one state. The bar also
+ * competed with the hatch and the tail for the same glance, and an edge that
+ * means "selected" next to an edge that means "drawn" is two vocabularies.
+ */
+.node.on, .node.sel { border-inline-start-color: transparent; }
+.node { border-inline-start-width: 0; padding-inline-start: 9px; }
+.rowacts { border-inline-start: 0; padding-inline-start: 34px; }
+
+/*
+ * The browser's filters, in the application's own input style.
+ *
+ * They were written with bare element selectors and so inherited the browser's
+ * defaults — a different height, a different radius and a light-mode date
+ * picker in a dark panel. `.text` is what every other input here uses.
+ */
+.browser input[type="text"],
+.browser input[type="date"],
+.browser select {
+  width: 100%;
+  height: 24px;
+  background: var(--void);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding-inline: 7px;
+  font-size: 11px;
+  color: var(--txt);
+  font-family: inherit;
+  transition: border-color 0.12s;
+}
+.browser input:hover, .browser select:hover { border-color: #3a3a40; }
+.browser input:focus, .browser select:focus { border-color: var(--accent); outline: none; }
+
+/* The picker button is white on white otherwise. */
+.browser input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.62);
+  cursor: pointer;
+  opacity: 0.7;
+}
+.browser input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+
+.browser select {
+  appearance: none;
+  cursor: pointer;
+  padding-inline-end: 22px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--txt-3) 50%),
+    linear-gradient(135deg, var(--txt-3) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 10px, calc(100% - 9px) 10px;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+.browser .dates { gap: 6px; }
+.browser .dates input { flex: 1; min-width: 0; }
+.browser .between { color: var(--txt-3); flex: none; }
+
+/* The feed's state, said once. Colour on the number, not on a phrase. */
+.node .sub .quiet { color: var(--warn); font-weight: 400; }
+
+/* -------------------------------------------------------- placeholder text */
+
+/*
+ * A placeholder is a hint, not a value, and it was being rendered at whatever
+ * size its control used — so a 24px input in the inspector and a 21px one in
+ * the dock printed the same words at different sizes on the same screen. One
+ * size, one colour, everywhere.
+ */
+input::placeholder,
+textarea::placeholder {
+  font-size: 10.5px;
+  color: var(--txt-3);
+  opacity: 1;
+}
+.browser input::placeholder { font-size: 10.5px; }
+.idbar input::placeholder { font-size: 10.5px; }
+
+/* A scene the rule is not drawing, said on the card rather than by omission. */
+.thumb .hidden {
+  position: absolute;
+  bottom: 4px;
+  inset-inline-start: 4px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 8.5px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: rgba(5, 5, 5, 0.7);
+  color: var(--txt-3);
+}
+.thumb.sel .hidden, .thumb.drawn .hidden { display: none; }
+
+/* The tree's own scroll container. It had no rule at all, so the panel relied
+   on `.pbody` above it and the layer list could not scroll independently of the
+   showcase and the imagery browser below. */
+.tree { display: flex; flex-direction: column; min-height: 0; }
+
+/* ------------------------------------------- the inspector cannot overflow */
+
+/*
+ * A fixed-width column with a monospaced filename in it will be wider than the
+ * column unless it is told otherwise, because a flex or grid item's default
+ * `min-width` is `auto` — large enough for its content. That is what put a
+ * horizontal scrollbar under the imagery panel and pushed the facts grid off
+ * the right-hand edge.
+ *
+ * Stated once, at the panel, rather than per component: any child added later
+ * is covered by the same rule instead of reintroducing the same bug.
+ */
+.inspector { overflow-x: hidden; }
+.inspector .pbody { overflow-x: hidden; }
+.inspector .sect, .inspector .sbody { min-width: 0; max-width: 100%; }
+.inspector .row { min-width: 0; flex-wrap: nowrap; }
+.inspector .row > * { min-width: 0; }
+.inspector .row .k { flex: none; }
+.inspector .grow { flex: 1; min-width: 0; }
+.inspector input, .inspector select, .inspector textarea { min-width: 0; max-width: 100%; }
+
+/* Long values wrap instead of widening their container. */
+.inspector .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inspector .facts dd { overflow-wrap: anywhere; word-break: break-word; }
+.inspector .mono { overflow-wrap: anywhere; }
+.inspector .seg { min-width: 0; }
+.inspector .seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ------------------------------------------------- imagery at a position */
+
+/* Where the question was asked, so panning does not make it a mystery. */
+.footprints .pin { fill: none; stroke: #38d6c0; stroke-width: 1.6; stroke-linecap: round; }
+.footprints .pin circle { stroke-dasharray: 3 4; opacity: 0.8; }
+
+.browser .atpoint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 25px;
+  padding-inline: 8px;
+  margin-bottom: 7px;
+  border-radius: 3px;
+  background: rgba(56, 214, 192, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(56, 214, 192, 0.28);
+}
+.browser .atpoint .pin { color: #38d6c0; font-size: 11px; }
+.browser .atpoint .coords {
+  flex: 1;
+  min-width: 0;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 10px;
+  color: var(--txt-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser .atpoint button {
+  width: 18px; height: 18px; border: 0; border-radius: 2px; background: none;
+  color: var(--txt-3); font-size: 10px; cursor: pointer; flex: none;
+}
+.browser .atpoint button:hover { background: rgba(56, 214, 192, 0.16); color: var(--txt); }
+/* The hold gesture has to be findable; nothing else on the map uses it. */
+.browser .legend.gesture { color: var(--txt-3); margin-bottom: 6px; }
+.browser .legend i.none { background: transparent; }
+
+/* --------------------------------------------------- searching a drawn area */
+
+/* The box on the map: dashed while it is under the pointer, solid once set. */
+.footprints .searcharea {
+  fill: rgba(56, 214, 192, 0.06);
+  stroke: #38d6c0;
+  stroke-width: 1.4;
+}
+
+
+/* A third answer to "which ground is this reporting on", beside the two scopes. */
+.browser .scope button.draw {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 7px;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0 2px 2px 0;
+}
+.browser .scope button.draw svg { width: 12px; height: 12px; }
+.browser .scope button.draw.on { color: #38d6c0; background: rgba(56, 214, 192, 0.14); box-shadow: none; }
+
+.browser .atpoint.area .pin { font-size: 12px; }
+.browser .atpoint button.on { color: #38d6c0; background: rgba(56, 214, 192, 0.18); }
+.browser .legend.drawing { color: #38d6c0; }
+.browser .legend.drawing i { background: #38d6c0; }
+
+/*
+ * The rubber band while a box is being dragged out.
+ *
+ * A plain div moved by the pointer handler. It has to be above the canvas and
+ * below nothing that matters, and it must never take a pointer event — the
+ * handler is listening on the container and a band that swallowed the move
+ * would freeze itself the moment it appeared.
+ */
+.marquee {
+  position: absolute;
+  display: none;
+  z-index: 6;
+  pointer-events: none;
+  border: 1.5px dashed #38d6c0;
+  background: rgba(56, 214, 192, 0.1);
+  box-shadow: 0 0 0 1px rgba(5, 5, 5, 0.5), 0 0 14px rgba(56, 214, 192, 0.25);
+}
+
+/* The mode, said over the map as well as in the panel. A drag that means
+   something different from usual should not depend on noticing a lit button in
+   a sidebar. */
+.drawbanner {
+  position: absolute;
+  top: 14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding-inline: 12px;
+  border-radius: 14px;
+  background: rgba(12, 12, 13, 0.92);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px rgba(56, 214, 192, 0.45);
+  color: var(--txt-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.drawbanner button {
+  border: 0;
+  background: none;
+  color: #38d6c0;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+.drawbanner button:hover { text-decoration: underline; }
+
+/* Crosshair everywhere over the map, including over MapLibre's own canvas,
+   which sets its cursor from its own classes. */
+.drawing-area, .drawing-area canvas, .drawing-area .maplibregl-canvas-container {
+  cursor: crosshair !important;
+}

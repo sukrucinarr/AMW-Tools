@@ -1,0 +1,25 @@
+# Run hopbot-server with Docker Compose (from the repository root):
+#   docker compose -f server/docker-compose.yml up -d
+#   docker compose -f server/docker-compose.yml exec hopbot node src/server/cli.js pair
+# Paste the pairing code into HopBot: Add a computer > Connect to a running server.
+# For a screen agents can use (computer use) and you can watch in the app:
+#   HOPBOT_TARGET=desktop docker compose -f server/docker-compose.yml up -d --build
+services:
+  hopbot:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: ${HOPBOT_TARGET:-server}
+    restart: unless-stopped
+    environment:
+      HOPBOT_NAME: ${HOPBOT_NAME:-docker}
+      # ANTHROPIC_API_KEY: sk-ant-...   # or: docker compose exec -T hopbot node src/server/cli.js set-api-key < key.txt
+    volumes:
+      - hopbot-data:/data
+    ports:
+      # Only reachable from this machine. For phones, put Tailscale Serve (or a
+      # proxy with HTTPS) in front of it; see SELF-HOSTING.md. For the desktop
+      # app, use SSH, not an open port: this connection isn't encrypted.
+      - "127.0.0.1:7766:7766"
+volumes:
+  hopbot-data:

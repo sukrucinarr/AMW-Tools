@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src app://screen; object-src 'none'; base-uri 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HopBot</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <aside class="sidebar">
+        <div class="sidebar-top drag">
+          <span class="brand">HopBot</span>
+          <button class="icon-button no-drag" id="new-agent" title="New agent"></button>
+        </div>
+        <div class="computer-bar">
+          <button class="computer-switch" id="computer-switch" type="button" aria-haspopup="menu" title="Which computer your agents run on"></button>
+          <div class="computer-menu" id="computer-menu" role="menu" hidden></div>
+        </div>
+        <div class="sidebar-scroll">
+          <div class="agent-grid" id="pinned" aria-label="Pinned agents"></div>
+          <nav id="sections" aria-label="Agents"></nav>
+        </div>
+        <div class="sidebar-foot">
+          <button class="settings-button" id="open-settings">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" /></svg>
+            Settings
+          </button>
+          <button class="link-button" id="new-section" type="button">New section</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="chat-header drag">
+          <button class="agent-head no-drag" id="agent-head" type="button" title="Agent details"></button>
+          <span class="badge" id="computer-badge" hidden>Computer use</span>
+          <span class="header-spacer"></span>
+          <span class="context-meter no-drag" id="context-meter" hidden></span>
+          <button class="icon-button no-drag" id="toggle-details" title="Agent details"></button>
+        </header>
+
+        <section class="conversation" id="conversation" aria-live="polite"></section>
+
+        <div class="banner" id="banner" hidden></div>
+
+        <footer class="composer-wrap">
+          <div class="attachments" id="attachments"></div>
+          <div class="dictation" id="dictation" hidden></div>
+          <form class="composer" id="composer">
+            <button type="button" class="icon-button" id="attach" title="Attach images or files (or paste, or drop them here)">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+            </button>
+            <button type="button" class="icon-button" id="capture" title="Attach a screenshot of your screen">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="5" width="15" height="11" rx="2" /><circle cx="10" cy="10.5" r="3" /><path d="M7 5l1.2-2h3.6L13 5" /></svg>
+            </button>
+            <textarea id="input" rows="1" placeholder="Message HopBot…" autocomplete="off"></textarea>
+            <button type="button" class="icon-button mic" id="mic" title="Dictate (⌘D)">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.5" y="2.5" width="5" height="10" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
+            </button>
+            <button type="submit" class="send" id="send" title="Send (Enter)">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" /></svg>
+            </button>
+            <button type="button" class="stop" id="stop" title="Stop" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6" y="6" width="8" height="8" rx="1.5" /></svg>
+            </button>
+          </form>
+          <div class="composer-meta">
+            <label class="toggle" id="computer-toggle-wrap" title="Lets this agent see your screen and control the mouse and keyboard.">
+              <input type="checkbox" id="computer-toggle" />
+              <span class="switch" aria-hidden="true"></span>
+              Computer use
+            </label>
+            <button type="button" class="apps-button" id="apps-button" title="Connect apps your agents can use">Connect apps</button>
+            <span class="hint" id="model-hint"></span>
+          </div>
+        </footer>
+      </main>
+
+      <aside class="details" id="details" hidden>
+        <div class="details-top drag">
+          <button class="icon-button no-drag" id="close-details" title="Close details"></button>
+        </div>
+        <div class="details-hero" id="details-hero"></div>
+        <div class="tabs" role="tablist">
+          <button role="tab" class="tab" data-tab="details" aria-selected="true">Details</button>
+          <button role="tab" class="tab" data-tab="library" aria-selected="false">Library</button>
+          <button role="tab" class="tab" data-tab="computer" aria-selected="false">Computer</button>
+        </div>
+        <div class="details-scroll">
+          <div class="tab-panel" id="tab-details"></div>
+          <div class="tab-panel" id="tab-library" hidden></div>
+          <div class="tab-panel" id="tab-computer" hidden>
+            <div class="screen-card" id="screen-card" hidden></div>
+            <div id="computer-info"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <dialog class="sheet" id="agent-dialog">
+      <form method="dialog" class="sheet-body" id="agent-form">
+        <header>
+          <h2>New agent</h2>
+          <button class="icon-button" value="cancel" formnovalidate aria-label="Close" data-icon="close"></button>
+        </header>
+        <div class="agent-preview" id="agent-preview"></div>
+        <label class="field">Name
+          <input type="text" name="name" maxlength="52" required placeholder="e.g. Ledger" autocomplete="off" />
+        </label>
+        <label class="field">Role
+          <input type="text" name="role" maxlength="80" placeholder="One line, e.g. Finance YouTube" autocomplete="off" />
+        </label>
+        <div class="field">Appearance
+          <div class="shape-picker" id="dialog-shapes"></div>
+          <div class="color-picker" id="dialog-colors"></div>
+        </div>
+        <label class="field">Instructions
+          <textarea name="instructions" rows="5" maxlength="8000" placeholder="What should this agent do? How should it work and talk?"></textarea>
+        </label>
+        <div class="grid-2">
+          <label class="field">Section
+            <select name="section" id="dialog-section"></select>
+          </label>
+          <label class="toggle pin-toggle"><input type="checkbox" name="pinned" /><span class="switch" aria-hidden="true"></span>Pin to top</label>
+        </div>
+        <p class="form-error" id="agent-error" hidden></p>
+        <footer>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" id="create-agent" value="create">Create agent</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="sheet small" id="prompt-dialog">
+      <form method="dialog" class="sheet-body">
+        <header><h2 id="prompt-title"></h2></header>
+        <input type="text" id="prompt-input" maxlength="40" autocomplete="off" />
+        <footer>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" value="ok" id="prompt-ok">Save</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="sheet" id="skill-dialog">
+      <form method="dialog" class="sheet-body">
+        <header><h2 id="skill-heading">Skill</h2></header>
+        <label class="field">Name
+          <input type="text" id="skill-title" maxlength="80" required placeholder="e.g. Weekly report" autocomplete="off" />
+        </label>
+        <label class="field">How to do it
+          <textarea id="skill-content" rows="12" placeholder="Steps, rules and examples, in Markdown."></textarea>
+        </label>
+        <p class="form-error" id="skill-error" hidden></p>
+        <footer>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" value="save" id="skill-save">Save skill</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="sheet" id="memory-dialog">
+      <form method="dialog" class="sheet-body">
+        <header>
+          <h2 id="memory-heading">Memory</h2>
+          <button class="icon-button" value="close" aria-label="Close" data-icon="close"></button>
+        </header>
+        <pre class="memory-text" id="memory-text"></pre>
+      </form>
+    </dialog>
+
+    <dialog class="sheet wizard" id="computer-dialog">
+      <div class="sheet-body">
+        <header>
+          <h2 id="wizard-title">Add a computer</h2>
+          <button class="icon-button" type="button" id="wizard-close" aria-label="Close" data-icon="close"></button>
+        </header>
+
+        <div class="wizard-step" data-step="choose">
+          <p class="lead">Where should your agents run?</p>
+          <button class="choice" type="button" data-go="ssh">
+            <b>Install on my server</b>
+            <span>Give HopBot SSH access to a Linux server and it sets everything up. No terminal needed.</span>
+          </button>
+          <button class="choice" type="button" data-go="direct">
+            <b>Connect to a running server</b>
+            <span>You already started HopBot server with Docker or the install script. Paste its pairing code.</span>
+          </button>
+        </div>
+
+        <form class="wizard-step" data-step="ssh" id="ssh-form" hidden>
+          <div class="grid-3">
+            <label class="field span-2">Server address
+              <input type="text" name="host" required placeholder="e.g. 203.0.113.10 or my-vps.example.com" autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="field">SSH port
+              <input type="number" name="port" value="22" min="1" max="65535" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label class="field">User
+              <input type="text" name="username" value="root" required autocomplete="off" spellcheck="false" />
+            </label>
+            <label class="field">Name in HopBot
+              <input type="text" name="name" maxlength="40" placeholder="e.g. Hetzner box" autocomplete="off" />
+            </label>
+          </div>
+          <fieldset class="auth-choice">
+            <legend>How should HopBot log in?</legend>
+            <label class="radio"><input type="radio" name="auth" value="newkey" checked /> <span><b>With a new key HopBot makes</b> Recommended. Add the public key below to your server or your provider's dashboard ("SSH keys"), then continue.</span></label>
+            <div class="auth-detail" data-auth="newkey">
+              <textarea id="new-public-key" rows="3" readonly></textarea>
+              <button type="button" class="btn small" id="copy-public-key">Copy public key</button>
+            </div>
+            <label class="radio"><input type="radio" name="auth" value="password" /> <span><b>With the server's password, once</b> HopBot uses it to install its own key and never saves it.</span></label>
+            <div class="auth-detail" data-auth="password" hidden>
+              <input type="password" name="password" autocomplete="off" placeholder="Password" />
+            </div>
+            <label class="radio"><input type="radio" name="auth" value="keyfile" /> <span><b>With my own SSH key</b> Pick a key from ~/.ssh. HopBot adds its own key for later and doesn't keep yours.</span></label>
+            <div class="auth-detail" data-auth="keyfile" hidden>
+              <div class="row">
+                <button type="button" class="btn small" id="choose-key-file">Choose key…</button>
+                <span class="muted" id="key-file-name">No key chosen</span>
+              </div>
+              <input type="password" name="passphrase" autocomplete="off" placeholder="Passphrase (if the key has one)" />
+            </div>
+          </fieldset>
+          <label class="toggle"><input type="checkbox" name="copyApiKey" checked /><span class="switch" aria-hidden="true"></span>Copy my API keys to the server</label>
+          <label class="toggle"><input type="checkbox" name="screen" /><span class="switch" aria-hidden="true"></span>Set up a screen for computer use</label>
+          <p class="note toggle-note">A virtual desktop with Chromium that agents can use and you can watch. Needs 2 GB of memory or more, and root or passwordless sudo to install packages.</p>
+          <p class="form-error" id="ssh-error" hidden></p>
+          <footer>
+            <button class="btn" type="button" data-go="choose">Back</button>
+            <button class="btn primary" type="submit">Continue</button>
+          </footer>
+        </form>
+
+        <div class="wizard-step" data-step="fingerprint" hidden>
+          <p class="lead">Is this your server?</p>
+          <p>HopBot connected to <b id="fp-host"></b>. Its identity (host key fingerprint) is:</p>
+          <code class="fingerprint" id="fp-value"></code>
+          <p class="muted">If your provider shows a fingerprint (in the server's console or first-boot log), check that it matches. HopBot will refuse to connect if it ever changes.</p>
+          <footer>
+            <button class="btn" type="button" data-go="ssh">Back</button>
+            <button class="btn primary" type="button" id="fp-trust">Trust and install</button>
+          </footer>
+        </div>
+
+        <div class="wizard-step" data-step="progress" hidden>
+          <ol class="checklist" id="install-steps"></ol>
+          <p class="form-error" id="install-error" hidden></p>
+          <div class="install-done" id="install-done" hidden></div>
+          <footer>
+            <button class="btn" type="button" id="install-back" data-go="ssh" hidden>Back</button>
+            <button class="btn" type="button" id="install-retry" hidden>Try again</button>
+            <button class="btn" type="button" id="install-close" hidden>Done</button>
+            <button class="btn primary" type="button" id="install-switch" hidden>Switch to this computer</button>
+          </footer>
+        </div>
+
+        <form class="wizard-step" data-step="direct" id="direct-form" hidden>
+          <label class="field">Pairing code
+            <textarea name="pairingCode" rows="3" placeholder="hopbot1.…  (run: hopbot-server pair)" spellcheck="false"></textarea>
+          </label>
+          <details class="manual">
+            <summary>Or enter the address and token</summary>
+            <label class="field">Server URL
+              <input type="text" name="url" placeholder="http://100.64.0.5:7766" spellcheck="false" />
+            </label>
+            <label class="field">Access token
+              <input type="password" name="token" placeholder="hopbot-server token" autocomplete="off" />
+            </label>
+          </details>
+          <label class="field">Name in HopBot
+            <input type="text" name="name" maxlength="40" placeholder="e.g. Home server" autocomplete="off" />
+          </label>
+          <p class="muted">Use this over a private network (Tailscale, WireGuard, your LAN) or an SSH tunnel. The connection itself isn't encrypted.</p>
+          <p class="form-error" id="direct-error" hidden></p>
+          <footer>
+            <button class="btn" type="button" data-go="choose">Back</button>
+            <button class="btn primary" type="submit">Connect</button>
+          </footer>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog class="sheet" id="phone-dialog">
+      <form method="dialog" class="sheet-body" id="phone-form">
+        <header>
+          <h2 id="phone-heading">Pair a phone</h2>
+          <button class="icon-button" value="close" aria-label="Close" data-icon="close"></button>
+        </header>
+        <p class="muted phone-intro">Use this server's agents from the HopBot app on your iPhone or Android phone.</p>
+        <div id="phone-address" hidden>
+          <label class="field">Address your phone can reach
+            <input type="text" name="url" id="phone-url" placeholder="https://my-server.tail1234.ts.net" spellcheck="false" autocomplete="off" />
+          </label>
+          <div class="phone-hint" id="phone-hint" hidden></div>
+        </div>
+        <div class="phone-qr" id="phone-qr" aria-live="polite"></div>
+        <p class="phone-check" id="phone-check"></p>
+        <p class="muted phone-steps" id="phone-steps" hidden>In the HopBot app, tap <b>Pair a server</b> and scan this code. It contains this server's access token, so don't share it.</p>
+        <p class="form-error" id="phone-error" hidden></p>
+        <p class="phone-switch"><button class="link-btn" type="button" id="phone-mode" hidden></button></p>
+        <footer>
+          <button class="btn" type="button" id="phone-copy" disabled>Copy code</button>
+          <button class="btn primary" value="close">Done</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="sheet" id="logs-dialog">
+      <form method="dialog" class="sheet-body">
+        <header>
+          <h2 id="logs-heading">Server logs</h2>
+          <button class="icon-button" value="close" aria-label="Close" data-icon="close"></button>
+        </header>
+        <pre class="memory-text" id="logs-text"></pre>
+      </form>
+    </dialog>
+
+    <dialog class="settings" id="settings">
+      <form method="dialog" class="settings-body" id="settings-form">
+        <header>
+          <h2>Settings</h2>
+          <button class="icon-button" value="close" aria-label="Close">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg>
+          </button>
+        </header>
+
+        <section>
+          <h3>Default model <span class="on-host" id="key-host"></span></h3>
+          <div id="model-settings"></div>
+        </section>
+
+        <section class="grid">
+          <label>Default effort
+            <select id="effort">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="xhigh">Extra high</option>
+              <option value="max">Max</option>
+            </select>
+          </label>
+        </section>
+
+        <section>
+          <h3>Computers</h3>
+          <div id="computer-list" class="computer-list"></div>
+          <button type="button" id="add-computer">Add a computer…</button>
+          <p class="note">Agents live on one computer. Add a server (a VPS on Hetzner, AWS, DigitalOcean or any Linux machine you can SSH into) to keep agents working while your computer sleeps. Use <b>Pair phone</b> to reach a server's agents from the HopBot phone app.</p>
+        </section>
+
+        <section>
+          <h3>Workspace folder <span class="on-host" id="workspace-host"></span></h3>
+          <div class="row">
+            <code id="workspace" class="path"></code>
+            <input type="text" id="workspace-input" spellcheck="false" hidden />
+            <button type="button" id="choose-workspace">Change…</button>
+          </div>
+          <p class="note">Each agent works in its own folder inside this one; the main agent works in it directly.</p>
+        </section>
+
+        <section>
+          <h3>Ask before</h3>
+          <div class="policy" data-kind="shell"><span>Running shell commands</span><select><option value="risky">Only risky ones</option><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <div class="policy" data-kind="write"><span>Creating or editing files</span><select><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <div class="policy" data-kind="agent"><span>Creating or changing agents</span><select><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <div class="policy" data-kind="routine"><span>Creating or changing routines</span><select><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <div class="policy" data-kind="connector"><span>Using connected apps</span><select><option value="risky">Only changes</option><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <div class="policy" data-kind="computer"><span>Clicking and typing (computer use)</span><select><option value="risky">Only risky ones</option><option value="ask">Ask</option><option value="auto">Don't ask</option></select></div>
+          <p class="note">Risky commands are ones that run as administrator, delete or change things outside the workspace, read keys or passwords, install software, change the system, or push and upload. File edits always stay inside the agent's folder.</p>
+        </section>
+
+        <section class="mac-only">
+          <h3>Computer use on this Mac</h3>
+          <p class="note top">Turn it on for each agent with the switch under the message box.</p>
+          <div class="permission" id="perm-accessibility"><span>Accessibility (mouse and keyboard)</span><b></b><button type="button" data-kind="accessibility">Grant…</button></div>
+          <div class="permission" id="perm-screen"><span>Screen Recording (screenshots)</span><b></b><button type="button" data-kind="screen">Grant…</button></div>
+        </section>
+
+        <section>
+          <h3>Global shortcut</h3>
+          <div class="row">
+            <input type="text" id="hotkey" spellcheck="false" />
+            <button type="button" id="save-hotkey">Save</button>
+          </div>
+          <p class="note">Electron accelerator format, e.g. CommandOrControl+Shift+Space.</p>
+        </section>
+      </form>
+    </dialog>
+  </body>
+</html>

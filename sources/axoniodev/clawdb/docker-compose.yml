@@ -1,0 +1,79 @@
+version: "3.9"
+
+services:
+  clawdb:
+    build:
+      context: .
+      target: runtime
+    image: clawdb:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "50050:50050"
+      - "8080:8080"
+      - "9090:9090"
+    environment:
+      CLAW_DATA_DIR: /home/clawdb/.clawdb
+      CLAW_GRPC_PORT: 50050
+      CLAW_HTTP_PORT: 8080
+      CLAW_METRICS_PORT: 9090
+    volumes:
+      - clawdb_data:/home/clawdb/.clawdb
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "clawdb-cli status --json 2>/dev/null | grep -q '\"ok\":true'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+        reservations:
+          cpus: "0.25"
+          memory: 256m
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    restart: unless-stopped
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9091:9090"
+    depends_on:
+      - clawdb
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+        reservations:
+          cpus: "0.1"
+          memory: 128m
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+        reservations:
+          cpus: "0.1"
+          memory: 128m
+
+volumes:
+  clawdb_data:
+  grafana_data:

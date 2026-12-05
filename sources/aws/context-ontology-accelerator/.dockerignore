@@ -1,0 +1,62 @@
+# Docker build context filter — repo root is the build context.
+# Allowlist only the directories needed by Dockerfiles.
+
+# Ignore everything by default
+*
+
+# Allow mise tool-version config (ci/docker/Dockerfile COPYs .mise.toml into /tmp/coa-mise)
+!.mise.toml
+
+# Allow shared library (both Dockerfiles need this)
+!libs/common/
+
+# Allow the lock and the script that turns it into install constraints (context-manager and workflow-agents images)
+!uv.lock
+!scripts/uv_lock_constraints.py
+
+# Allow the build-time import check (the last step of each Python service image)
+!scripts/image_import_check.py
+
+# Allow the build-time pip SBOM check (AL2023 and preprocessing images)
+!scripts/pip_sbom_check.py
+
+# Allow context-manager package
+!packages/context-manager/Dockerfile
+!packages/context-manager/pyproject.toml
+!packages/context-manager/src/
+
+# Allow MCP server package (same image, different entrypoint)
+!packages/mcp-server/pyproject.toml
+!packages/mcp-server/src/
+
+# Allow workflow-agents package (the self-hosted MCP server image)
+!coa-ai/workflow-agents/Dockerfile
+!coa-ai/workflow-agents/pyproject.toml
+!coa-ai/workflow-agents/src/
+
+# Allow sources package (unified sources — database + documents pipelines)
+!packages/sources/
+
+# Allow ontology-engine package
+!packages/ontology-engine/Dockerfile
+!packages/ontology-engine/src/
+!packages/ontology-engine/requirements.txt
+!packages/ontology-engine/tests/fixtures/data-catalog/sample_data/
+
+# Allow smithy-generated models
+!smithy-generated/control-plane-python-server/
+
+# Exclude test artifacts, caches and host build output from allowed dirs.
+# *.egg-info is not just noise: it lands under an allowlisted src/, so a local
+# Python build shifts the asset hash of every image that uses the repo root as
+# its build context and forces a full rebuild on the next deploy.
+**/__pycache__
+**/.pytest_cache
+**/htmlcov
+**/coverage.xml
+**/junit.xml
+**/*.pyc
+**/*.egg-info
+**/.venv
+**/.ruff_cache
+**/.mypy_cache
