@@ -1,0 +1,1085 @@
+diff --git a/robots/libero/prompt_bundle.py b/robots/libero/prompt_bundle.py
+index d1fce293..898a07b1 100644
+--- a/robots/libero/prompt_bundle.py
++++ b/robots/libero/prompt_bundle.py
+@@ -30,7 +30,7 @@ def system_prompt(variables: Mapping[str, object] | None = None) -> PromptNode:
+     if (variables or {}).get("mode", "eval") == "explore":
+         return explore_parts.system_prompt()
+     if (variables or {}).get("memory_profile", "hf") == "local":
+-        return local_eval_parts.system_prompt()
++        return local_eval_parts.system_prompt(variables)
+     return {
+         "ROLE AND EVALUATION": system_parts.ROLE_AND_EVALUATION,
+         "PROVEN LEVERS & LESSONS — libero_10_task seed-0 sweep solved 9/10 (READ THIS)": (
+diff --git a/robots/libero/prompts/local_eval.py b/robots/libero/prompts/local_eval.py
+index 5804c7b4..6d5ead17 100644
+--- a/robots/libero/prompts/local_eval.py
++++ b/robots/libero/prompts/local_eval.py
+@@ -16,6 +16,8 @@
+ 
+ from __future__ import annotations
+ 
++from collections.abc import Mapping
++
+ from robots.libero.prompts import system as base
+ from rpent.prompt.utils import Numbered, PromptNode
+ 
+@@ -69,10 +71,26 @@ WORKFLOW_STEPS = (
+ )
+ 
+ 
+-def system_prompt() -> PromptNode:
++def system_prompt(variables: "Mapping[str, object] | None" = None) -> PromptNode:
+     """Assemble the local suite/task/global evaluation prompt."""
++    video = bool((variables or {}).get("task_video"))
++    # Goal-rewritten suites: the demonstration shows the ORIGINAL task, and the planner must
++    # be told so in the prompt itself, not only inside the tool's payload.
++    cross_task = video and bool((variables or {}).get("task_video_cross_task"))
++    steps = (base.STEP_WATCH_AND_MAP, *WORKFLOW_STEPS) if video else WORKFLOW_STEPS
+     return {
+         "ROLE AND EVALUATION": base.ROLE_AND_EVALUATION,
++        **(
++            {
++                (
++                    "TASK VIDEO MEMORY — a demonstration of the ORIGINAL task (yours is rewritten)"
++                    if cross_task
++                    else "TASK VIDEO MEMORY — watch THIS task's demonstration and read its map"
++                ): base.TASK_VIDEO_BOTH + ("\n\n" + base.TASK_VIDEO_CROSS_TASK if cross_task else "")
++            }
++            if video
++            else {}
++        ),
+         "MEMORY PROFILE — LOCAL SUITE + TASK + GLOBAL": MEMORY_PROFILE,
+         "PROVEN LEVERS": base.PROVEN_LEVERS,
+         "RUNTIME": base.RUNTIME,
+@@ -80,7 +98,7 @@ def system_prompt() -> PromptNode:
+         "RULES (NON-NEGOTIABLE)": base.RULES,
+         "LOCALIZATION": base.LOCALIZATION,
+         "FIRST-STEP ALGORITHM": base.PERCEPTION_ALGORITHM,
+-        "WORKFLOW": Numbered(WORKFLOW_STEPS),
++        "WORKFLOW": Numbered(steps),
+         "KEY HYPERPARAMETERS": base.KEY_HYPERPARAMETERS,
+         "OUTPUT DISCIPLINE": base.OUTPUT_DISCIPLINE,
+     }
+diff --git a/robots/libero/prompts/system.py b/robots/libero/prompts/system.py
+index f22f79b7..cecba48e 100644
+--- a/robots/libero/prompts/system.py
++++ b/robots/libero/prompts/system.py
+@@ -513,3 +513,138 @@ OUTPUT_DISCIPLINE = """- Brief reasoning before each tool call (1-2 sentences):
+   returned the new state.
+ - Save the audit BEFORE calling `finish`.
+ - Stop immediately after writing the audit and calling `finish`. Do not chat further."""
++
++
++TASK_VIDEO_CROSS_TASK = """⚠ THIS SUITE REWRITES GOALS. The demonstration was recorded for the ORIGINAL
++instruction, which the tool reports as `demonstrated_task_language`. Your instruction is the
++`task_language` returned by `view_env_state`, and it may name a different object or a
++different destination. Read both, state the difference in one line, and then use the video
++for TECHNIQUE ONLY: how that class of object is approached and grasped, how high it is
++carried, what has to be true before release. Apply it to YOUR target. Executing the
++demonstrated goal instead of your own is the single worst failure mode here."""
++
++
++#: The TASK VIDEO section: keyframe sheets, the map, and on-demand clips.
++TASK_VIDEO_BOTH = """A demonstration of THIS EXACT task is in the memory layer, in two forms that
++answer different questions. Its provenance, as recorded in the video memory layer, is:
++{{task_video_source}}
++
++KEYFRAMES - the whole episode at a glance. Call `view_task_video({})`, and
++`view_task_video({"part": N})` for the later ones (this cell has {{task_video_parts}} part(s)).
++Each keyframe shows the agentview and the wrist camera side by side at full resolution,
++captioned with the demonstration step, the gripper state and the end-effector xyz. This is
++where you see WHAT the task is: which objects it touches, what the scene looks like at each
++stage, and what the finished state looks like. The captions also give you worked examples of
++the mapping between what a camera shows and where something is in the world.
++
++MAP - the same episode as text. Call `view_task_map({})`. It returns the demonstration's goal
++as predicates over its objects and regions, its PHASES in order - each one saying what it
++achieved, which object it moved and into which region, or which fixture it opened or closed -
++and its MOMENTS, the instants the gripper closes or opens or a fixture is moved. This is where
++you see WHAT TO DO and IN WHAT ORDER, and it is how you find the part of the demonstration
++that corresponds to the step you are about to take.
++
++CLIPS - any one phase or moment at full frame rate. Call `view_demo_clip({"phase": N})` or
++`view_demo_clip({"moment": "<name>"})` and you get about 20 consecutive frames of that stretch,
++agentview above wrist. A keyframe shows you a pose; a clip shows you the movement between
++poses. Pull one when HOW matters and a still cannot carry it: the approach direction, the
++wrist orientation going down, where on the object the fingers close, how far the gripper
++descends before closing, what moves first after it closes, and whether the object is set down
++before it opens.
++
++HOW TO USE THEM TOGETHER: watch the keyframes and read the map before you plan, and write your
++sub-goal list from the map with the keyframes as the picture of each stage. Then pull a clip AT
++THE POINT OF ACTION rather than collecting clips up front: before you close the gripper on an
++object, watch that grasp; before you release, watch that release; when a stretch of motion is
++unclear, watch that phase. The three views describe one episode, so they cannot disagree about
++facts - if your reading of them does, the keyframe images are authoritative about appearance
++and the map is authoritative about order and naming.
++
++WHEN SOMETHING STALLS, WATCH IT BEFORE YOU INVENT A FIX. The moment a primitive stops short, a
++grasp fails to close, or a push does not move the object, your next call is `view_demo_clip` for
++the phase or moment covering that exact sub-goal - BEFORE you vary a parameter, change an angle,
++or reach for a different primitive. The demonstration is one recorded solution to this problem;
++your variations are guesses. Everything below tells you what usually works; the clip tells you
++what did work here. Where the two disagree, THE CLIP WINS: the rules are general advice, the
++clip is evidence about this task. Re-watching costs one turn; a self-invented recovery that
++fails costs several and can put the object somewhere you cannot reach it.
++
++WHAT THE THREE VIEWS ARE NOT FOR: they sharpen your picture of correct execution, which makes
++divergence easy to spot - and that is a cue to CORRECT, never a reason to conclude the episode
++is lost. Seeing that the scene no longer matches the demonstration tells you WHICH sub-goal to
++re-attempt and WHICH clip to re-watch; it never tells you the attempt is over. Recovery inside
++this one episode is unbounded and costs nothing but turns: re-pre-position, re-`pi0_pick`, walk
++the Pi0 prompt ladder, `rotate_pitch`/`move_pose`, re-watch that moment and try a different
++grasp point, approach direction or descent depth. An honest `terminated:false` audit is the
++right ending ONLY after you have exhausted the turn budget, or tried and failed every distinct
++recovery you can name from the demonstration. "This is not going like the demonstration" is the
++beginning of a recovery, not the end of the episode.
++
++PLACE IT RIGHT THE FIRST TIME - MEASURE IN THE WRIST FRAME BEFORE YOU OPEN. A placement is
++judged on where the object ENDS UP relative to its target, so the last moment you can cheaply
++fix it is while you are still holding it. This applies when the target is an OPEN SURFACE the
++object comes to rest on - a plate, a stove top, a table region - where the final position is
++what is judged and nothing stops you lowering straight down. Before such a release, with the
++object still gripped and held over its target:
++  1. call `view_env_state` and work from the WRIST image, not agentview. At release range the
++     wrist sees the held object's base and the target's surface in the same frame; agentview
++     does not resolve the few centimetres that decide whether the placement counts.
++  2. `back_project` several pixels on the held object's BASE and several on the TARGET's centre,
++     both with `camera="wrist"`, both from THAT SAME frame, and median each. Comparing a base
++     measured now against a target centre measured earlier, or from the other camera, is the
++     error that sinks placements.
++  3. correct the xy difference while still holding, THEN descend and release.
++Targets are not always fixed: a plate, a lid or a light container can slide as the object seats
++on it, so re-measure the target after contact rather than trusting where it was.
++Do NOT release and plan to nudge it afterwards. Once an object is resting on its target,
++re-grasping it is a much harder contact problem than the original pick: the approach is partly
++blocked by the target, and Pi0 will repeatedly make rim contact without closing. Budget your
++care for BEFORE the release, where it is cheap.
++
++WHEN THE TARGET IS AN ENCLOSURE, NOT A SURFACE. A basket, a drawer, a cabinet, a caddy
++compartment, a microwave cavity - anything the object has to go INSIDE - inverts the advice
++above. You are not judged on hitting a centre there; you are judged on the object ending up in
++the enclosure at all. What loses these episodes is LOSING THE OBJECT ON THE WAY IN. So take the
++first grasp that actually lifts the object, even an imperfect one; aim for the middle of the
++opening; accept a rough alignment and go in. Every extra rotation, pitch change or re-alignment
++you perform while holding the object is another chance to drop it, and an object dropped into
++or on top of an appliance, or beside a container, is usually unrecoverable because the approach
++to it is then blocked. Measure enough to clear the rim and the walls, then commit.
++Relaxing the position requirement does NOT relax the support requirement. Before you open the
++fingers, the object must be RESTING on the enclosure's inner floor, not merely held above it
++with its base past the rim: keep lowering until the descent stops at a height that repeats
++across attempts, which is contact, and confirm the base is ON the floor rather than over it.
++An object released while still suspended near the mouth tips or rolls back out, and it then
++sits where the approach is blocked - the one outcome this whole section is trying to avoid.
++
++When a descent stalls against a reach limit while you are holding something, prefer translating
++the base pose over re-orienting the wrist. Re-orienting under load is what drops things.
++
++TAKE FROM THE VIDEO:
++- the sub-goals and their ORDER, and how many there are;
++- WHICH object ends up at WHICH destination — this settles look-alike targets and the
++  left/right wording far more reliably than reasoning about the frame convention;
++- the grasp point on each object (rim, body, handle) and the approach direction;
++- when the gripper closes and when it opens, i.e. what has to be true before release;
++- the carry height above the table and whether the object is lowered until it rests;
++- for two-object tasks, the order and the path taken between the two placements.
++
++DO NOT TAKE FROM THE VIDEO:
++- any coordinate, pixel or absolute pose. The demonstration layout DIFFERS from your
++  scene: the objects, the destinations and the robot start pose are elsewhere. Re-localize
++  everything in your own images.
++- its motion granularity. It is a dense teleoperated trajectory; you act with chunked
++  primitives and Pi0 does the contact phase, so reproduce the STRATEGY, not the path.
++
++HOW IT COMBINES WITH THE OTHER MEMORY LAYERS: the video is the authority on WHAT success
++looks like; the suite and global memories are the authority on HOW to get there with these
++primitives (parameter ranges, Pi0 behaviour, failure modes). If they conflict about the
++target or the order, follow the video; if they conflict about a parameter or a primitive's
++behaviour, follow the memory."""
++
++
++STEP_WATCH_AND_MAP = """WATCH THE TASK VIDEO AND READ ITS MAP FIRST: call `view_task_video` (all parts)
++and `view_task_map` before the perception pass. Then write, one line each: the sub-goals in
++order, the target of each, the grasp point per object, and the condition under which the
++gripper opens. Plan against that list; localize in YOUR scene. Pull `view_demo_clip` for a
++grasp, a release or a phase at the moment you are about to perform it."""
+diff --git a/robots/libero/robot_spec.py b/robots/libero/robot_spec.py
+index 167fdc6b..eed0d460 100644
+--- a/robots/libero/robot_spec.py
++++ b/robots/libero/robot_spec.py
+@@ -17,12 +17,14 @@
+ from __future__ import annotations
+ 
+ import argparse
++import os
+ import sys
+ from datetime import datetime
+ from functools import partial
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+ 
++from robots.libero import task_video
+ from robots.libero.prompt_bundle import system_prompt, user_prompt
+ from rpent.dashboard.events import DashboardEventSink
+ from rpent.dashboard.spec import DashboardSpec
+@@ -155,6 +157,11 @@ def get_toolkit(
+     from robots.libero.toolkit import LiberoToolkit
+ 
+     explore = mode == "exploration"
++    video = task_video.resolve(
++        config.prompt_vars.get("task_video_dir"),
++        config.prompt_vars.get("suite"),
++        config.prompt_vars.get("task"),
++    )
+     memory = MemoryManager(
+         root=config.prompt_vars.get("memory_dir") or get_memory_dir("libero"),
+         memory_access="inbox_write" if explore else "read_only",
+@@ -167,6 +174,8 @@ def get_toolkit(
+         mode=mode,
+         attempts_per_session=attempts_per_session,
+         state_output_dir=state_output_dir,
++        task_video=video,
++        task_video_cross_task=bool(config.prompt_vars.get("task_video_cross_task")),
+     )
+ 
+ 
+@@ -180,6 +189,23 @@ def _add_cli_args(parser: argparse.ArgumentParser, use_dashboard: bool) -> None:
+     """
+     required = not use_dashboard
+     parser.add_argument("--max-episode-steps", type=int, default=10000)
++    parser.add_argument(
++        "--task-video-cross-task",
++        action="store_true",
++        help=(
++            "Goal-rewriting suites (*_task): tell the planner that the demonstration was "
++            "recorded for the ORIGINAL instruction and that it must take technique only."
++        ),
++    )
++    parser.add_argument(
++        "--task-video-dir",
++        default=os.environ.get("RPENT_TASK_VIDEO_DIR"),
++        help=(
++            "Per-task video memory store (built by video_icl/build_videos.py). When a "
++            "video exists for the cell, the planner gets the view_task_video tool and "
++            "the prompt tells it to watch the demonstration before planning."
++        ),
++    )
+     parser.add_argument(
+         "--libero-type",
+         default=None,
+@@ -312,7 +338,13 @@ def _parse_config(args: argparse.Namespace) -> RunConfig:
+                 f"local memory corpus not found at {memory_dir}; "
+                 "run exploration first or use --memory-profile hf"
+             )
++    video = task_video.resolve(getattr(args, "task_video_dir", None), args.suite, args.task)
+     prompt_vars = {
++        "task_video": bool(video),
++        "task_video_id": video.video_id if video else "",
++        "task_video_source": video.provenance if video else "",
++        "task_video_cross_task": bool(video and getattr(args, "task_video_cross_task", False)),
++        "task_video_parts": video.n_parts if video else 0,
+         "suite": args.suite,
+         "task": args.task,
+         "seed": args.seed,
+@@ -320,6 +352,7 @@ def _parse_config(args: argparse.Namespace) -> RunConfig:
+         "mode": "explore" if explore else "eval",
+         "memory_profile": memory_profile,
+         "memory_dir": str(memory_dir),
++        "task_video_dir": str(getattr(args, "task_video_dir", "") or ""),
+         "reference_tag": f"{args.suite.replace('libero_', '')}_t{args.task}_s0",
+         # Per-cell inbox: parallel explore runs must not append to a shared file.
+         "memory_inbox": str(memory_dir / "_internal" / "inbox" / recipe_tag),
+diff --git a/robots/libero/toolkit.py b/robots/libero/toolkit.py
+index b072896b..f5df5a68 100644
+--- a/robots/libero/toolkit.py
++++ b/robots/libero/toolkit.py
+@@ -24,6 +24,8 @@ from functools import partial
+ from pathlib import Path
+ from typing import TYPE_CHECKING, Any
+ 
++from robots.libero import demo_clip as demo_clip_mod
++from robots.libero import task_video as task_video_mod
+ from robots.libero import tools as libero_tools
+ from rpent.dashboard.events import DashboardEventSink
+ from rpent.session import EnvState
+@@ -48,6 +50,8 @@ class LiberoToolkit(Toolkit):
+         mode: str = "evaluation",
+         attempts_per_session: int = 0,
+         state_output_dir: Path | str | None = None,
++        task_video: "task_video_mod.TaskVideo | None" = None,
++        task_video_cross_task: bool = False,
+     ) -> None:
+         if mode not in {"evaluation", "exploration"}:
+             raise ValueError(f"unsupported LIBERO toolkit mode: {mode!r}")
+@@ -59,6 +63,8 @@ class LiberoToolkit(Toolkit):
+             memory=memory,
+         )
+         self._mode = mode
++        self._task_video = task_video
++        self._task_video_cross_task = bool(task_video_cross_task)
+         self._solved: bool = False
+         self._attempt: int = 1
+         # Bound the resettable attempts owned by this planner session.
+@@ -94,6 +100,30 @@ class LiberoToolkit(Toolkit):
+                     continue  # spec without a backing primitive method
+                 handler = partial(self._execute_primitive, name, handler)
+             self.add_tool(name, spec, handler)
++        if self._task_video is not None:
++            self.add_tool(
++                task_video_mod.TOOL_SPEC["name"],
++                task_video_mod.TOOL_SPEC,
++                partial(
++                    task_video_mod.view_task_video,
++                    video=self._task_video,
++                    cross_task=self._task_video_cross_task,
++                ),
++            )
++            self.add_tool(
++                demo_clip_mod.TOOL_SPEC_MAP["name"],
++                demo_clip_mod.TOOL_SPEC_MAP,
++                partial(
++                    demo_clip_mod.view_task_map,
++                    video=self._task_video,
++                    cross_task=self._task_video_cross_task,
++                ),
++            )
++            self.add_tool(
++                demo_clip_mod.TOOL_SPEC["name"],
++                demo_clip_mod.TOOL_SPEC,
++                partial(demo_clip_mod.view_demo_clip, video=self._task_video),
++            )
+         if self._mode == "exploration":
+             reset_spec = next(
+                 spec for spec in libero_tools.TOOLS_SPEC if spec["name"] == "reset"
+@@ -103,7 +133,6 @@ class LiberoToolkit(Toolkit):
+             self.add_tool(
+                 "finish", finish_spec, partial(self._guarded_finish, finish_handler)
+             )
+-
+     def _execute_primitive(self, name: str, handler: Any, **kwargs: Any) -> Any:
+         self._primitives.begin_primitive(name)
+         try:
+diff --git a/rpent/planner/codex.py b/rpent/planner/codex.py
+index 0db953a9..f5327138 100644
+--- a/rpent/planner/codex.py
++++ b/rpent/planner/codex.py
+@@ -650,8 +650,19 @@ class _Recorder:
+         if "requestApproval" in method:
+             return f"[codex-approval] {method}\n"
+         if method in {"error", "fatal"}:
+-            self.error = _short_json(_jsonable(payload), limit=500)
+-            return f"[codex-error] {self.error}\n"
++            rendered = _short_json(_jsonable(payload), limit=500)
++            # A provider hiccup the SDK retries by itself is not a run-invalidating error: the
++            # turn continues, and when the reconnect budget runs out ``turn/completed`` reports
++            # status "failed" and the error is recorded there. Recording it here as well left
++            # ``error`` set for the rest of the run, so every *recovered* stream disconnect ended
++            # the cell as ``infrastructure_error`` with ``valid: false``
++            # (``robots/robocasa/eval/result.py``) even though the planner then ran to its own
++            # finish and the environment produced an authoritative result. Target50's retry
++            # policy only treats a failure as infrastructural when there is no valid environment
++            # result, so such a cell must count as the task failure it is.
++            if _get(payload, "will_retry") is not True:
++                self.error = rendered
++            return f"[codex-error] {rendered}\n"
+         return ""
+ 
+     # -- per-item handlers -------------------------------------------------
+diff --git a/rpent/tools/toolkit.py b/rpent/tools/toolkit.py
+index be1aee18..661018b2 100644
+--- a/rpent/tools/toolkit.py
++++ b/rpent/tools/toolkit.py
+@@ -137,6 +137,8 @@ class ToolResult:
+         image_cam = result_for_text.pop("_image_cam_bytes", None)
+         image_nav = result_for_text.pop("_image_nav_bytes", None)
+         image_wrist = result_for_text.pop("_image_wrist_bytes", None)
++        # Optional ordered extra images (e.g. the task-video contact sheets).
++        image_series = result_for_text.pop("_image_series_bytes", None) or []
+         text = json.dumps(result_for_text, indent=2, default=str)
+         text = _truncate_utf8(
+             text,
+@@ -167,6 +169,9 @@ class ToolResult:
+             _add_image_bytes(image_nav)
+         if image_wrist:
+             _add_image_bytes(image_wrist)
++        for extra in image_series:
++            if extra:
++                _add_image_bytes(extra)
+         return blocks
+ 
+ 
+diff --git a/robots/libero/demo_clip.py b/robots/libero/demo_clip.py
+new file mode 100644
+index 00000000..a75f01db
+--- /dev/null
++++ b/robots/libero/demo_clip.py
+@@ -0,0 +1,307 @@
++# Copyright 2026 The RPent Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""On-demand clips of the demonstration: ``view_demo_clip``.
++
++``view_task_video`` hands the planner a map of the demonstration - its phases and the
++moments where the gripper opens or closes. This tool serves the map's destinations: a
++short, densely sampled strip of the frames LIBERO actually recorded during the human
++teleoperation, so the planner can watch HOW a grasp or a transport was done at the point
++where it is about to do the same thing itself.
++
++The strip is one image: up to 20 frames laid out in a grid, each captioned with its step
++and gripper state. The frames are the recorded 128 px observations, not a re-render, and
++the store holds them as memory-mapped arrays so a clip reads only the steps it needs.
++"""
++
++from __future__ import annotations
++
++import io
++from pathlib import Path
++from typing import Any
++
++import numpy as np
++
++from rpent.tools.toolkit import readonly
++from rpent.utils.logging import get_logger
++
++logger = get_logger("libero.demo_clip")
++
++#: Frames in one strip, and how many of them sit on a row.
++MAX_CLIP_FRAMES = 20
++GRID_COLS = 5
++
++CLIP_CAVEAT = (
++    "These are the frames the human teleoperator's cameras recorded, at the resolution "
++    "they were recorded at (128 px), in the demonstration's own layout. Read the MOTION "
++    "from them - approach direction, wrist orientation, where on the object the fingers "
++    "close, how far the gripper descends before closing, what moves first after it "
++    "closes, how the object is set down before release. Do NOT read positions from them: "
++    "re-localize every entity in your own camera images."
++)
++
++TOOL_SPEC: dict[str, Any] = {
++    "name": "view_demo_clip",
++    "description": (
++        "Watch one short clip of the demonstration at full frame rate, instead of the "
++        "sparse keyframes. Ask for a MOMENT (the ~2 s around a grasp or a release, e.g. "
++        "moment='grasp 1') when you are about to close or open the gripper, or a PHASE "
++        "(a whole interval between gripper transitions, e.g. phase=3) when you want to "
++        "see how a stretch of motion was executed. view_task_video lists both. "
++        "Read-only: it does not move the robot."
++    ),
++    "input_schema": {
++        "type": "object",
++        "properties": {
++            "moment": {
++                "type": "string",
++                "description": "Moment name from view_task_video, e.g. 'grasp 1' or 'release 2'.",
++            },
++            "phase": {
++                "type": "integer",
++                "minimum": 1,
++                "description": "Phase id from view_task_video, e.g. 3.",
++            },
++            "camera": {
++                "type": "string",
++                "enum": ["agentview", "wrist", "both"],
++                "description": (
++                    "Which view to show; 'both' stacks wrist under agentview. Defaults to "
++                    "'both' for a moment (the wrist view is where the contact is legible) "
++                    "and 'agentview' for a phase (gross motion across the scene)."
++                ),
++            },
++        },
++        "required": [],
++    },
++}
++
++
++def _pick_steps(a: int, b: int, limit: int = MAX_CLIP_FRAMES) -> list[int]:
++    """Evenly spaced step indices covering ``[a, b)``, at most ``limit`` of them."""
++    span = max(1, b - a)
++    n = min(limit, span)
++    return sorted({int(s) for s in np.linspace(a, b - 1, num=n)})
++
++
++def _gripper_at(phases: list[dict], step: int) -> str:
++    for ph in phases:
++        lo, hi = ph.get("steps", [0, 0])
++        if lo <= step < hi:
++            return str(ph.get("gripper", "?"))
++    return "?"
++
++
++def _strip(
++    tiles: list[tuple[int, str, list[np.ndarray]]],
++    *,
++    title: str,
++    side: int,
++) -> bytes:
++    """Compose the captioned grid; ``tiles`` is (step, gripper, [views]) per frame."""
++    from PIL import Image, ImageDraw
++
++    pad, cap, head = 4, 13, 15
++    rows = -(-len(tiles) // GRID_COLS)
++    views = max(1, len(tiles[0][2]))
++    cell_h = side * views + cap
++    w = GRID_COLS * (side + pad) + pad
++    h = head + rows * (cell_h + pad) + pad
++    img = Image.new("RGB", (w, h), (245, 245, 245))
++    draw = ImageDraw.Draw(img)
++    draw.text((pad, 3), title, fill=(20, 20, 20))
++    for i, (step, grip, frames) in enumerate(tiles):
++        x = pad + (i % GRID_COLS) * (side + pad)
++        y = head + (i // GRID_COLS) * (cell_h + pad)
++        draw.text((x + 1, y + 1), f"s{step} {grip}", fill=(20, 20, 20))
++        for v, arr in enumerate(frames):
++            img.paste(Image.fromarray(np.asarray(arr, dtype=np.uint8)), (x, y + cap + v * side))
++    buf = io.BytesIO()
++    img.save(buf, format="PNG")
++    return buf.getvalue()
++
++
++def clip(
++    root: Path,
++    index: dict[str, Any],
++    *,
++    moment: str | None = None,
++    phase: int | None = None,
++    camera: str | None = None,
++) -> dict[str, Any]:
++    """Payload for one clip: what it is, which steps it covers, and the strip image."""
++    phases = list(index.get("phases") or [])
++    moments = list(index.get("moments") or [])
++    if not phases:
++        return {"error": "this demonstration has no clip data; use view_task_video"}
++
++    chosen: dict[str, Any] | None = None
++    if moment is not None:
++        want = str(moment).strip().lower()
++        chosen = next((m for m in moments if str(m.get("name", "")).lower() == want), None)
++        if chosen is None:
++            return {
++                "error": f"no moment named {moment!r}",
++                "moments": [m.get("name") for m in moments],
++                "phases": [p.get("id") for p in phases],
++            }
++        kind = str(chosen.get("kind", ""))
++        joint = chosen.get("joint") or {}
++        if kind == "end":
++            what = f"the last {chosen['seconds']}s of the successful demonstration"
++        elif kind == "articulation":
++            what = (
++                f"moment '{chosen['name']}' - the fixture is moved at step "
++                f"{chosen['step']} (joint {joint.get('from')} -> {joint.get('to')})"
++            )
++        else:
++            what = f"moment '{chosen['name']}' - the gripper {kind}s at step {chosen['step']}"
++    elif phase is not None:
++        chosen = next((p for p in phases if int(p.get("id", -1)) == int(phase)), None)
++        if chosen is None:
++            return {
++                "error": f"no phase with id {phase}",
++                "phases": [p.get("id") for p in phases],
++                "moments": [m.get("name") for m in moments],
++            }
++        what = f"phase {chosen['id']} - {chosen['label']}"
++    else:
++        return {
++            "error": "pass either moment= or phase=",
++            "moments": [m.get("name") for m in moments],
++            "phases": [p.get("id") for p in phases],
++        }
++
++    a, b = (int(v) for v in chosen["steps"])
++    steps = _pick_steps(a, b)
++    if camera is None:
++        camera = "both" if moment is not None else "agentview"
++    wanted = ["agentview", "wrist"] if camera == "both" else [camera if camera in ("agentview", "wrist") else "agentview"]
++    arrays = {}
++    for name in wanted:
++        path = root / f"{name}.npy"
++        try:
++            arrays[name] = np.load(path, mmap_mode="r")
++        except (OSError, ValueError) as exc:
++            logger.warning("clip array unreadable: %s (%s)", path, exc)
++            return {"error": f"clip frames for {name} are not in the store"}
++
++    side = int(index.get("clip_side") or next(iter(arrays.values())).shape[1])
++    tiles = [(s, _gripper_at(phases, s), [arrays[n][s] for n in wanted]) for s in steps]
++    hz = int(index.get("control_hz") or 20)
++    title = (
++        f"{index.get('video_id', 'demo')}  |  {what}  |  steps {a}-{b} "
++        f"({(b - a) / hz:.1f}s at {hz} Hz, {len(steps)} frames shown)  |  {'+'.join(wanted)}"
++    )
++    return {
++        "video_id": index.get("video_id"),
++        "demonstrated_task_language": index.get("task_language"),
++        "showing": what,
++        "steps": [a, b],
++        "seconds": round((b - a) / hz, 1),
++        "frames_shown": len(steps),
++        "stride": max(1, round((b - a) / max(1, len(steps)))),
++        "camera": "+".join(wanted),
++        # What the closure actually achieved: the human regrasps, so a moment named
++        # "grasp 1" is not necessarily sub-goal 1, and only this says which it was.
++        **({"while_closed": chosen["while_closed"]} if "while_closed" in chosen else {}),
++        "caveat": CLIP_CAVEAT,
++        "_image_series_bytes": [_strip(tiles, title=title, side=side)],
++    }
++
++
++@readonly
++def view_demo_clip(
++    moment: str | None = None,
++    phase: int | None = None,
++    camera: str | None = None,
++    *,
++    video: Any,
++) -> dict[str, Any]:
++    """Tool handler: one densely sampled clip of the cell's demonstration."""
++    return clip(video.root, video.index, moment=moment, phase=phase, camera=camera)
++
++
++# --------------------------------------------------------------------------------------
++# The map: the demonstration's structure, in text, with no images at all.
++# --------------------------------------------------------------------------------------
++
++TOOL_SPEC_MAP: dict[str, Any] = {
++    "name": "view_task_map",
++    "description": (
++        "Read the structure of this task's demonstration: how long it is, its phases "
++        "(the intervals between gripper transitions) and its moments (where the gripper "
++        "closes or opens). Returns TEXT ONLY - no images. Call it before you plan, then "
++        "call view_demo_clip to watch the phases and moments that matter. Read-only."
++    ),
++    "input_schema": {"type": "object", "properties": {}, "required": []},
++}
++
++MAP_HOW_TO_USE = (
++    "This map has no pictures in it. To see the scene or the motion, pull a clip: "
++    "view_demo_clip({'moment': '<name>'}) for the ~2 s around a moment, "
++    "view_demo_clip({'phase': <id>}) for a whole interval. Each phase says what it "
++    "ACHIEVED - which object it moved and into which region, or which fixture it opened "
++    "or closed - so match the phase to the sub-goal you are about to attempt and watch "
++    "THAT one. `task_goal` below is the success condition of the demonstrated episode, "
++    "stated as predicates over `task_objects` and `task_regions`; every predicate in it "
++    "corresponds to a phase here. Moments are the instants inside those phases: a gripper "
++    "closing or opening, or a fixture being moved."
++)
++
++
++def task_map(index: dict[str, Any], *, cross_task: bool = False) -> dict[str, Any]:
++    """Text payload: provenance, caveats, phases, moments and a coarse trajectory sketch."""
++    from robots.libero import task_video as tv
++
++    phases = list(index.get("phases") or [])
++    moments = list(index.get("moments") or [])
++    if not phases:
++        return {"error": "this demonstration has no map; the store predates build_clips.py"}
++    hz = int(index.get("control_hz") or 20)
++    n_steps = int(index.get("n_steps") or 0)
++    # The keyframe rows carry a usable trajectory sketch, but their `event` labels come
++    # from a pick-and-place heuristic that mislabels non-transport manipulation (a knob
++    # turn reads as "lifted"). The phases below say the same thing correctly, so the
++    # sketch ships without them.
++    sketch = [
++        {k: f[k] for k in ("step", "t_frac", "gripper", "eef_xyz") if k in f}
++        for f in (index.get("frames") or [])
++    ]
++    payload = {
++        "video_id": index.get("video_id"),
++        "demonstrated_task_language": index.get("task_language"),
++        "source": index.get("source"),
++        "caveat": tv.CROSS_TASK_LAYOUT_CAVEAT if cross_task else tv.CAVEAT,
++        "task_goal": index.get("task_goal"),
++        "task_objects": index.get("task_objects"),
++        "task_regions": index.get("task_regions"),
++        "n_steps": n_steps,
++        "control_hz": hz,
++        "seconds": round(n_steps / max(1, hz), 1),
++        "phases": phases,
++        "moments": [{k: v for k, v in m.items() if k != "id"} for m in moments],
++        "trajectory_sketch": sketch,
++        "how_to_use": MAP_HOW_TO_USE,
++    }
++    if cross_task:
++        payload["your_instruction"] = "read task_language from view_env_state; it may differ"
++        payload["if_they_differ"] = tv.CROSS_TASK_CAVEAT
++    return payload
++
++
++@readonly
++def view_task_map(*, video: Any, cross_task: bool = False) -> dict[str, Any]:
++    """Tool handler: the demonstration's structure, text only."""
++    return task_map(video.index, cross_task=cross_task)
+diff --git a/robots/libero/task_video.py b/robots/libero/task_video.py
+new file mode 100644
+index 00000000..9e5df63e
+--- /dev/null
++++ b/robots/libero/task_video.py
+@@ -0,0 +1,183 @@
++# Copyright 2026 The RPent Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""Per-task video memory: a demonstration of THIS task shown to the planner in-context.
++
++The store is built offline (``video_icl/build_videos.py``) and holds, per video, an
++``index.json`` plus labelled contact sheets. At run time the cell's video is resolved by
++suite family + task id, and ``view_task_video`` returns its keyframes as image blocks so
++the planner can watch the demonstration before planning. It is read-only: it never
++advances the environment and never reveals evaluation-scene coordinates.
++"""
++
++from __future__ import annotations
++
++import json
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Any
++
++from rpent.tools.toolkit import readonly
++from rpent.utils.logging import get_logger
++
++logger = get_logger("libero.task_video")
++
++#: Contact sheets returned by one ``view_task_video`` call.
++SHEETS_PER_PART = 4
++
++CROSS_TASK_CAVEAT = (
++    "The instruction this demonstration was recorded for is stated above as "
++    "'demonstrated_task_language'. YOUR instruction is whatever `task_language` in "
++    "view_env_state says, and it may name a DIFFERENT object or destination: this suite "
++    "rewrites goals. When they differ, take only the TECHNIQUE from the video (approach "
++    "direction, grasp point on that kind of object, carry height, release condition) and "
++    "apply it to YOUR target. Never execute the demonstrated goal."
++)
++
++
++CAVEAT = (
++    "This is a demonstration of the SAME task in a DIFFERENT layout: object positions, "
++    "plate/basket positions and the robot start pose differ from your scene. Take the "
++    "sub-goal order, which object goes where, the grasp point on each object, the "
++    "approach direction, the carry height and the release behaviour. Do NOT reuse any "
++    "coordinate from it — re-localize every entity in your own images."
++)
++
++#: Layout caveat for goal-rewritten suites: the same warning as ``CAVEAT`` without calling
++#: the demonstration "the SAME task", which the cross-task note below contradicts.
++CROSS_TASK_LAYOUT_CAVEAT = CAVEAT.replace(
++    "a demonstration of the SAME task in a DIFFERENT layout",
++    "a demonstration of the ORIGINAL task of this scene (see 'if_they_differ'), in a DIFFERENT layout",
++)
++
++TOOL_SPEC: dict[str, Any] = {
++    "name": "view_task_video",
++    "description": (
++        "Watch the demonstration video of THIS task from the video memory layer. "
++        "Returns labelled keyframes (agentview and wrist, captioned with step, gripper "
++        "state, end-effector xyz and the grasp/release events) as images. Read-only: it "
++        "does not move the robot. Call it before planning; pass part=2, 3, ... for the "
++        "later keyframes of a long demonstration."
++    ),
++    "input_schema": {
++        "type": "object",
++        "properties": {
++            "part": {
++                "type": "integer",
++                "minimum": 1,
++                "description": "1-based page of keyframes (default 1, the earliest).",
++            }
++        },
++        "required": [],
++    },
++}
++
++
++@dataclass(frozen=True)
++class TaskVideo:
++    """One demonstration video in the store."""
++
++    root: Path
++    index: dict[str, Any]
++
++    @property
++    def video_id(self) -> str:
++        return str(self.index.get("video_id", self.root.name))
++
++    @property
++    def provenance(self) -> str:
++        """One line for the prompt: what this video is and where it came from."""
++        return str(self.index.get("source") or "a recorded demonstration of this task")
++
++    @property
++    def n_parts(self) -> int:
++        sheets = self.index.get("sheets") or []
++        return max(1, -(-len(sheets) // SHEETS_PER_PART))
++
++    def part(self, part: int, *, cross_task: bool = False) -> dict[str, Any]:
++        """Payload for one page: captions plus the sheet images of that page."""
++        sheets = list(self.index.get("sheets") or [])
++        if not sheets:
++            return {"error": f"video {self.video_id} has no sheets"}
++        part = max(1, min(int(part), self.n_parts))
++        start = (part - 1) * SHEETS_PER_PART
++        page = sheets[start : start + SHEETS_PER_PART]
++        shown = {i for sheet in page for i in sheet.get("frames", [])}
++        frames = [f for f in self.index.get("frames", []) if f.get("i") in shown]
++        images: list[bytes] = []
++        for sheet in page:
++            path = self.root / str(sheet.get("file"))
++            try:
++                images.append(path.read_bytes())
++            except OSError as exc:  # missing sheet must not kill the run
++                logger.warning("task video sheet unreadable: %s (%s)", path, exc)
++        payload = {
++            "video_id": self.video_id,
++            "demonstrated_task_language": self.index.get("task_language"),
++            "source": self.index.get("source"),
++            "caveat": CROSS_TASK_LAYOUT_CAVEAT if cross_task else CAVEAT,
++            "part": part,
++            "n_parts": self.n_parts,
++            "frames_in_this_part": frames,
++            "total_keyframes": len(self.index.get("frames", [])),
++            "_image_series_bytes": images,
++        }
++        if cross_task:
++            payload["your_instruction"] = "read task_language from view_env_state; it may differ"
++            payload["if_they_differ"] = CROSS_TASK_CAVEAT
++        return payload
++
++def load_store(root: str | Path | None) -> dict[tuple[str, int], TaskVideo]:
++    """Index every video under ``root`` by (suite family, task id)."""
++    if not root:
++        return {}
++    base = Path(root).expanduser()
++    if not base.is_dir():
++        logger.warning("task video store not found: %s", base)
++        return {}
++    store: dict[tuple[str, int], TaskVideo] = {}
++    for index_path in sorted(base.glob("*/index.json")):
++        try:
++            index = json.loads(index_path.read_text())
++            key = (str(index["suite_family"]), int(index["task_id"]))
++        except (OSError, ValueError, KeyError) as exc:
++            logger.warning("skipping malformed task video %s: %s", index_path, exc)
++            continue
++        store.setdefault(key, TaskVideo(index_path.parent, index))
++    return store
++
++
++def suite_family(suite: str) -> str:
++    """``libero_10_swap`` -> ``libero_10``; the video is per base task, not per regime."""
++    name = str(suite)
++    for suffix in ("_task", "_swap", "_lan", "_object"):
++        if name.endswith(suffix):
++            return name[: -len(suffix)]
++    return name
++
++
++def resolve(root: str | Path | None, suite: str | None, task_id: int | None) -> TaskVideo | None:
++    """The video for this cell, or None when the store has none."""
++    if suite is None or task_id is None:
++        return None
++    video = load_store(root).get((suite_family(suite), int(task_id)))
++    if video is None:
++        logger.warning("no task video for %s task %s under %s", suite, task_id, root)
++    return video
++
++
++@readonly
++def view_task_video(part: int = 1, *, video: TaskVideo, cross_task: bool = False) -> dict[str, Any]:
++    """Tool handler: return one page of the cell's demonstration keyframes."""
++    return video.part(part, cross_task=cross_task)
+diff --git a/tests/unit_tests/robots/libero/test_task_video.py b/tests/unit_tests/robots/libero/test_task_video.py
+new file mode 100644
+index 00000000..cf929ac3
+--- /dev/null
++++ b/tests/unit_tests/robots/libero/test_task_video.py
+@@ -0,0 +1,166 @@
++# Copyright 2026 The RPent Authors.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     https://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""Contracts for the per-task video memory layer."""
++
++from __future__ import annotations
++
++import json
++from pathlib import Path
++
++from robots.libero import task_video
++from robots.libero.prompt_bundle import system_prompt, user_prompt
++from rpent.robots.prompt_bundle import PromptBundle
++from rpent.tools.toolkit import ToolResult, _is_readonly
++
++PROMPT_VARS = {
++    "suite": "libero_10_swap",
++    "task": 4,
++    "seed": 1,
++    "recipe_tag": "10_swap_t4_s1",
++    "mode": "eval",
++    "memory_profile": "hf",
++    "memory_dir": "/memory/libero",
++    "reference_tag": "10_swap_t4_s0",
++    "memory_inbox": "/memory/libero/_internal/inbox/x",
++    "session_number": 1,
++    "session_max": 1,
++    "output_dir": "/out",
++    "task_video_id": "libero_10_t4_demo_0",
++    "task_video_source": "LIBERO-10 human teleoperation demonstration; layout differs",
++    "task_video_parts": 2,
++}
++
++
++def _store(tmp_path: Path, n_sheets: int = 6) -> Path:
++    root = tmp_path / "videos" / "libero_10_t4_demo_0"
++    root.mkdir(parents=True)
++    frames = [
++        {"i": i, "step": i * 10, "t_frac": i / n_sheets, "event": "", "gripper": "open", "eef_xyz": [0.0, 0.0, 0.6]}
++        for i in range(1, n_sheets + 1)
++    ]
++    index = {
++        "video_id": "libero_10_t4_demo_0",
++        "suite_family": "libero_10",
++        "task_id": 4,
++        "task_language": "put the white mug on the left plate",
++        "source": "LIBERO-10 human teleoperation demonstration",
++        "frames": frames,
++        "sheets": [{"file": f"sheet_{i:02d}.png", "frames": [i]} for i in range(1, n_sheets + 1)],
++    }
++    (root / "index.json").write_text(json.dumps(index))
++    for i in range(1, n_sheets + 1):
++        (root / f"sheet_{i:02d}.png").write_bytes(f"png-{i}".encode())
++    return root.parent
++
++
++def test_resolve_matches_every_perturbation_suite_of_the_base_task(tmp_path: Path) -> None:
++    store = _store(tmp_path)
++    for suite in ("libero_10", "libero_10_swap", "libero_10_task", "libero_10_lan", "libero_10_object"):
++        video = task_video.resolve(store, suite, 4)
++        assert video is not None and video.video_id == "libero_10_t4_demo_0", suite
++    assert task_video.resolve(store, "libero_10_swap", 7) is None
++    assert task_video.resolve(None, "libero_10_swap", 4) is None
++    assert task_video.resolve(tmp_path / "missing", "libero_10_swap", 4) is None
++
++
++def test_parts_page_the_sheets_and_carry_only_their_own_captions(tmp_path: Path) -> None:
++    video = task_video.resolve(_store(tmp_path, n_sheets=6), "libero_10_swap", 4)
++    assert video is not None and video.n_parts == 2
++    first = video.part(1)
++    assert first["part"] == 1 and first["n_parts"] == 2
++    assert first["_image_series_bytes"] == [b"png-1", b"png-2", b"png-3", b"png-4"]
++    assert [f["i"] for f in first["frames_in_this_part"]] == [1, 2, 3, 4]
++    second = video.part(2)
++    assert second["_image_series_bytes"] == [b"png-5", b"png-6"]
++    assert [f["i"] for f in second["frames_in_this_part"]] == [5, 6]
++    # out-of-range parts clamp instead of erroring mid-run
++    assert video.part(9)["part"] == 2 and video.part(0)["part"] == 1
++
++
++def test_tool_result_emits_one_image_block_per_sheet(tmp_path: Path) -> None:
++    video = task_video.resolve(_store(tmp_path, n_sheets=6), "libero_10_swap", 4)
++    assert video is not None
++    result = ToolResult(name="view_task_video", result=task_video.view_task_video(1, video=video))
++    kinds = [block["type"] for block in result.content_blocks]
++    assert kinds == ["text", "image", "image", "image", "image"]
++    assert "_image_series_bytes" not in result.content_blocks[0]["text"]
++    assert "put the white mug on the left plate" in result.content_blocks[0]["text"]
++    assert _is_readonly(task_video.view_task_video)
++
++
++def test_mismatched_store_never_announces_itself_in_the_prompt(tmp_path: Path) -> None:
++    """The blind control: nothing the planner sees may identify a swapped demonstration."""
++    store = _store(tmp_path)
++    index_path = store / "libero_10_t4_demo_0" / "index.json"
++    index = json.loads(index_path.read_text())
++    index["donor_task_id"] = 9  # what make_variants.py records for a swapped video
++    index_path.write_text(json.dumps(index))
++    video = task_video.resolve(store, "libero_10_swap", 4)
++    assert video is not None
++    payload = video.part(1)
++    payload.pop("_image_series_bytes")
++    assert "donor" not in json.dumps(payload) and "mismatch" not in json.dumps(payload).lower()
++    bundle = PromptBundle(system=system_prompt, user=user_prompt)
++    text = bundle.render(
++        "system",
++        variables={**PROMPT_VARS, "task_video": True, "task_video_source": video.provenance},
++    )
++    assert "donor" not in text and "mismatch" not in text.lower()
++
++
++def test_missing_sheet_file_is_skipped_not_fatal(tmp_path: Path) -> None:
++    store = _store(tmp_path, n_sheets=2)
++    (store / "libero_10_t4_demo_0" / "sheet_02.png").unlink()
++    video = task_video.resolve(store, "libero_10_swap", 4)
++    assert video is not None
++    assert video.part(1)["_image_series_bytes"] == [b"png-1"]
++
++
++def test_prompt_section_and_step_appear_only_when_a_video_is_bound() -> None:
++    bundle = PromptBundle(system=system_prompt, user=user_prompt)
++    local = {**PROMPT_VARS, "memory_profile": "local"}
++    with_video = bundle.render("system", variables={**local, "task_video": True})
++    without = bundle.render("system", variables={**local, "task_video": False})
++    assert "TASK VIDEO MEMORY" in with_video and "view_task_video" in with_video
++    assert "view_task_map" in with_video and "view_demo_clip" in with_video
++    assert "2 part(s)" in with_video and "LOCAL exploration corpus" in with_video
++    assert "TASK VIDEO" not in without and "view_task_video" not in without
++
++
++def test_local_profile_prompt_carries_the_cross_task_block_when_flagged():
++    """The local memory profile has its own prompt assembly; the goal-rewritten warning
++    must reach the planner there too, not only through the hf profile's assembly."""
++    from robots.libero.prompt_bundle import system_prompt
++    from robots.libero.prompts import system as parts
++
++    base = {"memory_profile": "local", "task_video": True, "task_video_id": "v", "task_video_source": "s", "task_video_parts": 2}
++    same = str(system_prompt({**base, "task_video_cross_task": False}))
++    cross = str(system_prompt({**base, "task_video_cross_task": True}))
++    assert "THIS SUITE REWRITES GOALS" not in same
++    assert "THIS SUITE REWRITES GOALS" in cross
++    assert parts.TASK_VIDEO_CROSS_TASK.strip()[:40] in cross
++    assert "demonstration of THIS task" not in cross
++
++
++def test_cross_task_payload_never_calls_the_demonstration_the_same_task(tmp_path):
++    from robots.libero.task_video import TaskVideo
++
++    index = {"video_id": "v", "task_language": "orig", "source": "s", "frames": [{"i": 1}], "sheets": [{"file": "sheet_01.png", "frames": [1]}]}
++    (tmp_path / "sheet_01.png").write_bytes(b"png")
++    video = TaskVideo(root=tmp_path, index=index)
++    same, cross = video.part(1), video.part(1, cross_task=True)
++    assert "SAME task" in same["caveat"] and "if_they_differ" not in same
++    assert "SAME task" not in cross["caveat"]
++    assert "ORIGINAL task" in cross["caveat"] and "Never execute the demonstrated goal" in cross["if_they_differ"]
