@@ -1,0 +1,135 @@
+<Window x:Class="GameLagReducer.ProfileEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Profile" Height="640" Width="520"
+        Background="{StaticResource BgPrimaryBrush}"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanMinimize"
+        ShowInTaskbar="False">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <TextBlock Grid.Row="0" Text="Edit Profile" FontSize="18" FontWeight="SemiBold"
+                   Foreground="{StaticResource FgPrimaryBrush}" Margin="0,0,0,16"/>
+
+        <!-- Name + Description -->
+        <StackPanel Grid.Row="1" Orientation="Vertical" Margin="0,0,0,16">
+            <TextBlock Text="Name" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+            <TextBox x:Name="NameBox" FontSize="13" Padding="8,6" Background="{StaticResource BgSecondaryBrush}"
+                     Foreground="{StaticResource FgPrimaryBrush}" BorderBrush="{StaticResource BgAccentBrush}"
+                     BorderThickness="1" Margin="0,0,0,12"/>
+            <TextBlock Text="Description" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+            <TextBox x:Name="DescBox" FontSize="13" Padding="8,6" Background="{StaticResource BgSecondaryBrush}"
+                     Foreground="{StaticResource FgPrimaryBrush}" BorderBrush="{StaticResource BgAccentBrush}"
+                     BorderThickness="1"/>
+        </StackPanel>
+
+        <!-- Tweak controls -->
+        <Border Grid.Row="2" Background="{StaticResource BgSecondaryBrush}" CornerRadius="8" Padding="16" Margin="0,0,0,16">
+            <StackPanel Orientation="Vertical">
+                <TextBlock Text="Tweaks" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{StaticResource FgPrimaryBrush}" Margin="0,0,0,12"/>
+
+                <!-- Render scale mode -->
+                <TextBlock Text="Render Scale" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <ComboBox x:Name="RenderScaleModeBox" Width="120" Padding="8,6"
+                              Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                              SelectionChanged="RenderScaleMode_Changed">
+                        <ComboBoxItem Content="Off" Tag="Off"/>
+                        <ComboBoxItem Content="Scale" Tag="Scale"/>
+                        <ComboBoxItem Content="Custom" Tag="Custom"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <!-- Scale factor (visible when mode = Scale) -->
+                <StackPanel x:Name="ScalePanel" Orientation="Vertical" Margin="0,0,0,12" Visibility="Collapsed">
+                    <TextBlock Text="Scale Factor (0.5 - 1.0)" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                    <Slider x:Name="RenderScaleSlider" Minimum="0.5" Maximum="1.0" TickFrequency="0.05"
+                            IsSnapToTickEnabled="True" Width="300" HorizontalAlignment="Left"
+                            ValueChanged="RenderScale_Changed"/>
+                    <TextBlock x:Name="RenderScaleLabel" FontSize="11" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,4,0,0"/>
+                </StackPanel>
+
+                <!-- Custom resolution (visible when mode = Custom) -->
+                <StackPanel x:Name="CustomPanel" Orientation="Horizontal" Margin="0,0,0,12" Visibility="Collapsed">
+                    <StackPanel Orientation="Vertical" Margin="0,0,12,0">
+                        <TextBlock Text="Width" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="CustomWidthBox" Width="80" FontSize="13" Padding="8,6"
+                                 Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                                 BorderThickness="0"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Vertical">
+                        <TextBlock Text="Height" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox x:Name="CustomHeightBox" Width="80" FontSize="13" Padding="8,6"
+                                 Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                                 BorderThickness="0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- FPS cap -->
+                <TextBlock Text="FPS Cap (0 = uncapped)" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                <TextBox x:Name="FpsCapBox" Width="80" FontSize="13" Padding="8,6" HorizontalAlignment="Left"
+                         Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                         BorderThickness="0" Margin="0,0,0,12"/>
+
+                <!-- Boolean tweaks -->
+                <CheckBox x:Name="SimplifyVsBox" Content="Simplify Vertex Shaders" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="SimplifyPsBox" Content="Simplify Pixel Shaders" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="SkipComputeBox" Content="Skip Compute Shaders" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="DisableTessBox" Content="Disable Tessellation" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="DisablePostBox" Content="Disable Post-Processing" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+
+                <!-- LOD bias + texture mip -->
+                <TextBlock Text="LOD Bias (0 = no change)" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,12,0,4"/>
+                <TextBox x:Name="LodBiasBox" Width="80" FontSize="13" Padding="8,6" HorizontalAlignment="Left"
+                         Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                         BorderThickness="0" Margin="0,0,0,12"/>
+                <TextBlock Text="Max Texture Mip Level (0 = no limit)" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}" Margin="0,0,0,4"/>
+                <TextBox x:Name="MaxMipBox" Width="80" FontSize="13" Padding="8,6" HorizontalAlignment="Left"
+                         Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                         BorderThickness="0"/>
+
+                <TextBlock Text="Experimental" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{StaticResource FgSecondaryBrush}" Margin="0,12,0,4"/>
+                <CheckBox x:Name="DisableGsBox" Content="Disable Geometry Shaders" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="MsaaOffBox" Content="Force MSAA Off" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"/>
+                <CheckBox x:Name="SkipSmallDrawsBox" Content="Skip Small Draws (D3D11, may hide UI)" FontSize="12"
+                          Foreground="{StaticResource FgPrimaryBrush}" Margin="0,4"
+                          Checked="SkipSmallDraws_Changed" Unchecked="SkipSmallDraws_Changed"/>
+                <StackPanel x:Name="SmallDrawThresholdPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Threshold" FontSize="12" Foreground="{StaticResource FgSecondaryBrush}"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="SmallDrawThresholdBox" Width="80" FontSize="13" Padding="8,6"
+                             Background="{StaticResource BgAccentBrush}" Foreground="{StaticResource FgPrimaryBrush}"
+                             BorderThickness="0"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Spacer -->
+        <Grid Grid.Row="3"/>
+
+        <!-- Buttons -->
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="CancelButton" Content="Cancel" Style="{StaticResource SecondaryButton}"
+                    Click="Cancel_Click" Margin="0,0,8,0"/>
+            <Button x:Name="SaveButton" Content="Save" Style="{StaticResource PrimaryButton}"
+                    Click="Save_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

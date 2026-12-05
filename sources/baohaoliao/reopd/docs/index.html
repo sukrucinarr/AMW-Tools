@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Turn On-Policy Distillation with Prefix Replay</title>
+<meta name="description" content="ReOPD: on-policy distillation for agents without the environment — replay teacher prefixes instead of live rollouts.">
+<meta property="og:title" content="Multi-Turn On-Policy Distillation with Prefix Replay">
+<meta property="og:description" content="ReOPD matches or improves online OPD accuracy with zero tool calls during training and ≥4× faster rollouts.">
+<meta property="og:image" content="static/accuracy_time_toolcall.png">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔁</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --text: #1b1e24;
+    --muted: #5f6672;
+    --border: #e6e8ec;
+    --accent: #2563eb;
+    --accent-2: #f59e0b;
+    --bg: #fdfdfc;
+    --card: #ffffff;
+    --code-bg: #f6f8fa;
+    --shadow: 0 1px 2px rgba(16,24,40,.05), 0 6px 20px -6px rgba(16,24,40,.08);
+    --shadow-lg: 0 2px 4px rgba(16,24,40,.06), 0 14px 34px -10px rgba(16,24,40,.14);
+    --hero-a: rgba(37,99,235,.08);
+    --hero-b: rgba(245,158,11,.09);
+  }
+  :root[data-theme="dark"] {
+    --text: #e6e8ec;
+    --muted: #9aa3b0;
+    --border: #2d333c;
+    --accent: #7aa5f8;
+    --accent-2: #fbbf24;
+    --bg: #0e1116;
+    --card: #161b22;
+    --code-bg: #161b22;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px -6px rgba(0,0,0,.5);
+    --shadow-lg: 0 2px 4px rgba(0,0,0,.5), 0 14px 34px -10px rgba(0,0,0,.6);
+    --hero-a: rgba(96,165,250,.07);
+    --hero-b: rgba(251,191,36,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --text: #e6e8ec;
+      --muted: #9aa3b0;
+      --border: #2d333c;
+      --accent: #7aa5f8;
+      --accent-2: #fbbf24;
+      --bg: #0e1116;
+      --card: #161b22;
+      --code-bg: #161b22;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px -6px rgba(0,0,0,.5);
+      --shadow-lg: 0 2px 4px rgba(0,0,0,.5), 0 14px 34px -10px rgba(0,0,0,.6);
+      --hero-a: rgba(96,165,250,.07);
+      --hero-b: rgba(251,191,36,.05);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    line-height: 1.7;
+    font-size: 16.5px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .page { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem 4rem; }
+  .wide { max-width: 62rem; margin-left: auto; margin-right: auto; }
+
+  /* ---------- hero ---------- */
+  .hero-band {
+    background:
+      radial-gradient(60rem 26rem at 18% -10%, var(--hero-a), transparent 60%),
+      radial-gradient(52rem 24rem at 85% -12%, var(--hero-b), transparent 60%);
+    border-bottom: 1px solid var(--border);
+    padding: 4.2rem 0 3rem;
+    margin-bottom: 2.6rem;
+  }
+  h1 {
+    font-size: clamp(1.6rem, 3.8vw, 2.1rem);
+    line-height: 1.2; text-align: center;
+    margin: 0 0 1rem; letter-spacing: -0.02em; font-weight: 800;
+  }
+  .grad-text {
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .authors { text-align: center; margin: 1rem 0 0.2rem; font-size: 1.03rem; }
+  .authors .author { white-space: nowrap; margin: 0 0.15rem; font-weight: 500; }
+  .authors a { color: inherit; }
+  .authors a:hover { color: var(--accent); }
+  .affil { text-align: center; color: var(--muted); font-size: 0.95rem; margin: 0.35rem 0 0; }
+  .notes { text-align: center; color: var(--muted); font-size: 0.83rem; margin-top: 0.45rem; }
+  sup { font-size: 0.7em; }
+
+  .buttons { display: flex; flex-wrap: wrap; gap: 0.65rem; justify-content: center; margin: 1.8rem 0 0; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.5rem;
+    border-radius: 999px; padding: 0.5rem 1.2rem;
+    font-size: 0.95rem; font-weight: 600;
+    color: #fff; background: #1f2328;
+    border: 1px solid transparent;
+    box-shadow: var(--shadow);
+    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+  }
+  :root[data-theme="dark"] .btn, html.dark-active .btn { background: #222933; color: #e6e8ec; border-color: var(--border); }
+  .btn:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); text-decoration: none; }
+  .btn svg { width: 1.05em; height: 1.05em; fill: currentColor; }
+  .btn .hf { font-size: 1.1em; }
+
+  /* ---------- typography ---------- */
+  ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  h2 {
+    font-size: 1.5rem; font-weight: 700; letter-spacing: -0.015em;
+    margin: 3.2rem 0 1rem; padding-bottom: 0.45rem; position: relative;
+  }
+  h2::after {
+    content: ""; position: absolute; left: 0; bottom: 0;
+    width: 3.2rem; height: 3px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  }
+  .lede { font-size: 1.04rem; }
+
+  /* ---------- scroll progress ---------- */
+  .progress {
+    position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 20;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    border-radius: 0 2px 2px 0;
+  }
+
+  /* ---------- hero pill ---------- */
+  .pill {
+    display: table; margin: 0 auto 1.1rem;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--card); box-shadow: var(--shadow);
+    padding: 0.28rem 0.95rem; font-size: 0.8rem; font-weight: 600;
+    color: var(--muted); letter-spacing: 0.02em;
+  }
+  .pill a { color: inherit; }
+  .pill .dot { color: var(--accent-2); margin: 0 0.4rem; }
+  h3 { font-size: 1.12rem; font-weight: 700; margin: 2rem 0 0.6rem; letter-spacing: -0.01em; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  p { margin: 0.9rem 0; }
+
+  .takeaway {
+    background: linear-gradient(90deg, var(--hero-a), transparent 70%);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 10px 10px 0;
+    padding: 0.85rem 1.1rem;
+    font-size: 1.05rem; font-weight: 500;
+    margin: 1.4rem 0;
+  }
+
+  /* ---------- stats ---------- */
+  .stats {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem;
+    max-width: 54rem; margin: 2.2rem auto 0;
+  }
+  @media (max-width: 40rem) { .stats { grid-template-columns: 1fr; } }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 1.1rem 1.2rem; text-align: center; box-shadow: var(--shadow);
+  }
+  .stat .num {
+    font-size: 1.9rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .stat .lbl { color: var(--muted); font-size: 0.86rem; margin-top: 0.25rem; line-height: 1.4; }
+
+  /* ---------- figures ---------- */
+  figure { margin: 2rem 0; }
+  figure img {
+    display: block; width: 100%; height: auto;
+    background: #fff; border: 1px solid var(--border);
+    border-radius: 12px; padding: 0.9rem;
+    box-shadow: var(--shadow);
+    transition: transform .25s ease, box-shadow .25s ease;
+  }
+  figure img:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+
+  /* ---------- reveal on scroll ---------- */
+  .reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; transition: none; }
+    figure img, .btn, .theme-toggle { transition: none; }
+  }
+  figcaption {
+    color: var(--muted); font-size: 0.88rem; line-height: 1.55;
+    margin: 0.8rem auto 0; max-width: 46rem; padding: 0 0.2rem;
+  }
+  figcaption b { color: var(--text); }
+  .hero-fig { margin-top: 2.4rem; }
+
+  /* ---------- code ---------- */
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.1rem 1.25rem; overflow-x: auto; font-size: 0.84rem; line-height: 1.55;
+    box-shadow: var(--shadow);
+  }
+  code { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .bibbox { position: relative; }
+  .copy-btn {
+    position: absolute; top: 0.65rem; right: 0.65rem;
+    border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); color: var(--muted);
+    font-size: 0.78rem; font-weight: 600; font-family: inherit;
+    padding: 0.3rem 0.7rem; cursor: pointer;
+    transition: color .15s ease, border-color .15s ease;
+  }
+  .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  .kappa { font-style: italic; }
+
+  .footer {
+    margin-top: 4.5rem; padding-top: 1.4rem; border-top: 1px solid var(--border);
+    color: var(--muted); font-size: 0.85rem; text-align: center; line-height: 1.8;
+  }
+
+  /* ---------- theme toggle ---------- */
+  .theme-toggle {
+    position: fixed; top: 1rem; right: 1rem; z-index: 10;
+    width: 2.5rem; height: 2.5rem; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+    cursor: pointer; font-size: 1.1rem; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .theme-toggle:hover { transform: translateY(-1px); box-shadow: var(--shadow-lg); }
+  .theme-toggle .sun { display: none; }
+  .theme-toggle .moon { display: inline; }
+  html.dark-active .theme-toggle .sun { display: inline; }
+  html.dark-active .theme-toggle .moon { display: none; }
+</style>
+<script>
+  // Apply saved theme before first paint to avoid a flash.
+  (function () {
+    var t = localStorage.getItem("theme");
+    if (t === "dark" || t === "light") {
+      document.documentElement.setAttribute("data-theme", t);
+    }
+    var dark = t === "dark" || (!t && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark-active", dark);
+  })();
+</script>
+</head>
+<body>
+<button class="theme-toggle" aria-label="Toggle light/dark mode" onclick="
+  var root = document.documentElement;
+  var dark = root.classList.contains('dark-active');
+  var next = dark ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  root.classList.toggle('dark-active', next === 'dark');
+  localStorage.setItem('theme', next);
+"><span class="moon">🌙</span><span class="sun">☀️</span></button>
+<div class="progress" id="progress"></div>
+
+<header class="hero-band">
+  <div class="page" style="padding-bottom: 0;">
+    <div class="pill">arXiv 2607.04763<span class="dot">•</span>Microsoft Research × University of Amsterdam</div>
+    <h1>Multi-Turn On-Policy Distillation with <span class="grad-text">Prefix&nbsp;Replay</span></h1>
+
+    <p class="authors">
+      <span class="author"><a href="https://scholar.google.com/citations?user=Fbys5c8AAAAJ">Baohao Liao</a><sup>*†1,2</sup></span>
+      <span class="author"><a href="https://scholar.google.com/citations?user=g9WLzWoAAAAJ">Hanze Dong</a><sup>*1</sup></span>
+      <span class="author"><a href="https://scholar.google.com/citations?user=0r3PWLQAAAAJ">Christof Monz</a><sup>2</sup></span>
+      <span class="author"><a href="https://scholar.google.com/citations?user=neFbpuEAAAAJ">Xinxing Xu</a><sup>1</sup></span>
+      <span class="author"><a href="https://scholar.google.com/citations?user=wEfQgPgAAAAJ">Li Dong</a><sup>1</sup></span>
+      <span class="author"><a href="https://scholar.google.com/citations?user=G-V1VpwAAAAJ">Furu Wei</a><sup>1</sup></span>
+    </p>
+    <p class="affil"><sup>1</sup>Microsoft Research &nbsp;&nbsp; <sup>2</sup>University of Amsterdam</p>
+    <p class="notes"><sup>*</sup>Equal contribution &nbsp;&nbsp; <sup>†</sup>Work done during an internship at Microsoft</p>
+
+    <div class="buttons">
+      <a class="btn" href="https://arxiv.org/abs/2607.04763">
+        <svg viewBox="0 0 24 24"><path d="M12 2 4 6v12l8 4 8-4V6l-8-4zm0 2.2 5.8 2.9L12 10 6.2 7.1 12 4.2zM6 8.7l5 2.5v7.6l-5-2.5V8.7zm12 0v7.6l-5 2.5v-7.6l5-2.5z"/></svg>
+        Paper
+      </a>
+      <a class="btn" href="https://github.com/BaohaoLiao/ReOPD">
+        <svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        Code
+      </a>
+      <a class="btn" href="https://huggingface.co/collections/baohao/reopd">
+        <span class="hf">🤗</span> Models &amp; Data
+      </a>
+    </div>
+
+    <figure class="hero-fig wide">
+      <img src="static/accuracy_time_toolcall.png" alt="ReOPD matches or improves OPD accuracy while training 4–9× faster per rollout step and using zero tool calls during training.">
+      <figcaption><b>ReOPD keeps the benefits of on-policy distillation while removing environment interaction.</b> It matches or improves OPD accuracy, trains much faster per step, and eliminates tool calls during student training by replaying teacher-recorded prefixes instead of executing fresh environment rollouts (student: Qwen3-4B-Instruct-2507, teacher: Qwen3-8B).</figcaption>
+    </figure>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="num">0</div>
+        <div class="lbl">tool calls during student training</div>
+      </div>
+      <div class="stat">
+        <div class="num">4–9×</div>
+        <div class="lbl">faster per rollout step than online OPD</div>
+      </div>
+      <div class="stat">
+        <div class="num">No drop</div>
+        <div class="lbl">in accuracy — matches or improves online OPD</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+
+  <h2>Abstract</h2>
+  <p class="lede">
+    On-policy distillation (OPD) for agentic tasks is costly: every update rolls the student through a live
+    environment and queries the teacher at each visited history. We propose <b>Re</b>played-Prefix
+    <b>O</b>n-<b>P</b>olicy <b>D</b>istillation (<b>ReOPD</b>), an off-environment alternative that replays
+    pre-collected teacher trajectories as prefixes: the student acts at selected steps and receives dense
+    per-step teacher supervision, with no new environment interaction. Multi-turn OPD faces a <i>prefix
+    trap</i> — a two-sided shift between student occupancy and teacher reliability — which ReOPD resolves
+    with a step-decaying sampling schedule that favors early, lower-shift prefixes. Across math (Python-tool)
+    and search environments and multiple model scales, ReOPD preserves or improves OPD-level accuracy with
+    zero tool calls during training and at least 4× faster rollouts, turning expensive agent-environment
+    interaction into a reusable offline resource.
+  </p>
+
+  <h2>Method</h2>
+  <p class="takeaway">
+    On-policy distillation for agents without the environment: replay teacher prefixes instead of live rollouts.
+  </p>
+  <p>
+    Online OPD (top) keeps the environment alive during the whole training run: every update re-rolls the
+    student through the environment and queries the teacher at each visited history. ReOPD (bottom) replays
+    a <b>teacher-forced prefix</b> from an offline trajectory pool — collected for free while the teacher is
+    trained with RL — and lets the student act only at the supervised step, where the teacher's per-token
+    conditional is the distillation target. No action is ever executed against the environment.
+  </p>
+  <figure class="wide">
+    <img src="static/reopd_overview.png" alt="Comparison between online OPD and ReOPD: ReOPD replays teacher-recorded prefixes from an offline pool and supervises the student's action at each step with step-decaying weights.">
+    <figcaption><b>OPD vs. ReOPD for agentic tasks.</b> Up: OPD with an always-alive online environment, all steps weighted equally. Down: ReOPD with an offline trajectory pool; the environment is only needed when collecting the teacher's trajectories, and earlier steps contribute more to the loss.</figcaption>
+  </figure>
+  <p>
+    Removing the environment does not remove the temporal structure of multi-turn learning. We identify a
+    <b>prefix trap</b> with a two-sided distribution shift: fully student-on-policy prefixes are relevant to
+    the student but can query the teacher where it is unreliable, while teacher-forced prefixes are reliable
+    but less relevant. ReOPD balances the two with a <b>reliability-aware step-decay schedule</b>: supervised
+    positions are sampled with probability <i>p<sub>t</sub></i> ∝ <span class="kappa">κ</span><sup><i>t</i></sup>
+    (<span class="kappa">κ</span> = 0.6), concentrating supervision on early, low-shift prefixes. The decay is
+    applied purely at data-processing time, so the training loss itself stays unchanged.
+  </p>
+  <figure class="wide">
+    <img src="static/multi_env.png" alt="With multiple heterogeneous environments, OPD needs all environments deployed online simultaneously, while ReOPD merges separately collected teacher trajectories into one offline pool.">
+    <figcaption><b>One student, many environments.</b> With OPD, operational complexity grows with the number of live environments. ReOPD collects each teacher's trajectories separately and merges them into a unified offline pool, so a single student can be distilled jointly without keeping any tool online.</figcaption>
+  </figure>
+
+  <h2>Results</h2>
+  <figure class="wide">
+    <img src="static/table4_math.png" alt="Table 4: distillation on mathematical reasoning across teacher scales; ReOPD improves over OPD in every teacher setting.">
+    <figcaption><b>Distillation on mathematical reasoning.</b> Each student is trained and evaluated in the
+    math (Python-tool) environment on six competition benchmarks, under teachers of increasing scale. Across
+    teacher scales, ReOPD improves over student-on-policy OPD — the teacher-reliability regime — and stays
+    close to OPD when the gap is small. GRPO is the teacher's own RL result, shown for reference.</figcaption>
+  </figure>
+  <figure class="wide">
+    <img src="static/table5_search.png" alt="Table 5: distillation on search; ReOPD essentially matches OPD.">
+    <figcaption><b>Distillation on search.</b> Each student is trained and evaluated in the search
+    environment on general-QA and multi-hop-QA benchmarks (<sup>†</sup> in-domain, <sup>*</sup>
+    out-of-domain). The teacher stays in the same Qwen3-4B family and remains reliable on student-induced
+    histories, so the student-occupancy shift dominates and ReOPD essentially matches student-on-policy
+    OPD.</figcaption>
+  </figure>
+  <figure class="wide">
+    <img src="static/table6_multi_env.png" alt="Table 6: multi-environment distillation; a single joint student stays on par with OPD in both domains.">
+    <figcaption><b>Multi-environment distillation: one student for both domains.</b> A single Qwen3-4B
+    student is trained jointly across the math and search environments, distilled from each environment's own
+    RL-trained teacher. The joint student stays on par with student-on-policy OPD in each domain, without
+    keeping any environment online during training.</figcaption>
+  </figure>
+  <p>
+    The results confirm the two regimes predicted by our analysis: ReOPD yields its largest gains when the
+    teacher–student gap is wide (math, e.g. AIME24 28.3 → 36.7 under the Qwen3-8B teacher) and essentially
+    matches student-on-policy OPD when the teacher stays reliable on student-induced histories (search). A
+    single fixed <span class="kappa">κ</span> = 0.6 obtains the regime-appropriate behavior across tasks.
+  </p>
+
+  <h3>Efficiency</h3>
+  <p>
+    Unlike OPD, which must execute fresh environment rollouts and tool calls during every student update,
+    ReOPD replays teacher-recorded prefixes and therefore uses <b>zero tool calls</b> during student training
+    and is <b>at least 4× faster per rollout</b> (4.2× on math, 9.1× on search; see the teaser figure above).
+    The environment infrastructure disappears entirely from the training loop: OPD needs a 32-process
+    sandbox concurrency for math and an 80&nbsp;GB-GPU retrieval server for search, while ReOPD needs
+    neither — and the gap only grows as more environments are added. Training completes within 3 hours on
+    8×H100.
+  </p>
+  <figure>
+    <img src="static/fig6_resources.png" style="max-width: 28rem; margin-left: auto; margin-right: auto;" alt="Resources used by the environments: OPD needs 32 parallel processes for math and 80 GB of GPU memory for search; ReOPD needs zero of both.">
+    <figcaption><b>The resources used by different environments.</b> For math, the processes are utilized for
+    the execution of Python code in parallel. For search, the GPU memory is utilized for deploying the
+    embedding model and the storage of the Wikipedia embeddings. ReOPD needs neither during student
+    training.</figcaption>
+  </figure>
+  <figure class="wide">
+    <img src="static/fig5_step_schedule.png" alt="Both panels use ReOPD's sampling implementation: (a) drawing supervised positions from early chunks yields the best student; (b) applying the step-decay as the sampling probability, a moderate decay outperforms uniform sampling.">
+    <figcaption><b>Favoring early, low-shift steps improves distillation.</b> Both panels use ReOPD's
+    sampling implementation and put more training mass on early interaction steps, where the student stays
+    close to the teacher and the two-sided shift is small. <b>(a)</b> Sampling by chunk: drawing supervised
+    positions from early chunks yields the best student, and pushing mass to later chunks degrades it.
+    <b>(b)</b> Sampling with decay <span class="kappa">κ</span>: applying the step-decay
+    <span class="kappa">κ</span><sup><i>t</i></sup> as the sampling probability, a moderate decay outperforms
+    uniform sampling (<span class="kappa">κ</span> = 1) and tracks the same trend. The student model is
+    Qwen3-4B-Instruct-2507, and the models in the legends are teacher models.</figcaption>
+  </figure>
+
+  <h2>BibTeX</h2>
+  <div class="bibbox">
+    <button class="copy-btn" onclick="
+      var code = this.parentElement.querySelector('code').innerText;
+      navigator.clipboard.writeText(code);
+      var b = this; b.textContent = 'Copied!';
+      setTimeout(function(){ b.textContent = 'Copy'; }, 1600);
+    ">Copy</button>
+<pre><code>@misc{liao2026reopd,
+      title={Multi-Turn On-Policy Distillation with Prefix Replay},
+      author={Baohao Liao and Hanze Dong and Christof Monz and Xinxing Xu and Li Dong and Furu Wei},
+      year={2026},
+      eprint={2607.04763},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2607.04763},
+}</code></pre>
+  </div>
+
+  <div class="footer">
+    Code adapted from <a href="https://github.com/THUDM/slime">slime</a>,
+    <a href="https://arxiv.org/abs/2504.11536">ReTool</a>, and
+    <a href="https://github.com/PeterGriffinJin/Search-R1">Search-R1</a>.<br>
+    Page layout inspired by <a href="https://research-template.roman.technology/">Roman Hauksson's template</a>.<br>
+    <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">Back to top ↑</a>
+  </div>
+
+</div>
+<script>
+  // Gentle reveal-on-scroll for figures and stat cards.
+  (function () {
+    var els = document.querySelectorAll("figure, .stat");
+    els.forEach(function (el) { el.classList.add("reveal"); });
+    if (!("IntersectionObserver" in window)) {
+      els.forEach(function (el) { el.classList.add("in"); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+      });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    els.forEach(function (el) { io.observe(el); });
+  })();
+  // Scroll progress bar.
+  (function () {
+    var bar = document.getElementById("progress");
+    function update() {
+      var h = document.documentElement;
+      var max = h.scrollHeight - h.clientHeight;
+      bar.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
+    }
+    addEventListener("scroll", update, { passive: true });
+    addEventListener("resize", update);
+    update();
+  })();
+</script>
+</body>
+</html>
