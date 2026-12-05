@@ -1,0 +1,1143 @@
+# Authors: Young Truong <dt.young112@gmail.com>
+#          Kuntal Kokate <kukokate@ucsd.edu>
+#
+# License: BSD-3
+
+from functools import partial
+from typing import Dict, Literal, Optional, Union
+
+import mne
+import torch
+from torch import nn
+
+from braindecode.functional import init_weights_
+from braindecode.models.base import EEGModuleMixin, deprecated_init_flags
+from braindecode.modules import PreNormBlock, TimmAttention, TimmMlp
+from braindecode.modules.convolution import Conv1dWithConstraint
+from braindecode.modules.linear import LinearWithConstraint
+from braindecode.util import resolve_montage_name
+
+
+@deprecated_init_flags(
+    identity_head=("return_encoder_output",),
+    return_encoder_output="tokens",
+)
+class EEGPT(EEGModuleMixin, nn.Module):
+    r"""
+    EEGPT: Pretrained Transformer for Universal and Reliable Representation of EEG Signals from Wang et al. (2024) [eegpt]_.
+
+    :bdg-danger:`Foundation Model` :bdg-info:`Attention/Transformer`
+
+    .. figure:: https://github.com/BINE022/EEGPT/raw/main/figures/EEGPT.jpg
+        :align: center
+        :alt: EEGPT Architecture
+        :width: 1000px
+
+        a) The EEGPT structure involves patching the input EEG signal as :math:`p_{i,j}` through masking
+        (50% time and 80% channel patches), creating masked part :math:`\mathcal{M}` and unmasked part :math:`\bar{\mathcal{M}}`.
+        b) Local spatio-temporal embedding maps patches to tokens.
+        c) Use of dual self-supervised learning with Spatio-Temporal Representation Alignment and Mask-based Reconstruction.
+
+    **EEGPT** is a pretrained transformer model designed for universal EEG feature extraction.
+    It addresses challenges like low SNR and inter-subject variability by employing
+    a dual self-supervised learning method that combines **Spatio-Temporal Representation Alignment**
+    and **Mask-based Reconstruction** [eegpt]_.
+
+    .. rubric:: Model Overview (Layer-by-layer)
+
+    1. **Patch embedding** (``_PatchEmbed`` or ``_PatchNormEmbed``): split each channel into
+       ``patch_size`` time patches and project to ``embed_dim``, yielding tokens with shape
+       ``(batch, n_patches, n_chans, embed_dim)``.
+    2. **Channel embedding** (``chan_embed``): add a learned embedding for each channel to preserve
+       spatial identity before attention.
+    3. **Transformer encoder blocks** (``_EEGTransformer.blocks``): for each patch group, append
+       ``embed_num`` learned summary tokens and process the sequence with multi-head self-attention
+       and MLP layers.
+    4. **Summary extraction**: keep only the summary tokens, apply ``norm`` if set, and reshape back
+       to ``(batch, n_patches, embed_num, embed_dim)``.
+    5. **Task head** (``final_layer``): flatten summary tokens across patches and map to
+       ``n_outputs``; ``model(x, return_features=True)`` returns the encoder features instead.
+
+    .. rubric:: Dual Self-Supervised Learning
+
+    EEGPT moves beyond simple masked reconstruction by introducing a representation alignment objective.
+    The pretraining loss :math:`\mathcal{L}` is the sum of alignment loss :math:`\mathcal{L}_A` and reconstruction loss :math:`\mathcal{L}_R`:
+
+    .. math::
+        \mathcal{L} = \mathcal{L}_A + \mathcal{L}_R
+
+    1.  **Spatio-Temporal Representation Alignment:** (:math:`\mathcal{L}_A`)
+        Aligns the predicted features of masked regions with global features extracted by a Momentum Encoder.
+        This forces the model to learn semantic, high-level representations rather than just signal waveform details.
+
+        .. math::
+            \mathcal{L}_A = - \frac{1}{N} \sum_{j=1}^{N} ||pred_j - LN(menc_j)||_2^2
+
+        where :math:`pred_j` is the predictor output and :math:`menc_j` is the momentum encoder output.
+
+    2.  **Mask-based Reconstruction:** (:math:`\mathcal{L}_R`)
+        Standard masked autoencoder objective to reconstruct the raw EEG patches, ensuring local temporal fidelity.
+
+        .. math::
+            \mathcal{L}_R = - \frac{1}{|\mathcal{M}|} \sum_{(i,j) \in \mathcal{M}} ||rec_{i,j} - LN(p_{i,j})||_2^2
+
+        where :math:`rec_{i,j}` is the reconstructed patch and :math:`p_{i,j}` is the original patch.
+
+    .. rubric:: Macro Components
+
+    - `EEGPT.target_encoder` **(Universal Encoder)**
+        - *Operations.* A hierarchical backbone that consists of **Local Spatio-Temporal Embedding** followed
+          by a standard Transformer encoder [eegpt]_.
+        - *Role.* Maps raw spatio-temporal EEG patches into a sequence of latent tokens :math:`z`.
+    - `EEGPT.chans_id` **(Channel Identification)**
+        - *Operations.* A buffer containing channel indices mapped from the standard channel names provided
+          in ``chs_info`` [eegpt]_. It is rebuilt from the montage at construction and not stored in
+          checkpoints, so pretrained weights load on any montage.
+        - *Role.* Provides the spatial identity for each input channel, allowing the model to look up
+          the correct channel embedding vector :math:`\varsigma_i`.
+    - **Local Spatio-Temporal Embedding** (Input Processing)
+        - *Operations.* The input signal :math:`X` is chunked into patches :math:`p_{i,j}`. Each patch
+          is linearly projected and summed with a specific channel embedding:
+          :math:`token_{i,j} = \text{Embed}(p_{i,j}) + \varsigma_i` [eegpt]_.
+        - *Role.* Converts the 2D EEG grid (Channels :math:`\times` Time) into a unified sequence of tokens
+          that preserves both channel identity and temporal order.
+
+    .. rubric:: How the information is encoded temporally, spatially, and spectrally
+
+    * **Temporal.**
+      The model segments continuous EEG signals into small, non-overlapping patches (e.g., 250ms windows
+      with ``patch_size=64``) [eegpt]_. This **Patching** mechanism captures short-term local temporal
+      structure, while the subsequent Transformer encoder captures long-range temporal dependencies across
+      the entire window.
+    * **Spatial.**
+      Unlike convolutional models that may rely on fixed spatial order, EEGPT uses **Channel Embeddings**
+      :math:`\varsigma_i` [eegpt]_. Each channel's data is treated as a distinct sequence of tokens tagged
+      with its spatial identity. This allows the model to flexibly handle different montages and
+      missing channels by simply mapping channel names to their corresponding learnable embeddings.
+    * **Spectral.**
+      Spectral information is implicitly learned through the **Mask-based Reconstruction** objective
+      (:math:`\mathcal{L}_R`) [eegpt]_. By forcing the model to reconstruct raw waveforms (including phase
+      and amplitude) from masked inputs, the model learns to encode frequency-specific patterns necessary
+      refines this by encouraging these spectral features to align with robust, high-level semantic representations.
+
+    .. rubric:: Pretrained Weights
+
+    Weights are available on `HuggingFace <https://huggingface.co/braindecode/eegpt-pretrained>`_.
+
+    .. important::
+       **Pre-trained Weights Available**
+
+       This model has pre-trained weights available on the Hugging Face Hub.
+       `Link here <https://huggingface.co/braindecode/eegpt-pretrained>`_.
+
+       You can load them using:
+
+       .. code-block:: python
+
+           from braindecode.models import EEGPT
+
+           # Load pre-trained model from Hugging Face Hub
+           model = EEGPT.from_pretrained("braindecode/eegpt-pretrained")
+
+       To push your own trained model to the Hub:
+
+       .. code-block:: python
+
+           # After training your model
+           model.push_to_hub(
+               repo_id="username/my-eegpt-model", commit_message="Upload trained EEGPT model"
+           )
+
+       Requires installing ``braindecode[hub]`` for Hub integration.
+
+    .. rubric:: Usage
+
+    The model can be initialized for specific downstream tasks (e.g., classification) by specifying
+    `n_outputs`, `chs_info`, `n_times`.
+
+    .. code-block:: python
+
+        from braindecode.models import EEGPT
+
+        model = EEGPT(
+            n_chans=22,
+            n_times=1000,
+            chs_info=chs_info,
+            n_outputs=4,  # For classification tasks
+            patch_size=64,
+            depth=8,
+            embed_dim=512,
+        )
+
+        # Forward pass
+        # Input shape: (batch_size, n_chans, n_times)
+        y = model(x)
+
+    Parameters
+    ----------
+    patch_size : int, default=64
+        Size of the patches for the transformer.
+    patch_stride : int, default=32
+        Stride of the patches for the transformer.
+    embed_num : int, default=4
+        Number of summary tokens used for the global representation.
+    embed_dim : int, default=512
+        Dimension of the embeddings.
+    depth : int, default=8
+        Number of transformer layers.
+    num_heads : int, default=8
+        Number of attention heads.
+    mlp_ratio : float, default=4.0
+        Ratio of the MLP hidden dimension to the embedding dimension.
+    drop_prob : float, default=0.0
+        Dropout probability.
+    attn_drop_rate : float, default=0.0
+        Attention dropout rate.
+    drop_path_rate : float, default=0.0
+        Drop path rate.
+    init_std : float, default=0.02
+        Standard deviation for weight initialization.
+    qkv_bias : bool, default=True
+        Whether to use bias in the QKV projection.
+    norm_layer : torch.nn.Module, default=None
+        Normalization layer. If None, defaults to ``nn.LayerNorm`` with epsilon ``layer_norm_eps``.
+    layer_norm_eps : float, default=1e-6
+        Epsilon value for the normalization layer.
+    return_encoder_output : bool, default=False
+        Deprecated, removed in 2.3: call ``model(x, return_features=True)`` instead.
+        Whether to return the encoder output or the classifier output.
+    n_chans_target : int, default=19
+        Output channels of the learned channel projection. It must be 19, the
+        electrodes of EEGPT's original linear probe (``EEGPT_19_CHANNELS``).
+        Ignored with ``chan_proj_type="none"``.
+    patch_module : type, default=None
+        Patch embedding class, a subclass of ``_PatchEmbed``. If None, ``_PatchEmbed`` is used.
+    chan_proj_type : {"conv1d_constraint", "linear", "none"}, default="conv1d_constraint"
+        How the input channels are projected onto ``n_chans_target`` channels:
+        a kernel-size-1 convolution with a max-norm constraint, a linear
+        layer, or ``"none"`` to encode the input montage directly.
+    chan_conv_max_norm : float, default=1.0
+        Maximum norm of the ``"conv1d_constraint"`` projection weights.
+    final_layer : type of torch.nn.Module, default=None
+        Class of the head, built without arguments after a flatten. If None,
+        the linear probe of the original EEGPT is used. It cannot be set
+        together with ``return_encoder_output=True``.
+
+    References
+    ----------
+    .. [eegpt] Wang, G., Liu, W., He, Y., Xu, C., Ma, L., & Li, H. (2024).
+       EEGPT: Pretrained transformer for universal and reliable representation of eeg signals.
+       Advances in Neural Information Processing Systems, 37, 39249-39280.
+       Online: https://proceedings.neurips.cc/paper_files/paper/2024/file/4540d267eeec4e5dbd9dae9448f0b739-Paper-Conference.pdf
+
+    Notes
+    -----
+    When loading pretrained weights from the original EEGPT checkpoint (e.g., for
+    fine-tuning), you may encounter "unexpected keys" related to the `predictor`
+    and `reconstructor` modules (e.g., `predictor.mask_token`, `reconstructor.time_embed`).
+    These components are used only during the self-supervised pre-training phase
+    (Masked Auto-Encoder) and are not part of this encoder-only model used for
+    downstream tasks. It is safe to ignore them.
+    """
+
+    _time_axis = "fixed"  # fixed: final_layer.probe2.parametrizations.weight.original
+    _channel_axis = "fixed"  # fixed: chan_proj.proj.parametrizations.weight.original
+
+    def __init__(
+        self,
+        # braindecode parameters
+        n_outputs=None,
+        n_chans=None,
+        chs_info=None,
+        n_times=None,
+        input_window_seconds=None,
+        sfreq=None,
+        # model parameters
+        patch_size: int = 64,
+        patch_stride: int = 32,
+        embed_num: int = 4,
+        embed_dim: int = 512,
+        depth: int = 8,
+        num_heads: int = 8,
+        mlp_ratio: float = 4.0,
+        drop_prob: float = 0.0,
+        attn_drop_rate: float = 0.0,
+        drop_path_rate: float = 0.0,
+        init_std: float = 0.02,
+        qkv_bias: bool = True,
+        patch_module: Optional[nn.Module] = None,
+        norm_layer: Optional[nn.Module] = None,
+        layer_norm_eps: float = 1e-6,
+        # downstream finetuning parameters
+        return_encoder_output: bool = False,
+        chan_proj_type: Literal[
+            "conv1d_constraint", "linear", "none"
+        ] = "conv1d_constraint",
+        n_chans_target: int = 19,
+        chan_conv_max_norm: float = 1.0,
+        final_layer: type[nn.Module] | None = None,
+        channel_strategy: str = "native",
+        channel_strategy_kwargs: dict | None = None,
+    ):
+        super().__init__(
+            n_outputs=n_outputs,
+            n_chans=n_chans,
+            chs_info=chs_info,
+            n_times=n_times,
+            input_window_seconds=input_window_seconds,
+            sfreq=sfreq,
+            channel_strategy=channel_strategy,
+            channel_strategy_kwargs=channel_strategy_kwargs,
+        )
+        del n_outputs, n_chans, chs_info, n_times, input_window_seconds, sfreq
+
+        # model parameters
+        self.patch_size = patch_size
+        self.patch_stride = patch_stride
+        self.embed_num = embed_num
+        self.embed_dim = embed_dim
+        self.depth = depth
+        self.num_heads = num_heads
+        self.mlp_ratio = mlp_ratio
+        self.drop_prob = drop_prob
+        self.attn_drop_rate = attn_drop_rate
+        self.drop_path_rate = drop_path_rate
+        self.init_std = init_std
+        self.qkv_bias = qkv_bias
+        self.layer_norm_eps = layer_norm_eps
+        self.norm_layer = norm_layer or partial(nn.LayerNorm, eps=layer_norm_eps)
+        # set default patch module if not provided
+        if patch_module is None:
+            patch_module = _PatchEmbed
+        # check if patch module is _PatchEmbed or _PatchNormEmbed
+        if not issubclass(patch_module, _PatchEmbed):
+            raise ValueError("patch_module must be a subclass of _PatchEmbed")
+        else:
+            self.patch_module = patch_module
+
+        # Downstream finetuning config
+        self.chan_proj_type = chan_proj_type
+        self.n_chans_target = n_chans_target
+
+        # The learned projection maps x onto the 19 electrodes of EEGPT_19_CHANNELS,
+        # whose embeddings chans_id indexes: x (batch, 19, n_times).
+        if chan_proj_type != "none":
+            if n_chans_target != len(EEGPT_19_CHANNELS):
+                raise ValueError(
+                    "A learned chan_proj_type needs "
+                    f"n_chans_target={len(EEGPT_19_CHANNELS)}, got {n_chans_target}; "
+                    "use chan_proj_type='none' to encode the input montage directly."
+                )
+            self.chan_proj = _ChannelProjection(
+                in_channels=self.n_chans,
+                out_channels=n_chans_target,
+                proj_type=chan_proj_type,
+                max_norm=chan_conv_max_norm,
+            )
+            encoder_n_chans = n_chans_target
+        else:
+            self.chan_proj = nn.Identity()
+            encoder_n_chans = self.n_chans
+
+        self.target_encoder = _EEGTransformer(
+            n_chans=encoder_n_chans,
+            n_times=self.n_times,
+            patch_size=self.patch_size,
+            patch_stride=self.patch_stride,
+            embed_num=self.embed_num,
+            embed_dim=self.embed_dim,
+            depth=self.depth,
+            num_heads=self.num_heads,
+            mlp_ratio=self.mlp_ratio,
+            drop_rate=self.drop_prob,
+            attn_drop_rate=self.attn_drop_rate,
+            drop_path_rate=self.drop_path_rate,
+            init_std=self.init_std,
+            qkv_bias=self.qkv_bias,
+            norm_layer=self.norm_layer,
+            patch_module=self.patch_module,
+        )
+
+        # Prepare channel IDs
+        if chan_proj_type != "none":
+            # Use standard 19 channels when projecting
+            self.channel_names = EEGPT_19_CHANNELS
+        elif self._chs_info is not None:
+            self.channel_names = [ch["ch_name"] for ch in self.chs_info]  # type: ignore
+        else:
+            self.channel_names = None  # type: ignore
+
+        # Derived from the montage above, so it is not saved in the state dict:
+        # loading a checkpoint must not replace the IDs of this model's channels.
+        self.register_buffer(
+            "chans_id",
+            self.target_encoder.prepare_chan_ids(self.channel_names),
+            persistent=False,
+        )
+
+        self.flattened_encoder_output_dim = (
+            self.target_encoder.num_patches[1] * self.embed_num * self.embed_dim
+        )
+
+        # Build final layer (classification head)
+        if final_layer is not None and return_encoder_output:
+            raise ValueError(
+                "return_encoder_output is not compatible with providing a "
+                "final_layer which will be nn.Identity"
+            )
+        if final_layer is not None:
+            # Use provided final_layer
+            self.final_layer = nn.Sequential(
+                nn.Flatten(1),
+                final_layer(),
+            )
+        else:
+            # Default: _LinearConstraintProbe (original EEGPT probe)
+            self.final_layer = _LinearConstraintProbe(
+                n_patches=self.target_encoder.num_patches[1],
+                embed_num=self.embed_num,
+                embed_dim=self.embed_dim,
+                n_outputs=self.n_outputs,
+            )
+
+    @property
+    def n_patches(self) -> int:
+        """Number of temporal patches from encoder."""
+        return self.target_encoder.num_patches[1]
+
+    def reset_head(self, n_outputs):
+        self._n_outputs = n_outputs
+        self._update_init_kwargs(n_outputs=n_outputs)
+        self.final_layer = _LinearConstraintProbe(
+            **self.get_probe_params(),
+            n_outputs=n_outputs,
+        )
+
+    def get_probe_params(self) -> dict:
+        """Get parameters needed to create a _LinearConstraintProbe.
+
+        Returns
+        -------
+        dict
+            Parameters dict with n_patches, embed_num, embed_dim.
+        """
+        return {
+            "n_patches": self.n_patches,
+            "embed_num": self.embed_num,
+            "embed_dim": self.embed_dim,
+        }
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        # Checkpoints saved before ``chans_id`` became non-persistent (including
+        # the released EEGPT weights) still carry it. Drop it, so the IDs keep
+        # matching this model's montage and a different montage can load.
+        state_dict.pop(prefix + "chans_id", None)
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
+    def forward(
+        self, x: torch.Tensor, return_features: bool = False
+    ) -> Union[torch.Tensor, Dict[str, Optional[torch.Tensor]]]:
+        """
+        Forward pass.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            EEG data of shape (batch, n_chans, n_times).
+        return_features : bool
+            If True, return a dict with ``"features"`` and ``"cls_token"``
+            instead of the classification output.
+
+        Returns
+        -------
+        torch.Tensor or dict
+            Logits ``(batch, n_outputs)``, or the feature dictionary.
+        """
+        # Channel projection (if configured)
+        x = self.chan_proj(x)
+
+        # z shape: (batch, n_patches, embed_num, embed_dim)
+        z = self.target_encoder(x, self.chans_id)
+
+        if return_features:
+            out: Dict[str, Optional[torch.Tensor]] = {
+                "features": z.flatten(2),
+                "cls_token": None,
+                "tokens": z,
+            }
+            return out
+
+        # Pass to final_layer
+        # _LinearConstraintProbe expects z in 4D (batch, n_patches, embed_num, embed_dim)
+        # Default linear layer expects flattened input
+        return self.final_layer(z)
+
+
+# These channels correspond to a subset of the standard 10-20 system.
+# The order matches the pre-trained weights and corresponds to
+# mne.channels.make_standard_montage("colin27_1020") (filtered).
+_ALLOWED_CHANNELS = {
+    "FP1",
+    "FPZ",
+    "FP2",
+    "AF7",
+    "AF3",
+    "AF4",
+    "AF8",
+    "F7",
+    "F5",
+    "F3",
+    "F1",
+    "FZ",
+    "F2",
+    "F4",
+    "F6",
+    "F8",
+    "FT7",
+    "FC5",
+    "FC3",
+    "FC1",
+    "FCZ",
+    "FC2",
+    "FC4",
+    "FC6",
+    "FT8",
+    "T7",
+    "C5",
+    "C3",
+    "C1",
+    "CZ",
+    "C2",
+    "C4",
+    "C6",
+    "T8",
+    "TP7",
+    "CP5",
+    "CP3",
+    "CP1",
+    "CPZ",
+    "CP2",
+    "CP4",
+    "CP6",
+    "TP8",
+    "P7",
+    "P5",
+    "P3",
+    "P1",
+    "PZ",
+    "P2",
+    "P4",
+    "P6",
+    "P8",
+    "PO7",
+    "PO5",
+    "PO3",
+    "POZ",
+    "PO4",
+    "PO6",
+    "PO8",
+    "O1",
+    "OZ",
+    "O2",
+}
+
+
+def _get_eegpt_channels():
+    montage = mne.channels.make_standard_montage(resolve_montage_name("standard_1020"))
+    return [ch.upper() for ch in montage.ch_names if ch.upper() in _ALLOWED_CHANNELS]
+
+
+EEGPT_CHANNELS = _get_eegpt_channels()
+
+CHANNEL_DICT = {ch: i for i, ch in enumerate(EEGPT_CHANNELS)}
+
+# Standard 19 channels used in original EEGPT linear probe
+EEGPT_19_CHANNELS = [
+    "FP1",
+    "FP2",
+    "F7",
+    "F3",
+    "FZ",
+    "F4",
+    "F8",
+    "T7",
+    "C3",
+    "CZ",
+    "C4",
+    "T8",
+    "P7",
+    "P3",
+    "PZ",
+    "P4",
+    "P8",
+    "O1",
+    "O2",
+]
+
+
+class _LinearConstraintProbe(nn.Module):
+    """
+    Original EEGPT two-stage probe with LinearWithConstraint layers.
+
+    This replicates the exact probe architecture from the original EEGPT paper.
+
+    Parameters
+    ----------
+    n_patches : int
+        Number of temporal patches from encoder.
+    embed_num : int
+        Number of summary tokens (default 4 for EEGPT).
+    embed_dim : int
+        Embedding dimension (default 512 for EEGPT).
+    n_outputs : int
+        Number of output classes.
+    probe_hidden_dim : int
+        Hidden dimension between probe layers (default 16).
+    dropout_p : float
+        Dropout probability (default 0.5).
+    probe1_max_norm : float
+        Max norm for first LinearWithConstraint (default 1.0).
+    probe2_max_norm : float
+        Max norm for second LinearWithConstraint (default 0.25).
+    """
+
+    def __init__(
+        self,
+        n_patches: int,
+        embed_num: int,
+        embed_dim: int,
+        n_outputs: int,
+        probe_hidden_dim: int = 16,
+        dropout_p: float = 0.5,
+        probe1_max_norm: float = 1.0,
+        probe2_max_norm: float = 0.25,
+    ):
+        super().__init__()
+        self.probe1 = LinearWithConstraint(
+            embed_num * embed_dim, probe_hidden_dim, max_norm=probe1_max_norm
+        )
+        self.dropout = nn.Dropout(p=dropout_p)
+        self.probe2 = LinearWithConstraint(
+            n_patches * probe_hidden_dim, n_outputs, max_norm=probe2_max_norm
+        )
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        # z: (batch, n_patches, embed_num, embed_dim)
+        h = z.flatten(2)  # (batch, n_patches, embed_num * embed_dim)
+        h = self.probe1(self.dropout(h))  # (batch, n_patches, probe_hidden_dim)
+        h = h.flatten(1)  # (batch, n_patches * probe_hidden_dim)
+        return self.probe2(h)
+
+
+class _ChannelProjection(nn.Module):
+    """Channel projection layer to adapt input channels to target channels."""
+
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        proj_type: Literal["conv1d_constraint", "linear", "none"] = "none",
+        max_norm: float = 1.0,
+    ):
+        super().__init__()
+        self.proj_type = proj_type
+
+        if proj_type == "none":
+            if in_channels != out_channels:
+                raise ValueError(
+                    f"proj_type='none' requires in_channels ({in_channels}) == out_channels ({out_channels})"
+                )
+            self.proj = nn.Identity()
+        elif proj_type == "conv1d_constraint":
+            self.proj = Conv1dWithConstraint(
+                in_channels, out_channels, kernel_size=1, max_norm=max_norm
+            )
+        elif proj_type == "linear":
+            self.proj = nn.Linear(in_channels, out_channels)
+        else:
+            raise ValueError(f"Unknown proj_type: {proj_type}")
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.proj_type == "linear":
+            # x: (batch, channels, time) -> (batch, time, channels) -> linear -> transpose back
+            return self.proj(x.transpose(1, 2)).transpose(1, 2)
+        return self.proj(x)
+
+
+def _apply_mask(mask, x):
+    r"""Apply mask to select specific patches from input tensor.
+
+    The operation flattens the patch and channel dimensions, gathers the selected
+    indices specified by the mask, and then optionally reshapes back if the mask
+    is 2D.
+
+    .. math::
+       x_{flat} = \text{Flatten}(x, \text{dims}=(1, 2))
+       x_{masked} = \text{Gather}(x_{flat}, \text{index}=mask)
+
+    Parameters
+    ----------
+    mask : torch.Tensor
+        Mask tensor containing indices of patches to keep.
+        Can be 1D ``(n_masked_items,)`` or 2D ``(n_masked_patches, n_masked_chans)``.
+    x : torch.Tensor
+        Input tensor.
+        Shape: ``(batch_size, n_patches, n_chans, embed_dim)``
+
+    Returns
+    -------
+    torch.Tensor
+        Masked tensor with selected patches.
+        If mask is 2D, output shape is ``(batch_size, n_masked_patches, n_masked_chans, embed_dim)``.
+        If mask is 1D, output shape is ``(batch_size, n_masked_items, embed_dim)``.
+    """
+    batch_size, n_patches, n_chans, embed_dim = x.shape
+
+    # Flatten patches and channels: (b, n, c, d) -> (b, n*c, d)
+    x_flat = x.reshape(batch_size, n_patches * n_chans, embed_dim)
+
+    if len(mask.shape) == 2:
+        n_masked_patches, n_masked_chans = mask.shape
+
+        # Flatten mask: (mn, mc) -> (mn*mc)
+        mask_flat = mask.reshape(-1)
+
+        # Prepare indices for gathering: (1, mn*mc, 1) -> (b, mn*mc, d)
+        mask_keep = mask_flat[None, :, None].expand(batch_size, -1, embed_dim)
+
+        # Gather selected patch-channel pairs
+        masked_x_flat = torch.gather(x_flat, dim=1, index=mask_keep)
+
+        # Reshape back to 2D structure: (b, mn*mc, d) -> (b, mn, mc, d)
+        masked_x = masked_x_flat.reshape(
+            batch_size, n_masked_patches, n_masked_chans, embed_dim
+        )
+    else:
+        # Mask is 1D: (n_masked_items,)
+
+        # Prepare indices for gathering: (m, ) -> (b, m, d)
+        mask_keep = mask[None, :, None].expand(batch_size, -1, embed_dim)
+
+        # Gather
+        masked_x = torch.gather(x_flat, dim=1, index=mask_keep)
+
+    return masked_x
+
+
+def _apply_mask_t(mask_t, x):
+    r"""Apply temporal mask to select specific patches.
+
+    This function selects the temporal patches specified by the boolean mask.
+    It operates on the sequence length dimension.
+
+    The operation performed is effectively:
+
+    .. math::
+       x_{masked}[b, i, d] = x[b, \text{index}[b, i], d]
+
+    where :math:`\text{index}` corresponds to the indices where `mask_t` is True.
+
+    Parameters
+    ----------
+    mask_t : torch.Tensor
+        Mask tensor containing temporal indices to keep.
+        Shape: ``(n_masked_patches, )``
+    x : torch.Tensor
+        Input tensor.
+        Shape: ``(batch_size, n_patches, embed_dim)``
+
+    Returns
+    -------
+    torch.Tensor
+        Masked tensor with selected temporal patches.
+        Shape: ``(batch_size, n_masked_patches, embed_dim)``
+    """
+    batch_size, n_patches, embed_dim = x.shape
+
+    mask_keep = mask_t[None, :, None].expand(batch_size, -1, embed_dim)
+
+    masked_x = torch.gather(x, dim=1, index=mask_keep)
+    return masked_x
+
+
+class _PatchEmbed(nn.Module):
+    """
+    Splits the EEG signal into patches and embeds them.
+
+    This layer transforms the input EEG signal (2D: channels x time) into a sequence of
+    patch embeddings using a 2D convolution. It treats the channel dimension effectively
+    as height=1 for the convolution, sliding over the time dimension.
+
+    Parameters
+    ----------
+    n_chans : int, default=64
+        Number of input channels.
+    n_times : int, default=1000
+        Number of time samples.
+    patch_size : int, default=16
+        Size of each patch along the time dimension.
+    patch_stride : int, optional
+        Stride between patches. If None, defaults to `patch_size` (non-overlapping).
+    embed_dim : int, default=768
+        Dimension of the output embeddings.
+    """
+
+    # Constant, so TorchScript compiles only the branch in use (``unfold``
+    # exists only with ``apply_norm``).
+    __constants__ = ["apply_norm"]
+
+    def __init__(
+        self,
+        n_chans=64,
+        n_times=1000,
+        patch_size=16,
+        patch_stride=None,
+        embed_dim=768,
+        apply_norm=False,
+    ):
+        super().__init__()
+        self.n_chans = n_chans
+        self.n_times = n_times
+        self.patch_size = patch_size
+        self.patch_stride = patch_stride
+        self.apply_norm = apply_norm
+
+        self._configure_padding()
+
+        if apply_norm:
+            self.unfold = torch.nn.Unfold(
+                kernel_size=(1, patch_size),
+                stride=(1, patch_stride if patch_stride is not None else patch_size),
+            )
+            self.proj = nn.Linear(patch_size, embed_dim)
+        else:
+            self.proj = nn.Conv2d(
+                1,
+                embed_dim,
+                kernel_size=(1, patch_size),
+                stride=(1, patch_size if patch_stride is None else patch_stride),
+            )
+
+    def forward(self, x):
+        """
+        Forward pass.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input EEG signal of shape (batch, n_chans, n_times).
+
+        Returns
+        -------
+        torch.Tensor
+            Patch embeddings of shape (batch, n_patches, n_chans, embed_dim).
+        """
+        # x: batch, n_chans, n_times
+        x = self.padding_layer(x)
+        x = x.unsqueeze(1)  # (batch, 1, n_chans, n_times)
+
+        if self.apply_norm:
+            x = self.unfold(x)
+            # (batch, patch_size, n_patches * n_chans)
+
+            # Rearrange to (batch, n_patches, n_chans, patch_size)
+            x = x.unflatten(2, (self.n_chans, -1)).permute(0, 3, 2, 1)
+
+            x = torch.layer_norm(x, (self.patch_size,))
+            x = self.proj(x)  # (batch, n_patches, n_chans, embed_dim)
+            return x
+        else:
+            # Convolve and rearrange:
+            # (batch, embed_dim, n_chans, n_patches) -> (batch, n_patches, n_chans, embed_dim)
+            x = self.proj(x)
+            return x.permute(0, 3, 2, 1)
+
+    def _configure_padding(self):
+        """
+        Validates input size, calculates padding to ensure valid patching,
+        and initializes the padding layer.
+        """
+        # Validation checks
+        if self.n_times < self.patch_size:
+            raise ValueError(
+                f"n_times {self.n_times} must be >= patch_size {self.patch_size}"
+            )
+
+        # Padding calculation
+        if self.patch_stride is None:
+            # Non-overlapping: Just ensure divisibility
+            remainder = self.n_times % self.patch_size
+            self.padding_size = self.patch_size - remainder if remainder != 0 else 0
+        else:
+            # Overlapping: Ensure last patch fits perfectly
+            remainder = (self.n_times - self.patch_size) % self.patch_stride
+            self.padding_size = self.patch_stride - remainder if remainder != 0 else 0
+
+        self.n_times_padded = self.n_times + self.padding_size
+
+        # Layer creation
+        if self.padding_size > 0:
+            self.padding_layer = nn.ConstantPad1d((0, self.padding_size), 0.0)
+        else:
+            self.padding_layer = nn.Identity()
+
+        # Num patches calculation
+        eff_stride = (
+            self.patch_stride if self.patch_stride is not None else self.patch_size
+        )
+        n_patches = (self.n_times_padded - self.patch_size) // eff_stride + 1
+        self.num_patches = (self.n_chans, n_patches)
+
+
+class _EEGTransformer(nn.Module):
+    """
+    Backbone of the EEGPT model processing the sequence of patch embeddings.
+
+    This standard Transformer encoder processes the sequence of patch embeddings
+    augmented with channel embeddings and a summary token.
+
+    Parameters
+    ----------
+    n_chans : int
+        Number of input channels.
+    n_times : int
+        Number of time samples.
+    patch_size : int
+        Size of each patch.
+    patch_stride : int
+        Stride between patches.
+    embed_dim : int
+        Embedding dimension.
+    embed_num : int
+        Number of summary tokens.
+    depth : int
+        Number of Transformer blocks.
+    num_heads : int
+        Number of attention heads.
+    mlp_ratio : float
+        Ratio of MLP hidden dimension to embedding dimension.
+    qkv_bias : bool
+        If True, add bias to QKV projections.
+    drop_rate : float
+        Dropout rate.
+    attn_drop_rate : float
+        Attention dropout rate.
+    drop_path_rate : float
+        Stochastic depth rate.
+    norm_layer : nn.Module
+        Normalization layer.
+    patch_module : nn.Module
+        Module used for patch embedding (e.g., `_PatchEmbed`).
+    init_std : float
+        Standard deviation for weight initialization.
+    """
+
+    def __init__(
+        self,
+        n_chans=64,
+        n_times=1000,
+        patch_size=64,
+        patch_stride=None,
+        embed_dim=768,
+        embed_num=1,
+        depth=12,
+        num_heads=12,
+        mlp_ratio=4.0,
+        qkv_bias=True,
+        drop_rate=0.0,
+        attn_drop_rate=0.0,
+        drop_path_rate=0.0,
+        norm_layer=nn.LayerNorm,
+        patch_module=_PatchEmbed,
+        init_std=0.02,
+        return_attention_layer=-1,
+    ):
+        super().__init__()
+        self.embed_dim = embed_dim
+        self.embed_num = embed_num
+        self.num_heads = num_heads
+        self.return_attention_layer = return_attention_layer
+
+        self.patch_embed = patch_module(
+            n_chans=n_chans,
+            n_times=n_times,
+            patch_size=patch_size,
+            patch_stride=patch_stride,
+            embed_dim=embed_dim,
+        )
+        self.num_patches = self.patch_embed.num_patches
+
+        # Ensure that the embedding layer is large enough to handle the input channels
+        # especially when fallback to sequential IDs (0 to n_chans-1) happens.
+        num_embeddings = max(len(CHANNEL_DICT), n_chans)
+        self.chan_embed = nn.Embedding(num_embeddings, embed_dim)
+
+        dpr = [
+            x.item() for x in torch.linspace(0, drop_path_rate, depth)
+        ]  # stochastic depth decay rule
+
+        self.blocks = nn.ModuleList(
+            [
+                PreNormBlock(
+                    embed_dim,
+                    TimmAttention(
+                        embed_dim,
+                        num_heads=num_heads,
+                        qkv_bias=qkv_bias,
+                        attn_drop=attn_drop_rate,
+                        proj_drop=drop_rate,
+                    ),
+                    TimmMlp(
+                        in_features=embed_dim,
+                        hidden_features=int(embed_dim * mlp_ratio),
+                        drop=drop_rate,
+                    ),
+                    norm_layer=norm_layer,
+                    drop_path=dpr[i],
+                )
+                for i in range(depth)
+            ]
+        )
+        self.norm = norm_layer(embed_dim)
+        self.init_std = init_std
+        self.summary_token = nn.Parameter(torch.zeros(1, embed_num, embed_dim))
+
+        self.reset_parameters()
+
+    def reset_parameters(self) -> None:
+        """Initialize this block's weights."""
+        nn.init.trunc_normal_(self.summary_token, std=self.init_std)
+        trunc = partial(nn.init.trunc_normal_, std=self.init_std)
+        self.apply(
+            partial(
+                init_weights_,
+                weights={
+                    (nn.Linear, nn.Conv2d): trunc,
+                    nn.Embedding: partial(nn.init.normal_, mean=0.0, std=0.02),
+                },
+            )
+        )
+        self.fix_init_weight()
+
+    def prepare_chan_ids(self, channels):
+        if channels is None:
+            # If no channel names are provided, use sequential IDs
+            return torch.arange(self.patch_embed.n_chans)
+
+        chan_ids = []
+        unknown = []
+        for i, ch in enumerate(channels):
+            ch_upper = ch.upper().strip(".")
+            if ch_upper in CHANNEL_DICT:
+                chan_ids.append(CHANNEL_DICT[ch_upper])
+            else:
+                unknown.append(ch)
+                chan_ids.append(i)
+
+        if unknown:
+            mne.utils.warn(
+                "Unknown channel name(s) in chs_info: "
+                f"{unknown}. Falling back to sequential channel IDs for these unknown "
+                "channels, while preserving pretrained embeddings for known channels."
+                "Map your channel names to EEGPT_CHANNELS to preserve "
+                "pretrained channel embeddings.",
+            )
+
+        return torch.tensor(chan_ids).unsqueeze_(0).long()
+
+    def fix_init_weight(self):
+        def rescale(param, layer_id):
+            param.div_(torch.sqrt(torch.tensor(2.0 * layer_id)))
+
+        for layer_id, layer in enumerate(self.blocks):
+            rescale(layer.attn.proj.weight.data, layer_id + 1)
+            rescale(layer.mlp.fc2.weight.data, layer_id + 1)
+
+    def forward(
+        self,
+        x,
+        chan_ids: Optional[torch.Tensor] = None,
+        mask_x: Optional[torch.Tensor] = None,
+        mask_t: Optional[torch.Tensor] = None,
+    ):
+        """
+        Forward pass.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input EEG data of shape (batch, n_chans, n_times).
+        chan_ids : torch.Tensor, optional
+            Channel IDs for channel embedding.
+        mask_x : torch.Tensor, optional
+            Mask for input patches.
+        mask_t : torch.Tensor, optional
+            Mask for temporal patches.
+
+        Returns
+        -------
+        torch.Tensor
+            Transformer output.
+        """
+        # x shape: (batch, n_chans, n_times)
+
+        # -- patchify x
+        x = self.patch_embed(x)
+        # x shape: (batch, n_patches, n_chans, embed_dim)
+        batch, n_patches, n_chans, embed_dim = x.shape
+
+        if n_patches != self.num_patches[1] or n_chans != self.num_patches[0]:
+            raise ValueError(
+                f"Patch shape mismatch: got ({n_patches}, {n_chans}), "
+                f"expected ({self.num_patches[1]}, {self.num_patches[0]})"
+            )
+
+        if chan_ids is None:
+            chan_ids = torch.arange(0, n_chans)
+        chan_ids = chan_ids.to(x.device)
+
+        # -- add channels positional embedding to x
+        # chan_embed shape: (1, 1, n_chans, embed_dim)
+        x = x + self.chan_embed(chan_ids.long()).unsqueeze(0)
+
+        if mask_x is not None:
+            mask_x = mask_x.to(x.device)
+            x = _apply_mask(mask_x, x)
+            # x shape might change here if masking removes tokens
+            batch, n_patches, n_chans, embed_dim = x.shape
+
+        # Flatten batch and patches dimensions for Transformer processing
+        # (batch, n_patches, n_chans, embed_dim) -> (batch * n_patches, n_chans, embed_dim)
+        x = x.flatten(0, 1)
+
+        # -- concat summary token
+        # summary_token shape: (batch * n_patches, embed_num, embed_dim)
+        summary_token = self.summary_token.repeat((x.shape[0], 1, 1))
+        x = torch.cat([x, summary_token], dim=1)
+        # x shape: (batch * n_patches, n_chans + embed_num, embed_dim)
+
+        # -- fwd prop
+        for i, blk in enumerate(self.blocks):
+            if i + 1 == self.return_attention_layer:
+                return blk.attn(blk.norm1(x), need_weights=True)
+            x = blk(x)
+
+        # Extract only the summary tokens (used for global representation)
+        # x shape: (batch * n_patches, embed_num, embed_dim)
+        x = x[:, -summary_token.shape[1] :, :]
+
+        if self.norm is not None:
+            x = self.norm(x)
+
+        # (batch * n_patches, embed_num, embed_dim) -> (batch, n_patches, embed_num * embed_dim)
+        x = x.reshape(batch, -1, x.shape[1] * x.shape[2])
+
+        if mask_t is not None:
+            mask_t = mask_t.to(x.device)
+            x = _apply_mask_t(mask_t, x)
+
+        # Reshape to final output format: (batch, n_patches, embed_num, embed_dim)
+        return x.unflatten(2, (self.embed_num, -1))
+
+
+EEGPT._channel_target = EEGPT_19_CHANNELS

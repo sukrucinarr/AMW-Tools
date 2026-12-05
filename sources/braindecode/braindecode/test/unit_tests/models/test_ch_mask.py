@@ -1,0 +1,490 @@
+"""Recordings with different numbers of channels in one batch (``ch_mask``).
+
+Each model gets recordings padded to a common channel count and their
+``ch_mask``, and must give every recording the output it gives alone,
+whatever the padding holds.
+"""
+
+import inspect
+
+import mne
+import numpy as np
+import pytest
+import torch
+
+from braindecode.models import (
+    BIOT,
+    CORTEG,
+    DIVER1,
+    LUNA,
+    MAPA,
+    REVE,
+    BaRISTA,
+    BrainBERT,
+    Brant,
+    CBraMod,
+    EpiNT,
+    GeoNIRS,
+    Labram,
+    MtReNIRS,
+    MVPFormer,
+    PopulationTransformer,
+    SleepFM,
+)
+from braindecode.models.diver1 import channel_metadata_from_chs_info
+from test.unit_tests.models.test_meggpt import _small_meggpt
+
+N_REAL = [1, 3, 2]  # real channels of the three recordings, padded to 3
+
+
+def _seeg_chs(n_chans, kind="seeg", seed=0):
+    rng = np.random.default_rng(seed)
+    info = mne.create_info([f"E{i}" for i in range(n_chans)], 500.0, kind)
+    for ch in info["chs"]:
+        ch["loc"][:3] = rng.uniform(-0.05, 0.05, 3)
+    return info["chs"]
+
+
+def _coords(i, n_chans):
+    return torch.randint(0, 200, (n_chans, 3), generator=torch.Generator().manual_seed(i))
+
+
+def _parcels(i, n_chans):
+    return torch.randint(0, 121, (n_chans,), generator=torch.Generator().manual_seed(i))
+
+
+def _positions(i, n_chans):
+    return 0.1 * torch.rand((n_chans, 3), generator=torch.Generator().manual_seed(i))
+
+
+def _mapa_indices(i, n_chans):
+    labels = [f"{'LR'[i % 2]}{'AB'[k % 2]}{k // 2 + 1}" for k in range(n_chans)]
+    regions = [None, "ctx-lh-insula", "Left-Hippocampus"][:n_chans]
+    return MAPA.sensor_indices(labels, regions)
+
+
+def _diver1_metadata(i, n_chans):
+    return channel_metadata_from_chs_info(_seeg_chs(n_chans, ("seeg", "ecog")[i % 2], i))
+
+
+def _corteg(**kwargs):
+    model = CORTEG(n_chans=2, n_outputs=3, n_times=64, embed_dim=32, depth=2,
+                   num_heads=2, n_merge_blocks=1, **kwargs)
+    with torch.no_grad():  # off the zero init of the codebook, residual and gate
+        for parameter in model.parameters():
+            parameter.normal_(0.0, 0.1)
+    return model
+
+
+# name: (model, n_times, per-recording input (name, builder, batched alone) or None)
+_CASES = {
+    "BrainBERT": lambda: (BrainBERT(n_chans=2, n_outputs=3, n_times=2048), 2048, None),
+    "BrainBERT-all-frames": lambda: (
+        BrainBERT(n_chans=2, n_outputs=3, n_times=2048, pool_n_frames=None),
+        2048,
+        None,
+    ),
+    "EpiNT": lambda: (
+        EpiNT(n_chans=2, n_outputs=3, n_times=512, patch_size=64, embed_dim=32,
+              n_layers=1, n_heads=4, ffn_dim=64),
+        512,
+        None,
+    ),
+    "Brant": lambda: (
+        Brant(n_chans=2, n_outputs=3, n_times=128, patch_size=32, embed_dim=32,
+              ffn_dim=64, temporal_n_layers=1, spatial_n_layers=1, n_heads=4),
+        128,
+        None,
+    ),
+    "PopulationTransformer": lambda: (
+        PopulationTransformer(n_chans=2, n_outputs=3, n_times=48, hidden_dim=32,
+                              ffn_dim=64, n_layers=1, n_heads=4),
+        48,
+        ("coords", _coords, True),
+    ),
+    "BaRISTA": lambda: (
+        BaRISTA(n_chans=2, n_outputs=3, n_times=128, spatial_scale="parcels",
+                patch_size=32, d_model=16, n_layers=1, num_heads=2, cnn_depth=1,
+                pooling="mean"),
+        128,
+        ("spatial_indices", _parcels, False),
+    ),
+    "DIVER1": lambda: (
+        DIVER1(chs_info=_seeg_chs(2), n_outputs=3, n_times=200, patch_size=50,
+               d_model=64, n_layers=1, pooling="mean"),
+        200,
+        ("chan_metadata", _diver1_metadata, False),
+    ),
+    "MVPFormer": lambda: (
+        MVPFormer(n_chans=2, n_outputs=3, n_times=256, segment_len=64, d_model=32,
+                  n_layers=1, n_heads=4, n_head_kv=2, d_inner=64, local_window=2,
+                  max_channels=16),
+        256,
+        None,
+    ),
+    "LUNA": lambda: (
+        LUNA(n_chans=3, n_outputs=3, n_times=80, patch_size=20, embed_dim=32,
+             num_queries=2, depth=1),
+        80,
+        ("pos", _positions, True),
+    ),
+    "BIOT": lambda: (
+        BIOT(n_chans=3, n_outputs=3, n_times=400, sfreq=200, embed_dim=32,
+             num_heads=2, num_layers=1),
+        400,
+        None,
+    ),
+    "REVE": lambda: (
+        REVE(n_chans=2, n_outputs=3, n_times=200, embed_dim=32, depth=1, heads=2,
+             head_dim=8, mlp_dim_ratio=2, patch_size=50, patch_overlap=0,
+             attention_pooling=True),
+        200,
+        ("pos", _positions, True),
+    ),
+    "MAPA": lambda: (
+        MAPA(n_chans=2, n_outputs=3, n_times=512, sfreq=2048, d_model=64),
+        512,
+        ("sensor_indices", _mapa_indices, False),
+    ),
+    "CORTEG": lambda: (_corteg(), 64, ("pos", _positions, True)),
+    "SleepFM": lambda: (
+        SleepFM(n_chans=3, n_outputs=3, n_times=640, sfreq=128.0, patch_size=64,
+                embed_dim=16, num_heads=4, num_layers=1, pooling_heads=4,
+                drop_prob=0.0, max_seq_length=32),
+        640,
+        None,
+    ),
+    "MtReNIRS": lambda: (
+        MtReNIRS(n_chans=3, n_outputs=3, n_times=100, window_samples=50, embed_dim=32,
+                 depth=1, num_heads=2, mlp_dim=64, pool="channel_temporal_mean"),
+        100,
+        ("coordinates", lambda i, n: torch.rand((n, 4), generator=torch.Generator().manual_seed(i)), True),
+    ),
+}
+
+
+def _assert_matches_alone(model, x, mask, xs, batch_kwargs, alone_kwargs):
+    x.requires_grad_(True)
+    out = model(x, ch_mask=mask, **batch_kwargs)
+    out.sum().backward()
+    assert torch.equal(x.grad[~mask], torch.zeros_like(x.grad[~mask]))
+    assert all(p.grad.isfinite().all() for p in model.parameters() if p.grad is not None)
+    with torch.no_grad():  # inference fast paths (e.g. nested tensors)
+        expected = torch.cat(
+            [model(xi[None], **kwargs) for xi, kwargs in zip(xs, alone_kwargs)]
+        )
+        torch.testing.assert_close(model(x, ch_mask=mask, **batch_kwargs), expected)
+    torch.testing.assert_close(out.detach(), expected)
+    with torch.no_grad():
+        scripted = torch.jit.script(model)(x.detach(), ch_mask=mask, **batch_kwargs)
+    torch.testing.assert_close(scripted, expected)
+
+
+def _padded_batch(n_times):
+    xs = [torch.randn(n_real, n_times) for n_real in N_REAL]
+    mask = torch.arange(max(N_REAL)) < torch.tensor(N_REAL)[:, None]
+    x = torch.full((len(N_REAL), max(N_REAL), n_times), float("nan"))
+    for i, xi in enumerate(xs):
+        x[i, : len(xi)] = xi
+    return x, mask, xs
+
+
+def _padded_case(name):
+    """Model, NaN-padded batch, its mask, the recordings alone and their kwargs."""
+    torch.manual_seed(0)
+    model, n_times, per_recording = _CASES[name]()
+    model.eval()
+    x, mask, xs = _padded_batch(n_times)
+    batch_kwargs, alone_kwargs = {}, [{} for _ in N_REAL]
+    if per_recording is not None:
+        key, build, batched = per_recording
+        alone = [build(i, n_real) for i, n_real in enumerate(N_REAL)]
+        padded = torch.zeros((len(N_REAL), max(N_REAL)) + alone[0].shape[1:])
+        for i, value in enumerate(alone):
+            padded[i, : len(value)] = value
+        batch_kwargs = {key: padded.to(alone[0].dtype)}
+        alone_kwargs = [{key: value[None] if batched else value} for value in alone]
+    return model, x, mask, xs, batch_kwargs, alone_kwargs
+
+
+@pytest.mark.parametrize("merge_strategy", ["average", "layerwise_gate"])
+def test_corteg_high_gamma_ch_mask_matches_each_recording_alone(merge_strategy):
+    torch.manual_seed(0)
+    model = _corteg(merge_strategy=merge_strategy).eval()
+    x, mask, xs = _padded_batch(64)
+    x_hi, _, his = _padded_batch(100)
+    pos = [_positions(i, n_real) for i, n_real in enumerate(N_REAL)]
+    padded_pos = torch.zeros(len(N_REAL), max(N_REAL), 3)
+    for i, value in enumerate(pos):
+        padded_pos[i, : len(value)] = value
+    alone = [{"x_hi": hi[None], "pos": p[None]} for hi, p in zip(his, pos)]
+    _assert_matches_alone(
+        model, x, mask, xs, {"x_hi": x_hi, "pos": padded_pos}, alone
+    )
+
+
+def _labram_case():
+    """As :func:`_padded_case`, for Labram, which reads channel names."""
+    torch.manual_seed(0)
+    model = Labram(n_chans=3, n_outputs=3, n_times=400, sfreq=200, patch_size=200,
+                   embed_dim=32, num_layers=1, num_heads=2).eval()
+    x, mask, xs = _padded_batch(400)
+    ch_names = ["FP1", "FP2", "C3"]
+    alone_kwargs = [{"ch_names": ch_names[:n_real]} for n_real in N_REAL]
+    return model, x, mask, xs, {"ch_names": ch_names}, alone_kwargs
+
+
+@pytest.mark.parametrize("name", list(_CASES))
+def test_ch_mask_matches_each_recording_alone(name):
+    _assert_matches_alone(*_padded_case(name))
+
+
+def test_labram_ch_mask_matches_each_recording_alone():
+    _assert_matches_alone(*_labram_case())
+
+
+def _mne_fnirs_chs(n_pairs):
+    """MNE fNIRS chs_info: interleaved HbO/HbR pairs with optode positions."""
+    names = [f"S{i}_D{i} {c}" for i in range(1, n_pairs + 1) for c in ("hbo", "hbr")]
+    info = mne.create_info(names, 10.0, ["hbo", "hbr"] * n_pairs)
+    for i, ch in enumerate(info["chs"]):
+        src = 0.08 * np.array([np.cos(i // 2), np.sin(i // 2), 0.5])
+        det = src + np.array([0.03, 0.0, 0.0])
+        ch["loc"][:9] = np.concatenate([(src + det) / 2, src, det])
+    return info["chs"]
+
+
+@pytest.mark.parametrize("padding", [float("nan"), 0.0], ids=["nan", "zero"])
+@pytest.mark.parametrize("name", ["GeoNIRS", "MtReNIRS"])
+def test_fnirs_chs_info_ch_mask_matches_each_recording_alone(name, padding):
+    # pair layout, positions and chromophores from MNE chs_info only:
+    # recordings of 1, 3 and 2 HbO/HbR pairs padded to 3 pairs (with NaN, or
+    # with the zeros of pad_channels_collate); a recording alone takes the
+    # geometry of its own pairs
+    torch.manual_seed(0)
+    if name == "GeoNIRS":
+        model = GeoNIRS(chs_info=_mne_fnirs_chs(3), n_outputs=3, n_times=40,
+                        embed_dim=32, num_heads=4, depth=1,
+                        n_latent_channels=4, feature_dim=8, projection_dims=())
+        assert model.channel_order == "interleaved"
+        alone = [{"geometry": model.default_geometry[:n_real]} for n_real in N_REAL]
+    else:
+        model = MtReNIRS(chs_info=_mne_fnirs_chs(3), n_outputs=3, n_times=100,
+                         window_samples=50, embed_dim=32, depth=1, num_heads=2,
+                         mlp_dim=64, pool="channel_temporal_mean")
+        alone = [
+            {"coordinates": model.default_coordinates[: 2 * n_real]} for n_real in N_REAL
+        ]
+    model.eval()
+    xs = [torch.randn(2 * n_real, model.n_times) for n_real in N_REAL]
+    mask = torch.arange(6) < 2 * torch.tensor(N_REAL)[:, None]
+    x = torch.full((len(N_REAL), 6, model.n_times), padding)
+    for i, xi in enumerate(xs):
+        x[i, : len(xi)] = xi
+    _assert_matches_alone(model, x, mask, xs, {}, alone)
+
+
+@pytest.mark.parametrize("name", ["REVE", "Labram"])
+def test_reve_labram_tokens_match_each_recording_alone(name):
+    case = _labram_case() if name == "Labram" else _padded_case(name)
+    model, x, mask, xs, batch_kwargs, alone_kwargs = case
+    with torch.no_grad():
+        tokens = model(x, ch_mask=mask, return_features=True, **batch_kwargs)["tokens"]
+        for i, (xi, kwargs) in enumerate(zip(xs, alone_kwargs)):
+            alone = model(xi[None], return_features=True, **kwargs)["tokens"][0]
+            torch.testing.assert_close(tokens[i, : len(xi)], alone)
+        scripted = torch.jit.script(model)(
+            x, ch_mask=mask, return_features=True, **batch_kwargs
+        )
+    assert torch.equal(tokens[~mask], torch.zeros_like(tokens[~mask]))
+    torch.testing.assert_close(scripted["tokens"], tokens)
+
+
+@pytest.mark.parametrize("name", list(_CASES))
+def test_ch_mask_tokens_match_each_recording_alone(name):
+    model, x, mask, xs, batch_kwargs, alone_kwargs = _padded_case(name)
+    if "return_features" not in inspect.signature(type(model).forward).parameters:
+        pytest.skip(f"{name} has no return_features")
+    with torch.no_grad():
+        features = model(x, ch_mask=mask, return_features=True, **batch_kwargs)
+        if "tokens" not in features:
+            pytest.skip(f"{name} pools its tokens inside the encoder")
+        tokens = features["tokens"]
+        scripted = torch.jit.script(model)(
+            x, ch_mask=mask, return_features=True, **batch_kwargs
+        )
+        for i, (xi, kwargs) in enumerate(zip(xs, alone_kwargs)):
+            alone = model(xi[None], return_features=True, **kwargs)["tokens"][0]
+            torch.testing.assert_close(tokens[i, : len(xi)], alone)
+    assert torch.equal(tokens[~mask], torch.zeros_like(tokens[~mask]))
+    if isinstance(scripted, dict):  # most models ignore return_features when scripted
+        torch.testing.assert_close(scripted["tokens"], tokens)
+
+
+# Heads tied to the construction-time channels do not take a ch_mask.
+_FIXED_HEADS = {
+    "BaRISTA-learned": lambda: (
+        BaRISTA(n_chans=3, n_outputs=3, n_times=128, spatial_scale="none",
+                patch_size=32, d_model=16, n_layers=1, num_heads=2, cnn_depth=1,
+                pooling="learned"),
+        128,
+    ),
+    "DIVER1-flatten": lambda: (
+        DIVER1(chs_info=_seeg_chs(3), n_outputs=3, n_times=200, patch_size=50,
+               d_model=64, n_layers=1, pooling="flatten"),
+        200,
+    ),
+    "MVPFormer-concat": lambda: (
+        MVPFormer(n_chans=3, n_outputs=3, n_times=256, segment_len=64, d_model=32,
+                  n_layers=1, n_heads=4, n_head_kv=2, d_inner=64, local_window=2,
+                  max_channels=16, pooling="concat"),
+        256,
+    ),
+    "CBraMod-flatten": lambda: (
+        CBraMod(n_outputs=3, n_chans=3, n_times=400, n_layer=1, nhead=2,
+                dim_feedforward=64),
+        400,
+    ),
+    "REVE-flatten": lambda: (
+        REVE(n_chans=3, n_outputs=3, n_times=200, embed_dim=32, depth=1, heads=2,
+             head_dim=8, mlp_dim_ratio=2, patch_size=50, patch_overlap=0),
+        200,
+    ),
+    "Labram-decoder": lambda: (
+        Labram(n_chans=3, n_outputs=3, n_times=400, sfreq=200, patch_size=200,
+               embed_dim=32, num_layers=1, num_heads=2, neural_tokenizer=False),
+        400,
+    ),
+    "MEGGPT": lambda: (_small_meggpt(), 16),
+    "MtReNIRS-temporal_mean": lambda: (
+        MtReNIRS(n_chans=3, n_outputs=3, n_times=100, window_samples=50, embed_dim=32,
+                 depth=1, num_heads=2, mlp_dim=64),
+        100,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(_FIXED_HEADS))
+def test_ch_mask_is_refused_by_fixed_size_heads(name):
+    model, n_times = _FIXED_HEADS[name]()
+    x = torch.randn(len(N_REAL), 3, n_times)
+    mask = torch.arange(3) < torch.tensor(N_REAL)[:, None]
+    with pytest.raises(ValueError, match="ch_mask needs"):
+        model(x, ch_mask=mask)
+    with pytest.raises(torch.jit.Error, match="ch_mask needs"):
+        torch.jit.script(model)(x, ch_mask=mask)
+
+
+def test_cbramod_ch_mask_tokens_match_each_recording_alone():
+    """CBraMod's heads flatten the channels; its encoder output is masked."""
+    torch.manual_seed(0)
+    model = CBraMod(n_outputs=3, n_chans=3, n_times=400, n_layer=1, nhead=2,
+                    dim_feedforward=64).eval()
+    xs = [torch.randn(n_real, 400) for n_real in N_REAL]
+    mask = torch.arange(3) < torch.tensor(N_REAL)[:, None]
+    x = torch.full((len(N_REAL), 3, 400), float("nan"))
+    for i, xi in enumerate(xs):
+        x[i, : len(xi)] = xi
+    x.requires_grad_(True)
+    # (batch, n_chans, n_patches, emb_dim)
+    out = model(x, ch_mask=mask, return_features=True)["features"]
+    out.sum().backward()
+    assert torch.equal(x.grad[~mask], torch.zeros_like(x.grad[~mask]))
+    assert torch.equal(out[~mask], torch.zeros_like(out[~mask]))
+    with torch.no_grad():
+        for i, xi in enumerate(xs):
+            alone = model(xi[None], return_features=True)["features"][0]
+            torch.testing.assert_close(out[i, : len(xi)], alone)
+        scripted = torch.jit.script(model)(
+            x.detach(), ch_mask=mask, return_features=True
+        )["features"]
+    torch.testing.assert_close(scripted, out.detach())
+
+
+def test_luna_reconstruction_refuses_ch_mask():
+    # The reconstruction decoder attends across every channel query.
+    model = LUNA(n_chans=3, n_outputs=0, n_times=80, patch_size=20, embed_dim=32,
+                 num_queries=2, depth=1)
+    mask = torch.arange(3) < torch.tensor(N_REAL)[:, None]
+    with pytest.raises(ValueError, match="ch_mask needs n_outputs > 0"):
+        model(torch.randn(len(N_REAL), 3, 80), ch_mask=mask)
+
+
+def test_ch_mask_maps_each_sample_under_a_channel_strategy():
+    # Each recording is mapped with its own montage, its real channels in ch_mask.
+    # FP1, F7, T7 form two of BIOT's bipolar pretraining channels.
+    names, n_real = ("FP1", "F7", "T7"), [2, 3, 2]
+    model = BIOT(chs_info=[{"ch_name": n} for n in names], n_outputs=3, n_times=400,
+                 sfreq=200, embed_dim=32, num_heads=2, num_layers=1,
+                 channel_strategy="zero").eval()
+    mask = torch.arange(3) < torch.tensor(n_real)[:, None]
+    x = torch.randn(len(n_real), 3, 400) * mask[..., None]
+    montages = [[{"ch_name": n} for n in names[:k]] for k in n_real]
+    with torch.no_grad():
+        y = model(x, chs_info=montages, ch_mask=mask)
+        for b, k in enumerate(n_real):
+            alone = model(x[b : b + 1, :k], chs_info=montages[b])
+            torch.testing.assert_close(y[b : b + 1], alone)
+    with pytest.raises(ValueError, match="montage of each sample"):
+        model(x, ch_mask=mask)
+    with pytest.raises(ValueError, match="by keyword"):
+        model(x, False, mask)  # positional ch_mask
+
+
+def test_diver1_ch_mask_needs_per_sample_metadata():
+    model, n_times, (_, build, _) = _CASES["DIVER1"]()
+    x = torch.randn(2, 2, n_times)
+    mask = torch.tensor([[True, False], [True, True]])
+    for metadata in (None, build(0, 2)):  # default montage, shared montage
+        with pytest.raises(ValueError, match="per-sample chan_metadata"):
+            model(x, chan_metadata=metadata, ch_mask=mask)
+
+
+@pytest.mark.parametrize("spatial_scale", ["coords", "parcels", "lobes"])
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize("scripted", [False, True])
+def test_barista_spatial_indices_batch_size(spatial_scale, masked, scripted):
+    model = BaRISTA(
+        n_chans=2, n_outputs=3, n_times=128, spatial_scale=spatial_scale,
+        patch_size=32, d_model=16, n_layers=1, num_heads=2, cnn_depth=1,
+        pooling="mean",
+    ).eval()
+    if scripted:
+        model = torch.jit.script(model)
+    x = torch.randn(1, 2, 128)
+    mask = torch.tensor([[True, False]]) if masked else None
+    indices = torch.tensor([1, 2])
+    if spatial_scale == "coords":
+        indices = indices[:, None].expand(-1, 3)
+    with torch.no_grad():
+        shared = model(x, spatial_indices=indices, ch_mask=mask)
+        batched = model(x, spatial_indices=indices[None], ch_mask=mask)
+        assert shared.shape == batched.shape == (1, 3)
+        torch.testing.assert_close(shared, batched)
+        wrong_batch = torch.stack([indices, indices])
+        error = torch.jit.Error if scripted else ValueError
+        with pytest.raises(error, match="spatial indices for batch size"):
+            model(x, spatial_indices=wrong_batch, ch_mask=mask)
+
+
+def test_epint_masked_nondivisible_window_normalizes_before_crop():
+    torch.manual_seed(42)
+    model = EpiNT(
+        n_chans=2, n_outputs=2, n_times=100, patch_size=32,
+        embed_dim=16, n_layers=1, n_heads=2, ffn_dim=32,
+    ).eval()
+    x = torch.randn(2, 2, 100)
+    mask = torch.tensor([[True, False], [True, True]])
+    x[~mask] = float("nan")
+    shifted = x.clone()
+    shifted[..., 96:] += 10.0
+    with torch.no_grad():
+        out = model(x, ch_mask=mask)
+        expected = torch.cat([model(x[i:i + 1, mask[i]]) for i in range(2)])
+        torch.testing.assert_close(out, expected)
+        assert not torch.allclose(out, model(shifted, ch_mask=mask))
+        torch.testing.assert_close(torch.jit.script(model)(x, ch_mask=mask), out)
+    x.requires_grad_(True)
+    model(x, ch_mask=mask).sum().backward()
+    assert torch.isfinite(x.grad).all()
+    assert torch.equal(x.grad[~mask], torch.zeros_like(x.grad[~mask]))
