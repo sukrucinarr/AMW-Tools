@@ -1,0 +1,52 @@
+[project]
+name = "jev-flywheel"
+version = "0.1.0"
+description = "A minimal demonstration of layering an ML decision model on top of Jev, with a human-in-the-loop feedback flywheel"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Anthus AI Solutions", email = "info@anthus.ai" }]
+keywords = ["jev", "typesafe", "calibration", "active-learning", "scorecard"]
+
+dependencies = [
+  "typesafe-sdk",
+  "pyyaml>=6.0",
+  "numpy>=1.24",
+  "scikit-learn>=1.3",
+  "scipy>=1.10",
+  "rich>=13.0",
+  "click>=8.1",
+  "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# The Tactus meta-cognition procedure. Optional so the rest of the demo installs
+# without pulling a Lua runtime.
+# Tactus 0.52's wheel does not declare everything its CLI and registry import (typer, boto3),
+# and Bedrock credentials from `aws login` need botocore's CRT extra. Listed here so
+# `pip install 'jev-flywheel[steer]'` is enough.
+steer = ["tactus>=0.52.0", "typer", "boto3", "botocore[crt]"]
+charts = ["matplotlib>=3.7"]
+# A local second engine. laya-mlx is an independent Apple-silicon port, not an official
+# release, and the guard leans on its helpers, so the version is pinned.
+laya = ["laya-mlx==0.1.0"]
+# A small local text classifier distilled from the calibrated head (scripts/distill_student.py).
+student = ["torch", "transformers"]
+# Name redaction for the Bias-in-Bios gender-swap study (jev_flywheel.counterfactual.redact_names).
+# en_core_web_sm is not on PyPI; spaCy publishes it as a GitHub-hosted wheel instead.
+bios = [
+  "spacy>=3.8,<3.9",
+  "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "pyflakes"]
+
+[project.scripts]
+flywheel = "jev_flywheel.cli:cli"
+
+[tool.setuptools]
+packages = ["jev_flywheel"]
+
+[tool.pytest.ini_options]
+testpaths = ["jev_flywheel", "tests"]
+python_files = ["*_test.py", "test_*.py"]
+asyncio_mode = "auto"
