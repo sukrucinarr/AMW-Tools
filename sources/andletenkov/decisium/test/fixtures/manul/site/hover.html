@@ -1,0 +1,37 @@
+<!doctype html><html><head><title>Hover</title></head>
+<body style="font-family:sans-serif">
+<!-- Each control is replaced by a fresh copy on mouseenter. A press without a move first lands on the old one, and
+     the release on the new: no click. Only the fresh copy answers. -->
+<p class="slot"><a href="#" data-on="click">Swap me</a></p>
+<p class="slot"><a href="#" data-on="dblclick">Swap twice</a></p>
+<p class="slot"><a href="#" data-on="contextmenu">Swap right</a></p>
+<p class="slot"><a href="#" data-on="mouseenter">Swap hover</a></p>
+<!-- Redrawn every 200 ms, like a ticking widget: the control read is gone before the action reaches it. -->
+<p id="tick"></p>
+<p id="out">idle</p>
+<script>
+var out = document.getElementById('out');
+document.querySelectorAll('.slot a').forEach(function(a){
+  var on = a.dataset.on;
+  a.addEventListener('mouseenter', function once(){
+    a.removeEventListener('mouseenter', once);
+    if (on === 'mouseenter') out.textContent = 'hovered'; // a browser need not tell the copy the pointer is on it
+    var b = a.cloneNode(true); b.dataset.fresh = '1';
+    b.addEventListener(on, function(e){ e.preventDefault(); out.textContent = {click:'clicked', dblclick:'double-clicked', contextmenu:'right-clicked', mouseenter:'hovered'}[on]; });
+    a.parentNode.replaceChild(b, a);
+  });
+  a.addEventListener('click', function(e){ e.preventDefault(); });
+});
+var tick = document.getElementById('tick'), held = false; // not redrawn under a pressed button: a press can land
+tick.addEventListener('mousedown', function(){ held = true; });
+document.addEventListener('mouseup', function(){ setTimeout(function(){ held = false; }); });
+function draw(){
+  if (held) return;
+  var a = document.createElement('a'); a.href = '#'; a.textContent = 'Ticker';
+  a.addEventListener('click', function(e){ e.preventDefault(); out.textContent = 'ticked'; });
+  tick.replaceChildren(a);
+}
+draw();
+setInterval(draw, 200);
+</script>
+</body></html>

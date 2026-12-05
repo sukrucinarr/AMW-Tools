@@ -1,0 +1,90 @@
+{
+  "name": "decisium",
+  "version": "2.1.0",
+  "description": "Semantic UI testing with decision models: plain-English Gherkin Steps executed by Jev in a real browser, pass/fail decided by code, record/replay cassettes",
+  "type": "module",
+  "license": "MIT",
+  "author": "andletenkov",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andletenkov/decisium.git"
+  },
+  "homepage": "https://andletenkov.github.io/decisium/",
+  "bugs": {
+    "url": "https://github.com/andletenkov/decisium/issues"
+  },
+  "keywords": [
+    "cucumber",
+    "gherkin",
+    "playwright",
+    "e2e",
+    "testing",
+    "decision-model",
+    "jev",
+    "semantic-testing"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "decisium": "dist/cli.js"
+  },
+  "exports": {
+    "./steps": {
+      "types": "./dist/steps.d.ts",
+      "default": "./dist/steps.js"
+    },
+    "./formatter": {
+      "types": "./dist/formatter.d.ts",
+      "default": "./dist/formatter.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "docs/configuration.md"
+  ],
+  "scripts": {
+    "test": "node --env-file-if-exists=.env --test test/*.test.ts",
+    "typecheck": "tsc -p .",
+    "example:server": "node test/fixtures/campaign-manager/server.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build",
+    "site": "node scripts/site.ts",
+    "demo": "node scripts/demo/make.mjs",
+    "pack:smoke": "scripts/pack-smoke.sh",
+    "test:unit": "node --test test/*.unit.test.ts",
+    "bench:refactor": "node --env-file-if-exists=.env scripts/refactor-bench.ts",
+    "test:mutation": "stryker run",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "check": "npm run lint && npm run typecheck",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "test:coverage": "node --env-file-if-exists=.env --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=85 --test-coverage-branches=85 --test-coverage-functions=85 test/*.test.ts"
+  },
+  "dependencies": {
+    "@cucumber/cucumber": "^13.3.0",
+    "@cucumber/gherkin": "^43.0.0",
+    "@cucumber/messages": "^35.0.0",
+    "@typesafe-ai/sdk": "^0.7.0",
+    "playwright": "^1.65.0",
+    "tsx": "^4.23.15"
+  },
+  "peerDependencies": {
+    "@openrouter/sdk": "1.5.142"
+  },
+  "peerDependenciesMeta": {
+    "@openrouter/sdk": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@openrouter/sdk": "1.5.142",
+    "@stryker-mutator/core": "^10.1.1",
+    "@types/node": "^26.6.5",
+    "marked": "^18.1.1",
+    "typescript": "^7.0.2"
+  }
+}

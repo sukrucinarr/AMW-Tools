@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clusters · Orchard</title>
+  <meta name="description" content="Manage local Kubernetes clusters created with Apple container's cluster plugin from Orchard: create and delete clusters at the Kubernetes version you choose, run local images, and get a kubectl-ready terminal in one click." />
+  <meta property="og:title" content="Clusters · Orchard" />
+  <meta property="og:description" content="Local Kubernetes clusters on Apple container, from a native macOS app." />
+  <meta property="og:image" content="assets/screens/clusters.png" />
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body id="top">
+  <a class="promo" href="https://compose.andon.dev">
+    <img src="compose-icon.svg" alt="" width="18" height="18" />
+    <span class="promo-text"><strong>compose</strong> brings Docker Compose to the <code>container</code> CLI.</span>
+    <span class="promo-go">Take a look</span>
+  </a>
+  <header>
+    <div class="wrap nav">
+      <a href="index.html" class="brand" aria-label="Orchard">
+        <img src="logo-mark.svg" alt="" />
+        <span class="name">Orchard<i>.</i></span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="machines.html">Machines</a>
+        <a class="nav-link current" href="clusters.html">Clusters</a>
+        <a class="nav-link" href="ai.html">Local AI</a>
+        <a class="nav-link" href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a class="button" href="https://github.com/andrew-waters/orchard/releases/latest">Download</a>
+        <button id="theme-toggle" class="theme-btn" aria-label="Toggle dark and light theme">☀︎</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow mono-xs">Guide</p>
+        <h1>Clusters</h1>
+        <p class="sub">Create, run and manage local Kubernetes (k8s) clusters built on Apple container's cluster plugin - grouped nodes, one-click kubeconfig, and a terminal that opens ready for <code>kubectl</code>.</p>
+        <div class="pill-row"><span class="badge badge--primary">Requires Apple <code>container</code> 1.2.2+ (its Kubernetes plugin is <code>k8s</code> before 1.6.1, <code>cluster</code> from 1.6.1) · macOS 26 · Apple silicon</span></div>
+        <div class="hero-shot lined">
+          <span class="dot dot--tl"></span><span class="dot dot--tr"></span><span class="dot dot--bl"></span><span class="dot dot--br"></span>
+          <img src="assets/screens/clusters.png" data-light="assets/screens/light/clusters.png" alt="A local Kubernetes cluster in Orchard, with its control-plane node, kubectl access and per-node details" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>What is a cluster?</h2>
+        <p>Apple container 1.2.2 ships a plugin that bootstraps a <strong>local single-node Kubernetes (k8s) cluster</strong> from a <code>kindest/node</code> image: the node is an ordinary container running containerd and kubelet, initialised with <code>kubeadm</code> and wired up with the kindnet CNI. The control-plane container's name is the cluster's name, and its API server is published to your Mac. From container 1.6.0 the plugin can also create <strong>worker nodes</strong> alongside the control plane, named <code>&lt;cluster&gt;-worker-N</code>. Container 1.6.1 renamed the plugin from <code>k8s</code> to <code>cluster</code>, so its commands are now <code>container cluster ...</code>; Orchard uses whichever your install has.</p>
+        <p>Because cluster nodes are just containers carrying plugin labels, Orchard derives clusters straight from the container list it already watches, grouping them as the CLI's <code>container cluster list</code> does. Orchard also lists clusters made before container 1.6.1, which that command no longer shows (see below). Node containers are badged in the containers list too, so a <code>kindest/node</code> row is never a mystery.</p>
+        <p class="muted">The plugin has no XPC API, so lifecycle actions go through the <code>container cluster</code> CLI (<code>container k8s</code> before 1.6.1); node state comes from the container XPC snapshot Orchard already streams.</p>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap doc">
+        <h2>What Orchard does</h2>
+        <div class="grid">
+          <div class="card"><h3>Clusters, grouped</h3><p>Node containers are grouped into named clusters with per-node role, status, IP, CPUs, memory and published ports. Expand a cluster in the list (or press the right arrow key) to see its nodes and open any of them.</p></div>
+          <div class="card"><h3>Lifecycle</h3><p>Create at the Kubernetes version you choose, with optional CPU/memory overrides, worker nodes (container 1.6.0+, sized apart from the control plane on 1.7.1+) and a CNI of your choosing (kindnet, your own manifest, or none at all on container 1.6.0+), and delete with confirmation before anything destructive.</p></div>
+          <div class="card"><h3>Run local images</h3><p>On container 1.7 and later, a cluster created with <strong>Use local images</strong> pulls straight from your Mac's image store, so pods run images built or pulled in Orchard without a registry. On 1.6.x, push an image into the cluster's containerd instead, on every node or only the ones you pick.</p></div>
+          <div class="card"><h3>kubectl access</h3><p>Write or merge the cluster's context into your kubeconfig, copy the kubeconfig path, or open a terminal with the context already selected.</p></div>
+          <div class="card"><h3>Plugin badges</h3><p>Cluster nodes show a plugin badge (e.g. "cluster · control-plane", or "k8s · control-plane" for a node made before 1.6.1) in the containers list and detail header.</p></div>
+          <div class="card"><h3>Guardrails</h3><p>Installs without the cluster plugin get an explanatory state with upgrade guidance instead of broken buttons.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>Getting started</h2>
+
+        <ol class="steps">
+          <li>
+            <h3>Open the Clusters section</h3>
+            <p>Select <strong>Clusters</strong> in the sidebar. If your <code>container</code> install predates the cluster plugin (before 1.2.2), the section explains that and links to upgrade instructions.</p>
+          </li>
+          <li>
+            <h3>Create a cluster</h3>
+            <p>Click <strong>+</strong> (or "Create Cluster"). The default name is <code>cluster-dev</code> (<code>k8s-dev</code> before container 1.6.1); resource defaults come from the runtime unless you override them. <strong>Kubernetes Version</strong> defaults to the node image the cluster plugin ships with (marked Recommended); the menu also lists the newest <code>kindest/node</code> release of each version from 1.31, or you can give any tagged image. On container 1.7 and later, <strong>Use local images</strong> (on by default) lets the nodes pull from your Mac's image store; turn it off for workloads you don't trust (see <a href="#shared-images">Local images are shared with the cluster</a>). Under <strong>Advanced</strong>, <strong>Workers</strong> adds that many worker nodes (container 1.6.0 and later). On container 1.7.1 and later, once there are workers the resource fields size the control plane only, and <strong>Size the workers</strong> sets the CPUs and memory each worker gets; left off, each worker gets a quarter of your Mac's CPUs and memory, at least 2 CPUs and 2&nbsp;GB. <strong>CNI</strong> keeps the default kindnet, applies a manifest of yours in its place, or (container 1.6.0 and later) installs none, for you to add your own afterwards. The first create pulls the Kubernetes node image (roughly 850&nbsp;MB) and bootstraps the control plane with <code>kubeadm</code>, so expect it to take several minutes.</p>
+          </li>
+          <li>
+            <h3>Point kubectl at it</h3>
+            <p>In the cluster's detail view, <strong>Write Kubeconfig</strong> merges the cluster's context into <code>~/.kube/config</code> (named after the cluster), or use <strong>Terminal (kubectl)</strong> to open your preferred terminal with the context already selected.</p>
+          </li>
+          <li>
+            <h3>Run your images</h3>
+            <p>On container 1.7 and later, a cluster created with <strong>Use local images</strong> sees every image on your Mac: reference one from a pod spec by the name Orchard shows and no registry is needed. After rebuilding a tag, use a new tag or <code>imagePullPolicy: Always</code>: with the default <code>IfNotPresent</code>, a node keeps the image it already has and a new pod runs the old build. Its detail says whether it can see your images; a cluster created without the option offers <strong>Recreate</strong> to turn it on, since only a create can. Container 1.7.1 removed <code>cluster load-image</code>, so <strong>Load Image</strong> is gone there.</p>
+            <p>On container 1.6.x, <strong>Load Image…</strong> exports an image from Orchard's local store into the cluster nodes' containerd. On a cluster with workers you can load it into every node (the default) or only the nodes you select. Reference it from a pod spec with <code>imagePullPolicy: Never</code> (or a matching tag).</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap doc">
+        <h2>Pitfalls &amp; things to know</h2>
+
+        <div class="callout warn">
+          <h4>A stopped cluster can't be restarted</h4>
+          <p>Apple container 1.5.0 removed <code>container k8s start</code>, so a cluster whose node has stopped (after a reboot or <code>container system stop</code>, for example) can only be deleted and created again. <strong>Recreate</strong> on the stopped cluster does both in one step, with the same name, resources, Kubernetes version and CNI. On container 1.7.1 and later these come from what container stored when the cluster was created, so a cluster made in a terminal recreates with its real settings too. The list and detail show that record's Kubernetes version, and the detail its creation date. A cluster made before 1.7 has no record, so <code>container cluster ls</code> leaves it out; Orchard still shows it, with a note, and can delete it. Workloads and images loaded into it aren't kept, so keep your manifests somewhere you can re-apply them from.</p>
+        </div>
+
+        <div class="callout warn">
+          <h4>Clusters made before container 1.6.1</h4>
+          <p>Container 1.6.1 renamed the plugin from <code>k8s</code> to <code>cluster</code>, and the renamed plugin only sees nodes it labelled itself. A cluster made on 1.6.0 or earlier still shows in Orchard after you upgrade, with a note saying so, but <strong>Write Kubeconfig</strong>, and on 1.6.x <strong>Load Image</strong>, are off for it because the CLI can't find it. <strong>Recreate</strong> deletes it and creates it again under the new plugin with the same settings. <strong>Delete</strong> removes its node containers directly, which leaves the cluster's context in your kubeconfig.</p>
+        </div>
+
+        <div class="callout warn" id="shared-images">
+          <h4>Local images are shared with the cluster</h4>
+          <p>With <strong>Use local images</strong> on, anything with root on a node, including privileged pods and pods with a <code>hostPath</code> mount, can read every image in your Mac's image store, private images pulled with your registry credentials included. A local image is also used before a registry image of the same name, for every pull policy and without the pod's pull secrets. Nodes can't add, change or delete images on your Mac. Turn the option off when you create a cluster for workloads you don't trust; it can only be changed by recreating the cluster.</p>
+        </div>
+
+        <div class="callout warn">
+          <h4>Nodes go with their cluster</h4>
+          <p>Stopping, force stopping or deleting one node on its own breaks the cluster's Kubernetes state, so Orchard doesn't offer it on any container version, and container 1.7.1's CLI refuses it too. In Containers, a node's Stop and Delete are off with a note pointing here, and Stop All and bulk actions skip nodes. Stop or delete the cluster from Clusters instead. Logs, terminals, stats and export work on a node as on any container.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>A custom CNI has to fit the cluster</h4>
+          <p>Orchard passes the manifest straight to the plugin, which applies it once the control plane is up. A manifest whose pod network overlaps the cluster's (Cilium's default IP settings do, for instance) leaves a cluster that never becomes ready. See the <a href="https://github.com/apple/container/blob/main/docs/kubernetes.md#custom-cni">Custom CNI section</a> of Apple container's Kubernetes guide.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>A cluster with no CNI waits for you</h4>
+          <p>With <strong>None (install your own)</strong>, the plugin skips the CNI and the create returns without waiting for the nodes, because they can't become Ready without one. Use <strong>Write Kubeconfig</strong>, then install your CNI with <code>kubectl apply</code> or Helm from <strong>Terminal (kubectl)</strong>; this suits Cilium, Calico and anything else a single manifest can't express. Until every node is Ready the cluster reads <strong>Waiting for CNI</strong> in the list, and its detail says what to do next. Orchard asks the API server from inside the control-plane node every few seconds while the Clusters section is open, so this needs no kubectl on your Mac, and the state clears by itself. Recreate keeps the choice. Only clusters created this way from Orchard are tracked: one created with <code>--cni NONE</code> in the terminal shows as Running.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>Workers are chosen when the cluster is created</h4>
+          <p>With no workers, the plugin creates one control-plane node and untaints it so workloads schedule there. With workers (container 1.6.0 and later), workloads run on the workers only, and each worker is a node of its own. On container 1.6.x each worker has the same CPUs and memory as the control plane; from 1.7.1 workers are sized on their own, and an unsized worker gets container's single-node defaults rather than the control plane's size. There's no way yet to add a node to a running cluster, so pick the count up front; Recreate keeps it, and the workers' sizes. Deleting a cluster removes its workers too. Before 1.6.0 every cluster is a single node.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>Creation is slow the first time</h4>
+          <p>The kindest/node image is a large download, and <code>kubeadm init</code> plus CNI rollout takes a while even after it's cached. Orchard shows the create as in-progress; the cluster appears in the list when it's ready.</p>
+        </div>
+
+        <div class="callout warn">
+          <h4>Delete removes workloads</h4>
+          <p>Deleting a cluster deletes its node containers and everything running on them. Orchard asks for confirmation, but there's no undo.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>The API server rides a published port</h4>
+          <p>The cluster's API server is published from the node's 6443 to a host port (6445 upwards). <code>write-config</code> takes care of the endpoint, so kubectl works without thinking about it; the mapping is visible on the node's row.</p>
+        </div>
+
+        <div class="callout tip">
+          <h4>Deploy with the tools you know</h4>
+          <p>Orchard deliberately stops at cluster and node management. Applying manifests, inspecting workloads and port-forwarding are kubectl / k9s / Lens territory - the terminal button drops you there with the right context selected.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>Requirements</h2>
+        <ul>
+          <li>Apple <code>container</code> <strong>1.2.2 or later</strong> - earlier releases don't ship the plugin (1.2.1's package had a packaging bug).</li>
+          <li><strong>macOS 26 (Tahoe)</strong> on <strong>Apple silicon</strong>, the same floor Orchard already requires.</li>
+          <li><code>kubectl</code> on your Mac for the terminal button - the cluster works without it, but that button assumes it's installed.</li>
+        </ul>
+        <p><a href="index.html">← Back to Orchard</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <div>© Orchard · MIT licensed · a native GUI for Apple Containers</div>
+      <div>
+        <a href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a href="https://github.com/andrew-waters/orchard/releases">Releases</a>
+        <a href="https://github.com/andrew-waters/orchard/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="theme.js" defer></script>
+</body>
+</html>

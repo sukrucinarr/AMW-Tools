@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orchard - a native macOS UI for Apple Containers</title>
+  <meta name="description" content="Orchard is a native (Swift) macOS app for managing containers with Apple's container tooling. Manage containers, images, logs, networks and more without leaving the desktop." />
+  <meta property="og:title" content="Orchard - a native macOS GUI for Apple Containers" />
+  <meta property="og:description" content="A native macOS desktop experience for Apple's container CLI." />
+  <meta property="og:image" content="assets/screens/dashboard.png" />
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body id="top">
+  <a class="promo" href="https://compose.andon.dev">
+    <img src="compose-icon.svg" alt="" width="18" height="18" />
+    <span class="promo-text"><strong>compose</strong> brings Docker Compose to the <code>container</code> CLI.</span>
+    <span class="promo-go">Take a look</span>
+  </a>
+  <header>
+    <div class="wrap nav">
+      <a href="#top" class="brand" aria-label="Orchard">
+        <img src="logo-mark.svg" alt="" />
+        <span class="name">Orchard<i>.</i></span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="machines.html">Machines</a>
+        <a class="nav-link" href="clusters.html">Clusters</a>
+        <a class="nav-link" href="ai.html">Local AI</a>
+        <a class="nav-link" href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a class="button" href="https://github.com/andrew-waters/orchard/releases/latest/download/Orchard.dmg">Download</a>
+        <button id="theme-toggle" class="theme-btn" aria-label="Toggle dark and light theme">☀︎</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1 class="hero-title">The native UI<br /><em>for Apple Containers</em></h1>
+        <div class="hero-split">
+          <div class="hero-copy">
+            <p class="sub">Orchard is the best app for Apple's <a href="https://github.com/apple/container"><code>container</code></a> tooling. It allows you to manage containers and machines, local kubernetes clusters, bridge local AI models into them, and run agents in isolated sandboxes, all without needing to drop to the CLI.</p>
+            <p class="sub">It is being used by engineers at Apple, Microsoft, NVIDIA, IBM, Stripe, LinkedIn, Uber, GitHub, Amazon, VMware, Alibaba, Tencent, MongoDB, Honeycomb and Vercel amongst many others.</p>
+          </div>
+          <div class="hero-actions">
+            <div class="brew">
+              <code id="brew-cmd">brew install orchard</code>
+              <button onclick="navigator.clipboard.writeText('brew install orchard'); this.textContent='Copied'; setTimeout(()=>this.textContent='Copy',1500)">Copy</button>
+            </div>
+            <hr class="hero-divider" />
+            <nav class="cta">
+              <a class="button button--thick" href="https://github.com/andrew-waters/orchard/releases/latest/download/Orchard.dmg">Download for macOS</a>
+              <a class="button button--thick button--secondary" href="https://github.com/andrew-waters/orchard">View on GitHub</a>
+            </nav>
+            <hr class="hero-divider" />
+            <div class="hero-meta">
+            <a href="https://github.com/andrew-waters/orchard" class="button button--secondary button--pill oss-badge">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"></path></svg>
+              <span class="mono-xs">Open source under MIT</span>
+            </a>
+            <p class="hero-stats mono-xs" id="hero-stats" hidden></p>
+            </div>
+          </div>
+        </div>
+        <div class="hero-shot lined">
+          <span class="dot dot--tl"></span><span class="dot dot--tr"></span><span class="dot dot--bl"></span><span class="dot dot--br"></span>
+          <img class="zoomable" src="assets/screens/dashboard.png" data-light="assets/screens/light/dashboard.png" alt="The Orchard dashboard - system-wide CPU, memory, network and disk with per-container utilisation" />
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="split-header">
+          <h2><em>Built for the desktop:</em>fast, focused, native</h2>
+          <p>Orchard is a native Swift app that uses the XPC protocol for efficiency, and is fully signed. No Electron, no web views, no performance issues from shelling to the CLI.</p>
+        </div>
+        <div class="shot-stack compose-stack">
+          <div class="shot-card">
+            <div>
+              <p class="eyebrow mono-xs">Compose</p>
+              <h3>Bring your compose files</h3>
+              <p>Point Orchard at a <code>compose.yaml</code> and bring the whole project up in dependency order, or
+                take it down again. Projects are found by the labels on their containers, so a stack you started in the
+                terminal appears here without being imported, and the same planner backs the
+                <a href="https://compose.andon.dev">container compose</a> plugin.</p>
+            </div>
+            <img class="zoomable" src="assets/screens/compose.png" data-light="assets/screens/light/compose.png" alt="A compose project in Orchard: three services with their IP addresses and hostnames, and the network the project created" />
+          </div>
+          <div class="shot-card">
+            <div>
+              <p class="eyebrow mono-xs">No silent drops</p>
+              <h3>It tells you what it will not do</h3>
+              <p>Anything the file asks for that cannot be honoured is listed before the first run, split into what the
+                runtime makes impossible and what is simply not built yet, each with the line it sits on. The project
+                goes on showing it afterwards, because three weeks later nobody remembers what they accepted.</p>
+            </div>
+            <img class="zoomable" src="assets/screens/compose-problems.png" data-light="assets/screens/light/compose-problems.png" alt="The Problems tab of a compose project in Orchard, listing unhandled keys grouped by whether the runtime makes them impossible or they are not built yet" />
+          </div>
+        </div>
+
+        <div class="feature-frame">
+        <div class="feature-grid">
+          <div class="feature-item feature-item--wide">
+            <div class="feature-item-content">
+              <h3>Containers</h3>
+              <img class="zoomable" src="assets/screens/containers.png" data-light="assets/screens/light/containers.png" alt="Container management in Orchard" />
+              <p>Manage your containers live, with filtering, grouping and bulk actions. Run an image as any platform it
+                offers, with Intel-only images running under Rosetta. Export one as a tar, or commit it to a new image.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Machines</h3>
+              <img class="zoomable" src="assets/screens/machines.png" data-light="assets/screens/light/machines.png" alt="Managing a container machine in Orchard, with live resource usage" />
+              <p>Create, run and monitor persistent Linux VMs on your Mac. <a href="machines.html">Learn more →</a></p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Clusters</h3>
+              <img class="zoomable" src="assets/screens/clusters.png" data-light="assets/screens/light/clusters.png" alt="A local Kubernetes cluster in Orchard with kubectl access" />
+              <p>Create and manage local Kubernetes (k8s) clusters on the container runtime. <a href="clusters.html">Learn more →</a></p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Local AI models</h3>
+              <img class="zoomable" src="assets/screens/models.png" data-light="assets/screens/light/models.png" alt="The AI Models view in Orchard: a local model server with its container-reachable endpoint" />
+              <p>Discover MLX, Ollama and LM Studio servers on your Mac - and bridge them into your containers. Inference stays on the Silicon. <a href="ai.html">Learn more →</a></p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Sandboxes</h3>
+              <img class="zoomable" src="assets/screens/sandboxes.png" data-light="assets/screens/light/sandboxes.png" alt="A sandboxed agent in Orchard with the Isolated badge and model endpoint" />
+              <p>A sandbox is a container wired to a local model on a host-only network: it can reach the model but not the internet, with a kill-switch. Run your own agents safely. <a href="ai.html">Learn more →</a></p>
+            </div>
+          </div>
+          <div class="feature-item feature-item--wide">
+            <div class="feature-item-content">
+              <h3>Command palette</h3>
+              <img class="zoomable" src="assets/screens/palette.png" data-light="assets/screens/light/palette.png" alt="The Orchard command palette: fuzzy search across every resource" />
+              <p>Cmd+K fuzzy-searches every resource and runs actions from the keyboard - "stop db", "logs api", "console web".</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Image management</h3>
+              <img class="zoomable" src="assets/screens/images.png" data-light="assets/screens/light/images.png" alt="Image management in Orchard" />
+              <p>Pull, delete and search Docker Hub directly, and run containers straight from an image.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Multi-pane logs</h3>
+              <img class="zoomable" src="assets/screens/logs.png" data-light="assets/screens/light/logs.png" alt="Multi-container logs in Orchard" />
+              <p>Stream logs from several containers side by side, with split panes and line filtering.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Networks</h3>
+              <img class="zoomable" src="assets/screens/networks.png" data-light="assets/screens/light/networks.png" alt="Network management in Orchard" />
+              <p>Every container gets its own local IP. Control your networks of containers, machines, clusters and sandboxes.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>DNS domains</h3>
+              <img class="zoomable" src="assets/screens/dns.png" data-light="assets/screens/light/dns.png" alt="DNS domain management in Orchard" />
+              <p>Give containers real hostnames, and extra names with DNS aliases: <code>api.test</code>, or every name below <code>gateway.test</code>. Set the default DNS domain and add or remove domains without root gymnastics.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Mounts</h3>
+              <img class="zoomable" src="assets/screens/mounts.png" data-light="assets/screens/light/mounts.png" alt="Mount management in Orchard" />
+              <p>See which host paths and volumes each container mounts, and jump straight to them in Finder. Volumes have a tab of their own: create one with a size and labels, see how much it holds and which containers use it, mount it from Run or Edit, and prune the ones nothing mounts.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Menu bar</h3>
+              <img class="zoomable crop-top" src="assets/screens/menubar.png" data-light="assets/screens/light/menubar.png" alt="Menu bar panel in Orchard, with a container's resource history popover" />
+              <p>One click in your memory bar and you can see what's running and how it's using resources.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-item-content">
+              <h3>Dashboard</h3>
+              <img class="zoomable" src="assets/screens/dashboard.png" data-light="assets/screens/light/dashboard.png" alt="System dashboard in Orchard with per-container utilisation" />
+              <p>A helicopter view of everything container is running, with disk usage by kind and Free Up Space to clear out what nothing uses.</p>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="wrap">
+        <h2 class="ta-center">Get started in seconds</h2>
+        <p class="lede ta-center">Every release is code-signed with a registered Apple Developer ID and notarised by Apple, so it installs cleanly with no Gatekeeper warnings.</p>
+        <div class="install-grid lined">
+          <span class="dot dot--tl"></span><span class="dot dot--tr"></span><span class="dot dot--bl"></span><span class="dot dot--br"></span>
+          <div class="install-cell">
+            <p class="eyebrow mono-xs">Recommended</p>
+            <h3>Homebrew</h3>
+            <div class="brew">
+              <code>brew install orchard</code>
+              <button onclick="navigator.clipboard.writeText('brew install orchard'); this.textContent='Copied'; setTimeout(()=>this.textContent='Copy',1500)">Copy</button>
+            </div>
+          </div>
+          <div class="install-cell">
+            <p class="eyebrow mono-xs">Manual</p>
+            <h3>Direct download</h3>
+            <p><a href="https://github.com/andrew-waters/orchard/releases/latest/download/Orchard.dmg">Download the latest <code>.dmg</code></a> and drag Orchard to Applications. Earlier versions are on <a href="https://github.com/andrew-waters/orchard/releases">GitHub Releases</a>.</p>
+          </div>
+          <div class="install-cell">
+            <p class="eyebrow mono-xs">From source</p>
+            <h3>Build it yourself</h3>
+            <p>Clone the repo and open <code>Orchard.xcodeproj</code> in Xcode - dependencies resolve automatically.</p>
+          </div>
+        </div>
+        <p class="req">Requires macOS 26 (Tahoe) and <a href="https://github.com/apple/container">Apple Container</a> installed.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <div>© Orchard · MIT licensed · a native GUI for Apple Containers</div>
+      <div>
+        <a href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a href="https://github.com/andrew-waters/orchard/releases">Releases</a>
+        <a href="https://github.com/andrew-waters/orchard/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true" role="dialog" aria-label="Screenshot viewer">
+    <button class="lb-btn lb-close" id="lb-close" aria-label="Close">✕</button>
+    <button class="lb-btn lb-prev" id="lb-prev" aria-label="Previous screenshot">‹</button>
+    <img id="lb-img" src="" alt="" />
+    <button class="lb-btn lb-next" id="lb-next" aria-label="Next screenshot">›</button>
+  </div>
+
+  <script>
+    // Screenshot lightbox gallery
+    (function () {
+      var imgs = Array.prototype.slice.call(document.querySelectorAll('img.zoomable'));
+      if (!imgs.length) return;
+      var lb = document.getElementById('lightbox');
+      var lbImg = document.getElementById('lb-img');
+      var i = 0;
+      function show(n) { i = (n + imgs.length) % imgs.length; lbImg.src = imgs[i].src; lbImg.alt = imgs[i].alt; }
+      function open(n) { show(n); lb.classList.add('open'); lb.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden'; }
+      function close() { lb.classList.remove('open'); lb.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; }
+      imgs.forEach(function (im, idx) { im.addEventListener('click', function () { open(idx); }); });
+      document.getElementById('lb-close').addEventListener('click', close);
+      document.getElementById('lb-prev').addEventListener('click', function (e) { e.stopPropagation(); show(i - 1); });
+      document.getElementById('lb-next').addEventListener('click', function (e) { e.stopPropagation(); show(i + 1); });
+      lb.addEventListener('click', function (e) { if (e.target === lb) close(); });
+      document.addEventListener('keydown', function (e) {
+        if (!lb.classList.contains('open')) return;
+        if (e.key === 'Escape') close();
+        else if (e.key === 'ArrowLeft') show(i - 1);
+        else if (e.key === 'ArrowRight') show(i + 1);
+      });
+    })();
+  </script>
+
+  <script>
+    // Live stats line: stars and release downloads, as text. Each figure
+    // renders only if its fetch succeeds, so a rate-limited or offline
+    // request degrades to a shorter line (or none) rather than zeros.
+    (function () {
+      var el = document.getElementById('hero-stats');
+      var parts = { stars: null, downloads: null };
+
+      function render() {
+        var line = [parts.stars, parts.downloads]
+          .filter(function (p) { return p; })
+          .join(' · ');
+        if (line) { el.textContent = line; el.hidden = false; }
+      }
+
+      // GitHub-style rounding: 1450 and 1475 both read "1.5k", 2000 reads "2k".
+      function compact(n) {
+        if (n < 1000) return String(n);
+        var k = Math.round(n / 100) / 10;
+        return (k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)) + 'k';
+      }
+
+      fetch('https://api.github.com/repos/andrew-waters/orchard')
+        .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+        .then(function (repo) {
+          if (repo.stargazers_count > 0) {
+            parts.stars = compact(repo.stargazers_count) + ' stars';
+            render();
+          }
+        }).catch(function () {});
+
+      var total = 0;
+      function fetchPage(page) {
+        return fetch('https://api.github.com/repos/andrew-waters/orchard/releases?per_page=100&page=' + page)
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+          })
+          .then(function (releases) {
+            releases.forEach(function (r) {
+              r.assets.forEach(function (a) { total += a.download_count; });
+            });
+            if (releases.length === 100 && page < 5) return fetchPage(page + 1);
+          });
+      }
+      fetchPage(1).then(function () {
+        if (total > 0) {
+          parts.downloads = compact(total) + ' downloads';
+          render();
+        }
+      }).catch(function () {});
+    })();
+  </script>
+  <script src="theme.js" defer></script>
+</body>
+</html>

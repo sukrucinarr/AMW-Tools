@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Container Machines · Orchard</title>
+  <meta name="description" content="Manage Apple container machines (persistent, stateful Linux VMs) from Orchard: create, configure, run, and monitor them natively over XPC. What they are, how to use them, and the pitfalls to avoid." />
+  <meta property="og:title" content="Container Machines · Orchard" />
+  <meta property="og:description" content="Create, configure, run and monitor Apple container machines from a native macOS app." />
+  <meta property="og:image" content="assets/screens/machines.png" />
+  <script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';if(t==='dark')document.documentElement.setAttribute('data-theme','dark');})();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body id="top">
+  <a class="promo" href="https://compose.andon.dev">
+    <img src="compose-icon.svg" alt="" width="18" height="18" />
+    <span class="promo-text"><strong>compose</strong> brings Docker Compose to the <code>container</code> CLI.</span>
+    <span class="promo-go">Take a look</span>
+  </a>
+  <header>
+    <div class="wrap nav">
+      <a href="index.html" class="brand" aria-label="Orchard">
+        <img src="logo-mark.svg" alt="" />
+        <span class="name">Orchard<i>.</i></span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link current" href="machines.html">Machines</a>
+        <a class="nav-link" href="clusters.html">Clusters</a>
+        <a class="nav-link" href="ai.html">Local AI</a>
+        <a class="nav-link" href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a class="button" href="https://github.com/andrew-waters/orchard/releases/latest">Download</a>
+        <button id="theme-toggle" class="theme-btn" aria-label="Toggle dark and light theme">☀︎</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow mono-xs">Guide</p>
+        <h1>Container Machines</h1>
+        <p class="sub">Create, configure, run and monitor Apple container machines (persistent Linux VMs) from Orchard, natively over XPC. No shelling out to the CLI.</p>
+        <div class="pill-row"><span class="badge badge--primary">Requires Apple <code>container</code> 1.0+ · macOS 26 · Apple silicon</span></div>
+        <div class="hero-shot lined">
+          <span class="dot dot--tl"></span><span class="dot dot--tr"></span><span class="dot dot--bl"></span><span class="dot dot--br"></span>
+          <img src="assets/screens/machines.png" data-light="assets/screens/light/machines.png" alt="Managing a container machine in Orchard, with live resource usage" />
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>What is a container machine?</h2>
+        <p>A container machine is a <strong>persistent, stateful Linux VM</strong>: “fast and lightweight like a container, persistent like a virtual machine.” Unlike a container, it boots the image's <strong>init system</strong> (systemd or openrc) as PID&nbsp;1, so long-running services survive. Changes persist across stop/start; deleting a machine removes its storage.</p>
+        <p>By default the machine's account matches your macOS user, UID and GID, with passwordless sudo and a Linux home at <code>/home/&lt;you&gt;</code>, and your macOS home folder is mounted in at the same path (via virtiofs), so it feels like a local Linux box. On Apple container 1.6.0 or later you can choose a different account when you create the machine. Under the hood a machine <em>is</em> a container tagged with a special label, so Orchard hides those backing containers from the normal container list to keep it uncluttered.</p>
+        <p class="muted">Orchard talks to the machine service directly through Apple's <code>MachineAPIClient</code> XPC surface (the same API the <code>container</code> CLI uses) rather than shelling out.</p>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap doc">
+        <h2>What Orchard does</h2>
+        <div class="grid">
+          <div class="card"><h3>Create &amp; configure</h3><p>Pick an image, set CPUs, memory, home-mount mode, nested virtualization, an optional custom kernel and the machine's account.</p></div>
+          <div class="card"><h3>Lifecycle</h3><p>Start, stop, delete and set-default, with clear in-progress feedback for each action.</p></div>
+          <div class="card"><h3>Edit &amp; restart</h3><p>Change a machine's resources and apply them with a one-click stop, apply and restart.</p></div>
+          <div class="card"><h3>Logs</h3><p>Stream a machine's output and boot logs in the same multi-pane viewer as containers.</p></div>
+          <div class="card"><h3>Resource usage</h3><p>Live CPU, memory, network and disk, in the machine's detail view and on the dashboard.</p></div>
+          <div class="card"><h3>Guardrails</h3><p>Warns before creating from an image with no init system, and explains a machine that stopped because of it.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>Getting started</h2>
+
+        <div class="callout warn">
+          <h4>⚠ Pick an image with an init system first</h4>
+          <p>This is the single most common gotcha. A machine boots the image's <code>/sbin/init</code> (systemd or openrc). <strong>Stock images (<code>ubuntu</code>, <code>alpine</code>, <code>nginx</code>, most base images) have no init</strong>, so the machine boots and then immediately stops.</p>
+          <p>Use an image built to run an init system. A known-good option on Apple silicon:</p>
+          <pre><code>geerlingguy/docker-ubuntu2204-ansible:latest</code></pre>
+          <p><code>redhat/ubi9-init</code> is a lighter, non-Ubuntu alternative. Orchard shows a warning in the create form when the image you enter looks like it lacks an init system.</p>
+        </div>
+
+        <ol class="steps">
+          <li>
+            <h3>Open the Machines section</h3>
+            <p>Select <strong>Machines</strong> in the sidebar. If your <code>container</code> install predates machine support, the section shows an explanatory empty state instead.</p>
+          </li>
+          <li>
+            <h3>Create a machine</h3>
+            <p>Click <strong>+</strong> (or “Create Machine”). Enter an init-capable image and a name, then set CPUs and memory with the steppers; both default to about half of your host. Choose a home-mount mode, and optionally enable nested virtualization or a custom kernel. On Apple container 1.6.0 or later, open <strong>Account</strong> to choose the machine's user, UID, GID or Linux home directory; any field you leave empty uses your Mac user's value. The user, UID and home directory must not already exist in the image (such as <code>ubuntu</code> or UID 1000 on Ubuntu images), or the machine can't set up the account when it boots. It boots by default.</p>
+          </li>
+          <li>
+            <h3>Use it</h3>
+            <p>The detail view shows its state, IP, image, resources, home mount and account. Start/stop/delete/set-default from the header, watch resource usage below, and open <strong>Logs</strong> for the output and boot streams.</p>
+          </li>
+          <li>
+            <h3>Reconfigure when needed</h3>
+            <p><strong>Edit Configuration</strong> changes CPUs, memory, home-mount, virtualization or kernel. The account can't be changed once a machine is created; to change it, create a new machine. These only take effect on the next boot, so for a running machine choose <strong>Apply &amp; Restart</strong> to apply them in one step.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap doc">
+        <h2>Pitfalls &amp; things to know</h2>
+
+        <div class="callout warn">
+          <h4>The image must have an init system</h4>
+          <p>If a machine shows <em>stopped</em> right after you create it, the image almost certainly has no <code>/sbin/init</code>. The boot log shows <code>exec: /sbin/init: not found</code> and the process exits with status 127. Orchard surfaces this as “Stopped: the image has no init system.” Recreate from an init-enabled image (see above).</p>
+        </div>
+
+        <div class="callout warn">
+          <h4>“Read/Write” home mount exposes your home directory</h4>
+          <p>By default your macOS home folder is mounted <strong>read/write</strong> at the same path inside the machine, and the machine's account has passwordless sudo. That's convenient, but it means anything running in the machine, root included, can change your repos, dotfiles and anything else under your home folder with your macOS permissions. A machine trades away much of a container's isolation, so only create one from an image you trust, and choose <strong>Read-Only</strong> or <strong>None</strong> when you don't need the mount.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>Config changes need a restart</h4>
+          <p>Apple's runtime only applies CPU/memory/home-mount/kernel changes on the next boot. Editing a <em>running</em> machine won't change it live, so use <strong>Apply &amp; Restart</strong>, or stop and start it yourself.</p>
+        </div>
+
+        <div class="callout info">
+          <h4>Memory defaults to half your host RAM</h4>
+          <p>A new machine reserves roughly half your system memory unless you lower it. It's easy to over-allocate if you run several, so the create form shows your host totals to help you size sensibly.</p>
+        </div>
+
+        <div class="callout warn">
+          <h4>Delete removes persistent storage</h4>
+          <p>Deleting a machine permanently removes its disk. Orchard asks for confirmation, but there's no undo, and snapshots aren't part of the runtime.</p>
+        </div>
+
+        <div class="callout tip">
+          <h4>It's a young feature</h4>
+          <p>Container machines are new in Apple's <code>container</code> 1.0. Some rough edges are upstream (e.g. amd64 machines and DNS can be flaky). Orchard surfaces failures rather than hiding them, and routes machine issues to its diagnostics.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap doc">
+        <h2>Requirements</h2>
+        <ul>
+          <li>Apple <code>container</code> <strong>1.0 or later</strong> (the machine API server ships with it).</li>
+          <li><strong>macOS 26 (Tahoe)</strong> on <strong>Apple silicon</strong>, the same floor Orchard already requires.</li>
+          <li>Nested virtualization additionally needs an <strong>Apple silicon M3 or later</strong> chip, macOS 15+, and a kernel with <code>CONFIG_KVM</code>.</li>
+        </ul>
+        <p class="muted">Machines don't do host port forwarding, so reach a service on its machine IP, shown in the detail view.</p>
+        <p><a href="index.html">← Back to Orchard</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <div>© Orchard · MIT licensed · a native GUI for Apple Containers</div>
+      <div>
+        <a href="https://github.com/andrew-waters/orchard">GitHub</a>
+        <a href="https://github.com/andrew-waters/orchard/releases">Releases</a>
+        <a href="https://github.com/andrew-waters/orchard/issues">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="theme.js" defer></script>
+</body>
+</html>
