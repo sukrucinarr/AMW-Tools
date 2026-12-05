@@ -1,0 +1,94 @@
+import type { ArenaBuildSource, PreparedArenaBuild } from "@/lib/arena/buildArtifacts";
+import {
+  getPreparedArenaBuildCoreMetadataUpdate,
+  pickBuildVariant,
+  prepareArenaBuild,
+} from "@/lib/arena/buildArtifacts";
+import { estimateArenaBuildBytes, isArtifactEligibleBuild } from "@/lib/arena/buildDeliveryPolicy";
+import {
+  gzipArenaBuildStreamEvents,
+  iterateArenaBuildStreamEvents,
+  uploadArenaBuildStreamArtifact,
+} from "@/lib/arena/buildStream";
+import { ensureArenaBuildSnapshotArtifacts } from "@/lib/arena/buildSnapshotArtifacts";
+import { invalidateArenaBuildMeta } from "@/lib/arena/buildMetaCache";
+import { prisma } from "@/lib/prisma";
+
+function resolveSourceBytes(source: ArenaBuildSource): number | null {
+  const fromMetadata = estimateArenaBuildBytes({
+    blockCount: source.blockCount,
+    voxelByteSize: source.voxelByteSize,
+    voxelCompressedByteSize: source.voxelCompressedByteSize,
+  });
+  if (fromMetadata != null) return fromMetadata;
+  if (source.voxelData) {
+    try {
+      return Buffer.byteLength(JSON.stringify(source.voxelData));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function maybePrecomputeArenaArtifactsForBuild(
+  source: ArenaBuildSource,
+): Promise<{ streamUploaded: number; snapshotUploaded: boolean; streamSkipped: boolean; reason?: string }> {
+  const prepared = await prepareArenaBuild(source);
+  return maybePrecomputeArenaArtifactsForPreparedBuild(prepared, resolveSourceBytes(source));
+}
+
+export async function maybePrecomputeArenaArtifactsForPreparedBuild(
+  prepared: PreparedArenaBuild,
+  estimatedBytes: number | null,
+): Promise<{ streamUploaded: number; snapshotUploaded: boolean; streamSkipped: boolean; reason?: string }> {
+  const marked = await prisma.build.updateMany({
+    where: { ...prepared.payloadIdentity, OR: [{ active: true }, { arenaImportPending: true }] },
+    data: getPreparedArenaBuildCoreMetadataUpdate(prepared),
+  });
+  if (marked.count === 0) {
+    throw new Error(`Build ${prepared.buildId} changed during artifact preparation`);
+  }
+  invalidateArenaBuildMeta(prepared.buildId);
+  const stream = isArtifactEligibleBuild(estimatedBytes)
+    ? await maybePrecomputeArenaStreamArtifactsForPrepared(prepared)
+    : { uploaded: 0, skipped: true, reason: "below_threshold" as const };
+
+  await ensureArenaBuildSnapshotArtifacts(prepared);
+  return {
+    streamUploaded: stream.uploaded,
+    snapshotUploaded: true,
+    streamSkipped: stream.skipped,
+    reason: stream.reason,
+  };
+}
+
+async function maybePrecomputeArenaStreamArtifactsForPrepared(
+  prepared: Awaited<ReturnType<typeof prepareArenaBuild>>,
+): Promise<{ uploaded: number; skipped: boolean; reason?: string }> {
+  if (!prepared.checksum) {
+    return { uploaded: 0, skipped: true, reason: "missing_checksum" };
+  }
+
+  let uploaded = 0;
+  for (const variant of ["full", "preview"] as const) {
+    const variantBuild = pickBuildVariant(prepared, variant);
+    const bytes = await gzipArenaBuildStreamEvents(
+      iterateArenaBuildStreamEvents({
+        buildId: prepared.buildId,
+        variant,
+        checksum: prepared.checksum,
+        build: variantBuild,
+        buildLoadHints: prepared.hints,
+        source: "artifact",
+        serverValidated: true,
+        includePad: true,
+        durationMs: 0,
+      }),
+    );
+    await uploadArenaBuildStreamArtifact(prepared.buildId, variant, prepared.checksum, bytes);
+    uploaded += 1;
+  }
+
+  return { uploaded, skipped: false };
+}

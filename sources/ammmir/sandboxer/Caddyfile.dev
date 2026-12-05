@@ -1,0 +1,19 @@
+{
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}
+
+sandboxer.test {
+	tls internal
+	reverse_proxy http://ubuntu.orb.local:8000
+}
+
+*.sandboxer.test {
+	tls internal
+
+	rewrite * /sandboxes/{labels.2}/proxy{uri}
+	reverse_proxy http://ubuntu.orb.local:8000
+}
