@@ -1,0 +1,67 @@
+
+# train evaluation
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_train_sampling_long \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_train_sampling_long.json
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_train_sampling \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_train_sampling.json
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_train_sampling_short \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_train_sampling_short.json
+
+
+# validation evaluation
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_validation_sampling \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_validation_sampling.json
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_validation_sampling_short \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_validation_sampling_short.json
+
+CUDA_VISIBLE_DEVICES=0,1,2 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_surrogate_banzhaf_eval_test_sampling_long \
+python calculate_feature_attribution.py configs/vitbase_imagenette_surrogate_banzhaf_eval_test_sampling_long.json
+
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_global_10 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_global_10.json
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_global_100 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_global_100.json
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_global_500 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_global_500.json
+
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_10 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_10.json
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_100 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_100.json
+
+CUDA_VISIBLE_DEVICES=0,1,2,3 \
+WANDB_PROJECT=xai-amortization \
+WANDB_NAME=vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_500 \
+python train_regexplainer_normalize.py configs/vitbase_imagenette_banzhaf_regexplainer_upfront_perinstanceperclass_500.json

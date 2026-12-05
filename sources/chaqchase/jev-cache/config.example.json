@@ -1,0 +1,33 @@
+{
+  "host": "0.0.0.0",
+  "port": 8787,
+  "operatorKeyEnv": "JEV_OPERATOR_KEY",
+  "store": { "type": "redis", "urlEnv": "REDIS_URL", "prefix": "jev", "maxDecisions": 1000 },
+  "embedding": {
+    "model": "text-embedding-3-small",
+    "dimensions": 1536,
+    "apiKeyEnv": "OPENAI_API_KEY"
+  },
+  "jev": { "model": "jev-1.13.0", "apiKeyEnv": "TYPESAFE_API_KEY" },
+  "applications": [
+    {
+      "id": "my-app",
+      "keyEnv": "JEV_APP_KEY",
+      "sharedCache": false,
+      "dataVersion": "1",
+      "upstream": {
+        "baseURL": "https://api.openai.com/v1",
+        "apiKeyEnv": "OPENAI_API_KEY",
+        "models": ["REPLACE_WITH_YOUR_MODEL"]
+      },
+      "policy": {
+        "mode": "shadow",
+        "version": "1",
+        "ttlMs": 300000,
+        "threshold": 0.99,
+        "retainPayloads": false
+      }
+    }
+  ],
+  "prices": {}
+}
