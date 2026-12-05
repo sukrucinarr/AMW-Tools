@@ -1,0 +1,75 @@
+/**/llm:
+  ros__parameters:
+
+    # The system prompt sets the context and instructions for the LLM.
+    # If this is a valid file path, the content of the file will be used.
+    system_prompt: "You are a helpful robot assistant. 
+      You are concise and you are controlling a system.
+      When asked to perform an action, use the available tools.
+      Dont present simulated results if you didnt get a tool response. Instead tell that there were no response."
+
+    # Alternatively, specify a path to a file containing the system prompt.
+    # system_prompt_file: "/path/to/your/system_prompt.txt"
+    
+    # A JSON string to pre-load the conversation with examples (few-shot prompting).
+    # This helps guide the LLM's behavior.
+    initial_messages_json: '[
+      {"role": "user", "content": "What can you do?"}, 
+      {"role": "assistant", "content": "I can call tools if you configure some."}
+      ]'
+    
+    # The maximum number of user/assistant conversational turns to remember.
+    max_history_length: 30
+
+    # Maximum number of consecutive tool calls before aborting.
+    max_tool_calls: 20
+
+    # Controls tool calling behavior ('auto', 'none', 'required', or a specific tool name).
+    tool_choice: 'auto'
+
+    # Maximum time in seconds to wait for a tool to execute.
+    tool_timeout: 60.0
+
+    # If true, processes image_url in JSON prompts by base64 encoding the image.
+    process_image_urls: false
+
+    # A list of Python modules to load as tool interfaces. By default example tools are loaded.
+    #tool_interfaces:
+    #  - "/path/to/your/custom/tool_file.py"
+
+    # LLM backend configuration
+    api_type: 'openai_compatible'
+    api_url: 'http://localhost:8000/v1'
+    api_key: 'no_key'
+    api_model: 'gpt-oss'
+    api_timeout: 120.0
+    
+    # Generation parameters
+    stream: true
+    temperature: 0.7
+    top_p: 1.0
+    max_tokens: 0
+    stop: ['stop_llm']
+    presence_penalty: 0.0
+    frequency_penalty: 0.0
+
+    # JSON string defining the output format (e.g. '{"type": "json_object"}')
+    response_format: ""
+
+    # If set, appends conversation turns to this JSON file.
+    message_log: ""
+
+    # Optional string to publish on llm_stream when generation is finished.
+    eof: ''
+    
+    # Directory for skills used by skill_tools
+    skill_dir: './config/skills'
+
+    # The total context window size (limit) of the model in tokens.
+    model_context_limit: 0
+
+    # Request usage details from the API in the stream options.
+    stream_options_include_usage: true
+
+    # Statistics publishing mode: 0 for completed only, 1 for all.
+    stats_mode: 0
