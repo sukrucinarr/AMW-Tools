@@ -1,0 +1,36 @@
+_config:
+  _metadata:
+    description: cyclone-web
+    name: cyclone-web
+    namespace: default
+    template:
+      type: template.caicloud.io/application
+      version: 1.0.0
+    version: '[[ imageTagFromGitTag ]]'
+  controllers:
+  - containers:
+    - image: '[[ registry_release ]]/cyclone-web:[[ imageTagFromGitTag ]]'
+      imagePullPolicy: Always
+      ports:
+      - port: 80
+        protocol: TCP
+      resources:
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+        requests:
+          cpu: "250m"
+          memory: "256Mi"
+    controller:
+      replica: 1
+    pod:
+      serviceAccountName: admin
+    services:
+    - name: cyclone-web
+      ports:
+      - protocol: TCP
+        port: 80
+        nodePort: 30022
+        targetPort: 80
+      type: NodePort
+    type: Deployment

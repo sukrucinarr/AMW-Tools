@@ -1,0 +1,152 @@
+_config:
+  _metadata:
+    description: cyclone-server
+    name: cyclone-server
+    namespace: default
+    template:
+      type: template.caicloud.io/application
+      version: 1.0.0
+    version: '[[ imageTagFromGitTag ]]'
+  controllers:
+  - containers:
+    - command:
+      - /cyclone-server
+      image: '[[ registry_release ]]/cyclone-server:[[ imageTagFromGitTag ]]'
+      imagePullPolicy: Always
+      env:
+      - name: WEBHOOK_URL_PREFIX
+        from:
+          type: Config
+          name: platform-config
+          key: "devopsExternalAccessURL"
+      - name: RECORD_WEB_URL_TEMPLATE
+        from:
+          type: Config
+          name: platform-config
+          key: "devopsRecordWebURLTemplate"
+      mounts:
+      - name: cyclone-data
+        path: /var/lib/cyclone
+      - path: /etc/localtime
+        name: timezone
+        propagation: HostToContainer
+      probe:
+        liveness:
+          handler:
+            type: HTTP
+            method:
+              path: /healthz?type=liveness
+              port: 7099
+          delay: 10
+          period: 10
+          threshold:
+            failure: 3
+            success: 1
+          timeout: 1
+        readiness:
+          handler:
+            type: HTTP
+            method:
+              path: /healthz?type=readiness
+              port: 7099
+          delay: 10
+      ports:
+      - port: 7099
+        protocol: TCP
+      resources:
+        limits:
+          cpu: "150m"
+          memory: "300Mi"
+        requests:
+          cpu: "50m"
+          memory: "100Mi"
+    controller:
+      replica: 1
+    pod:
+      serviceAccountName: admin
+    services:
+    - name: cyclone-server
+      ports:
+      - port: 7099
+        protocol: TCP
+        targetPort: 7099
+      type: ClusterIP
+    type: Deployment
+    volumes:
+    - name: timezone
+      type: HostPath
+      source:
+        path: /etc/localtime
+    - name: cyclone-data
+      type: Dynamic
+      source:
+        class: heketi-storageclass
+        modes:
+        - ReadWriteMany
+      storage:
+        request: 10Gi
+        limit: 10Gi
+    configs:
+    - name: cyclone-server-config
+      data:
+      - key: cyclone-server.json
+        value: |
+          {
+            "logging": {
+              "level": "debug"
+            },
+            "cyclone_server_host": "0.0.0.0",
+            "cyclone_server_port": 7099,
+            "webhook_url_prefix": "[[ compassWebEndpoint ]]/hodor/apis/admin.devops.caicloud.io/v2",
+            "record_web_url_template": "[[ compassWebEndpoint ]]/devops/pipeline/workspaces/{{.ProjectName}}/pipelines/{{.WorkflowName}}/records/{{.WorkflowRunName}}?tenant={{.Tenant}}",
+            "default_pvc_config": {
+              "storage_class": "heketi-storageclass",
+              "size": "10Gi"
+            },
+            "worker_namespace_quota": {
+              "limits.cpu": "2",
+              "limits.memory": "4Gi",
+              "requests.cpu": "1",
+              "requests.memory": "2Gi"
+            },
+            "create_builtin_templates": false,
+            "init_default_tenant": false,
+            "open_control_cluster": false,
+            "storage_usage_watcher": {
+              "image": "[[ registry_release ]]/cyclone-watcher:[[ imageTagFromGitTag ]]",
+              "report_url": "http://[[ kube_apiserver_endpoint_ip ]]:6008/apis/v1alpha1/storage/usages",
+              "interval_seconds": "180",
+              "resource_requirements": {
+                "limits.cpu": "100m",
+                "limits.memory": "64Mi",
+                "requests.cpu": "50m",
+                "requests.memory": "32Mi"
+              }
+            },
+            "cache_cleaner": {
+              "image": "[[ registry_library ]]/alpine:3.7",
+              "resource_requirements": {
+                "limits.cpu": "100m",
+                "limits.memory": "64Mi",
+                "requests.cpu": "50m",
+                "requests.memory": "32Mi"
+              }
+            },
+            "images": {
+              "gc": "[[ registry_library ]]/alpine:3.7"
+            },
+            "notifications": [
+              {
+                "name": "devops",
+                "url": "http://devops-admin.default.svc.cluster.local:7088/api/v2/pipeline/notifications"
+              }
+            ],
+            "client_set": {
+              "qps": 50.0,
+              "burst": 100
+            },
+            "artifact": {
+              "retention_seconds": 604800,
+              "retention_disk_protection_threshold": 0.1
+            }
+          }

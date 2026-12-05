@@ -1,0 +1,125 @@
+apiVersion: cyclone.dev/v1alpha1
+kind: Resource
+metadata:
+  name: resource-type-git
+  namespace: {{ .Release.Namespace }}
+  labels:
+    resource.cyclone.dev/template: "true"
+    cyclone.dev/builtin: "true"
+spec:
+  type: Git
+  resolver: {{ .Values.imageRegistry.registry }}/{{ .Values.imageRegistry.project }}/cyclone-resolver-git:{{ .Chart.AppVersion }}
+  operations:
+  - pull
+  parameters:
+  - name: SCM_URL
+    required: true
+    description: >
+      URL of the scm, for example, https://github.com/caicloud/cyclone.git.
+      Only http and https are supported.
+  - name: SCM_REPO
+    required: false
+    description: >
+      Repo of the code, for example, 'caicloud/cyclone'. Set it if your SCM_URL
+      doesn't include repo part, such as https://github.com.
+  - name: SCM_REVISION
+    required: true
+    description: >
+       Revision of the source code. It has two different format. a) Single revision,
+       such as branch 'master', tag 'v1.0'; b). Composite such as pull requests,
+       'develop:master' indicates merge 'develop' branch to 'master'. For GitHub,
+       pull requests can use the single revision form, such as 'refs/pull/1/merge',
+       but for Gitlab, composite revision is necessary, such as 'refs/merge-requests/1/head:master'.
+  - name: SCM_AUTH
+    description: >
+      For public repository, no need provide auth, but for private repository, this
+      should be provided. Auth here supports 2 different formats: a. <user>:<password>
+      b. <token>
+  bind:
+    integrationType: SCM
+    paramBindings:
+      SCM_URL: scm.server
+      SCM_AUTH: scm.token
+
+
+---
+
+apiVersion: cyclone.dev/v1alpha1
+kind: Resource
+metadata:
+  name: resource-type-svn
+  namespace: {{ .Release.Namespace }}
+  labels:
+    resource.cyclone.dev/template: "true"
+    cyclone.dev/builtin: "true"
+spec:
+  type: Svn
+  resolver: {{ .Values.imageRegistry.registry }}/{{ .Values.imageRegistry.project }}/cyclone-resolver-svn:{{ .Chart.AppVersion }}
+  operations:
+  - pull
+  parameters:
+  - name: SCM_URL
+    required: true
+    description: >
+      URL of the svn repository. For exmaple, http://192.168.21.97/svn
+  - name: SCM_REVISION
+    required: true
+    description: >
+      Revision of the source code. For example, "996".
+  - name: SCM_USER
+    required: true
+    description: >
+      User name of the svn server.
+  - name: SCM_PWD
+    required: true
+    description: >
+      Password for the user.
+  bind:
+    integrationType: SCM
+    paramBindings:
+      SCM_URL: scm.server
+      SCM_USER: scm.token
+      SCM_PWD: scm.password
+
+---
+
+apiVersion: cyclone.dev/v1alpha1
+kind: Resource
+metadata:
+  name: resource-type-image
+  namespace: {{ .Release.Namespace }}
+  labels:
+    resource.cyclone.dev/template: "true"
+    cyclone.dev/builtin: "true"
+spec:
+  type: Image
+  resolver: {{ .Values.imageRegistry.registry }}/{{ .Values.imageRegistry.project }}/cyclone-resolver-image:{{ .Chart.AppVersion }}
+  operations:
+  - push
+  parameters:
+  - name: REGISTRY
+    required: true
+    description: >
+      Registry where to pull/push images, for example, docker.io
+  - name: REPOSITORY
+    required: true
+    description: >
+      Repository of the image, for example, library/alpine
+  - name: TAG
+    required: true
+    description: >
+      Tag of the image, for example, 3.6
+  - name: USER
+    required: true
+    description: >
+      User of the regisry
+  - name: PASSWORD
+    required: true
+    description: >
+      Password of the registry
+  bind:
+    integrationType: DockerRegistry
+    paramBindings:
+      REGISTRY: dockerRegistry.server
+      USER: dockerRegistry.user
+      PASSWORD: dockerRegistry.password

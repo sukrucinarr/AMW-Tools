@@ -1,0 +1,65 @@
+- apiVersion: cyclone.dev/v1alpha1
+  kind: Stage
+  metadata:
+    name: sonarqube
+    namespace: cyclone-system
+    labels:
+      stage.cyclone.dev/template: "true"
+      cyclone.dev/builtin: "true"
+      cyclone.dev/scene: cicd
+      stage.cyclone.dev/template-kind: codescan
+    annotations:
+      cyclone.dev/alias: sonarqube
+      cyclone.dev/description: >
+        Static code scan with SonarQube
+  spec:
+    pod:
+      inputs:
+        arguments:
+        - name: image
+          value: caicloud/cyclone-cicd-sonarcube:v1.0.0
+          description: Image to run this stage, for example, 'caicloud/cyclone-cicd-sonarcube:v1.0.0'
+        - name: sonarURL
+          description: URL of the SonarQube server, for example, 'http://192.168.21.97:9000'
+        - name: sonarToken
+          description: Token of the SonarQube server
+        - name: encoding
+          value: UTF-8
+          description: Encoding of the source files, for example, 'UTF-8'
+        - name: language
+          value: ""
+          description: Languages of the source files, for example, 'Go'
+        - name: projectName
+          description: Name of the project that will be displayed on the SonarQube web interface
+        - name: projectKey
+          description: >
+            Unique key of the SonarQube project. Allowed characters are: letters, numbers, -, _, . and :, with at least one non-digit.
+        - name: qualityGate
+          value: "1"
+          description: ID of SonarQube quality gate to use, for example, '1' represents the default 'Sonar Way' quality gate. Don't omit the quotes for this value
+        - name: sourcePath
+          value: ./
+          description: Path to the sources to be analyzed
+        resources:
+        - type: Git
+          path: /workspace
+      spec:
+        containers:
+        - image: "{{ image }}"
+          env:
+          - name: SERVER
+            value: "{{{ sonarURL }}}"
+          - name: TOKEN
+            value: "{{{ sonarToken }}}"
+          - name: ENCODING
+            value: "{{{ encoding }}}"
+          - name: LANGUAGE
+            value: "{{{ language }}}"
+          - name: PROJECT_NAME
+            value: "{{{ projectName }}}"
+          - name: PROJECT_KEY
+            value: "{{{ projectKey }}}"
+          - name: QUALITY_GATE
+            value: "{{{ qualityGate }}}"
+          - name: SOURCE_PATH
+            value: "{{{ sourcePath }}}"
