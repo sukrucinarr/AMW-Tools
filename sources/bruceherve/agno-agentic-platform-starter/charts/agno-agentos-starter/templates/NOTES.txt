@@ -1,0 +1,34 @@
+Thank you for installing {{ .Chart.Name }}!
+
+── Backend (AgentOS API) ────────────────────────────────────────────────────
+{{- if .Values.ingress.enabled }}
+  API: http://{{ (index .Values.ingress.hosts 0).host }}/
+{{- else if contains "NodePort" .Values.service.type }}
+  export NODE_PORT=$(kubectl get svc {{ include "agno-agentos-starter.fullname" . }} -n {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
+  export NODE_IP=$(kubectl get nodes -n {{ .Release.Namespace }} -o jsonpath='{.items[0].status.addresses[0].address}')
+  API: http://$NODE_IP:$NODE_PORT
+{{- else if contains "LoadBalancer" .Values.service.type }}
+  API: Run: kubectl get svc {{ include "agno-agentos-starter.fullname" . }} -n {{ .Release.Namespace }}
+{{- else }}
+  API port-forward: kubectl port-forward svc/{{ include "agno-agentos-starter.fullname" . }} 8000:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+
+{{- if .Values.frontend.enabled }}
+
+── Frontend (Next.js UI) ────────────────────────────────────────────────────
+{{- if .Values.frontend.ingress.enabled }}
+  UI: http://{{ (index .Values.frontend.ingress.hosts 0).host }}/
+{{- else if contains "NodePort" .Values.frontend.service.type }}
+  export UI_PORT=$(kubectl get svc {{ include "agno-agentos-starter.frontend-fullname" . }} -n {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
+  export NODE_IP=$(kubectl get nodes -n {{ .Release.Namespace }} -o jsonpath='{.items[0].status.addresses[0].address}')
+  UI: http://$NODE_IP:$UI_PORT
+{{- else if contains "LoadBalancer" .Values.frontend.service.type }}
+  UI: Run: kubectl get svc {{ include "agno-agentos-starter.frontend-fullname" . }} -n {{ .Release.Namespace }}
+{{- else }}
+  UI port-forward:  kubectl port-forward svc/{{ include "agno-agentos-starter.frontend-fullname" . }} 3000:{{ .Values.frontend.service.port }} -n {{ .Release.Namespace }}
+{{- end }}
+
+  NOTE: The UI proxies /api/* to the backend via Next.js rewrites.
+  API_URL in frontend.env must point to the backend service within the cluster.
+  Current value: {{ .Values.frontend.env.API_URL }}
+{{- end }}
