@@ -1,0 +1,81 @@
+# RTG example configuration
+
+[logging]
+# Tracing level: trace | debug | info | warn | error
+# Note: trace/debug levels apply only to rtg; dependencies are limited to warn
+level = "info"
+# Maximum number of log files to keep (daily rotation)
+max_log_files = 3
+
+# RTG ships with built-in API credentials, so this section is optional.
+# To run under your own credentials, get them at https://my.telegram.org/apps
+# and set both values.
+# [telegram]
+# api_id = 12345
+# api_hash = "0123456789abcdef0123456789abcdef"
+
+[voice]
+# Override voice recording command. Must contain {file_path} as placeholder for the output path.
+# Arguments are split shell-style, so quote values with spaces: -i ':MacBook Pro Microphone'
+# The output must be Opus-encoded in an OGG container (mono audio channel).
+# Default (macOS): ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}
+# Default (Linux):  ffmpeg -f alsa -i hw:0 -c:a libopus -b:a 32k {file_path}
+# record_cmd = "ffmpeg -f avfoundation -i ':0' -c:a libopus -b:a 32k {file_path}"
+
+[attach]
+# The file picker (`A` in an open chat) lists the files named by `list_cmd`,
+# newest first. The command prints one path per line and nothing else: RTG
+# finds out sizes and dates itself. Arguments are split shell-style, no shell
+# is involved.
+# {dirs}, an argument of its own, is replaced with the directories of `dirs`
+# that exist, one argument each; `~` is the home directory. A command may
+# leave {dirs} out.
+# dirs = ["~/Desktop", "~/Downloads", "~/Documents"]
+# list_cmd = "find {dirs} -type f -not -path '*/.*'"
+# list_cmd = "fd --type f . {dirs}"
+
+[download]
+# Maximum file size for auto-download. Files larger than this require
+# manual download via Shift+D. Supports units: B, KB, MB, GB.
+# max_auto_download_size = "10MB"
+
+[open]
+# MIME-type handlers for opening message files (mailcap-style).
+# Use {file_path} as placeholder for the file path. Arguments are split shell-style (quotes supported).
+# Supports exact types ("audio/ogg") and wildcards ("audio/*").
+# When no handler matches, the system default opener is used
+# (macOS: `open`, Linux: `xdg-open`).
+# "audio/ogg" = "mpv --speed=1.5 {file_path}"
+# "audio/mpeg" = "mpv --no-video {file_path}"
+# "audio/*" = "mpv {file_path}"
+
+[updates]
+# Once a day the TUI checks GitHub for a newer release in the background and,
+# if there is one, shows it in the status bar with the command to update.
+# check = false
+
+[layout]
+# How many panels the window shows at once:
+#   "auto"  one column when the window is narrower than 100 columns, two otherwise
+#   "one"   only the panel that has focus: the chat list panel or the messages panel
+#   "two"   the chat list panel and the messages panel side by side
+# `L` switches to the other layout until RTG is closed.
+# columns = "auto"
+
+[keys]
+# Override default key bindings. Keys are action names (snake_case),
+# values are key patterns. Action names are listed in the in-app help
+# menu (press `?`); use them here to remap.
+#
+# Key pattern formats:
+#   Single key:    "j", "?", "/"
+#   Ctrl combo:    "Ctrl+C"
+#   Key sequence:  "dd", "gg" (multiple characters = sequence)
+#   Special keys:  "Enter", "Esc", "Backspace", "Delete", "Left", "Right", "Home", "End"
+#
+# Examples:
+# select_next_chat = "n"
+# select_previous_chat = "p"
+# delete_message = "xx"
+# quit = "Q"
+

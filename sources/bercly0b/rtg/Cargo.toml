@@ -1,0 +1,63 @@
+[package]
+name = "rtg-tui"
+version = "0.1.20"
+edition = "2021"
+description = "RTG — a fast Telegram TUI client for the terminal, written in Rust"
+license = "MIT"
+repository = "https://github.com/bercly0b/rtg"
+homepage = "https://rozov1.xyz/projects/rtg/"
+readme = "README.md"
+keywords = ["telegram", "tui", "terminal", "tdlib", "messenger"]
+categories = ["command-line-utilities"]
+# The README demo GIF alone would take the package close to the 10 MB limit of
+# crates.io.
+exclude = ["docs/assets/"]
+
+[[bin]]
+name = "rtg"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+jiff = "1"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+strum = { version = "0.26", features = ["derive"] }
+thiserror = "2.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+crossterm = "0.29"
+ratatui = { version = "0.29", features = ["unstable-rendered-line-info"] }
+rpassword = "7.3"
+tdlib-rs = { version = "1.4", features = ["download-tdlib", "static"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+unicode-width = "0.2"
+arboard = "3"
+open = "5"
+dirs = "6"
+libc = "0.2"
+base64 = "0.22"
+shell-words = "1.1"
+# Both already come through tdlib-rs (`download-tdlib`), so the update check
+# adds no new crates.
+ureq = "3"
+serde_json = "1"
+# `rtg update`: reads the release installer's install receipt and re-runs the
+# installer of the latest release (ADR 0002).
+axoupdater = "0.10"
+tempfile = "3.25.0"
+# Width and height of an attachment, to tell whether Telegram takes it as a photo.
+imagesize = "0.15"
+
+[profile.release]
+strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+
+[lints.clippy]
+allow_attributes_without_reason = "warn"

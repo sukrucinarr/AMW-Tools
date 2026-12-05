@@ -1,0 +1,66 @@
+[tools]
+rust = { version = "1.97.1", components = ["rustfmt", "clippy", "llvm-tools"] }
+"github:taiki-e/cargo-llvm-cov" = "0.9.1"
+ast-grep = "0.51.0"
+cargo-deny = "0.20.2"
+cargo-dist = "0.34.0"
+
+# ── Quality gate (mirrors AGENTS.md rules) ──────────────────────────────────
+
+[tasks.test]
+run = "cargo test"
+
+[tasks.fmt]
+run = "cargo fmt --check"
+
+[tasks.clippy]
+run = "cargo clippy --all-targets -- -D warnings"
+
+[tasks.check]
+run = "cargo check"
+
+[tasks.ast-grep]
+description = "Test ast-grep rules, then scan the code with them (layer boundaries, file size limits)"
+run = ["ast-grep test", "ast-grep scan"]
+
+[tasks.deny]
+description = "Check dependencies for RustSec advisories, licences and sources (deny.toml)"
+run = "cargo deny check"
+
+[tasks.quality]
+description = "Run fmt, clippy, ast-grep, deny, test and check in order"
+run = [{ task = "fmt" }, { task = "clippy" }, { task = "ast-grep" }, { task = "deny" }, { task = "test" }, { task = "check" }]
+
+# ── Test coverage ───────────────────────────────────────────────────────────
+#
+# The coverage targets exclude TDLib-dependent integration paths that
+# cannot run without a live Telegram session.
+
+[tasks.coverage]
+run = "cargo llvm-cov --no-fail-fast"
+
+[tasks.coverage-html]
+run = "cargo llvm-cov --no-fail-fast --html --open"
+
+[tasks.coverage-lcov]
+run = "cargo llvm-cov --no-fail-fast --lcov --output-path lcov.info"
+
+# ── Release ─────────────────────────────────────────────────────────────────
+#
+# CI picks up the pushed tag and publishes a GitHub Release with prebuilt
+# binaries and the version's CHANGELOG.md section as release notes.
+
+[tasks.release]
+description = "Move changelog fragments into CHANGELOG.md, bump Cargo.toml version, commit, tag and push"
+usage = 'arg "<version>" help="Version to release, e.g. 0.2.0"'
+run = '''
+if [ -n "$(git status --porcelain)" ]; then echo "error: working tree not clean"; exit 1; fi
+if [ "$(git rev-parse --abbrev-ref HEAD)" != "main" ]; then echo "error: must be on main branch"; exit 1; fi
+scripts/release-changelog.sh "${usage_version}" "$(date +%F)"
+sed -i.bak "s/^version = \".*\"/version = \"${usage_version}\"/" Cargo.toml && rm Cargo.toml.bak
+cargo check
+git add Cargo.toml Cargo.lock CHANGELOG.md changelog.d
+git commit -m "release: v${usage_version}"
+git tag "v${usage_version}"
+git push origin main "v${usage_version}"
+'''

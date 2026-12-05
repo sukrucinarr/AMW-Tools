@@ -1,0 +1,29 @@
+id: file-max-lines
+language: rust
+severity: error
+message: file is longer than 400 lines
+note: |
+  Split the file into sub-modules or move its inline tests into tests/
+  (docs/MODULE-DECOMPOSITION.md). Lines are counted as `wc -l`
+  counts them, except blank lines at the top of a file: rustfmt removes them.
+files:
+  - src/**/*.rs
+ignores:
+  - src/**/tests/**
+  # Exceptions. A listed file is not checked at all. Adding one needs the
+  # user's agreement (AGENTS.md).
+  #
+  # Awaiting refactoring: RTG-127
+  - src/ui/message_info_popup.rs
+  - src/ui/message_input.rs
+  - src/usecases/background/lifecycle.rs
+  - src/usecases/background/messaging.rs
+  - src/usecases/background/mod.rs
+  - src/usecases/shell/background_results.rs
+  - src/usecases/shell/chat_open.rs
+  #
+  # Does not split logically, agreed with the user (one-line reason each):
+  # (none)
+rule:
+  kind: source_file
+  regex: '(?:[^\n]*\n){401}'
