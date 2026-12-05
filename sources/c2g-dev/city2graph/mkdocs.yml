@@ -1,0 +1,245 @@
+site_name: City2Graph
+site_url: https://city2graph.net/latest/
+site_author: Yuta Sato
+site_description: >-
+  Build spatial and heterogeneous graphs from buildings, streets, GTFS feeds,
+  OD matrices, and POIs for NetworkX analysis and PyTorch Geometric GNNs.
+repo_url: https://github.com/c2g-dev/city2graph
+repo_name: c2g-dev/city2graph
+copyright: Copyright &copy; 2026 Yuta Sato & City2Graph developers
+use_directory_urls: false
+hooks:
+  - docs/hooks.py
+
+# Keep untracked local artifacts (old notebooks, notebook caches, raw data)
+# out of the build. They are gitignored but present in local checkouts.
+exclude_docs: |
+  **/.DS_Store
+  **/__pycache__/
+  examples/gtfs_old.ipynb
+  examples/city2graph_overture.ipynb
+  examples/cache/
+  examples/data/
+  **/*.json.gz
+  **/*.geojson*
+  **/*.osm.pbf
+  **/*.graphml
+  **/*.parquet
+  examples/generate_thumbnail.py
+  examples/thumbnail.png
+  assets/data/
+  assets/logos/*.psd
+  overrides/
+  hooks.py
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  # Fonts are loaded once in overrides/main.html (Inter, Fira Code, Outfit)
+  # to avoid a duplicate Google Fonts request from the theme.
+  font: false
+
+  palette:
+    # Auto mode (follows system preference) - Default
+    - media: (prefers-color-scheme)
+      toggle:
+        icon: material/link
+        name: Switch to light mode
+    # Light mode
+    - media: '(prefers-color-scheme: light)'
+      scheme: city2graph-light
+      toggle:
+        icon: material/toggle-switch
+        name: Switch to dark mode
+    # Dark mode
+    - media: '(prefers-color-scheme: dark)'
+      scheme: city2graph-dark
+      toggle:
+        icon: material/toggle-switch-off
+        name: Switch to auto mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - navigation.instant
+    - navigation.tabs.sticky
+    - navigation.path
+  logo: assets/logos/city2graph_logo_wide.png
+  favicon: assets/logos/city2graph_logo.png
+  icon:
+    repo: fontawesome/brands/github
+
+# Site styles and navigation-aware scripts
+extra_css:
+  - stylesheets/custom.css
+extra_javascript:
+  - javascripts/mathjax.js
+  - javascripts/readthedocs.js
+
+# Plugins
+plugins:
+  - search
+  - mike
+  # social plugin disabled - using custom OG meta tags in overrides/main.html instead
+  # (social plugin requires Cairo which may not be available on all systems)
+  - git-revision-date-localized:
+      enable_creation_date: true
+  - minify:
+      minify_html: true
+  - rss
+  - autorefs  # Enable cross-references to any Markdown heading
+
+  - mkdocstrings:
+      default_handler: python
+      enable_inventory: true  # Generate objects.inv for cross-project references
+      handlers:
+        python:
+          paths: [.]  # Add root to path so it finds city2graph
+          inventories:
+            # External library inventories for cross-references
+            - https://docs.python.org/3/objects.inv
+            - https://numpy.org/doc/stable/objects.inv
+            - https://pandas.pydata.org/docs/objects.inv
+            - https://geopandas.org/en/stable/objects.inv
+            - https://networkx.org/documentation/stable/objects.inv
+            - https://shapely.readthedocs.io/en/stable/objects.inv
+            - https://pyproj4.github.io/pyproj/stable/objects.inv
+            - https://python-visualization.github.io/folium/latest/objects.inv
+            - https://contextily.readthedocs.io/en/stable/objects.inv
+            - https://pytorch-geometric.readthedocs.io/en/stable/objects.inv
+            - https://docs.scipy.org/doc/scipy/objects.inv
+            - https://matplotlib.org/stable/objects.inv
+            - https://fiona.readthedocs.io/en/latest/objects.inv
+            - https://www.rustworkx.org/objects.inv
+            - https://pytorch.org/docs/stable/objects.inv
+            - https://docs.momepy.org/stable/objects.inv
+            - https://osmnx.readthedocs.io/en/stable/objects.inv
+            - https://pysal.org/libpysal/stable/objects.inv
+          options:
+            # General options
+            show_source: false
+            show_bases: true
+            show_inheritance_diagram: true
+
+            # Headings options
+            show_root_heading: true
+            show_root_full_path: true
+            heading_level: 2
+            show_symbol_type_heading: false
+            show_symbol_type_toc: true
+
+            # Members options
+            members_order: source
+            group_by_category: true
+            show_submodules: false
+            show_labels: true
+            summary: true
+            filters:
+              - '!^_'  # Exclude private members
+              - ^__init__$  # But include __init__
+
+            # Docstring options
+            docstring_style: numpy
+            docstring_section_style: table
+            merge_init_into_class: true
+            show_if_no_docstring: false
+            show_docstring_attributes: true
+            show_docstring_functions: true
+            show_docstring_classes: true
+            show_docstring_modules: true
+            show_docstring_description: true
+            show_docstring_examples: true
+            show_docstring_other_parameters: true
+            show_docstring_parameters: true
+            show_docstring_raises: true
+            show_docstring_returns: true
+            show_docstring_warns: true
+            show_docstring_yields: true
+            scoped_crossrefs: true
+
+            # Signature options
+            show_signature: true
+            show_signature_annotations: false
+            separate_signature: true
+            line_length: 80
+            modernize_annotations: true
+            signature_crossrefs: true
+            annotations_path: brief
+            unwrap_annotated: true
+            show_signature_type_parameters: true
+  - mkdocs-jupyter:
+      # Markdown pages contain MkDocs directives, not Jupytext notebooks.
+      include: ['*.ipynb']
+      # No page links to the notebook files, so skip copying them (47 MB) into the site.
+      ignore: ['*.md', '*.py']
+      include_source: false
+      ignore_h1_titles: true
+      theme: dark
+
+# Markdown extensions
+markdown_extensions:
+  - meta
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+  - attr_list
+  - md_in_html
+  - pymdownx.arithmatex:  # MathJax support
+      generic: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/c2g-dev/city2graph
+    - icon: fontawesome/brands/linkedin
+      link: https://www.linkedin.com/in/yuta-sato-633750161/
+    - icon: fontawesome/brands/medium
+      link: https://medium.com/@yuta.sato.now
+  analytics:
+    provider: google
+    property: G-YLJ6HSS8C4
+
+
+# Navigation Structure
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Examples:
+      - Overview of City2Graph Examples: examples/index.md
+      - Metapath Construction for Heterogeneous GNNs: examples/add_metapaths.md
+      - Morphological Graphs from Overture Maps & OpenStreetMap: examples/morphological_graph_from_overturemaps.md  # yamllint disable-line rule:line-length
+      - GTFS to Public Transit Graphs: examples/gtfs.md
+      - Create GTFS from OpenStreetMap: examples/creating_gtfs.md
+      - Filling Holes in Buffer Isochrones: examples/isochrone_holes.md
+      - OD Matrices to Mobility Graphs: examples/generating_graphs_from_od_matrix.md
+      - Spatial Proximity Graphs: examples/generating_graphs_by_proximity.md
+  - API Reference:
+      - Overview: api/index.md
+      - Graph: api/graph.md
+      - Metapath: api/metapath.md
+      - Morphology: api/morphology.md
+      - Transportation:
+          - Module reference: api/transportation.md
+          - GTFS generation guide: api/gtfs_generation.md
+      - Mobility: api/mobility.md
+      - Proximity: api/proximity.md
+      - Data: api/data.md
+      - Utils: api/utils.md
+  - Contributing: contributing.md
+  - Paper: paper.md

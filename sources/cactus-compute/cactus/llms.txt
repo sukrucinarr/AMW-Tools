@@ -1,0 +1,309 @@
+# Cactus API (cactus-compute)
+
+> Needle 3 is a 29-121M parameter on-device model for tool calling, device control, and structured extraction. This Python package (`cactus-compute`) is inference + LoRA fine-tuning + export. Text goes in, a JSON tool call comes back; a byte-level grammar compiled from your schemas constrains every token, so the call is always well-formed. A sub-1 MB engine and the 35 MB `needle3.cact` weights are fetched once from Hugging Face and cached; nothing is compiled locally.
+
+This file is written for AI coding assistants. It is enough to write correct Needle code without reading the source. Copy the patterns; do not invent API that is not listed here. The human guides are at https://cactuscompute.com/blog/needle-python-docs, https://cactuscompute.com/blog/designing-tools-for-needle, https://cactuscompute.com/blog/needle-confidence, https://cactuscompute.com/blog/structured-extraction-with-needle, https://cactuscompute.com/blog/finetuning-needle, https://cactuscompute.com/blog/needle-supported-devices, https://cactuscompute.com/blog/cact-format and https://cactuscompute.com/blog/porting-cactus.
+
+## Install
+
+```sh
+pip install cactus-compute                # runtime (inference only)
+pip install "cactus-compute[train]"       # adds JAX + training deps for finetune/build
+```
+
+`import cactus` is lightweight (no JAX). JAX is imported lazily and only by fine-tuning/export/build, and the training dependencies live behind the `[train]` extra - a runtime-only install cannot run `cactus finetune`/`build`. For GPU training use `[train,gpu]` (CUDA) or `[train,metal]` (Apple Silicon). The engine binary auto-downloads from Hugging Face on first `Cactus(...)` use.
+
+## Runtime and models
+
+Cactus 4 imports as `cactus` and uses the `cactus` CLI. `cactus.Cactus` is the text agent and `cactus.Needle` is its alias. Needle 2 remains available through `cactus-compute<4` and the repository's `legacy` branch.
+
+Engine binaries come from `Cactus-Compute/cactus`. Needle, Whistle and Mirage weights come from their separate model repositories. Every engine and base model download uses a pinned commit and a SHA-256 checksum. A platform download contains binaries only. Add `--model needle3`, `--model whistle` or `--model mirage` to include weights.
+
+## Core API
+
+- `cactus.Cactus(tools=None, system=None, weights=None, tool_index_path=None, buffer_size=65536, auto_date=True, generation=None, stateless=False)` - create an agent bound to one toolset. `cactus.Needle` is the same class.
+  - `tools`: list of decorated functions, Pydantic models, raw JSON-schema dicts, or a JSON string.
+  - `system`: optional environment-facts string (see System facts).
+  - `weights`: path to a tuned `.cact` to load instead of the baked base model.
+  - `tool_index_path`: a file where the engine keeps the tool embeddings it computes for retrieval, reused while the tools stay the same.
+  - `auto_date`: put the local `date:` fact in front of `system` when a conversation starts, or a `date` key into a JSON object of facts, unless `system` already carries a date.
+  - `stateless`: start a new conversation on every `complete` and `run`, so only `run()` can send its calls' results.
+- `agent.run(query, max_steps=8, max_new_tokens=512, strict=True) -> dict` - full agentic loop: model picks calls, Needle executes your Python functions, feeds results back, returns the final response with the executed tool results attached as `results` and `stop_reason`, which is `"done"` when the model answered without calls, `"repeated"` when it repeated calls it already made in this run, `"truncated"` when the last answer ran out of `max_new_tokens` and `"max_steps"` when the steps ran out, leaving the last calls in `function_calls` unexecuted. Async tools are awaited, and all the tools of one run share one event loop, so a client opened by one call works in the next.
+- `agent.complete(text="", max_new_tokens=512, *, audio=None, language=None, keywords=None, word_timestamps=False) -> dict` - one turn. After a turn with `function_calls`, the next `complete(...)` must carry their results as a JSON array with one entry per call in call order, as with tool messages in hosted APIs. Anything else, audio included, raises `RuntimeError` and leaves the conversation as it was, so send the results or `reset()` first; `run()` sends them for you.
+- `agent.reset()` - rewind the conversation, keep the tools loaded. Agents share one engine, and each keeps its own conversation. An agent that becomes active again after another one ran sends its turns since the last `reset()` again, so switching back costs about as much as those turns did. The automatic date fact is taken when a conversation starts, so a long-lived agent sees today's date after `reset()`.
+- `cactus.tool` - decorator that turns a function into a tool schema (attached as `fn._cactus_tool`), built with pydantic like any other tool; a decorated method, static method or class method is described once it is bound, so `self` and `cls` are not arguments; `@cactus.tool(triggers=[r"\b(turn|switch)\b.*\b(on|off)\b"])` adds case-insensitive regexes that route a matching request that is not negated to this tool and require a call; a triggered call ships even below the confidence floor unless the request contradicts it (raw schemas take the same `"triggers"` list beside `description`).
+- `cactus.Field(default=..., *, description, enum, const, ge, le, gt, lt, multiple_of, min_length, max_length, pattern, format, min_items, max_items, unique_items)` - per-argument constraints, attached inline with `typing.Annotated` or as a default. It returns a `pydantic.Field`, so `pydantic.Field` works too; `min_items` and `max_items` are list lengths, and `enum`, `const`, `format` and `unique_items` go into the schema as written.
+- `cactus.extract(text, schema, system=None, max_new_tokens=512, weights=None, strict=True, generation=None)` - one-shot extraction; returns a Pydantic instance if `schema` is a model, else a dict (or `None` if nothing matched). `weights` loads a tuned `.cact`; without it the base Needle 3 model runs. `strict=True` raises `cactus.ExtractionValidationError` instead of returning a value the engine reports in `validation.ungrounded` or a record from a negated request. Calls with the same schema and settings reuse one agent, so batches skip the setup.
+- `cactus.transcribe(audio, language=None, keywords=None, word_timestamps=False, weights=None) -> dict` - speech to text in English, German, French, Spanish, Italian, Dutch and Polish, on the same engine and the same install as Needle. `audio` is a WAV path or 16 kHz mono float samples in [-1, 1] of any length, one pass up to 30 s and windowed beyond it. Returns `{"text", "language", "ttft_ms", "decode_tps"}`, plus `"words"` with `start`, `end` and `probability` when `word_timestamps` is set. `language` is one of `en de fr es it nl pl`, or `None` to detect it; `keywords` is a list or a newline-separated string of words and phrases to favour. Silence and steady noise return an empty text and language; other sounds, music especially, can still come out as text, so put a voice activity detector or a wake word in front of an always-on microphone. 16 kHz WAV files and raw samples need nothing extra; other sample rates need the `[mic]` extra for soxr. `whistle.cact` is fetched from `Cactus-Compute/whistle` on first use.
+- `cactus.stream(chunks, language=None, keywords=None, weights=None)` - live transcription with no limit on length. `chunks` is an iterable of 16 kHz mono float sample buffers, about a second each; the generator yields one dict per chunk with the `"text"` and `"words"` committed by it (times from the start of the stream), the unconfirmed `"pending"` tail, the `"language"`, the seconds `"received"` and `"pass_ms"`, then one more for the tail when the chunks end. Join the texts with a space. Every chunk re-transcribes the last seconds and commits what two passes agree on.
+- `cactus.set_threads(threads)` - the CPU thread count for every model loaded after the call, tuned agents included, or `0` (the default) to use the cores the process may run on.
+- `cactus.Whistle(weights=None, buffer_size=262144)` - the same model as an object, for `whistle.transcribe(...)`, `whistle.stream(...)`, `whistle.embed(audio)` (the encoder output, one row of floats per 80 ms frame, flattened) or to hold one tuned `.cact`. Calls are serialized through the shared runtime. A stream holds it only while a chunk runs, so other calls go between chunks and the chunks can be pulled from any thread. One stream runs at a time, a second one waits for it, and loading other weights while it runs raises.
+
+## Vision
+
+`cactus.Mirage(weights=None)` loads Mirage. `model.describe(image, *, options=None, language=None, keywords=None, **settings)` returns structured JSON. Images can be paths, encoded image bytes, Pillow images or RGB uint8 arrays. Packed RGB bytes require `width` and `height`.
+
+Settings include `sections`, `fields`, `conf`, `text_conf`, `max_objects`, `max_text_lines`, `max_tokens`, `mask_format`, `nms` and `form`. `model.extract(image, form, **settings)` fills an ordered form whose fields use `enum`, bounded `integer`, `string` or `x-source` box references. `cactus.describe(image, **settings)` reuses a default Mirage instance.
+
+An object's `id` names the entity it belongs to, so when one entity covers several instances, such as two trees, every box shares that `id`, and `relations` and `events` refer to the entity.
+
+The text reader reads Latin script only. Its 306 characters are the 95 printable ASCII characters including space, every character from À to ÿ except × and ÷, all 128 characters of Latin Extended-A from U+0100 to U+017F, and the 21 symbols `¡ £ ¥ § © « ® ° ¶ · » ¿ € • … – — ‘ ’ “ ”`.
+
+```python
+from cactus import Mirage
+
+vision = Mirage()
+result = vision.describe("photo.png", sections=["objects", "text"], fields=["bbox", "mask"])
+result = vision.extract("photo.png", {"animal": {"enum": ["dog", "cat"]}})
+```
+
+For audio tool calls, pass a WAV path or 16 kHz mono float samples to `agent.complete(audio=clip, language="en")`. Text and audio are mutually exclusive. The result includes `audio_text` and the tool-call envelope.
+
+## Defining tools (three equivalent ways)
+
+Decorator - signature gives types, docstring is the description, Google-style `Args:` gives per-argument docs, a default makes an argument optional, `Literal[...]` becomes a fixed choice set:
+
+```python
+import cactus
+from typing import Literal, Annotated
+
+@cactus.tool
+def set_thermostat(temperature: int, mode: Literal["heat", "cool", "auto"] = "auto"):
+    """Set the thermostat.
+
+    Args:
+        temperature: target temperature in Celsius
+    """
+    return {"temperature": temperature, "mode": mode}
+
+@cactus.tool
+def send_money(amount: Annotated[float, cactus.Field(gt=0, le=10000)], to: str):
+    "Send money to a handle."
+    return {"sent": amount, "to": to}
+
+agent = cactus.Cactus(tools=[set_thermostat, send_money])
+```
+
+Every Python tool, whether a function, an object with `__call__` or a Pydantic model, goes through one `pydantic.TypeAdapter`. `fn._cactus_tool["parameters"]` is exactly its JSON schema, with argument descriptions taken from the docstring, in the Google (`Args:`), NumPy (`Parameters` over a dashed rule) or Sphinx (`:param name:`) style. The engine enforces that full schema while decoding and shows the model the same tools in the format Needle was trained on. Enums and nested models are written inline and nested objects as `dict`. A union of models shows one `dict` with every branch's fields, the discriminator's values and the fields all branches require, a union of scalars shows the type that can hold every branch, and `Optional` shows its type. Formats and bounds appear as description phrases worded like the training data, such as "Date in YYYY-MM-DD format." or "Must be between 1 and 10.", `required` is always present, and `title` is left out. A tool takes its arguments by name, so a function with positional-only parameters or `*args` raises `TypeError` when the tool is defined, and `**kwargs` becomes extra named arguments as in Pydantic. An `async def` tool is awaited. An argument without a default is required even when it is `Optional`, as in Python. `run()` validates the model's arguments as JSON with the same adapter before calling the tool, so `"21"` arrives as `21`, a list as a `set` or `tuple` when annotated so, and an enum value as its member. Invalid arguments are not run; the model receives `{"error": ...}` naming each field. Return values go back to the model through `pydantic_core.to_jsonable_python`. A `functools.partial` raises `TypeError`, because the model could override what it binds; wrap it in a function that takes only the arguments the model should fill. A type Pydantic cannot describe raises when the tool is defined. A `Decimal` argument's schema also allows any string, as Pydantic writes it, so a string that is not a number reaches the tool as a validation error.
+
+Raw JSON schema (what the engine actually consumes):
+
+```python
+tools = [{
+    "name": "set_lights",
+    "description": "Turn a room's lights on/off and set brightness",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "room": {"type": "string"},
+            "on": {"type": "boolean"},
+            "brightness": {"type": "integer", "minimum": 0, "maximum": 100},
+        },
+        "required": ["room", "on"],
+    },
+}]
+agent = cactus.Cactus(tools=tools)
+```
+
+Pydantic model (mainly for extraction):
+
+```python
+from pydantic import BaseModel
+class Invoice(BaseModel):
+    vendor: str
+    total: float
+invoice = cactus.extract("Invoice from Acme Corp, $1,200.00", Invoice)  # -> Invoice(...)
+```
+
+## Response shape
+
+Every turn returns one dict:
+
+```json
+{
+  "type": "call",
+  "success": true,
+  "error": null,
+  "error_code": null,
+  "function_calls": [{"name": "set_lights", "arguments": {"room": "living room", "on": true}}],
+  "reasoning": "'living room' -> room; 'dim' -> on true",
+  "confidence": 0.94,
+  "prefill_tps": 4300.0,
+  "decode_tps": 850.0
+}
+```
+
+- `type` is `"call"` when the model wants tool calls (empty `function_calls` is the refusal for off-topic input), `"respond"` when the loop is finished or the model asks the user to clarify, in `reasoning`.
+- `success` is false with `error_code` `"truncated"` when `max_new_tokens` ran out before the answer was complete. The partial answer stays in the conversation, so `reset()` before retrying with a larger `max_new_tokens`. A turn that does not fit the context window raises `RuntimeError` and leaves the conversation as it was.
+- `function_calls` is a list of `{"name", "arguments"}`. Read `arguments` directly; it is grammar-guaranteed to match your schema.
+- `reasoning` is a short unconstrained derivation of each argument from its source span.
+- `confidence` is a calibrated score in [0,1] (see Confidence gating).
+- `suppressed_calls` holds calls the engine withheld, because `confidence` was below 0.1 or a rule doubts them (a required value the request never gives, or a call the request negates); `function_calls` is then empty. Show them to the user to confirm, or treat the turn as a refusal.
+- `Cactus(system=...)` prefixes the local `date:` fact automatically, or adds a `date` key to a JSON object of facts, unless the system already carries a date; pass `auto_date=False` to opt out.
+- `validation`, present with calls, reports what the engine's rules found. `ungrounded` lists each `tool.path` argument whose number the conversation and `system` facts never state, whose string an English request never states, or whose date has a year the conversation never writes while it writes another. Enum values and ISO dates and times are not checked as strings. `negation` is true when the request negates something, and `rules` names the rules that changed the answer. `run()` refuses calls with ungrounded values with `{"error": "ungrounded field"}` unless `strict=False`.
+- `extract()` declares the record as the only tool and takes the record from `function_calls` or, when the engine withheld it, from `suppressed_calls`; `strict` handles grounding.
+- Arguments are what the model decoded under the schema, after the engine's rules, which all live in one place and were each kept because they raise Needle 3's scores. They restore quoted wording, the rest of a place name and a title's capital, write a number parameter's whole number with `.0`, put back a schema default the model replaced with a word of the tool's name, move an enum to the one option the request names, drop an optional value the conversation never states and drop a call the request negates. `validation.rules` names the ones that changed an answer.
+
+## Behaviour contract (important for correct code)
+
+- Off-topic / unsupported request -> empty `function_calls` (a refusal). There is no free-text fallback. Always handle the empty case.
+- Arguments contain only values evidenced in the input. Optional fields with no evidence are omitted, not guessed. Do not assume a key exists.
+- Multi-turn: repeated `complete(...)` on the same agent continue one conversation; later arguments can depend on earlier tool results. Feed each turn's results back as the next `complete(json.dumps(results))`.
+- One toolset per session. To change tools, make a new `Cactus(...)`. `reset()` clears history but keeps the tools. Several agents can be used in turn or from threads, and each keeps its own conversation.
+
+Driving the loop manually:
+
+```python
+import json
+r = agent.complete("dim the living room to 30")
+if r["type"] == "call":
+    outs = [set_lights(**call["arguments"]) for call in r["function_calls"]]
+    r = agent.complete(json.dumps(outs))   # one result per call, in call order
+```
+
+## Confidence gating
+
+`confidence` is the model's post-hoc calibration head when the weights carry one, and otherwise the lowest probability the decoder gave any token of the answer among the tokens the schema allowed; a router refusal carries the router's probability. The head ships inside the archive when it was trained for those weights: the base model and platform fine-tunes have it, so they report a calibrated score; local `cactus finetune` does not train it, `cactus build --lora` leaves it out, and an agent constructed with such weights reports `confidence` as None. Pick a threshold per product; act at/above it, escalate below it:
+
+```python
+r = agent.complete(user_text)
+calls = r["function_calls"]
+held = r["suppressed_calls"]
+if calls and r["confidence"] >= 0.7:
+    execute(calls)                             # sure: act
+elif calls or held:
+    confirm(calls or held, r["reasoning"])     # unsure: show the call, ask
+else:
+    say("I can't do that here")                # nothing to do: refuse
+```
+
+The engine already withholds calls below 0.1, and calls its rules doubt, into `suppressed_calls`; a tool with `triggers` always produces a call for a matching request that is not negated, so the score decides whether to run it or confirm it.
+
+## System facts (optional)
+
+Pass environment state as facts, never instructions, as `key: value` pairs joined by `; ` or as a JSON object. A JSON object becomes the same pairs, `date`, `locale`, `device`, `battery`, `network`, `location`, `user`, `assistant`, `thermostat` and `volume` first and every other key after them, and an ISO timestamp under `date` becomes the `date:` fact. A plain text prompt is kept as written, with the `date:` fact put in front when it carries an ISO timestamp.
+
+```python
+agent = cactus.Cactus(tools=tools, system="date: 2026-07-21 Tue 14:30; locale: en-US; device: phone")
+```
+
+Relative language ("tomorrow at 7") resolves only when a `date:` fact licenses it. Omitting the system turn is safe.
+
+## Many tools
+
+Needle 3 has no tool retrieval head. It reads the whole toolset as part of the prompt, so the order and naming of tools can change which one it picks. Keep a toolset small, with plain names and no shared prefixes such as `media_player__`.
+
+Needle 2 and its retrieval head are documented on the `legacy` branch and require `cactus-compute<4`.
+
+## Fine-tuning (CLI)
+
+LoRA on the frozen base, merged at export. Data is JSONL, one example per line; `reasoning` optional, off-topic example has `answers: []`:
+
+```json
+{"query": "dim the kitchen to 10", "tools": [{"name": "set_lights", "parameters": {"type": "object", "properties": {"room": {"type": "string"}, "brightness": {"type": "integer"}}, "required": ["room"]}}], "answers": [{"name": "set_lights", "arguments": {"room": "kitchen", "brightness": 10}}]}
+```
+
+```sh
+pip install "cactus-compute[train]"                                                 # training deps (JAX, flax, optax)
+export OPENROUTER_API_KEY=sk-or-...
+cactus generate-data --tools my_tools.json --num-samples 500 --output data.jsonl   # optional
+cactus finetune data.jsonl --epochs 3 --generate 300                                # LoRA; auto-downloads base
+cactus build checkpoints/needle3.safetensors --lora checkpoints/needle_lora.safetensors --out my.cact
+```
+
+Run a tuned model - the engine is weights-agnostic:
+
+```python
+agent = cactus.Cactus(weights="my.cact", tools=[...])
+agent.run("...")
+```
+
+Options: `finetune --lora-rank 16 --lora-alpha 32 --lr 1e-4 --batch-size 16 --max-len 1024 --val-split 0.1 --checkpoint <base.safetensors> --checkpoint-dir <dir> --out <adapter.safetensors> --generate <n> --model <id> --workers <n>`; `--model` defaults to `deepseek/deepseek-flash-latest`, `--workers` defaults to `8`, and `--checkpoint-dir` defaults to `checkpoints`. `--generate` synthesizes extra examples through the configured OpenRouter endpoint before training. `build --upload` (with `CACTUS_HF_REPO=<you>/<model>`).
+
+Whistle fine-tunes the same way: LoRA on the frozen base, merged at export, 4-bit. Data is three JSONL files, training, validation and test, one clip per line, the audio path relative to the file; a `language` outside `en de fr es it nl pl` adds that language:
+
+```json
+{"audio": "clips/0001.wav", "text": "Quero reservar uma mesa para dois.", "language": "pt"}
+```
+
+```sh
+cactus whistle finetune train.jsonl validation.jsonl test.jsonl --tokens tokens.txt  # LoRA; auto-downloads base
+cactus whistle build checkpoints/whistle_cq4.safetensors --lora checkpoints/whistle_lora.safetensors --out my.cact
+```
+
+Run a tuned model:
+
+```python
+cactus.transcribe("clip.wav", weights="my.cact")
+```
+
+Options: `whistle finetune --language <code> --tokens <file> --epochs 3 --lora-rank 16 --lora-alpha 32 --lr 1e-4 --batch-size 16 --checkpoint <base.safetensors> --checkpoint-dir <dir> --out <adapter.safetensors>`; `--language` fills lines without one, `--tokens` is a file of words or characters to add to the vocabulary, one per line, and `--checkpoint-dir` defaults to `checkpoints`. Clips over 30 s and empty transcripts are skipped. The run prints the validation loss after every epoch and ends with the test set's word error rate (character error rate for Chinese, Japanese, Korean and Thai), a quick greedy decode on the 4-bit weights; for real-world numbers, build the `.cact` and transcribe the test set with it. `whistle build --layers N --upload` (with `CACTUS_HF_REPO=<you>/<model>`).
+
+## Platform (hosted fine-tuning)
+
+The hosted platform at https://cactuscompute.com/v1 trains every size from 2 layers up on GPUs, scores each on your test file, and serves the `.cact` files; the API reference is https://cactuscompute.com/llms/api. The package drives it with a key from https://cactuscompute.com/dashboard/api-keys in `CACTUS_API_KEY` (never print it). Files are chat-format JSONL: `messages` (OpenAI chat turns, tool calls on the assistant turn as `tool_calls` with `arguments` as a JSON string) and OpenAI-form `tools`.
+
+```sh
+cactus platform finetune train.jsonl validation.jsonl test.jsonl [--max-depth N] [--suffix name] [--out dir] [--depth N] [--no-wait]
+cactus platform generate --tools tools.json --examples 1000 [--description "..."] [--message "..."] [--suffix name] [--out dir]
+cactus platform jobs [ftjob-id [--wait] [--out dir] [--depth N]] | models [model-id] | files | billing
+cactus download model-<id> [--depth N] [--out dir]
+```
+
+```python
+from cactus.platform import Platform, PlatformError
+client = Platform()                                   # key from CACTUS_API_KEY, or Platform(api_key=...)
+client.billing()                                      # plan, limits, usage; a fine-tune spends one job at submission
+job = client.finetune(["train.jsonl"], ["validation.jsonl"], ["test.jsonl"], max_depth=20, suffix="smart-home")
+job = client.wait(job, poll=10)                       # raises PlatformError(code) if the job fails
+job["evaluations"]                                    # [{depth, validation: {correct, total, excluded}, test: {...}}, ...]
+client.download(job["fine_tuned_model"], "models")    # every size as <name>-<depth>L.cact; depth=8 for one
+gen = client.wait(client.generate(tools, 1000, description="...", messages=["..."], suffix="smart-home"))
+client.download_file(gen["files"][0]["id"], "train.jsonl")
+```
+
+Submission prints the job's dashboard page, https://cactuscompute.com/dashboard/jobs/<id>; Ctrl-C leaves the job running and `cactus platform jobs <id> --wait --out dir` resumes the wait and the download. `PlatformError.code` is the API's stable code (`unauthorized`, `subscription_required`, `quota_exceeded`, `job_active`, `rate_limited`, `invalid_request`, ...), with `.param` and `.url` when the API sends them; `rate_limited` is retried after `Retry-After` automatically. Ask before every `finetune` or `generate`: both spend allowance at submission. Platform files also train locally: `cactus finetune train.jsonl` reads single-turn chat-format lines as well as the `query`/`answers` form.
+
+## Playground (browser)
+
+Hosted at https://cactuscompute.com/needle: preset demos, editable tools/prompt, multi-turn follow-ups, and a "Finetune on these tools" button that runs the pipeline above and returns a downloadable `.cact`. `cactus playground [--weights my.cact]` serves the same UI locally at http://127.0.0.1:7860. Local fine-tuning is 4-bit; the 2-bit post-training and quantisation behind the shipped model, enriched with Cactus proprietary datasets, run on the Cactus Platform at https://cactuscompute.com/dashboard.
+
+## Environments (ready-made tool surfaces)
+
+`cactus.environments` ships six: `smart_home`, `media_player`, `productivity`, `wearable`, `kitchen_appliance`, `data_capture`. Each module has `TOOLS`, `SYSTEM`, a lazily constructed `agent`, `TEST_CASES`, and `run_tests(min_confidence=0.0)`; `python -m cactus.environments.smart_home` runs its frozen acceptance suite.
+
+```python
+from cactus.environments import smart_home
+smart_home.agent.complete("dim the study lights to 30 percent")
+```
+
+`run_tests()` returns `True` when at least `round(0.9 * len(TEST_CASES))` cases pass - 29 of the shipped 32 - and no `critical` case fails; `min_confidence` treats a call below the threshold as a refusal. A suite scores the model's output, not the harness, so a red suite usually reports the model's fit to the tool surface rather than a defect in the code that scores it (rule out a reply shape the harness does not expect before blaming the model). The threshold and the `critical` effect are pinned by engine-free tests in `tests/test_environments.py`. The shipped base model does not pass all six suites on engine 2.0.4 at the default gate: five fall short, missing calls the query did state and inventing values it did not.
+
+Adapt by swapping the Literal values for your own and keeping the shapes: closed sets as enums, bounded numbers, verbatim copy for free text, five tools or fewer.
+
+## CLI summary
+
+- `cactus run --checkpoint <base.safetensors> --query "..." --tools tools.json [--temperature <t>]` - JAX reference inference from a checkpoint (dev path; normal inference is the Python `Needle` API above); `--temperature` defaults to 0 (greedy).
+- `cactus generate-data` / `cactus finetune` / `cactus build [checkpoint] [--lora adapter] [--layers N] [--platform <folder>] [--out <path>]` - the fine-tuning pipeline; fine-tuning runs at the full 20 layers, `build` merges the adapter, slices the `--layers` rung (default 20), exports at 4 bits, and fetches the published `needle3.cact` on every run (without an adapter at full depth it ships that published 2-bit archive as is). `--platform` also downloads that platform's engine and header and makes `--out` a folder holding them plus `needle3.cact`.
+- `cactus playground` - the browser UI locally (hosted at https://cactuscompute.com/needle).
+- `cactus whistle playground [clip.wav] [--language en] [--keywords "Siobhan, Krzysztof"] [--word-timestamps] [--weights whistle.cact]` - Whistle speech to text in the terminal: press Enter to speak, Enter again to stop, or pass a WAV file; `/language`, `/keywords`, `/timestamps` and `/file` change the settings between recordings, and `/stream` switches to live transcription, the words printing as they are committed. Recording from the microphone needs the `[mic]` extra. `whistle.cact` is fetched from `Cactus-Compute/whistle` on first use and runs on the same engine as Needle; `CACTUS_WHISTLE_WEIGHTS` points at a local copy and `CACTUS_LIB_PATH` at a local engine.
+- `cactus whistle compare [clip.wav] [--weights whistle.cact]` - the same English speech through Whistle, Whisper tiny and base (openai-whisper) and Moonshine tiny v2 (moonshine-voice), one line per model with its weight size, time to first token, decode tokens per second, total time and transcript; `/file` runs a WAV between recordings. Whistle's timing comes from the engine's own JSON. Needs the `[mic,compare]` extras.
+- `cactus whistle finetune` / `cactus whistle build [checkpoint] [--lora adapter] [--layers N] [--platform <folder>] [--out <path>]` - the Whistle fine-tuning pipeline (section above); `build` merges the adapter, slices the `--layers` rung (default 8), exports at 4 bits, and fetches the published `whistle.cact` on every run (without an adapter at full depth it ships that published archive as is). `--platform` also downloads that platform's engine and header and makes `--out` a folder holding them plus `whistle.cact`.
+- `cactus download whistle [--out <dir>]` - pre-download the `whistle.cact` speech weights. There is one engine for both models, so `cactus fetch` and `cactus download <platform>` cover the library and the platform folders.
+- `cactus fetch [--platform-tag <tag>] [--out <dir>]` - pre-download the inference engine for this machine (or another platform) into the cache; prints the path. For air-gapped devices, also see `CACTUS_LIB_PATH` and `HF_HUB_OFFLINE` at https://cactuscompute.com/blog/needle-python-docs.
+- `cactus platform finetune | generate | jobs | models | files | billing` - the hosted platform from the CLI (section above).
+- `cactus download needle3 | needle3.safetensors | model-<id> | <org>/<repo>[/<file>.cact] | <platform> [--out <dir>]` - pull the base Needle 3 archive, a checkpoint to fine-tune, a platform-trained model by id (`--depth N` for one size), a published `.cact` (single-archive repos need only `<org>/<repo>`), or pass a platform folder name (`macos-arm64`, `linux-x86_64`, `wasm`, `wasm-component`, ...) to fetch that platform's engine files into `<out>/<platform>/`. Native runners are marked executable; `wasm-component` contains the WASI Preview 2 component and WIT contract.
+
+## Common mistakes to avoid
+
+- Do not expect free-text answers to arbitrary questions; unsupported input returns an empty call. Handle it.
+- Do not read `arguments` keys that were not evidenced in the input; optional fields may be absent.
+- Do not create one `Needle` per turn for a conversation; reuse the instance so context carries. New tools = new instance.
+- `import cactus` does not import JAX; only `cactus finetune`/`build` do.
+- `weights=` expects a `.cact` (from `cactus build`), not a `.safetensors` checkpoint. `Cactus(tools=...)` runs the base Needle 3 archive (fetched once into its own model cache).
+- Checkpoints and adapters must be `.safetensors`; pickle (`.pkl`) is not supported and will raise a `ValueError`. The base is `checkpoints/needle3.safetensors` (20 layers); `cactus build --layers N` exports any rung from 2 to 20 of it.
+
+## Telemetry
+
+Anonymous usage counts only (function name, package version, OS, random install id - never prompts, outputs, or data). Opt out with `CACTUS_TELEMETRY=0` or `DO_NOT_TRACK=1`; `CI` environments are excluded automatically.
+```

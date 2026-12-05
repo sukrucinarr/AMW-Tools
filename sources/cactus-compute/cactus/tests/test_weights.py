@@ -1,0 +1,367 @@
+from cactus import _worker as worker
+from cactus.agent import grounding, runtime, text
+import json
+import os
+import warnings
+
+import pytest
+
+ENVELOPE = json.dumps({"type": "call", "confidence": 0.9,
+                       "function_calls": [{"name": "City",
+                                           "arguments": {"city": "Paris"}}]}).encode("utf-8")
+
+
+class _Stub:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def cactus_init(self, system, tools, index):
+        self.calls.append("init")
+        return 0
+
+    def cactus_load(self, blob, size):
+        self.calls.append("load")
+        return 0
+
+    def cactus_complete(self, text, *args):
+        self.calls.append("complete")
+        buffer = args[-2]
+        buffer.value = ENVELOPE
+        return 0
+
+    def cactus_reset(self):
+        self.calls.append("reset")
+
+
+class _WorkerStub:
+    next_pid = 1000
+
+    def __init__(self, calls, library, weights, system, tools, tool_index,
+                 buffer_size, generation=3):
+        self.calls = calls
+        self.pid = type(self).next_pid
+        type(self).next_pid += 1
+        self.calls.append(("worker_start", self.pid, library, weights))
+
+    def complete(self, text, max_new_tokens):
+        self.calls.append(("worker_complete", self.pid, text))
+        return ENVELOPE.decode("utf-8")
+
+    def embed(self, text):
+        self.calls.append(("worker_embed", self.pid, text))
+        return [0.6, 0.8]
+
+    def reset(self):
+        self.calls.append(("worker_reset", self.pid))
+
+    def close(self):
+        self.calls.append(("worker_close", self.pid))
+
+
+@pytest.fixture
+def engine(monkeypatch, tmp_path):
+    calls = []
+    stubs = {2: _Stub(calls), 3: _Stub(calls)}
+    monkeypatch.setattr(runtime, "_lib", lambda generation=3: stubs[generation])
+    monkeypatch.setattr(runtime, "_library_path",
+                        lambda generation=3: f"/tmp/libneedle{generation}")
+    monkeypatch.setattr(
+        worker, "FineTuneWorker",
+        lambda library, weights, system, tools, tool_index, buffer_size,
+               generation=3:
+            _WorkerStub(calls, library, weights, system, tools, tool_index,
+                        buffer_size, generation))
+    monkeypatch.setattr(runtime, "_active", {})
+    monkeypatch.setattr(runtime, "_loaded_base", {})
+    base = tmp_path / "needle3.cact"
+    base.write_bytes((0x05E12A84).to_bytes(4, "little") + b"base weights")
+    monkeypatch.setattr(runtime, "_base_weights_path", lambda generation: str(base))
+    return calls
+
+
+@pytest.fixture
+def tuned(tmp_path):
+    path = tmp_path / "tuned.cact"
+    path.write_bytes((0x05E12A84).to_bytes(4, "little") + b"tuned weights")
+    return str(path)
+
+
+@pytest.fixture
+def tuned_v3(tmp_path):
+    path = tmp_path / "tuned-v3.cact"
+    path.write_bytes((0x05E12A84).to_bytes(4, "little") + b"tuned weights")
+    return str(path)
+
+
+def _tuned_agent(path):
+    import cactus
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return cactus.Needle(tools="[]", weights=path)
+
+
+def test_generation_3_without_weights_loads_the_base_archive_in_process(engine):
+    import cactus
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        agent = cactus.Needle(tools="[]", generation=3)
+    assert agent._generation == 3 and agent._tuned is False and agent._weights is None
+    response = agent.complete("hello")
+    assert response.get("confidence", "kept") is not None
+    assert engine.count("load") == 1 and "complete" in engine
+    assert not any(call[0] == "worker_start" for call in engine if isinstance(call, tuple))
+    cactus.Needle(tools="[]", generation=3).complete("again")
+    assert engine.count("load") == 1
+    assert agent._track_props()["tuned"] is False
+
+
+def test_default_agent_is_needle_3(engine):
+    import cactus
+
+    agent = cactus.Needle(tools="[]")
+    assert agent._generation == 3 and agent._weights is None and agent._tuned is False
+    agent.complete("hello")
+    assert engine.count("load") == 1 and "complete" in engine
+
+
+def test_generation_2_requires_the_legacy_package(engine):
+    import cactus
+    with pytest.raises(ValueError, match="legacy branch"):
+        cactus.Needle(tools="[]", generation=2)
+    assert not engine
+
+
+def test_base_agent_and_tuned_worker_coexist(engine, tuned):
+    import cactus
+
+    tuned_agent = _tuned_agent(tuned)
+    base = cactus.Needle(tools="[]", generation=3)
+    tuned_agent.complete("tuned")
+    base.complete("base")
+    assert any(call[0] == "worker_complete" for call in engine if isinstance(call, tuple))
+    assert "complete" in engine
+
+
+def test_tuned_worker_does_not_rebind_existing_base_agent(engine, tuned):
+    import cactus
+
+    base = cactus.Needle(tools="[]", generation=3)
+    base.complete("hello")
+    tuned_agent = _tuned_agent(tuned)
+    tuned_agent.complete("hello")
+    base.complete("again")
+    assert engine.count("load") == 1
+    assert engine.count("complete") == 2
+
+
+def test_tuned_agent_loads_one_worker_and_reuses_it(engine, tuned):
+    agent = _tuned_agent(tuned)
+    agent.complete("one")
+    agent.complete("two")
+    starts = [call for call in engine
+              if isinstance(call, tuple) and call[0] == "worker_start"]
+    assert len(starts) == 1
+    assert len([call for call in engine
+                if isinstance(call, tuple) and call[0] == "worker_complete"]) == 2
+
+
+def test_extract_uses_an_explicit_tuned_worker(engine, tuned):
+    import cactus
+
+    schema = {"name": "City", "parameters": {"type": "object",
+                                             "properties": {"city": {"type": "string"}}}}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assert cactus.extract("the weather in Paris", schema, weights=tuned) == {
+            "city": "Paris"}
+    assert any(call[0] == "worker_start" and call[3] == tuned
+               for call in engine if isinstance(call, tuple))
+
+
+def test_legacy_archive_cannot_be_routed_to_the_new_runtime(engine, tmp_path):
+    path = tmp_path / "v2.cact"
+    path.write_bytes((0x05E12A83).to_bytes(4, "little") + b"legacy weights")
+    with pytest.raises(ValueError, match="legacy branch"):
+        _tuned_agent(str(path))
+    assert not engine
+
+
+def test_v3_routes_embeddings_to_its_worker(engine, tuned_v3):
+    agent = _tuned_agent(tuned_v3)
+    assert agent.embed("schema") == [0.6, 0.8]
+    assert ("worker_embed", agent._worker.pid, "schema") in engine
+
+
+def test_unknown_archive_tag_is_rejected_before_loading(engine, tmp_path):
+    path = tmp_path / "unknown.cact"
+    path.write_bytes(b"NOPE")
+    with pytest.raises(RuntimeError, match="unknown .cact format tag"):
+        _tuned_agent(str(path))
+
+
+def test_two_finetunes_use_independent_workers(engine, tuned, tmp_path):
+    other = tmp_path / "other.cact"
+    other.write_bytes((0x05E12A84).to_bytes(4, "little") + b"other weights")
+
+    first = _tuned_agent(tuned)
+    second = _tuned_agent(str(other))
+    assert first._worker.pid != second._worker.pid
+    first.complete("one")
+    second.complete("two")
+    assert ("worker_complete", first._worker.pid, "one") in engine
+    assert ("worker_complete", second._worker.pid, "two") in engine
+    first.close()
+    second.close()
+
+
+def test_extraction_rejects_values_the_engine_reports_ungrounded():
+    grounding._validate_extraction({"validation": {"ungrounded": []}})
+    with pytest.raises(grounding.ExtractionValidationError, match="due_date"):
+        grounding._validate_extraction({"validation": {"ungrounded": ["Invoice.due_date"]}})
+
+
+def test_tool_index_path_takes_a_path_object(engine, tmp_path):
+    import cactus
+
+    index = tmp_path / "tools.idx"
+    agent = cactus.Needle(tools="[]", tool_index_path=index)
+
+    assert agent._tool_index_path == os.fspath(index).encode("utf-8")
+
+
+def test_tool_index_path_agrees_between_the_base_and_tuned_paths(engine, tuned, tmp_path):
+    import cactus
+
+    index = tmp_path / "tools.idx"
+    base = cactus.Needle(tools="[]", tool_index_path=index)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cactus.Needle(tools="[]", weights=tuned, tool_index_path=index)
+
+    started = [call for call in engine
+               if isinstance(call, tuple) and call[0] == "worker_start"]
+    assert started
+    assert base._tool_index_path.decode("utf-8") == os.fspath(index)
+
+
+def test_platform_tuned_archive_keeps_confidence(engine, tmp_path, fake_cact):
+    import cactus
+
+    fake_cact(tmp_path / "platform.cact", [1, 2])
+    fake_cact(tmp_path / "local.cact", [1])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        calibrated = cactus.Needle(tools="[]", weights=str(tmp_path / "platform.cact"))
+    assert calibrated.complete("hello").get("confidence") is not None
+    with pytest.warns(UserWarning, match="confidence as None"):
+        uncalibrated = cactus.Needle(tools="[]", weights=str(tmp_path / "local.cact"))
+    assert uncalibrated.complete("hello").get("confidence", "kept") is None
+
+
+def test_stateless_agent_resets_before_every_query(engine):
+    import cactus
+
+    agent = cactus.Needle(tools="[]", generation=3, stateless=True)
+    agent.complete("one")
+    agent.complete("two")
+    resets = [c for c in engine if c == "reset"]
+    assert len(resets) == 2
+
+
+def test_unreset_queries_warn_once(engine):
+    import cactus
+
+    agent = cactus.Needle(tools="[]", generation=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for _ in range(text.UNRESET_TURNS):
+            agent.complete("q")
+    with pytest.warns(UserWarning, match="without reset"):
+        agent.complete("q")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        agent.complete("q")
+        agent.reset()
+        for _ in range(text.UNRESET_TURNS):
+            agent.complete("q")
+
+
+def test_tool_result_turns_do_not_count_as_queries(engine):
+    import cactus
+
+    calls = []
+
+    @cactus.tool
+    def ping(x: str):
+        "Ping."
+        calls.append(x)
+        return {"ok": True}
+
+    agent = cactus.Needle(tools=[ping], generation=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for _ in range(text.UNRESET_TURNS):
+            agent.run("go")
+
+
+def test_agent_extract_carries_its_own_system_facts(engine, monkeypatch):
+    import cactus
+
+    seen = {}
+
+    def spy(text, schema, system=None, max_new_tokens=512, weights=None, strict=True, generation=None):
+        seen.update(text=text, system=system, weights=weights, strict=strict, generation=generation)
+        return None
+
+    monkeypatch.setattr(text, "extract", spy)
+    facts = "date: 2026-07-21 Tue 14:30; locale: en-US"
+    agent = cactus.Needle(tools="[]", system=facts)
+
+    assert agent.extract("dinner tomorrow at 7", {"type": "object"}) is None
+    assert seen["system"] == facts
+    assert seen["text"] == "dinner tomorrow at 7"
+
+
+def test_agent_extract_without_system_facts_sends_none_when_autodate_disabled(engine, monkeypatch):
+    import cactus
+
+    seen = {}
+    monkeypatch.setattr(
+        text, "extract",
+        lambda text, schema, system=None, **kwargs: seen.update(system=system))
+    cactus.Needle(tools="[]", auto_date=False).extract("anything", {"type": "object"})
+
+    assert seen["system"] is None
+
+
+def test_agent_extract_without_system_facts_passes_none(engine, monkeypatch):
+    import cactus
+
+    seen = {}
+    monkeypatch.setattr(
+        text, "extract",
+        lambda text, schema, system=None, **kwargs: seen.update(system=system))
+    cactus.Needle(tools="[]").extract("anything", {"type": "object"})
+
+    assert seen["system"] is None
+
+
+def test_agent_extract_still_carries_weights_strict_and_generation(engine, tuned, monkeypatch):
+    import cactus
+
+    seen = {}
+    monkeypatch.setattr(
+        text, "extract",
+        lambda text, schema, system=None, max_new_tokens=512, weights=None, strict=True, generation=None:
+            seen.update(system=system, weights=weights, strict=strict, generation=generation))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        agent = cactus.Needle(tools="[]", weights=tuned, system="device: phone", generation=3)
+    agent.extract("anything", {"type": "object"}, strict=False)
+
+    assert seen["weights"] == tuned
+    assert seen["strict"] is False
+    assert seen["generation"] == agent._generation
+    assert seen["system"] == "device: phone"

@@ -1,0 +1,34 @@
+#!/bin/bash
+# Run generated Playwright specs in <project>/.web-qa/specs/
+# Usage: web-qa-run-specs --alias <alias> [-- <playwright args>]
+
+set -e
+
+SKILL_DIR="$(dirname "$(dirname "$(readlink -f "$0")")")"
+ALIAS=""
+PW_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --alias) ALIAS="$2"; shift 2 ;;
+    --) shift; PW_ARGS=("$@"); break ;;
+    *) PW_ARGS+=("$1"); shift ;;
+  esac
+done
+
+if [ -z "$ALIAS" ]; then
+  echo "usage: web-qa-run-specs --alias <alias> [-- <playwright args>]" >&2
+  exit 2
+fi
+
+# project path + the stand's URLs and logins as WEBQA_* (specs read them; they never carry them)
+SHELL_ENV=$(uv run --project "$SKILL_DIR" python -u "$SKILL_DIR/runners/print_spec_env.py" --alias "$ALIAS") \
+  || { echo "alias not found: $ALIAS" >&2; exit 2; }
+eval "$SHELL_ENV"
+
+cd "$PROJECT_PATH/.web-qa"
+if [ ! -f playwright.config.ts ]; then
+  echo "no playwright.config.ts in $PROJECT_PATH/.web-qa — run web-qa-spec-init first" >&2
+  exit 2
+fi
+
+exec npx playwright test "${PW_ARGS[@]}"
