@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -e
+
+echo "Running pre-push checks..."
+
+# The full test suite runs in CI (the sharded `test` job runs test:ci), so it is
+# not re-run here — pre-commit already gates changed-file tests, and re-running
+# the whole suite on every push was the slow path. Push relies on CI for the full
+# gate.
+
+# Detect unused code
+npm run knip
+
+echo "✅ Pre-push checks passed!"

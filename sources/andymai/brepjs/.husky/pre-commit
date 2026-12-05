@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -e
+
+# Show helpful error message on failure
+trap 'rc=$?; [ "$rc" -ne 0 ] && bash scripts/pre-commit-help.sh 2>/dev/null; exit "$rc"' EXIT
+
+# Tier 1: Fast, independent checks (parallel)
+npx lint-staged &
+PID1=$!
+npm run typecheck &
+PID2=$!
+npm run check:boundaries:staged &
+PID3=$!
+npm run typecheck:tests &
+PID4=$!
+
+# Wait for all to complete, fail if any failed
+wait $PID1 || exit 1
+wait $PID2 || exit 1
+wait $PID3 || exit 1
+wait $PID4 || exit 1
+
+# Tier 2: Tests (only if Tier 1 passes)
+# Default: run only tests affected by changed files (fast, no coverage thresholds).
+# FULL_TESTS=1: run full suite with coverage thresholds (same as pre-push).
+#
+# Skip entirely when no code is staged: vitest's forceRerunTriggers treat a
+# package.json/lockfile/vitest-config change as "everything changed", so a
+# manifest-only commit would boot the WASM kernel for the whole suite. CI's
+# test:ci is the full gate regardless.
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '^(src/|tests/|vitest\.)'; then
+  if [ "${FULL_TESTS:-0}" = "1" ]; then
+    npm run test:full
+  else
+    npm run test
+  fi
+else
+  echo "⏭  No src/ or tests/ changes staged — skipping changed-file tests (CI runs the full suite)."
+fi
+
+# Tier 3: Non-blocking reminders
+npm run check:readme-reminders
+bash scripts/check-function-lookup.sh
