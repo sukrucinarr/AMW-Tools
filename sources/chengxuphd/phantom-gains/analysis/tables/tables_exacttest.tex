@@ -1,0 +1,128 @@
+\begin{table}[h]
+\centering
+\caption{\textbf{The comparison does not depend on the decision rule.} Low-base detections (pooled base rate $\leq 5/1{,}408$, $n = 22$) under four rules applied identically to every arm, and under one joint procedure over all arms and problems at once. A false-discovery-rate procedure is adaptive, so an arm with many true effects admits a larger cutoff; the cutoffs actually attained here are $0.0095$ for distillation's $36$ detections and $0.0094$ for majority-vote self-training's $19$, so the two arms are held to the same standard. The frozen row is the leave-one-out null over all eleven replicates.}
+\label{tab:decisionrules}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{arm} & \textbf{BH, per arm} & \textbf{Bonferroni} & \textbf{$p \leq 0.01$} & \textbf{$p \leq 0.05$} & \textbf{joint BH} \\
+\midrule
+distillation, seed 0 & 10 & 7 & 10 & 10 & 9 \\
+distillation, seed 1 & 11 & 6 & 10 & 11 & --- \\
+distillation, seed 2 & 8 & 7 & 7 & 8 & --- \\
+maj.-vote SFT, seed 0 & 2 & 0 & 2 & 2 & 0 \\
+maj.-vote SFT, seed 1 & 1 & 1 & 1 & 1 & --- \\
+maj.-vote SFT, seed 2 & 0 & 0 & 0 & 0 & --- \\
+STaR & 2 & 2 & 2 & 2 & 2 \\
+policy gradient & 1 & 0 & 1 & 1 & 1 \\
+\midrule
+\textbf{frozen}, 11 replicates & $\mathbf{0}$ & $\mathbf{0}$ & $\mathbf{0}$ & $\mathbf{0}$--$\mathbf{1}$ & $\mathbf{0}$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Joint BH is over $900$ hypotheses (four arms and eleven frozen replicates $\times\ 60$ problems), attained cutoff $0.00248$. At an uncorrected $p \leq 0.05$ the frozen control is no longer at zero: it returns $13$ detections over $660$ tests, close to the nominal rate.}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{The dissociation is not a by-product of the teacher's larger gain.} Logistic model on the per-problem counts, with terms for arm, base-rate stratum, before/after, and their interactions; the coefficient shown is the additional log-odds an arm moves a low-base problem \emph{beyond} its own overall lift. A model in which every method improves problems by a common multiplicative factor predicts zero here. It is zero for both self-training arms and is not for the teacher.}
+\label{tab:interaction}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+\textbf{term} & $\beta$ & \textbf{95\% CI} & $p$ \\
+\midrule
+low-base $\times$ post (reference arm, STaR) & $+1.17$ & $[+0.52, +1.82]$ & $10^{-3}$ \\
+\textbf{distillation} $\times$ low-base $\times$ post & $+1.91$ & $[+1.25, +2.56]$ & $10^{-8}$ \\
+majority-vote SFT $\times$ low-base $\times$ post & $+0.21$ & $[-0.60, +1.03]$ & $0.61$ \\
+policy gradient $\times$ low-base $\times$ post & $-0.49$ & $[-1.51, +0.53]$ & $0.34$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Sensitivity of the threshold-free test to the choices that remain.} Low-base detections ($n = 22$) as the number of pooled baselines and the error rate vary. Pooling fewer baselines costs sensitivity in the arm with signal and never manufactures it in the arms without.}
+\label{tab:testsensitivity}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lccccccc}
+\toprule
+& \multicolumn{4}{c}{\textbf{baselines pooled}} & \multicolumn{3}{c}{\textbf{FDR level}} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+\textbf{arm} & $3$ & $5$ & $7$ & $11$ & $0.01$ & $0.05$ & $0.10$ \\
+\midrule
+distillation, seed 0 & 8 & 10 & 10 & 10 & 9 & 10 & 10 \\
+maj.-vote SFT, seed 0 & 0 & 1 & 1 & 2 & 0 & 2 & 2 \\
+STaR & 1 & 2 & 2 & 2 & 2 & 2 & 2 \\
+policy gradient & 1 & 1 & 1 & 1 & 0 & 1 & 1 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Draws per problem at each pool size: $384$, $640$, $896$, $1{,}408$.}
+\end{table}
+
+\paragraph{Are the eleven baselines exchangeable?} They were run at different times against a hosted service whose batching we ourselves show to be non-deterministic (F1), so pooling them assumes something that has to be checked: that no run-level effect inflates the arm-versus-pool comparison while leaving the held-out null clean. Fitting the eleven per-problem counts against their pooled rate gives a Pearson dispersion of $0.966$ on $500$ degrees of freedom (a value of $1$ is exactly binomial), with a median per-problem ratio of $0.907$. The implied intraclass correlation is indistinguishable from zero and the design effect at $k{=}128$ is $1.000$. The draws are exchangeable across evaluations, which is what the exact test assumes and what the pooling requires.
+
+\paragraph{Zero is an estimate too.} The held-out null returns no detection on any of the eleven replicates, which is a count and not a rate. At the replicate level the Clopper--Pearson bound is $0.24$; over the $660$ individual tests it is $0.0045$. We report both rather than repeat, one level up, the error F7 records.
+
+\begin{table}[h]
+\centering
+\caption{\textbf{An analytic null for the expansion rate, and why measuring it still matters.} $\mathbb{E}[\er_m] = \mathbb{E}_q[(1-q)^k \Pr(X \geq m \mid k,q)] / \mathbb{E}_q[(1-q)^k]$, with the distribution of $q$ taken from the pooled $1{,}408$-draw baseline, as a plug-in and under an empirical-Bayes beta prior. The calculation is systematically optimistic and increasingly so as $m$ rises, because the base-unreached set is selected on a noisy zero: a problem observed at $0/1{,}408$ has a plug-in $q$ of exactly zero and is assigned no chance of a later success. At the threshold that appears to repair the statistic, an author trusting the calculation would have certified $0.044$ and made the same mistake.}
+\label{tab:analyticer}
+\footnotesize
+\begin{tabular}{cccc}
+\toprule
+$m$ & \textbf{measured} & \textbf{analytic, plug-in} & \textbf{analytic, beta-binomial} \\
+\midrule
+$1$ & $0.176$ & $0.158$ & $0.163$ \\
+$2$ & $\mathbf{0.058}$ & $\mathbf{0.044}$ & $0.049$ \\
+$3$ & $0.023$ & $0.013$ & $0.015$ \\
+$5$ & $0.003$ & $0.001$ & $0.002$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{How many frozen replicates a null needs before it settles.} The pooled $\er_2$ null re-estimated from \emph{every} subset of $G$ of our eleven baseline evaluations --- exhaustively, not sampled, since $\binom{11}{G}$ never exceeds $462$. Four replicates, which is what a three-arm study with a no-op control possesses for free, still admit estimates from $0.022$ to $0.098$, so such a study could certify a null of $0.022$ and repeat our own F7. The spread halves by seven and again by nine; it takes nine before the estimate stays within $\pm 0.02$ of the $0.058$ that eleven give.}
+\label{tab:replicates}
+\footnotesize
+\begin{tabular}{ccccccc}
+\toprule
+\textbf{replicates} $G$ & \textbf{subsets} & \textbf{ordered pairs} & \textbf{min} & \textbf{median} & \textbf{max} & \textbf{spread} \\
+\midrule
+$2$ & $55$ & $2$ & $0.000$ & $0.048$ & $0.120$ & $0.120$ \\
+$3$ & $165$ & $6$ & $0.015$ & $0.056$ & $0.103$ & $0.088$ \\
+$\mathbf{4}$ & $330$ & $12$ & $0.022$ & $0.058$ & $0.098$ & $0.077$ \\
+$5$ & $462$ & $20$ & $0.028$ & $0.057$ & $0.091$ & $0.063$ \\
+$7$ & $330$ & $42$ & $0.035$ & $0.058$ & $0.078$ & $0.043$ \\
+$9$ & $55$ & $72$ & $0.043$ & $0.059$ & $0.066$ & $0.024$ \\
+$11$ & $1$ & $110$ & $0.058$ & $0.058$ & $0.058$ & $0.000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Power of the per-problem test on a base-unreached problem.} Probability of detection against the true post-training pass rate, at $k{=}128$, for a problem with no successes in the pooled baseline, under the cutoff the procedure attains. Pooling is what buys the sensitivity: one baseline requires seven correct samples before a problem can be detected, eleven require two. The null result of Section~\ref{sec:results} is therefore a bound --- no self-training arm lifted a base-$0$ problem above a $2.4\%$ pass rate --- and not an absence of measurement.}
+\label{tab:power}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{baselines pooled} & \textbf{draws} & \textbf{min.\ successes} & $0.01$ & $0.02$ & $0.03$ & $0.05$ & $0.08$ & $0.12$ \\
+\midrule
+$1$ & $128$ & $7/128$ & $0.00$ & $0.01$ & $0.09$ & $0.46$ & $0.89$ & $1.00$ \\
+$3$ & $384$ & $4/128$ & $0.04$ & $0.25$ & $0.54$ & $0.89$ & $0.99$ & $1.00$ \\
+$5$ & $640$ & $3/128$ & $0.14$ & $0.47$ & $0.74$ & $0.96$ & $1.00$ & $1.00$ \\
+$\mathbf{11}$ & $1{,}408$ & $2/128$ & $0.37$ & $0.73$ & $0.90$ & $0.99$ & $1.00$ & $1.00$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Smallest true rate detectable at $80\%$ power with eleven baselines: $0.024$ under the attained cutoff, $0.034$ under Bonferroni. Observed endpoints on the ten base-$0$ problems: distillation $0, 0, 0, 0, 0, 0, 0, 2, 6, 18$; majority-vote SFT $0, 0, 0, 0, 0, 0, 0, 0, 1, 1$, all of $128$.}
+\end{table}

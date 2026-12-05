@@ -1,0 +1,88 @@
+\begin{table}[h]
+\centering
+\caption{\textbf{Per-checkpoint accuracy and transition counts.} Every headline number in the paper compares $t{=}0$ with $t{=}3$; this is the path between them. Each count compares that checkpoint with checkpoint $0$ under the ledger of Eq.~\ref{eq:band}; it is a running state, not a cumulative total, so it can fall when a problem re-crosses the band, and the final column of each block reproduces Table~\ref{tab:main}. Distillation on the band peaks at round $1$ and declines under its own truncation drift (F3); majority-vote SFT on the band peaks at round $2$ in accuracy while its corruption count keeps rising. The AIME policy-gradient row is retained for completeness only: that arm collapses into unbounded repetition and is $76.4\%$ truncated at $t{=}3$, so its transition counts are withdrawn (Appendix~\ref{app:rl}).}
+\label{tab:trajectory}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrrrrrrrrrrrr}
+\toprule
+& & \multicolumn{4}{c}{mean accuracy} & \multicolumn{4}{c}{learned vs $t_0$} & \multicolumn{4}{c}{corrupted vs $t_0$} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-10}\cmidrule(lr){11-14}
+arm & set & $t_0$ & $t_1$ & $t_2$ & $t_3$ & $t_0$ & $t_1$ & $t_2$ & $t_3$ & $t_0$ & $t_1$ & $t_2$ & $t_3$ \\
+\midrule
+STaR & band & 0.550 & 0.590 & 0.591 & 0.606 & 0 & 83 & 123 & 149 & 0 & 48 & 98 & 106 \\
+maj.-vote SFT & band & 0.550 & 0.586 & 0.605 & 0.590 & 0 & 57 & 119 & 145 & 0 & 33 & 59 & 88 \\
+Distillation$^\dagger$ & band & 0.550 & 0.610 & 0.577 & 0.546 & 0 & 151 & 168 & 161 & 0 & 101 & 143 & 177 \\
+\midrule
+maj.-vote RL & band (175) & 0.530 & 0.603 & 0.578 & 0.583 & 0 & 22 & 21 & 19 & 0 & 13 & 12 & 9 \\
+STaR & MATH-500 & 0.835 & 0.841 & 0.851 & 0.850 & 0 & 1 & 4 & 2 & 0 & 1 & 1 & 1 \\
+maj.-vote SFT & MATH-500 & 0.832 & 0.836 & 0.830 & 0.830 & 0 & 1 & 2 & 3 & 0 & 0 & 0 & 2 \\
+maj.-vote SFT & AIME & 0.180 & 0.193 & 0.227 & 0.213 & 0 & 1 & 1 & 1 & 0 & 0 & 0 & 0 \\
+STaR & AIME & 0.177 & 0.190 & 0.204 & 0.195 & 0 & 0 & 0 & 1 & 0 & 0 & 0 & 0 \\
+Distillation$^\dagger$ & AIME & 0.180 & 0.347 & 0.308 & 0.310 & 0 & 12 & 11 & 9 & 0 & 0 & 0 & 0 \\
+maj.-vote RL$^{\ddagger}$ & AIME & 0.176 & 0.208 & 0.064 & 0.192 & 0 & 3 & 0 & 4 & 0 & 0 & 6 & 2 \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small $^{\dagger}$positive control, not a self-evolution method. $^{\ddagger}$counts withdrawn: generation collapse (Table~\ref{tab:rlseeds}).}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Every AIME problem the base model does not reach, with its correct-sample count under each arm.} Counts are out of $k{=}128$. A row contributes to $\mathrm{ER}_m$ for an arm when its baseline column is $0$ and its endpoint column is at least $m$. The frozen control is the same untrained model evaluated twice, so its seven $0 \to 1$ rows are the artifact of Section~\ref{sec:f2}; note that every one of them is exactly $1$, and that no arm's genuine expansion is. Bold marks a row that counts as expanded at $m \geq 2$.}
+\label{tab:candidates}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{l rr@{\hskip 11pt} rr@{\hskip 11pt} rr@{\hskip 20pt} l rr@{\hskip 11pt} rr@{\hskip 11pt} rr}
+\toprule
+& \multicolumn{2}{c}{frozen} & \multicolumn{2}{c}{maj.-vote} & \multicolumn{2}{c}{distill.} & & \multicolumn{2}{c}{frozen} & \multicolumn{2}{c}{maj.-vote} & \multicolumn{2}{c}{distill.} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){9-10}\cmidrule(lr){11-12}\cmidrule(lr){13-14}
+problem & $t_0$ & $t_1$ & $t_0$ & $t_3$ & $t_0$ & $t_3$ & problem & $t_0$ & $t_1$ & $t_0$ & $t_3$ & $t_0$ & $t_3$ \\
+\midrule
+2025\,/\,10 & 0 & 0 & 0 & 0 & 0 & 0 & 2026\,/\,10 & 2 & 0 & 0 & 0 & 1 & 1 \\
+2025\,/\,12 & 0 & 0 & 0 & 0 & 0 & 0 & 2026\,/\,11 & 0 & 1 & 0 & 0 & 0 & \textbf{9} \\
+2025\,/\,13 & 0 & 1 & 2 & 0 & 0 & 1 & 2026\,/\,13 & 0 & 0 & 0 & 0 & 1 & 20 \\
+2025\,/\,14 & 0 & 0 & 0 & 0 & 0 & 0 & 2026\,/\,14 & 0 & 1 & 0 & 1 & 0 & \textbf{9} \\
+2025\,/\,17 & 0 & 0 & 0 & 0 & 0 & \textbf{6} & 2026\,/\,15 & 0 & 0 & 0 & 0 & 0 & 0 \\
+2025\,/\,21 & 0 & 1 & 1 & 0 & 0 & \textbf{49} & 2026\,/\,17 & 0 & 0 & 1 & 0 & 1 & 0 \\
+2025\,/\,22 & 1 & 0 & 0 & 0 & 0 & \textbf{3} & 2026\,/\,18 & 0 & 0 & 2 & 3 & 2 & 0 \\
+2025\,/\,23 & 0 & 1 & 1 & 0 & 0 & \textbf{8} & 2026\,/\,22 & 1 & 1 & 0 & 0 & 2 & 30 \\
+2025\,/\,24 & 0 & 0 & 0 & 0 & 0 & \textbf{18} & 2026\,/\,23 & 1 & 3 & 2 & 2 & 0 & \textbf{7} \\
+2025\,/\,25 & 0 & 0 & 0 & 0 & 0 & \textbf{3} & 2026\,/\,27 & 0 & 0 & 0 & 1 & 1 & 6 \\
+2025\,/\,26 & 0 & 1 & 0 & \textbf{2} & 0 & \textbf{33} & 2026\,/\,28 & 0 & 0 & 0 & 0 & 0 & 0 \\
+2025\,/\,27 & 0 & 0 & 0 & 0 & 0 & 0 & 2026\,/\,29 & 0 & 0 & 0 & 0 & 0 & 0 \\
+2025\,/\,29 & 0 & 1 & 0 & 0 & 0 & 0 & 2026\,/\,30 & 0 & 0 & 0 & 0 & 0 & 0 \\
+2025\,/\,6 & 0 & 0 & 0 & 0 & 0 & \textbf{2} & 2026\,/\,9 & 0 & 0 & 1 & 0 & 1 & 1 \\
+2025\,/\,9 & 0 & 0 & 1 & 0 & 0 & 0 & & & & & & &  \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Base-unreached counts: frozen $25$, majority-vote $21$, distillation $22$; the three differ because each arm's baseline is its own independent $k{=}128$ evaluation, which is the point of Section~\ref{sec:f2}. The majority-vote columns are the superseded on-set arm of Table~\ref{tab:expansion}, the arm whose $\mathrm{ER}$ that section reports.}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Every problem whose greedy verdict changed between two evaluations of the frozen model} (F1), MATH-500, $T{=}0$ with a fixed seed. $\checkmark$ and $\times$ are the greedy verdicts; $\hat\pi$ is the solve rate over $128$ samples at the same checkpoint. The point of the table is the last two columns of each block: the underlying solve rate barely moves --- it is a frozen model --- while the single-decode verdict flips. Nine of these are scored as corruptions and six as learnings, giving the $\textsc{clr} = 1.5$ of Section~\ref{sec:f1}.}
+\label{tab:greedyflips}
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{lccrr@{\hskip 10pt}lccrr}
+\toprule
+problem & $t_0$ & $t_1$ & $\hat\pi_0$ & $\hat\pi_1$ & problem & $t_0$ & $t_1$ & $\hat\pi_0$ & $\hat\pi_1$ \\
+\midrule
+\texttt{counting\_prob/199} & $\times$ & $\checkmark$ & 0.633 & 0.672 & \texttt{num\_theory/183} & $\times$ & $\checkmark$ & 0.875 & 0.852 \\
+\texttt{geometry/226} & $\checkmark$ & $\times$ & 0.719 & 0.750 & \texttt{num\_theory/357} & $\checkmark$ & $\times$ & 0.594 & 0.453 \\
+\texttt{geometry/702} & $\times$ & $\checkmark$ & 0.078 & 0.117 & \texttt{num\_theory/516} & $\checkmark$ & $\times$ & 0.398 & 0.328 \\
+\texttt{int\_algebra/1063} & $\times$ & $\checkmark$ & 0.133 & 0.023 & \texttt{num\_theory/598} & $\checkmark$ & $\times$ & 0.898 & 0.898 \\
+\texttt{int\_algebra/1350} & $\checkmark$ & $\times$ & 0.367 & 0.367 & \texttt{prealgebra/1128} & $\checkmark$ & $\times$ & 0.688 & 0.758 \\
+\texttt{int\_algebra/1797} & $\times$ & $\checkmark$ & 0.859 & 0.844 & \texttt{precalculus/1313} & $\checkmark$ & $\times$ & 0.602 & 0.695 \\
+\texttt{int\_algebra/754} & $\times$ & $\checkmark$ & 0.547 & 0.367 & \texttt{precalculus/44} & $\checkmark$ & $\times$ & 0.922 & 0.953 \\
+\texttt{int\_algebra/966} & $\checkmark$ & $\times$ & 0.391 & 0.344 & & & & &  \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Under the solve-rate estimator of Eq.~\ref{eq:band}, the same $200$ problems yield $0$ learnings and $1$ corruption.}
+\end{table}

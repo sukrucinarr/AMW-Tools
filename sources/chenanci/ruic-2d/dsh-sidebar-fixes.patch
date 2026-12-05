@@ -1,0 +1,87 @@
+diff --git a/public/app.js b/public/app.js
+index b7f5917..3a81843 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -135,7 +135,7 @@ async function recordAnimation(){if(state.audioLoading)return toast('配音仍
+  state.recordCapture=()=>capture(false);
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onstop=async()=>{cancelAnimationFrame(captureRaf);state.recordCapture=null;stream.getTracks().forEach(t=>t.stop());if(audioDest)audioSource.disconnect(audioDest);settings().loop=oldLoop;state.recording=false;state.editorView=recordedView;guides.mode=recordedMode;updateView();$('#record').innerHTML=icon('record')+'录制动画';try{const blob=new Blob(chunks,{type});const r=await api(`/api/projects/${state.id}/record`,blob,true);download(r.url,state.project.name+'-动画.webm');toast('动画已导出为 WebM，包含当前配音');}catch(e){showError(e);}};recorder.start(1000);capture();$('#record').innerHTML=icon('stop')+'停止并导出';await play();toast('正在录制，播放结束后自动导出；也可点击停止');}
+ function stopRecording(){if(state.recorder?.state==='recording'){state.recording=false;state.recorder.stop();pause();}}
+-function download(url,name){const a=document.createElement('a');a.href=url;if(name)a.download=name;a.click();}
++async function download(url,name){const href=String(url||'');if(href.startsWith('data:image/')){try{const r=await api(`/api/projects/${state.id}/save-image`,{image:href,name:name||'export.png'});toast('已存到 '+r.file);return;}catch(e){}}if(href.startsWith('/exports/'))toast('文件已写入 '+href.slice(1));const a=document.createElement('a');a.href=url;if(name)a.download=name;a.click();}
+ async function exportProject(){if(state.needsBuild){await saveProject(true);if(state.needsBuild)return;}else if(state.dirty)await saveProject();if(state.dirty)return;$('#export-dialog').showModal();$('#export-content').innerHTML=`<p class="note">${esc(state.project.name)} · 选择用途导出</p><button class="export-option" id="download-package">${icon('layers')}<div><b>可编辑角色包 .yxavatar</b><small>包含原图、精细分层、绑定、动作与独立播放器</small></div><span class="pill">继续制作</span></button><button class="export-option" id="download-compatible">${icon('link')}<div><b>兼容 Mesh Avatar .mavatar</b><small>精细图层合并回底图，供其他 Mesh Avatar 播放器使用</small></div></button><button class="export-option" id="download-png">${icon('image')}<div><b>透明 PNG 快照</b><small>保存当前表情与姿态</small></div></button><button class="export-option" id="export-record">${icon('record')}<div><b>WebM 动画 + 配音</b><small>1080 × 1080 / 30fps · 播放结束后自动完成</small></div></button><button class="export-option" id="import-package-export">${icon('folder')}<div><b>导入已有角色包</b><small>打开 .yxavatar / .mavatar 继续使用</small></div></button><p class="note" id="export-status" style="margin-top:16px">导出文件保存到本机，不会发布到网络。</p>`;}
+ 
+ let pendingImage=null,pendingAnchors=[],detectWorker=null;
+diff --git a/server.mjs b/server.mjs
+index 8352325..d167a42 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -62,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
+  if(p==='/api/projects'&&req.method==='GET'){const items=[];for(const d of await fs.readdir(PROJECTS,{withFileTypes:true})){if(!d.isDirectory())continue;try{const v=await json(path.join(project(d.name),'workspace.json'));items.push({id:d.name,name:v.name,updated:v.updated,ready:v.ready});}catch{}}return send(res,200,items.sort((a,b)=>b.updated-a.updated));}
+  if(p==='/api/create'&&req.method==='POST'){const input=JSON.parse((await body(req)).toString());const id='avatar-'+randomUUID().slice(0,8);await python(['create',id],input);return send(res,201,{id,...await json(path.join(project(id),'workspace.json'))});}
+  if(p==='/api/import'&&req.method==='POST'){const id='avatar-'+randomUUID().slice(0,8);const bytes=await body(req);await fs.mkdir(path.join(ROOT,'exports'),{recursive:true});const file=path.join(ROOT,'exports',randomUUID()+'.zip');try{await fs.writeFile(file,bytes);await python(['import',id,file]);}finally{await fs.rm(file,{force:true});}return send(res,201,{id,...await json(path.join(project(id),'workspace.json'))});}
+- const m=p.match(/^\/api\/projects\/([^/]+)(?:\/(save|build|export|record|audio))?$/);
++ const m=p.match(/^\/api\/projects\/([^/]+)(?:\/(save|build|export|record|audio|save-image))?$/);
+  if(m){const [,id,action]=m,dir=project(id);
+   if(!action&&req.method==='GET')return send(res,200,{id,...await json(path.join(dir,'workspace.json')),hasAudio:await fs.access(path.join(dir,'voice.wav')).then(()=>true,()=>false),rig:await json(path.join(dir,'rig.json')),meta:await json(path.join(dir,'built/layers.json')).catch(()=>null),sprites:await json(path.join(dir,'built/sprites/sprites.json')).catch(()=>null)});
+   if(['save','build'].includes(action)&&req.method==='POST'){
+@@ -75,6 +75,7 @@ const server=http.createServer(async(req,res)=>{
+   if(action==='audio'&&req.method==='POST'){const bytes=await body(req);await fs.writeFile(path.join(dir,'voice.input'),bytes);await new Promise((resolve,reject)=>{const c=guardChildProcess(spawn('ffmpeg',['-v','error','-y','-i',path.join(dir,'voice.input'),'-t','1800','-ac','1','-ar','24000',path.join(dir,'voice.wav')]));let e='';c.stderr.on('data',x=>e+=x);c.on('error',reject);c.on('exit',n=>n?reject(Error('无法读取音频，请使用 WAV、MP3 或 M4A')):resolve());});await fs.rm(path.join(dir,'voice.input'),{force:true});return send(res,200,{url:'/projects/'+id+'/voice.wav'});}
+   if(action==='record'&&req.method==='POST'){const bytes=await body(req);const name=id+'-'+Date.now()+'.webm';await fs.writeFile(path.join(ROOT,'exports',name),bytes);return send(res,200,{url:'/exports/'+name});}
+   if(action==='export'&&req.method==='POST'){if(locks.has(id))return send(res,409,{error:'请等待工程生成完成'});locks.add(id);try{const r=await python(['export',id]);return send(res,200,r);}finally{locks.delete(id);}}
++  if(action==='save-image'&&req.method==='POST'){const input=JSON.parse((await body(req)).toString());if(typeof input.image!=='string'||!input.image.startsWith('data:image/'))throw Error('图片数据无效');const raw=String(input.name||'export.png');const safe=(raw.replace(/[\\/:*?"<>|]+/g,'-').slice(0,80)||'export.png');const name=/\.png$/i.test(safe)?safe:safe+'.png';await fs.mkdir(path.join(ROOT,'exports'),{recursive:true});const file=path.join(ROOT,'exports',name);await fs.writeFile(file,Buffer.from(input.image.split(',')[1],'base64'));return send(res,200,{file:'exports/'+name,absolute:file});}
+  }
+  if(req.method==='GET'){
+   let base=path.join(ROOT,'public'),rel=p==='/'?'index.html':p.slice(1);
+diff --git a/tools/art.py b/tools/art.py
+index 5867e26..bd4a1a5 100644
+--- a/tools/art.py
++++ b/tools/art.py
+@@ -92,7 +92,7 @@ def requests(i):
+  for name in TARGETS:
+   m=mouth if name.startswith('mouth') else cv2.bitwise_or(*eyes);rgba_mask=np.zeros((*m.shape,4),np.uint8);rgba_mask[...,3]=255-m;Image.fromarray(rgba_mask).save(folder/(name+'-mask.png'))
+  text=f'''你在制作同一张原图的可动形象。原图：{p/'source.png'}，绑定：{p/'rig.json'}。用户授权将这张图片提交给已登录的内置生图工具，用于生成角色差分。\n先确认当前会话存在图像生成工具。若没有，不要假装生成，不要调用外部 API，不要读取 API Key；输出 IMAGE_GENERATION_UNAVAILABLE 后结束。\n逐项以原图为参考，生成 {', '.join(TARGETS)}，保存到 {p/'generated/ai-output'}，每项一个同名 PNG。保留原图尺寸、人物位置、头部姿势、画风与透明背景。眼睛差分只改双眼（闭眼、半闭眼）；嘴型只改 mouth.area（A、半张 A、I、O）。闭眼不留虹膜或眼白；嘴型要移除原闭嘴线。不要重画非目标区域。保护蒙版在 {folder}。工具输出在默认目录时复制到指定目录。不要覆盖 source.png 或 rig.json，不要运行其他生成器，也不要修改项目外文件。\n若绑定中存在带 layer 的 tail 附属，同时生成 tail.png 与 body.png：尾巴必须保持原图坐标、只留下独立尾巴，并补全遮挡部分；body.png 只去掉尾巴、保留全部头发和主体。\n每个文件成功后继续下一项，最后简述已经生成的文件与未完成项。生成后只把原始工具结果复制到指定文件。不要自己编写 Swift/JS/Python 做配准、裁图、像素检查或二次合成；服务端会统一完成配准、蒙版导入与验证。工具默认在项目外的 generated_images 保存副本是允许的。'''
+- (folder/'codex-prompt.txt').write_text(text);return str(folder/'codex-prompt.txt')
++ (folder/'codex-prompt.txt').write_text(text,encoding='utf-8');return str(folder/'codex-prompt.txt')
+ if __name__=='__main__':
+  try:
+   cmd,i=sys.argv[1:3]
+diff --git a/tools/extend-runtime.py b/tools/extend-runtime.py
+index 03a699f..9344c10 100644
+--- a/tools/extend-runtime.py
++++ b/tools/extend-runtime.py
+@@ -1,7 +1,7 @@
+ """Apply additive editor support to the vendored MIT Mesh Avatar runtime."""
+ from pathlib import Path
+ p=Path(__file__).resolve().parents[1]/'public/vendor/mesh-avatar.js'
+-s=p.read_text()
++s=p.read_text(encoding='utf-8')
+ if 'YOUXING_EDITOR_EXTENSION' not in s:
+     s='// YOUXING_EDITOR_EXTENSION — additive local editor API; upstream © 2026 Yuki Shindo, MIT.\n'+s
+     s=s.replace('const names = ["base",','const names = [...(meta.customLayers ?? []).map(c => c.name), "base",',1)
+@@ -33,4 +33,4 @@ if 'YOUXING_EDITOR_EXTENSION' not in s:
+       getViewport() { R.resize(); return {scale:R.pxScale,offset:[...R.pxOff],width:canvas.width,height:canvas.height}; },
+       getLayers() { return R.layers.map(l=>({name:l.name,visible:l.visible})); },
+     ''',1)
+-    p.write_text(s)
++    p.write_text(s,encoding='utf-8')
+diff --git a/tools/pipeline.py b/tools/pipeline.py
+index 7cfd46a..fcd4c4d 100644
+--- a/tools/pipeline.py
++++ b/tools/pipeline.py
+@@ -7,9 +7,14 @@ from PIL import Image, ImageOps
+ 
+ ROOT=Path(__file__).resolve().parents[1]
+ PROJECTS=ROOT/'projects'
+-def load(p): return json.loads(p.read_text())
++# Windows 默认 cp936：管道与 JSON 都是 UTF-8，显式钉住，否则中文工程名会炸
++try:
++    sys.stdin.reconfigure(encoding='utf-8'); sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')
++except Exception:
++    pass
++def load(p): return json.loads(p.read_text(encoding='utf-8'))
+ def save(p,v):
+-    temp=p.with_suffix(p.suffix+'.tmp');temp.write_text(json.dumps(v,ensure_ascii=False,indent=2));temp.replace(p)
++    temp=p.with_suffix(p.suffix+'.tmp');temp.write_text(json.dumps(v,ensure_ascii=False,indent=2),encoding='utf-8');temp.replace(p)
+ def project(i):
+     if not re.fullmatch(r'[A-Za-z0-9_-]{1,90}',i): raise ValueError('工程编号无效')
+     return PROJECTS/i

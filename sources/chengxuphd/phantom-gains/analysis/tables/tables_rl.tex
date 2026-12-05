@@ -1,0 +1,30 @@
+\begin{table}[h]
+\centering
+\caption{\textbf{Three seeds of the policy-gradient arm, on identical data.} The evolution stream is drawn under a fixed seed, so the three runs see the same $256$ problems in the same order each round; \texttt{-{}-seed} varies adapter initialization, training order and sampling. Round~$1$ is the same experiment three times over --- the vote is $77.0$--$77.9\%$ correct and $135$--$136$ groups of ${\sim}250$ carry any gradient --- and the runs then diverge completely. Every seed ends in severe truncation, so the collapse belongs to the configuration; the round at which it arrives does not. \emph{Trained} is the number of problems that formed a majority, of $256$; \emph{spread} the groups carrying gradient; \emph{vote} the fraction of those majorities that were in fact correct, a diagnostic that never enters training.}
+\label{tab:rlseeds}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\toprule
+& & \multicolumn{2}{c}{\textbf{evaluation, AIME}} & \multicolumn{4}{c}{\textbf{training stream}} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-8}
+\textbf{seed} & \textbf{round} & \textbf{accuracy} & \textbf{truncated} & \textbf{trained} & \textbf{spread} & \textbf{share} & \textbf{vote} \\
+\midrule
+$\mathbf{0}$ & $t=0$ & $0.1764$ & 4.2\% & --- & --- & --- & --- \\
+ & $t=1$ & $0.2082$ & 18.3\% & $248$ & $135$ & $0.78$ & $77.0\%$ \\
+ & $t=2$ & $0.0643$ & 24.3\% & $251$ & $143$ & $0.77$ & $73.7\%$ \\
+ & $t=3$ & $0.1921$ & $\mathbf{76.4}$\% & $243$ & $217$ & $0.58$ & $49.8\%$ \\
+\midrule
+$\mathbf{1}$ & $t=0$ & $0.1760$ & 4.4\% & --- & --- & --- & --- \\
+ & $t=1$ & $0.0000$ & $\mathbf{100.0}$\% & $249$ & $135$ & $0.78$ & $77.5\%$ \\
+ & $t=2$ & --- & --- & $34$ & $32$ & $0.51$ & $85.3\%$ \\
+\midrule
+$\mathbf{2}$ & $t=0$ & $0.1829$ & 4.5\% & --- & --- & --- & --- \\
+ & $t=1$ & $0.2952$ & 47.1\% & $253$ & $136$ & $0.78$ & $77.9\%$ \\
+ & $t=2$ & $0.0900$ & $\mathbf{95.6}$\% & $248$ & $105$ & $0.86$ & $85.1\%$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small Seeds $1$ and $2$ were stopped after the collapse rather than sampled to $t{=}3$, since every further generation runs to the token cap. Seed $1$'s $t{=}2$ vote statistics are computed over the $34$ majorities that survived and are a survivorship artifact; seed $2$'s $t{=}2$ are computed over $248$ and are not. Training loss at $t{=}1$ was $169.9$, $8.5$ and $145.1$ across the three seeds, a twentyfold spread from adapter initialization alone.}
+\end{table}

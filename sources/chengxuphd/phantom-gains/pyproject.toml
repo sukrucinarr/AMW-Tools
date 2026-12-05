@@ -1,0 +1,32 @@
+[project]
+name = "phantom-gains"
+version = "1.0.0"
+description = "Transition-level auditing of self-improvement in language models, against a measured null"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+readme = "README.md"
+dependencies = [
+    "datasets>=3.0",
+    "math-verify>=0.5",
+]
+
+[project.optional-dependencies]
+# Reproducing the paper's numbers, tables and figures from the released records.
+analysis = ["matplotlib>=3.8", "numpy>=1.26", "scipy>=1.11", "statsmodels>=0.14"]
+# Running new experiments against a hosted LoRA training and sampling service.
+tinker = ["tinker", "tinker-cookbook"]
+dev = ["pytest>=8.0"]
+
+[project.urls]
+Repository = "https://github.com/chengxuphd/phantom-gains"
+Paper = "https://arxiv.org/abs/2608.20290"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ledger"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

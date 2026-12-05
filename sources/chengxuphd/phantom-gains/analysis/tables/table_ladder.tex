@@ -1,0 +1,26 @@
+\begin{table}[t]
+\centering
+\caption{\textbf{The matched AIME ladder: one stream, one retained volume, one evaluation, and only the source of the correctness filter changing.} Detections are problems whose solve rate rises significantly against a pooled $1{,}408$-draw baseline of the untrained model, pooled over 11 independent evaluations (per-problem exact test, FDR $0.05$), split by how often that baseline reaches the problem at all. The frozen null is zero in every column. Expansion is only interpretable in the two low-base columns: there the self-training arms reach $0$--$2$ problems and the external teacher $8$--$11$, on every seed. Note also that majority-vote accuracy moves $+3.3$, $-1.5$ and $+0.7$ points across its three seeds while the teacher's moves $+13$ to $+16$ --- the instability of F5, on a second benchmark and under the corrected protocol.}
+\label{tab:ladder}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llcrrrrr}
+\toprule
+\textbf{filter} & \textbf{update} & \textbf{seed} & \textbf{accuracy} & \textbf{retained} & \textbf{base $0$} & \textbf{base $1$--$5$} & \textbf{base $>5$} \\
+\midrule
+majority vote & SFT & 0 & $0.180 \to 0.213$ & 250 & 0 & 2 & 17 \\
+ &  & 1 & $0.178 \to 0.163$ & 251 & 1 & 0 & 3 \\
+ &  & 2 & $0.179 \to 0.186$ & 251 & 0 & 0 & 4 \\
+ground truth & SFT & 0 & $0.177 \to 0.195$ & 220 & 1 & 1 & 9 \\
+external teacher$^{\dagger}$ & SFT & 0 & $0.180 \to 0.310$ & 247 & 3 & 7 & 26 \\
+ &  & 1 & $0.177 \to 0.324$ & 248 & 4 & 7 & 26 \\
+ &  & 2 & $0.177 \to 0.335$ & 246 & 2 & 6 & 25 \\
+majority vote & policy grad. & 0 & $0.176 \to 0.192$ & 1984 & 0 & 1 & 11 \\
+\midrule
+frozen control & none & --- & --- & --- & $\mathbf{0}$ & $\mathbf{0}$ & $\mathbf{0}$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{0.3em}
+{\small $^{\dagger}$positive control, not a self-evolution method. Pooled base-rate strata contain $10$, $12$ and $38$ of the $60$ AIME problems. The frozen null is the same test with one base evaluation held out as the ``after'', over all 11 such replicates. \emph{Retained} is training examples per round for the SFT arms and rollouts drawn per round for the policy-gradient arm, of which only the groups showing reward spread contribute --- $135$, $143$ and $217$ of ${\sim}250$ across its three rounds, as its pseudo-label accuracy fell $77.0\% \to 73.7\% \to 49.8\%$.}
+\end{table}
