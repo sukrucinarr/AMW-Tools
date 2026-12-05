@@ -1,0 +1,1698 @@
+//! Project-scoped setup for Codex, Claude Code, OpenCode, Pi and Cursor. Never writes
+//! credentials to configuration files.
+use anyhow::{Context, Result, bail};
+use rmcp::ServiceExt;
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+use toml_edit::{DocumentMut, Item, Table, value};
+
+const USAGE: &str = "Usage: oko setup [--client codex|claude|opencode|pi|cursor|all] [--root DIRECTORY]\n                 [--no-jev] [--no-instructions] [--no-hooks] [--no-prefetch]\n                 [--install-dir DIRECTORY] [--quiet]\n\nSet up Oko in the chosen project (default: current directory) for one or more\ncoding tools (default: codex; separate several with commas, or use all).\nInstalls a stable copy, checks MCP, then connects each tool:\n  codex     updates .codex/config.toml\n  claude    runs `claude mcp add-json --scope local` (needs the claude command)\n  opencode  updates opencode.json\n  pi        updates .pi/mcp.json (Pi 1.0+)\n  cursor    updates .cursor/mcp.json, .cursor/hooks.json and .cursor/cli.json\nAdds a managed search section to the instructions each tool reads (AGENTS.md,\nand CLAUDE.md for Claude Code) unless --no-instructions is set.\nFor Claude Code it also adds hooks and a permission rule in\n.claude/settings.local.json so the agent and its subagents know Oko is loaded.\nFor all five it adds a prompt hook through which Oko answers a code question\nbefore the agent's first turn (--no-prefetch skips that one; --no-hooks skips\nevery hook).\n--no-jev sets up local-only search without credentials or network calls.\n--install-dir overrides the per-user application bin directory; `oko upgrade`\nrefreshes every project set up with the copy there.\n--quiet prints only errors.";
+const MANAGED: &str = "# Managed by oko setup";
+const START: &str = "<!-- oko:search:start -->";
+const END: &str = "<!-- oko:search:end -->";
+// One file, so the benchmark measures the text users receive. It follows the
+// pattern OpenAI documents for its coding models: when to use the tool, what
+// its output is, a stop rule, and good and bad examples. A sentence in an MCP
+// tool description did not change their behaviour; project instructions are
+// where these agents look.
+const GUIDANCE: &str = concat!(
+    "<!-- oko:search:start -->\n",
+    include_str!("guidance.md"),
+    "<!-- oko:search:end -->"
+);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Client {
+    Codex,
+    Claude,
+    OpenCode,
+    Pi,
+    Cursor,
+}
+impl Client {
+    const ALL: [Client; 5] = [
+        Client::Codex,
+        Client::Claude,
+        Client::OpenCode,
+        Client::Pi,
+        Client::Cursor,
+    ];
+    /// The `--client` name.
+    fn arg(self) -> &'static str {
+        match self {
+            Client::Codex => "codex",
+            Client::Claude => "claude",
+            Client::OpenCode => "opencode",
+            Client::Pi => "pi",
+            Client::Cursor => "cursor",
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Client::Codex => "Codex",
+            Client::Claude => "Claude Code",
+            Client::OpenCode => "OpenCode",
+            Client::Pi => "Pi",
+            Client::Cursor => "Cursor",
+        }
+    }
+}
+fn clients(list: &str) -> Result<Vec<Client>> {
+    let mut chosen = Vec::new();
+    for name in list.split(',') {
+        let named = match name {
+            "codex" => &Client::ALL[..1],
+            "claude" => &Client::ALL[1..2],
+            "opencode" => &Client::ALL[2..3],
+            "pi" => &Client::ALL[3..4],
+            "cursor" => &Client::ALL[4..5],
+            "all" => &Client::ALL[..],
+            _ => bail!("Unknown --client {name:?}.\n{USAGE}"),
+        };
+        for client in named {
+            if !chosen.contains(client) {
+                chosen.push(*client);
+            }
+        }
+    }
+    Ok(chosen)
+}
+struct Options {
+    clients: Vec<Client>,
+    root: PathBuf,
+    install: PathBuf,
+    offline: bool,
+    instructions: bool,
+    hooks: bool,
+    /// Oko answers a code question as the prompt is submitted.
+    prefetch: bool,
+    /// Only errors are printed: `oko upgrade` refreshing its projects.
+    quiet: bool,
+}
+fn options(args: &[String], cwd: &Path) -> Result<Options> {
+    let (mut root, mut install, mut offline, mut instructions, mut hooks, mut prefetch) =
+        (None, None, false, true, true, true);
+    let mut quiet = false;
+    let mut chosen = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--root" if root.is_none() => {
+                root = Some(args.next().context("--root needs a directory")?)
+            }
+            "--install-dir" if install.is_none() => {
+                install = Some(args.next().context("--install-dir needs a directory")?)
+            }
+            "--client" if chosen.is_none() => {
+                chosen = Some(clients(args.next().context("--client needs a name")?)?)
+            }
+            "--no-jev" if !offline => offline = true,
+            "--no-instructions" if instructions => instructions = false,
+            "--no-hooks" if hooks => hooks = false,
+            "--no-prefetch" if prefetch => prefetch = false,
+            "--quiet" if !quiet => quiet = true,
+            _ => bail!("Invalid setup arguments.\n{USAGE}"),
+        }
+    }
+    let root = cwd
+        .join(root.map_or(".", String::as_str))
+        .canonicalize()
+        .context("Cannot access project directory")?;
+    if !root.is_dir() {
+        bail!("Project root must be a directory");
+    }
+    let install = match install {
+        Some(path) => cwd.join(path),
+        None => default_install_dir()?,
+    };
+    Ok(Options {
+        clients: chosen.unwrap_or_else(|| vec![Client::Codex]),
+        root,
+        install,
+        offline,
+        instructions,
+        hooks,
+        prefetch,
+        quiet,
+    })
+}
+
+/// Where setup keeps the copy of Oko that projects run.
+pub(crate) fn default_install_dir() -> Result<PathBuf> {
+    let home = PathBuf::from(
+        env::var_os("HOME").context("Cannot locate home directory; pass --install-dir")?,
+    );
+    Ok(if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Oko/bin")
+    } else {
+        home.join(".local/share/oko/bin")
+    })
+}
+
+/// The projects set up with the copy in an install directory, kept beside it
+/// so `oko upgrade` can refresh each one with the same choices.
+pub(crate) const PROJECTS_FILE: &str = "projects.json";
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Project {
+    pub root: PathBuf,
+    pub clients: Vec<String>,
+    #[serde(default)]
+    pub no_jev: bool,
+    #[serde(default)]
+    pub no_instructions: bool,
+    #[serde(default)]
+    pub no_hooks: bool,
+    #[serde(default)]
+    pub no_prefetch: bool,
+}
+
+impl Project {
+    /// Setup's arguments for this project again.
+    pub(crate) fn setup_args(&self, install: &Path) -> Vec<std::ffi::OsString> {
+        let mut args: Vec<std::ffi::OsString> = vec![
+            "--root".into(),
+            self.root.clone().into(),
+            "--install-dir".into(),
+            install.into(),
+            "--client".into(),
+            self.clients.join(",").into(),
+        ];
+        for (set, flag) in [
+            (self.no_jev, "--no-jev"),
+            (self.no_instructions, "--no-instructions"),
+            (self.no_hooks, "--no-hooks"),
+            (self.no_prefetch, "--no-prefetch"),
+        ] {
+            if set {
+                args.push(flag.into());
+            }
+        }
+        args
+    }
+    pub(crate) fn client_names(&self) -> String {
+        clients(&self.clients.join(","))
+            .map(|chosen| {
+                chosen
+                    .iter()
+                    .map(|client| client.name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_else(|_| self.clients.join(", "))
+    }
+}
+
+/// The projects listed beside `install`; a missing or unreadable list is empty.
+pub(crate) fn projects(install: &Path) -> Vec<Project> {
+    fs::read(install.join(PROJECTS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| serde_json::from_value(value["projects"].clone()).ok())
+        .unwrap_or_default()
+}
+
+fn save_projects(install: &Path, projects: &[Project]) -> Result<()> {
+    let text = serde_json::to_string_pretty(&serde_json::json!({ "projects": projects }))?;
+    atomic(
+        &install.join(PROJECTS_FILE),
+        format!("{text}\n").as_bytes(),
+        false,
+    )
+}
+
+pub(crate) fn forget_projects(install: &Path, forget: impl Fn(&Project) -> bool) -> Result<()> {
+    let mut listed = projects(install);
+    listed.retain(|project| !forget(project));
+    save_projects(install, &listed)
+}
+
+/// Lists a project after a successful setup. Each tool keeps the options it
+/// was last set up with; tools with the same options share an entry.
+fn record_project(install: &Path, options: &Options) -> Result<()> {
+    let mut listed = projects(install);
+    let chosen: Vec<&str> = options.clients.iter().map(|client| client.arg()).collect();
+    for project in listed
+        .iter_mut()
+        .filter(|project| project.root == options.root)
+    {
+        project
+            .clients
+            .retain(|client| !chosen.contains(&client.as_str()));
+    }
+    listed.retain(|project| !project.clients.is_empty());
+    let entry = Project {
+        root: options.root.clone(),
+        clients: Vec::new(),
+        no_jev: options.offline,
+        no_instructions: !options.instructions,
+        no_hooks: !options.hooks,
+        no_prefetch: !options.prefetch,
+    };
+    let same = listed.iter().position(|project| {
+        Project {
+            clients: Vec::new(),
+            ..project.clone()
+        } == entry
+    });
+    let index = same.unwrap_or_else(|| {
+        listed.push(entry);
+        listed.len() - 1
+    });
+    let clients = &mut listed[index].clients;
+    clients.extend(chosen.iter().map(|client| (*client).to_owned()));
+    clients.sort_by_key(|name| Client::ALL.iter().position(|known| known.arg() == name));
+    save_projects(install, &listed)
+}
+fn executable_name(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.into()
+    }
+}
+fn ripgrep(exe: &Path) -> Result<PathBuf> {
+    let name = executable_name("rg");
+    let path_env = env::var_os("PATH").unwrap_or_default();
+    let candidates = env::var_os("OKO_RIPGREP")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(exe.parent().map(|p| p.join(&name)))
+        .chain(env::split_paths(&path_env).map(|p| p.join(&name)));
+    for candidate in candidates {
+        if let Ok(path) = candidate.canonicalize()
+            && let Ok(output) = Command::new(&path).arg("--version").output()
+            && output.status.success()
+            && output.stdout.starts_with(b"ripgrep ")
+        {
+            return Ok(path);
+        }
+    }
+    bail!(
+        "ripgrep is required but was not found. Install ripgrep, then rerun setup. Packaged releases may provide rg beside oko."
+    )
+}
+fn text(path: &Path) -> Result<Option<String>> {
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        bail!(
+            "Refusing to replace a symlink or non-file: {}",
+            path.display()
+        );
+    }
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => bail!(
+            "Cannot read {} as UTF-8; nothing was overwritten",
+            path.display()
+        ),
+    }
+}
+/// The file an instruction path names. Projects often link CLAUDE.md to their
+/// AGENTS.md; the section belongs in that file, and the link stays. A link that
+/// leaves the project, or leads to nothing, is still refused.
+fn instruction_file(root: &Path, path: PathBuf) -> Result<PathBuf> {
+    let Ok(meta) = fs::symlink_metadata(&path) else {
+        return Ok(path);
+    };
+    if !meta.file_type().is_symlink() {
+        return Ok(path);
+    }
+    match path.canonicalize() {
+        Ok(target) if target.starts_with(root) && target.is_file() => Ok(target),
+        _ => bail!(
+            "Refusing to follow {}: it must link to a file inside the project",
+            path.display()
+        ),
+    }
+}
+fn config(
+    original: &str,
+    exe: &Path,
+    root: &Path,
+    rg: &Path,
+    offline: bool,
+    prefetch: bool,
+) -> Result<String> {
+    let mut doc: DocumentMut = original.parse().map_err(|_| {
+        anyhow::anyhow!("Existing Codex configuration is invalid TOML; nothing was overwritten")
+    })?;
+    if let Some(existing) = doc.get("mcp_servers").and_then(|v| v.get("oko")) {
+        let owned = existing
+            .as_table()
+            .and_then(|t| t.decor().prefix())
+            .and_then(|s| s.as_str())
+            .is_some_and(|s| s.contains(MANAGED));
+        if !owned {
+            bail!(
+                "An Oko MCP entry already exists and is not managed by setup. Rename or remove that entry before continuing."
+            );
+        }
+    }
+    if doc.get("mcp_servers").is_some_and(|v| !v.is_table()) {
+        bail!("mcp_servers must be a TOML table; nothing was overwritten");
+    }
+    if doc.get("mcp_servers").is_none() {
+        doc["mcp_servers"] = Item::Table(Table::new());
+    }
+    let mut server = doc["mcp_servers"]
+        .get("oko")
+        .and_then(Item::as_table)
+        .cloned()
+        .unwrap_or_default();
+    server.decor_mut().set_prefix(format!("\n{MANAGED}\n"));
+    server["command"] = value(exe.to_str().context("Executable path must be UTF-8")?);
+    let mut args = toml_edit::Array::new();
+    args.push("mcp");
+    args.push("--root");
+    args.push(root.to_str().context("Project path must be UTF-8")?);
+    if offline {
+        args.push("--no-jev");
+    }
+    server["args"] = value(args);
+    server["cwd"] = value(root.to_str().unwrap());
+    server["startup_timeout_sec"] = value(15);
+    server["tool_timeout_sec"] = value(120);
+    server["enabled"] = value(true);
+    if server.get("env").is_some_and(|item| !item.is_table()) {
+        bail!("Existing Oko env must be a TOML table; nothing was overwritten");
+    }
+    let mut environment = server
+        .get("env")
+        .and_then(Item::as_table)
+        .cloned()
+        .unwrap_or_default();
+    environment["OKO_RIPGREP"] = value(rg.to_str().context("ripgrep path must be UTF-8")?);
+    server["env"] = Item::Table(environment);
+    doc["mcp_servers"]["oko"] = Item::Table(server);
+    codex_prompt_hook(&mut doc, prefetch)?;
+    Ok(doc.to_string())
+}
+/// Codex's prompt hook: the running Oko server answers a code question
+/// before the agent's first turn. Setup's own handler (an `mcp_tool` call to
+/// the `oko` server) is replaced or removed; other prompt hooks are kept.
+fn codex_prompt_hook(doc: &mut DocumentMut, prefetch: bool) -> Result<()> {
+    if doc.get("hooks").is_some_and(|hooks| !hooks.is_table()) {
+        bail!("hooks must be a TOML table; nothing was overwritten");
+    }
+    let present = doc
+        .get("hooks")
+        .and_then(|hooks| hooks.get("UserPromptSubmit"))
+        .is_some();
+    if !prefetch && !present {
+        return Ok(());
+    }
+    if doc.get("hooks").is_none() {
+        let mut hooks = Table::new();
+        hooks.set_implicit(true);
+        doc["hooks"] = Item::Table(hooks);
+    }
+    let hooks = doc["hooks"].as_table_mut().expect("checked above");
+    let groups = match hooks.remove("UserPromptSubmit") {
+        None => toml_edit::ArrayOfTables::new(),
+        Some(Item::ArrayOfTables(groups)) => groups,
+        Some(_) => {
+            bail!("hooks.UserPromptSubmit must be an array of tables; nothing was overwritten")
+        }
+    };
+    let mut kept = toml_edit::ArrayOfTables::new();
+    for mut group in groups {
+        if let Some(Item::ArrayOfTables(handlers)) = group.get_mut("hooks") {
+            handlers.retain(|handler| {
+                !(handler.get("type").and_then(Item::as_str) == Some("mcp_tool")
+                    && handler.get("server").and_then(Item::as_str) == Some("oko"))
+            });
+            if handlers.is_empty() {
+                continue;
+            }
+        }
+        kept.push(group);
+    }
+    if prefetch {
+        let mut handler = Table::new();
+        handler["type"] = value("mcp_tool");
+        handler["server"] = value("oko");
+        handler["tool"] = value("search");
+        let mut input = toml_edit::InlineTable::new();
+        input.insert("question", "${prompt}".into());
+        input.insert("prefetch", "codex:${session_id}".into());
+        handler["input"] = value(input);
+        handler["timeout"] = value(15);
+        handler["statusMessage"] = value("Oko is searching the code");
+        let mut handlers = toml_edit::ArrayOfTables::new();
+        handlers.push(handler);
+        let mut group = Table::new();
+        group.insert("hooks", Item::ArrayOfTables(handlers));
+        kept.push(group);
+    }
+    if !kept.is_empty() {
+        hooks.insert("UserPromptSubmit", Item::ArrayOfTables(kept));
+    }
+    if hooks.is_empty() {
+        doc.remove("hooks");
+    }
+    Ok(())
+}
+/// OpenCode's prompt hook: a plugin OpenCode loads from the project's
+/// `.opencode/plugins/`. OpenCode has no prompt hook in its configuration.
+const OPENCODE_PLUGIN: &str = include_str!("opencode_prefetch.js");
+const OPENCODE_PLUGIN_PATH: &str = ".opencode/plugins/oko-prefetch.js";
+const OPENCODE_PLUGIN_MARKER: &str = "// Managed by oko setup";
+fn opencode_plugin(exe: &Path, root: &Path, rg: &Path, offline: bool) -> Result<String> {
+    let mut command = vec![exe.to_str().context("Executable path must be UTF-8")?];
+    command.extend(server_args(root, offline)?);
+    let environment =
+        serde_json::json!({"OKO_RIPGREP": rg.to_str().context("ripgrep path must be UTF-8")?});
+    Ok(OPENCODE_PLUGIN
+        .replace("__OKO_COMMAND__", &serde_json::to_string(&command)?)
+        .replace("__OKO_ENV__", &serde_json::to_string(&environment)?))
+}
+fn server_args(root: &Path, offline: bool) -> Result<Vec<&str>> {
+    let mut args = vec![
+        "mcp",
+        "--root",
+        root.to_str().context("Project path must be UTF-8")?,
+    ];
+    if offline {
+        args.push("--no-jev");
+    }
+    Ok(args)
+}
+// JSON has no comments to carry an ownership marker, so an entry counts as
+// setup's own when it launches an `oko` executable as an MCP server.
+fn launches_oko(command: &str, first_arg: Option<&str>) -> bool {
+    Path::new(command).file_stem().and_then(|s| s.to_str()) == Some("oko")
+        && first_arg == Some("mcp")
+}
+fn opencode(original: &str, exe: &Path, root: &Path, rg: &Path, offline: bool) -> Result<String> {
+    use serde_json::{Map, Value, json};
+    let before: Value = if original.trim().is_empty() {
+        json!({"$schema": "https://opencode.ai/config.json"})
+    } else {
+        serde_json::from_str(original).map_err(|_| {
+            anyhow::anyhow!(
+                "opencode.json is not plain JSON (comments are not supported by setup); nothing was overwritten. Add the entry from docs/clients.md by hand."
+            )
+        })?
+    };
+    let mut doc = before.clone();
+    let top = doc
+        .as_object_mut()
+        .context("opencode.json must hold a JSON object; nothing was overwritten")?;
+    let mcp = top
+        .entry("mcp")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .context("opencode.json mcp must be an object; nothing was overwritten")?;
+    if mcp.get("servers").is_some_and(Value::is_object) {
+        bail!(
+            "opencode.json uses the v2 mcp.servers layout, which setup does not edit; nothing was overwritten. Add the entry from docs/clients.md by hand."
+        );
+    }
+    if let Some(existing) = mcp.get("oko") {
+        let command = existing.get("command").and_then(Value::as_array);
+        let part = |i: usize| command.and_then(|c| c.get(i)).and_then(Value::as_str);
+        if !part(0).is_some_and(|program| launches_oko(program, part(1))) {
+            bail!(
+                "An Oko MCP entry already exists in opencode.json and was not created by setup. Rename or remove that entry before continuing."
+            );
+        }
+    }
+    let server = mcp
+        .entry("oko")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .context("Existing Oko entry must be an object; nothing was overwritten")?;
+    let mut command = vec![exe.to_str().context("Executable path must be UTF-8")?];
+    command.extend(server_args(root, offline)?);
+    server.insert("type".into(), json!("local"));
+    server.insert("command".into(), json!(command));
+    server.insert("enabled".into(), json!(true));
+    server
+        .entry("environment")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .context("Existing Oko environment must be an object; nothing was overwritten")?
+        .insert(
+            "OKO_RIPGREP".into(),
+            json!(rg.to_str().context("ripgrep path must be UTF-8")?),
+        );
+    // Leave the user's formatting alone when nothing changes.
+    if doc == before && !original.trim().is_empty() {
+        return Ok(original.into());
+    }
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
+}
+const PI_PLUGIN: &str = include_str!("pi_prefetch.js");
+const PI_PLUGIN_PATH: &str = ".pi/extensions/oko-prefetch.js";
+const PI_PLUGIN_MARKER: &str = "// Managed by oko setup";
+fn pi_config(original: &str, exe: &Path, root: &Path, rg: &Path, offline: bool) -> Result<String> {
+    use serde_json::{Map, Value, json};
+    let before: Value = if original.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(original)
+            .context(".pi/mcp.json must be valid JSON; nothing was overwritten")?
+    };
+    let mut doc = before.clone();
+    let servers = doc
+        .as_object_mut()
+        .context(".pi/mcp.json must hold an object")?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Pi mcpServers must be an object")?;
+    if let Some(existing) = servers.get("oko")
+        && !existing
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|command| {
+                launches_oko(
+                    command,
+                    existing
+                        .get("args")
+                        .and_then(Value::as_array)
+                        .and_then(|args| args.first())
+                        .and_then(Value::as_str),
+                )
+            })
+    {
+        bail!(
+            "An Oko MCP entry already exists in .pi/mcp.json and was not created by setup. Rename or remove it before continuing."
+        );
+    }
+    let server = servers
+        .entry("oko")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .context("Pi Oko entry must be an object")?;
+    server.insert("type".into(), json!("stdio"));
+    server.insert(
+        "command".into(),
+        json!(exe.to_str().context("Executable path must be UTF-8")?),
+    );
+    server.insert("args".into(), json!(server_args(root, offline)?));
+    server.insert("enabled".into(), json!(true));
+    server.insert("exposure".into(), json!("direct"));
+    // A per-tool override otherwise wins over the server's direct exposure.
+    if let Some(overrides) = server.get_mut("toolExposure") {
+        overrides
+            .as_object_mut()
+            .context("Pi toolExposure must be an object")?
+            .remove("search");
+    }
+    server.insert(
+        "description".into(),
+        json!("Find relevant code by intent and return bounded source excerpts."),
+    );
+    server
+        .entry("env")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Pi Oko env must be an object")?
+        .insert(
+            "OKO_RIPGREP".into(),
+            json!(rg.to_str().context("ripgrep path must be UTF-8")?),
+        );
+    if doc == before && !original.trim().is_empty() {
+        return Ok(original.into());
+    }
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
+}
+fn pi_plugin(exe: &Path, root: &Path, rg: &Path, offline: bool) -> Result<String> {
+    let mut command = vec![exe.to_str().context("Executable path must be UTF-8")?];
+    command.extend(server_args(root, offline)?);
+    Ok(PI_PLUGIN
+        .replace("__OKO_COMMAND__", &serde_json::to_string(&command)?)
+        .replace(
+            "__OKO_ENV__",
+            &serde_json::to_string(&serde_json::json!({
+                "OKO_RIPGREP": rg.to_str().context("ripgrep path must be UTF-8")?
+            }))?,
+        ))
+}
+/// Cursor's rule beside the prompt hook. Cursor's model double-checks an
+/// attached answer at length and, asked to search with Oko, spends a round
+/// fetching the tool's schema first; on Cursor's default model (Grok High)
+/// follow-ups with its own grep and reads were faster. Always applied.
+const CURSOR_RULE_PATH: &str = ".cursor/rules/oko.mdc";
+const CURSOR_RULE_MARKER: &str = "<!-- Managed by oko setup";
+const CURSOR_RULE: &str = "---
+description: Oko code search
+alwaysApply: true
+---
+<!-- Managed by oko setup: `oko setup --client cursor --no-prefetch` removes this file. -->
+When an \"Oko answer for this prompt\" block is in your context, it is current repository text with exact
+line numbers. If it answers the question, answer from it directly, without re-reading or re-checking
+those files. For anything it does not show, use your own grep and file reads.
+";
+/// Cursor's MCP connection. The app and the Cursor CLI both read
+/// `.cursor/mcp.json`; other servers in it are kept.
+fn cursor_config(
+    original: &str,
+    exe: &Path,
+    root: &Path,
+    rg: &Path,
+    offline: bool,
+) -> Result<String> {
+    use serde_json::{Map, Value, json};
+    let before: Value = if original.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(original)
+            .context(".cursor/mcp.json must be valid JSON; nothing was overwritten")?
+    };
+    let mut doc = before.clone();
+    let servers = doc
+        .as_object_mut()
+        .context(".cursor/mcp.json must hold an object")?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Cursor mcpServers must be an object")?;
+    if let Some(existing) = servers.get("oko")
+        && !existing
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|command| {
+                launches_oko(
+                    command,
+                    existing
+                        .get("args")
+                        .and_then(Value::as_array)
+                        .and_then(|args| args.first())
+                        .and_then(Value::as_str),
+                )
+            })
+    {
+        bail!(
+            "An Oko MCP entry already exists in .cursor/mcp.json and was not created by setup. Rename or remove it before continuing."
+        );
+    }
+    let server = servers
+        .entry("oko")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .context("Cursor Oko entry must be an object")?;
+    server.insert(
+        "command".into(),
+        json!(exe.to_str().context("Executable path must be UTF-8")?),
+    );
+    server.insert("args".into(), json!(server_args(root, offline)?));
+    server
+        .entry("env")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Cursor Oko env must be an object")?
+        .insert(
+            "OKO_RIPGREP".into(),
+            json!(rg.to_str().context("ripgrep path must be UTF-8")?),
+        );
+    if doc == before && !original.trim().is_empty() {
+        return Ok(original.into());
+    }
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
+}
+/// Cursor's prompt hook. The app gives `additional_context` from a
+/// beforeSubmitPrompt hook to the model before its first turn, though Cursor's
+/// documentation lists only `continue` and `user_message`; the Cursor CLI does
+/// not run this hook. Other hooks are kept; only setup's own is replaced.
+/// `None` when there is nothing to write.
+fn cursor_hooks(
+    original: &str,
+    exe: &Path,
+    root: &Path,
+    offline: bool,
+    prefetch: bool,
+) -> Result<Option<String>> {
+    use serde_json::{Value, json};
+    if original.trim().is_empty() && !prefetch {
+        return Ok(None);
+    }
+    let before: Value = if original.trim().is_empty() {
+        json!({"version": 1})
+    } else {
+        serde_json::from_str(original)
+            .context(".cursor/hooks.json must be valid JSON; nothing was overwritten")?
+    };
+    let mut doc = before.clone();
+    let hooks = doc
+        .as_object_mut()
+        .context(".cursor/hooks.json must hold an object")?
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Cursor hooks must be an object")?;
+    let entries = hooks
+        .entry("beforeSubmitPrompt")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .context("Cursor beforeSubmitPrompt hooks must be a list")?;
+    entries.retain(|entry| !runs_oko_hook(entry["command"].as_str().unwrap_or("")));
+    if prefetch {
+        let mut command = format!(
+            "{} hook cursor-prompt --root {}",
+            shell_word(exe.to_str().context("Executable path must be UTF-8")?),
+            shell_word(root.to_str().context("Project path must be UTF-8")?)
+        );
+        if offline {
+            command.push_str(" --no-jev");
+        }
+        entries.push(json!({"command": command, "timeout": 15}));
+    }
+    if entries.is_empty() {
+        hooks.remove("beforeSubmitPrompt");
+    }
+    if doc == before {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string_pretty(&doc)? + "\n"))
+}
+/// The Cursor CLI asks before each MCP call, and in print mode an unanswered
+/// request is a rejection; this rule in `.cursor/cli.json` allows Oko's search.
+fn cursor_permissions(original: &str) -> Result<String> {
+    use serde_json::{Value, json};
+    let mut doc: Value = if original.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(original)
+            .context(".cursor/cli.json must be valid JSON; nothing was overwritten")?
+    };
+    let allow = doc
+        .as_object_mut()
+        .context(".cursor/cli.json must hold an object")?
+        .entry("permissions")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .context("Cursor permissions must be an object")?
+        .entry("allow")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .context("Cursor permissions.allow must be a list")?;
+    if allow.iter().any(|rule| rule == "Mcp(oko:search)") {
+        return Ok(original.into());
+    }
+    allow.push(json!("Mcp(oko:search)"));
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
+}
+/// Claude Code keeps per-project, per-user connections in its own settings
+/// file; its command line is the supported way to change them.
+struct Claude {
+    program: PathBuf,
+    root: PathBuf,
+}
+impl Claude {
+    fn find(root: &Path) -> Result<Self> {
+        let program = env::var_os("OKO_CLAUDE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| executable_name("claude").into());
+        let claude = Self {
+            program,
+            root: root.into(),
+        };
+        if claude.run(&["--version"]).is_err() {
+            bail!(
+                "The claude command was not found. Install Claude Code or set OKO_CLAUDE to its path, then rerun setup."
+            );
+        }
+        Ok(claude)
+    }
+    fn run(&self, args: &[&str]) -> Result<String> {
+        let output = Command::new(&self.program)
+            .args(args)
+            .current_dir(&self.root)
+            .stdin(Stdio::null())
+            .output()
+            .context("Cannot run the claude command")?;
+        if !output.status.success() {
+            bail!(
+                "{}",
+                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+            );
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    /// Whether a connection named oko exists; an error if it is someone else's.
+    fn existing(&self) -> Result<bool> {
+        let Ok(described) = self.run(&["mcp", "get", "oko"]) else {
+            return Ok(false);
+        };
+        let field = |name: &str| {
+            described
+                .lines()
+                .find_map(|line| line.trim().strip_prefix(name))
+                .map(str::trim)
+        };
+        let first_arg = field("Args:").and_then(|args| args.split(' ').next());
+        if !field("Command:").is_some_and(|command| launches_oko(command, first_arg)) {
+            bail!(
+                "Claude Code already has an MCP connection named oko that setup did not create. Remove it with `claude mcp remove oko`, then rerun setup."
+            );
+        }
+        Ok(true)
+    }
+    fn connect(&self, replace: bool, exe: &Path, rg: &Path, offline: bool) -> Result<()> {
+        if replace {
+            self.run(&["mcp", "remove", "--scope", "local", "oko"])
+                .context("Cannot replace the existing Claude Code connection; remove it with `claude mcp remove oko`, then rerun setup")?;
+        }
+        // Claude Code defers MCP tools behind a tool search: an agent sees only
+        // the bare name until it loads the schema, and explorers never do.
+        // `alwaysLoad` needs add-json; `mcp add` has no flag for it.
+        let server = serde_json::json!({
+            "type": "stdio",
+            "command": exe.to_str().context("Executable path must be UTF-8")?,
+            "args": server_args(&self.root, offline)?,
+            "env": {"OKO_RIPGREP": rg.to_str().context("ripgrep path must be UTF-8")?},
+            "alwaysLoad": true,
+        })
+        .to_string();
+        let args = [
+            "mcp",
+            "add-json",
+            "--scope",
+            "local",
+            "oko",
+            server.as_str(),
+        ];
+        self.run(&args)
+            .context("Claude Code did not accept the connection")?;
+        Ok(())
+    }
+}
+/// Claude Code settings for this project and user: hooks that tell the main
+/// agent and its subagents that Oko is loaded and remind a grep for code, a
+/// prompt hook through which Oko answers a code question before the agent's
+/// first turn, and an allow rule so a search never waits on a permission
+/// prompt. Other settings and hooks are kept; only handlers setup installed
+/// are replaced.
+fn claude_settings(original: &str, exe: &Path, prefetch: bool) -> Result<String> {
+    use serde_json::{Value, json};
+    let mut doc: Value = if original.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(original).map_err(|_| {
+            anyhow::anyhow!("Cannot parse .claude/settings.local.json; nothing was overwritten")
+        })?
+    };
+    let Some(settings) = doc.as_object_mut() else {
+        bail!(".claude/settings.local.json is not a JSON object; nothing was overwritten");
+    };
+    let program = shell_word(exe.to_str().context("Executable path must be UTF-8")?);
+    let hooks = settings.entry("hooks").or_insert_with(|| json!({}));
+    let Some(hooks) = hooks.as_object_mut() else {
+        bail!(
+            "The hooks in .claude/settings.local.json are not an object; nothing was overwritten"
+        );
+    };
+    // The prompt hook calls the running server's search, so it uses the
+    // warm index and the session's memory of what was sent. Its answer is
+    // hook JSON, or `{}` for a prompt that is not a code question.
+    let prompt_hook = json!({
+        "type": "mcp_tool",
+        "server": "oko",
+        "tool": "search",
+        "input": {"question": "${prompt}", "prefetch": "claude:${session_id}"},
+        "timeout": 15,
+        "statusMessage": "Oko is searching the code",
+    });
+    for (event, matcher, handler) in [
+        (
+            "SessionStart",
+            None,
+            Some(
+                json!({"type": "command", "command": format!("{program} hook session-start"), "timeout": 10}),
+            ),
+        ),
+        (
+            "SubagentStart",
+            None,
+            Some(
+                json!({"type": "command", "command": format!("{program} hook subagent-start"), "timeout": 10}),
+            ),
+        ),
+        // Agent adds Oko to an exploring subagent's task; Oko's own tool is
+        // matched so a search resets the reminder count.
+        (
+            "PreToolUse",
+            Some("^(Bash|Grep|Glob|Agent|mcp__oko__.*)$"),
+            Some(
+                json!({"type": "command", "command": format!("{program} hook pre-tool-use"), "timeout": 5}),
+            ),
+        ),
+        (
+            "UserPromptSubmit",
+            None,
+            prefetch.then(|| prompt_hook.clone()),
+        ),
+    ] {
+        if handler.is_none() && !hooks.contains_key(event) {
+            continue;
+        }
+        let groups = hooks.entry(event).or_insert_with(|| json!([]));
+        let Some(groups) = groups.as_array_mut() else {
+            bail!(
+                "{event} hooks in .claude/settings.local.json are not a list; nothing was overwritten"
+            );
+        };
+        for group in groups.iter_mut() {
+            if let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) {
+                handlers.retain(|handler| !installed_by_setup(handler));
+            }
+        }
+        groups.retain(|group| {
+            group["hooks"]
+                .as_array()
+                .is_none_or(|handlers| !handlers.is_empty())
+        });
+        if let Some(handler) = handler {
+            let mut group = json!({"hooks": [handler]});
+            if let Some(matcher) = matcher {
+                group["matcher"] = json!(matcher);
+            }
+            groups.push(group);
+        }
+        if groups.is_empty() {
+            hooks.remove(event);
+        }
+    }
+    let permissions = settings.entry("permissions").or_insert_with(|| json!({}));
+    let Some(allow) = permissions
+        .as_object_mut()
+        .map(|permissions| permissions.entry("allow").or_insert_with(|| json!([])))
+        .and_then(Value::as_array_mut)
+    else {
+        bail!(
+            "The permissions in .claude/settings.local.json are not in the expected form; nothing was overwritten"
+        );
+    };
+    if !allow.iter().any(|rule| rule == "mcp__oko__search") {
+        allow.push(json!("mcp__oko__search"));
+    }
+    Ok(serde_json::to_string_pretty(&doc)? + "\n")
+}
+/// Whether a hook handler is one setup installed: a command running
+/// `oko hook`, or a call to the `oko` server's search.
+fn installed_by_setup(handler: &serde_json::Value) -> bool {
+    runs_oko_hook(handler["command"].as_str().unwrap_or(""))
+        || (handler["type"] == "mcp_tool" && handler["server"] == "oko")
+}
+/// Whether a hook command is one setup installed: an `oko` executable running `hook`.
+fn runs_oko_hook(command: &str) -> bool {
+    let Some((program, rest)) = split_shell_word(command) else {
+        return false;
+    };
+    Path::new(&program)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        == Some("oko")
+        && rest.trim_start().starts_with("hook ")
+}
+/// A path as one word for `sh`, quoted only when it needs to be.
+fn shell_word(word: &str) -> String {
+    if !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-+:@".contains(c))
+    {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
+    }
+}
+/// The first word of a command as `shell_word` writes it, and the rest.
+fn split_shell_word(command: &str) -> Option<(String, &str)> {
+    let command = command.trim_start();
+    if let Some(quoted) = command.strip_prefix('\'') {
+        let mut word = String::new();
+        let mut rest = quoted;
+        loop {
+            let end = rest.find('\'')?;
+            word.push_str(&rest[..end]);
+            rest = &rest[end + 1..];
+            // `'\''` continues the word after an embedded quote.
+            if let Some(after) = rest.strip_prefix("\\''") {
+                word.push('\'');
+                rest = after;
+            } else {
+                return Some((word, rest));
+            }
+        }
+    }
+    let end = command.find(char::is_whitespace).unwrap_or(command.len());
+    Some((command[..end].to_owned(), &command[end..]))
+}
+fn instructions(original: &str) -> Result<String> {
+    let start = original
+        .match_indices(START)
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    let end = original
+        .match_indices(END)
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    match (start.as_slice(), end.as_slice()) {
+        ([], []) => Ok(format!(
+            "{original}{}{GUIDANCE}\n",
+            if original.is_empty() {
+                ""
+            } else if original.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            }
+        )),
+        ([a], [b]) if a < b => Ok(format!(
+            "{}{GUIDANCE}{}",
+            &original[..*a],
+            &original[*b + END.len()..]
+        )),
+        _ => bail!("Oko instruction markers are incomplete or duplicated; nothing was overwritten"),
+    }
+}
+pub(crate) fn atomic(path: &Path, bytes: &[u8], executable: bool) -> Result<()> {
+    let parent = path.parent().context("File has no parent directory")?;
+    fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if executable {
+            0o755
+        } else {
+            fs::metadata(path)
+                .map(|m| m.permissions().mode() & 0o777)
+                .unwrap_or(0o600)
+        };
+        file.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    file.as_file().sync_all()?;
+    file.persist(path)
+        .map_err(|_| anyhow::anyhow!("Cannot replace {}", path.display()))?;
+    Ok(())
+}
+struct Edit {
+    path: PathBuf,
+    before: Option<String>,
+    after: String,
+}
+fn apply(edits: &[Edit], backups: &Path, quiet: bool) -> Result<()> {
+    // Detect intervening edits before writing; retain private backups outside the project.
+    for edit in edits {
+        if text(&edit.path)? != edit.before {
+            bail!("A setup file changed during setup; rerun to preserve those edits");
+        }
+    }
+    for edit in edits
+        .iter()
+        .filter(|e| e.before.as_deref() != Some(&e.after))
+    {
+        if let Some(before) = &edit.before {
+            fs::create_dir_all(backups)?;
+            let mut backup = tempfile::Builder::new()
+                .prefix("oko-setup-")
+                .tempfile_in(backups)?;
+            backup.write_all(before.as_bytes())?;
+            backup.as_file().sync_all()?;
+            let (_, path) = backup.keep()?;
+            if !quiet {
+                println!("Backup of {}: {}", edit.path.display(), path.display());
+            }
+        }
+    }
+    for (i, edit) in edits.iter().enumerate() {
+        if edit.before.as_deref() == Some(&edit.after) {
+            continue;
+        }
+        if let Err(error) = atomic(&edit.path, edit.after.as_bytes(), false) {
+            for prior in edits[..i].iter().rev() {
+                let restored = if let Some(before) = &prior.before {
+                    atomic(&prior.path, before.as_bytes(), false)
+                } else {
+                    fs::remove_file(&prior.path).map_err(Into::into)
+                };
+                if restored.is_err() {
+                    eprintln!(
+                        "Could not restore {}; use the setup backup.",
+                        prior.path.display()
+                    );
+                }
+            }
+            return Err(error.context(
+                "Setup could not save all files; previous changes were restored where possible",
+            ));
+        }
+    }
+    Ok(())
+}
+fn healthcheck(exe: &Path, root: &Path, rg: &Path, offline: bool) -> Result<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut command = tokio::process::Command::new(exe);
+            command
+                .args(["mcp", "--root"])
+                .arg(root)
+                .current_dir(root)
+                .env("OKO_RIPGREP", rg)
+                // The check needs the tool list only; indexing the project
+                // at startup would compete with it on a large repository.
+                .env("OKO_NO_PREWARM", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true);
+            if offline {
+                command.arg("--no-jev");
+            }
+            let mut child = command.spawn().context("Cannot launch installed Oko")?;
+            let transport = (child.stdout.take().unwrap(), child.stdin.take().unwrap());
+            // Generous: a cold start of a large binary on a busy machine.
+            let result = tokio::time::timeout(Duration::from_secs(30), async {
+                let service = ().serve(transport).await.context("MCP initialization failed")?;
+                let tools = service
+                    .list_tools(None)
+                    .await
+                    .context("MCP tool discovery failed")?;
+                if !tools.tools.iter().any(|t| t.name == "search") {
+                    bail!("Installed Oko did not advertise search");
+                }
+                service.cancel().await?;
+                Ok::<_, anyhow::Error>(())
+            })
+            .await
+            .context("MCP connection check timed out")?;
+            let _ = child.kill().await;
+            result
+        })
+}
+pub fn run(args: &[String], cwd: &Path) -> Result<()> {
+    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let options = options(args, cwd)?;
+    let source = env::current_exe()?.canonicalize()?;
+    let rg_source = ripgrep(&source)?;
+    let wants = |client| options.clients.contains(&client);
+    // Refuse project configuration redirected through a symlink.
+    let config_dir = options.root.join(".codex");
+    if wants(Client::Codex)
+        && let Ok(meta) = fs::symlink_metadata(&config_dir)
+        && (meta.file_type().is_symlink() || !meta.is_dir())
+    {
+        bail!("Project .codex must be a real directory");
+    }
+    if wants(Client::Cursor)
+        && let Ok(meta) = fs::symlink_metadata(options.root.join(".cursor"))
+        && (meta.file_type().is_symlink() || !meta.is_dir())
+    {
+        bail!("Project .cursor must be a real directory");
+    }
+    if wants(Client::Pi) {
+        for relative in [".pi", ".pi/extensions"] {
+            if let Ok(meta) = fs::symlink_metadata(options.root.join(relative))
+                && (meta.file_type().is_symlink() || !meta.is_dir())
+            {
+                bail!("Project {relative} must be a real directory");
+            }
+        }
+    }
+    fs::create_dir_all(&options.install)?;
+    let install = options.install.canonicalize()?;
+    let executable = install.join(executable_name("oko"));
+    let rg = install.join(executable_name("rg"));
+    let mut edits = Vec::new();
+    let mut ignored = Vec::new();
+    if wants(Client::Codex) {
+        let path = config_dir.join("config.toml");
+        let before = text(&path)?;
+        let after = config(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            &options.root,
+            &rg,
+            options.offline,
+            options.hooks && options.prefetch,
+        )?;
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+        ignored.push((
+            "/.codex/config.toml",
+            "# Oko: machine-local Codex connection",
+        ));
+    }
+    let mut shared_opencode = false;
+    // Setup's own OpenCode prompt hook, removed when prefetch is turned off.
+    let mut stale_plugins = Vec::new();
+    if wants(Client::OpenCode) {
+        if options.root.join("opencode.jsonc").exists() {
+            bail!(
+                "This project uses opencode.jsonc, which setup does not edit. Add the entry from docs/clients.md by hand, or run setup for the other tools with --client."
+            );
+        }
+        let path = options.root.join("opencode.json");
+        let before = text(&path)?;
+        let after = opencode(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            &options.root,
+            &rg,
+            options.offline,
+        )?;
+        // A file that was already here may be shared; only a new one is ignored.
+        if before.is_none() {
+            ignored.push(("/opencode.json", "# Oko: machine-local OpenCode connection"));
+        } else {
+            shared_opencode = before.as_deref() != Some(&after);
+        }
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+        let plugin = options.root.join(OPENCODE_PLUGIN_PATH);
+        let existing = text(&plugin)?;
+        let managed = existing
+            .as_deref()
+            .is_some_and(|text| text.starts_with(OPENCODE_PLUGIN_MARKER));
+        if options.hooks && options.prefetch {
+            if existing.is_some() && !managed {
+                bail!(
+                    "{OPENCODE_PLUGIN_PATH} exists and was not written by setup; rename it or run setup with --no-prefetch."
+                );
+            }
+            edits.push(Edit {
+                path: plugin,
+                before: existing,
+                after: opencode_plugin(&executable, &options.root, &rg, options.offline)?,
+            });
+            ignored.push((
+                "/.opencode/plugins/oko-prefetch.js",
+                "# Oko: machine-local prompt hook for OpenCode",
+            ));
+        } else if managed {
+            stale_plugins.push(plugin);
+        }
+    }
+    let mut shared_pi = false;
+    if wants(Client::Pi) {
+        let path = options.root.join(".pi/mcp.json");
+        let before = text(&path)?;
+        let after = pi_config(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            &options.root,
+            &rg,
+            options.offline,
+        )?;
+        if before.is_none() {
+            ignored.push(("/.pi/mcp.json", "# Oko: machine-local Pi connection"));
+        } else {
+            shared_pi = before.as_deref() != Some(&after);
+        }
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+        let plugin = options.root.join(PI_PLUGIN_PATH);
+        let existing = text(&plugin)?;
+        let managed = existing
+            .as_deref()
+            .is_some_and(|text| text.starts_with(PI_PLUGIN_MARKER));
+        if options.hooks && options.prefetch {
+            if existing.is_some() && !managed {
+                bail!(
+                    "{PI_PLUGIN_PATH} exists and was not written by setup; rename it or run setup with --no-prefetch."
+                );
+            }
+            edits.push(Edit {
+                path: plugin,
+                before: existing,
+                after: pi_plugin(&executable, &options.root, &rg, options.offline)?,
+            });
+            ignored.push((
+                "/.pi/extensions/oko-prefetch.js",
+                "# Oko: machine-local prompt hook for Pi",
+            ));
+        } else if managed {
+            stale_plugins.push(plugin);
+        }
+    }
+    let mut shared_cursor = false;
+    if wants(Client::Cursor) {
+        let path = options.root.join(".cursor/mcp.json");
+        let before = text(&path)?;
+        let after = cursor_config(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            &options.root,
+            &rg,
+            options.offline,
+        )?;
+        if before.is_none() {
+            ignored.push((
+                "/.cursor/mcp.json",
+                "# Oko: machine-local Cursor connection",
+            ));
+        } else {
+            shared_cursor = before.as_deref() != Some(&after);
+        }
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+        let path = options.root.join(".cursor/hooks.json");
+        let before = text(&path)?;
+        if let Some(after) = cursor_hooks(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            &options.root,
+            options.offline,
+            options.hooks && options.prefetch,
+        )? {
+            if before.is_none() {
+                ignored.push((
+                    "/.cursor/hooks.json",
+                    "# Oko: machine-local prompt hook for Cursor",
+                ));
+            } else {
+                shared_cursor = true;
+            }
+            edits.push(Edit {
+                path,
+                before,
+                after,
+            });
+        }
+        let rule = options.root.join(CURSOR_RULE_PATH);
+        let existing = text(&rule)?;
+        let managed = existing
+            .as_deref()
+            .is_some_and(|text| text.contains(CURSOR_RULE_MARKER));
+        if options.hooks && options.prefetch && options.instructions {
+            if existing.is_some() && !managed {
+                bail!(
+                    "{CURSOR_RULE_PATH} exists and was not written by setup; rename it or run setup with --no-prefetch."
+                );
+            }
+            // Like the guidance, it names no path on this machine and can be shared.
+            edits.push(Edit {
+                path: rule,
+                before: existing,
+                after: CURSOR_RULE.into(),
+            });
+        } else if managed {
+            stale_plugins.push(rule);
+        }
+        // The rule names no path on this machine, so the file can be shared.
+        let path = options.root.join(".cursor/cli.json");
+        let before = text(&path)?;
+        let after = cursor_permissions(before.as_deref().unwrap_or(""))?;
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+    }
+    let claude = if wants(Client::Claude) {
+        let claude = Claude::find(&options.root)?;
+        let replace = claude.existing()?;
+        Some((claude, replace))
+    } else {
+        None
+    };
+    if wants(Client::Claude) && options.hooks {
+        let path = options.root.join(".claude").join("settings.local.json");
+        let before = text(&path)?;
+        let after = claude_settings(
+            before.as_deref().unwrap_or(""),
+            &executable,
+            options.prefetch,
+        )?;
+        edits.push(Edit {
+            path,
+            before,
+            after,
+        });
+        ignored.push((
+            "/.claude/settings.local.json",
+            "# Oko: machine-local Claude Code hooks and permissions",
+        ));
+    }
+    if options.instructions {
+        // Codex, OpenCode, Pi and Cursor read AGENTS.md; Claude Code reads CLAUDE.md, which
+        // may itself import AGENTS.md.
+        let agents = options.root.join("AGENTS.md");
+        let mut paths = Vec::new();
+        for client in &options.clients {
+            let path = match client {
+                Client::Codex | Client::Pi if options.root.join("AGENTS.override.md").exists() => {
+                    options.root.join("AGENTS.override.md")
+                }
+                Client::Claude => {
+                    let own = instruction_file(&options.root, options.root.join("CLAUDE.md"))?;
+                    if text(&own)?.is_some_and(|text| text.contains("@AGENTS.md")) {
+                        agents.clone()
+                    } else {
+                        own
+                    }
+                }
+                _ => agents.clone(),
+            };
+            // A linked CLAUDE.md and AGENTS.md are one file and get one section.
+            let path = instruction_file(&options.root, path)?;
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        for path in paths {
+            let before = text(&path)?;
+            let after = instructions(before.as_deref().unwrap_or(""))?;
+            edits.push(Edit {
+                path,
+                before,
+                after,
+            });
+        }
+    }
+    let ignore_path = options.root.join(".gitignore");
+    let original = text(&ignore_path)?;
+    let mut updated = original.clone().unwrap_or_default();
+    ignored.push(("/.env", ""));
+    for (entry, comment) in ignored {
+        if updated.lines().any(|line| line == entry) {
+            continue;
+        }
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        if !comment.is_empty() {
+            updated.push_str(&format!("\n{comment}\n"));
+        }
+        updated.push_str(&format!("{entry}\n"));
+    }
+    edits.push(Edit {
+        path: ignore_path,
+        before: original,
+        after: updated,
+    });
+    let names = options
+        .clients
+        .iter()
+        .map(|client| client.name())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if !options.quiet {
+        println!("Setting up {names} for {}", options.root.display());
+    }
+    if !options.offline {
+        crate::auth::setup(&options.root, options.quiet)?;
+    }
+    // This copy can survive deletion of the download or development build.
+    if source != executable {
+        atomic(&executable, &fs::read(&source)?, true)?;
+    }
+    if rg_source != rg {
+        atomic(&rg, &fs::read(&rg_source)?, true)?;
+    }
+    healthcheck(&executable, &options.root, &rg, options.offline)?;
+    // Before the files: a refusal here leaves the project untouched.
+    if let Some((claude, replace)) = &claude {
+        claude.connect(*replace, &executable, &rg, options.offline)?;
+    }
+    apply(&edits, &install.join("setup-backups"), options.quiet)?;
+    for plugin in stale_plugins {
+        fs::remove_file(&plugin).with_context(|| format!("Cannot remove {}", plugin.display()))?;
+    }
+    record_project(&install, &options)?;
+    if options.quiet {
+        return Ok(());
+    }
+    println!(
+        "Oko installed: {}\nMCP startup and search-tool discovery verified.",
+        executable.display()
+    );
+    for client in &options.clients {
+        println!(
+            "{}",
+            match client {
+                Client::Codex =>
+                    "Codex project configuration saved. Open this project in Codex, trust it if prompted, and start a new session. When Codex shows \"Hooks need review\", choose \"Trust all and continue\" to turn on Oko's prompt hook (or use /hooks later). Use /mcp to check the connection.",
+                Client::Claude =>
+                    "Claude Code connection added for this project and user, with its hooks and permission in .claude/settings.local.json. Start a new session and use /mcp to check it.",
+                Client::Pi =>
+                    "Pi project configuration saved (requires Pi 1.0+). Start Pi, trust the project, and use /mcp to check Oko. Existing sessions need /reload. Built-in MCP must be enabled; legacy MCP adapter extensions can replace it.",
+                Client::OpenCode =>
+                    "OpenCode project configuration saved, with Oko's prompt hook in .opencode/plugins/. Start a new session and run `opencode mcp list` to check the connection.",
+                Client::Cursor =>
+                    "Cursor project configuration saved in .cursor/: the MCP connection, Oko's prompt hook with its rule in .cursor/rules/oko.mdc, and a permission that lets the Cursor CLI run Oko's search. Cursor adds project servers switched off: open the project in Cursor, go to Customize > MCPs, click oko and turn it on, then start a new chat.",
+            }
+        );
+    }
+    println!("No Jev request was made; key validity and tool selection are not yet tested.");
+    if shared_pi {
+        println!(
+            ".pi/mcp.json already existed, so it was not added to .gitignore; it now holds paths for this machine. Keep that change out of shared commits."
+        );
+    }
+    if shared_cursor {
+        println!(
+            ".cursor/mcp.json or .cursor/hooks.json already existed, so it was not added to .gitignore; it now holds paths for this machine. Keep that change out of shared commits."
+        );
+    }
+    if shared_opencode {
+        println!(
+            "opencode.json already existed, so it was not added to .gitignore; it now holds paths for this machine. Keep that change out of shared commits."
+        );
+    }
+    println!(
+        "Machine-specific configuration that setup created is added to .gitignore (already-tracked files remain tracked). Run setup for each project you want to connect."
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn codex_gets_one_prompt_hook_beside_the_users_own() {
+        let theirs = "[[hooks.UserPromptSubmit]]\n[[hooks.UserPromptSubmit.hooks]]\ntype = \"command\"\ncommand = \"./ticket.sh\"\n";
+        let run = |original: &str, prefetch: bool| {
+            config(
+                original,
+                Path::new("/bin/oko"),
+                Path::new("/project"),
+                Path::new("/bin/rg"),
+                false,
+                prefetch,
+            )
+            .unwrap()
+        };
+        let twice = run(&run(theirs, true), true);
+        let doc: DocumentMut = twice.parse().unwrap();
+        let groups = doc["hooks"]["UserPromptSubmit"]
+            .as_array_of_tables()
+            .unwrap();
+        assert_eq!(groups.len(), 2, "{twice}");
+        let handler = |index: usize| {
+            groups.get(index).unwrap()["hooks"]
+                .as_array_of_tables()
+                .unwrap()
+                .get(0)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(handler(0)["command"].as_str(), Some("./ticket.sh"));
+        let oko = handler(1);
+        assert_eq!(oko["type"].as_str(), Some("mcp_tool"));
+        assert_eq!(oko["server"].as_str(), Some("oko"));
+        assert_eq!(oko["tool"].as_str(), Some("search"));
+        let input = oko["input"].as_inline_table().unwrap();
+        assert_eq!(
+            input.get("question").and_then(|v| v.as_str()),
+            Some("${prompt}")
+        );
+        assert_eq!(
+            input.get("prefetch").and_then(|v| v.as_str()),
+            Some("codex:${session_id}")
+        );
+        assert_eq!(oko["timeout"].as_integer(), Some(15));
+        // Turned off: setup's handler goes, the user's stays.
+        let off: DocumentMut = run(&twice, false).parse().unwrap();
+        assert_eq!(
+            off["hooks"]["UserPromptSubmit"]
+                .as_array_of_tables()
+                .unwrap()
+                .len(),
+            1
+        );
+        // Never added, nothing written.
+        assert!(!run("", false).contains("hooks"));
+    }
+    #[test]
+    fn updating_owned_config_keeps_user_options_and_other_environment() {
+        let first = config(
+            "",
+            Path::new("/bin/oko"),
+            Path::new("/project"),
+            Path::new("/bin/rg"),
+            false,
+            true,
+        )
+        .unwrap();
+        let mut doc: DocumentMut = first.parse().unwrap();
+        doc["mcp_servers"]["oko"]["required"] = value(true);
+        doc["mcp_servers"]["oko"]["env"]["TYPESAFE_DEFAULT_MODEL"] = value("custom");
+        let updated = config(
+            &doc.to_string(),
+            Path::new("/new/oko"),
+            Path::new("/project"),
+            Path::new("/new/rg"),
+            true,
+            true,
+        )
+        .unwrap();
+        let doc: DocumentMut = updated.parse().unwrap();
+        assert_eq!(doc["mcp_servers"]["oko"]["required"].as_bool(), Some(true));
+        assert_eq!(
+            doc["mcp_servers"]["oko"]["env"]["TYPESAFE_DEFAULT_MODEL"].as_str(),
+            Some("custom")
+        );
+        assert_eq!(
+            doc["mcp_servers"]["oko"]["command"].as_str(),
+            Some("/new/oko")
+        );
+    }
+    #[test]
+    fn intervening_edits_are_not_overwritten() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        fs::write(&path, "user changed this").unwrap();
+        let edit = Edit {
+            path: path.clone(),
+            before: Some("old".into()),
+            after: "new".into(),
+        };
+        assert!(apply(&[edit], &temp.path().join("backups"), false).is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "user changed this");
+    }
+}

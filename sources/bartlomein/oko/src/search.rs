@@ -1,0 +1,2144 @@
+use crate::{ranking::RankingIntent, stemmer::stemmer};
+use anyhow::{Context, Result, bail};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+    fs,
+    io::Read,
+    path::Path,
+    process::Command,
+    sync::{Arc, OnceLock},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub const MAX_FILE_BYTES: usize = 256 * 1024;
+/// A file over the lexical cap in a parsed language is indexed by its
+/// definitions only. Lines longer than this on average mean a minified or
+/// generated file, which has no definitions worth chunking.
+pub const MINIFIED_LINE_BYTES: usize = 200;
+/// The size a file may have and still be read: the lexical cap for every
+/// file, the parser's cap for the languages it understands.
+pub fn file_byte_limit(path: &str) -> usize {
+    if crate::navigation::supports(path) {
+        crate::navigation::PARSED_FILE_BYTES.max(MAX_FILE_BYTES)
+    } else {
+        MAX_FILE_BYTES
+    }
+}
+/// Over the lexical cap: chunk only its definitions, and only if it is not
+/// minified.
+pub fn is_big_source(path: &str, text: &str) -> bool {
+    text.len() > MAX_FILE_BYTES && text.len() <= file_byte_limit(path)
+}
+/// Why a discovered file is not in the index. Decided from metadata alone, so
+/// the coverage line costs no second read of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkipReason {
+    /// Larger than `file_byte_limit`.
+    OverSize,
+    /// Binary, not UTF-8, blank, minified or unreadable.
+    Unreadable,
+}
+/// Extensions that are never source, whatever their size.
+const BINARY_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "bmp", "svgz", "pdf", "zip", "gz", "tgz",
+    "bz2", "xz", "zst", "7z", "jar", "war", "class", "wasm", "so", "dylib", "dll", "exe", "bin",
+    "dat", "db", "sqlite", "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "mov", "webm",
+    "ogg", "wav", "flac", "psd", "ai", "heic", "icns", "pyc", "o", "a", "lock",
+];
+pub fn skip_reason(root: &Path, file: &str) -> (SkipReason, u64) {
+    let binary = file.rsplit('.').next().is_some_and(|extension| {
+        BINARY_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+    });
+    match fs::metadata(root.join(file)) {
+        Ok(metadata) if !binary && metadata.len() > file_byte_limit(file) as u64 => {
+            (SkipReason::OverSize, metadata.len())
+        }
+        Ok(metadata) => (SkipReason::Unreadable, metadata.len()),
+        Err(_) => (SkipReason::Unreadable, 0),
+    }
+}
+pub fn is_minified(text: &str) -> bool {
+    let lines = text.bytes().filter(|b| *b == b'\n').count().max(1);
+    text.len() / lines > MINIFIED_LINE_BYTES
+}
+pub const CHUNK_LINES: usize = 40;
+pub const CHUNK_OVERLAP: usize = 5;
+pub const FUNCTION_CHUNK_LINES: usize = 120;
+// 60 since 2026-09-25, with `ranking::MAX_ITEMS`; see the note there.
+pub const SHORTLIST_LIMIT: usize = 60;
+pub const RESULT_LIMIT: usize = 5;
+// Retrieve broadly in memory (twice the shortlist), then keep the bounded
+// Jev request.
+const RETRIEVAL_WINDOW: usize = 2 * SHORTLIST_LIMIT;
+const RRF_CONSTANT: f64 = 60.0;
+// Implementation searches protect half the bounded reranking request for
+// source matches. The other half remains available to the broad ranking so
+// prose and unsupported source formats can still supply useful evidence.
+const IMPLEMENTATION_SOURCE_SLOTS: usize = SHORTLIST_LIMIT / 2;
+// A helper a few lines long has too few words to rank on its own, yet it is
+// often what a question about its larger neighbour also needs.
+const NEIGHBOR_SOURCES: usize = 5;
+const NEIGHBOR_SLOTS: usize = 4;
+// A short helper shares its chunk with whatever follows it, such as the start
+// of a test module. Larger neighbours rank on their own words.
+const NEIGHBOR_LINES: usize = 60;
+const STOP_WORDS: &[&str] = &[
+    "a", "an", "and", "are", "by", "do", "does", "for", "how", "in", "is", "it", "its", "of", "on",
+    "or", "the", "this", "that", "to", "what", "when", "where", "which", "who", "why",
+];
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Chunk {
+    pub path: String,
+    pub start_line: usize,
+    pub end_line: usize,
+    pub text: String,
+    pub lexical_score: f64,
+}
+struct Patterns {
+    acronym: Regex,
+    camel: Regex,
+    words: Regex,
+    lines: Regex,
+    extension: Regex,
+    declaration: Regex,
+    comment: Regex,
+    symbol: Regex,
+    symbol_extension: Regex,
+    test_path: Regex,
+    typed_symbol: Regex,
+    typed_extension: Regex,
+}
+fn patterns() -> &'static Patterns {
+    static P: OnceLock<Patterns> = OnceLock::new();
+    P.get_or_init(|| {
+        // ECMAScript whitespace, excluding Rust regex's additional U+0085.
+        let ws = "[\\t\\n\\v\\f\\r \\u{00a0}\\u{1680}\\u{2000}-\\u{200a}\\u{2028}\\u{2029}\\u{202f}\\u{205f}\\u{3000}\\u{feff}]";
+        Patterns {
+            // Deliberately conservative declaration hints, not a language parser.
+            // Unsupported syntax still receives ordinary content/path ranking.
+            typed_extension: Regex::new(r"\.(?:java|cs|c|h|cc|cpp|hpp)$").unwrap(),
+            typed_symbol: Regex::new(r"(?m)^[ \t]*(?:[A-Za-z_][A-Za-z0-9_.<>,?\[\]:*&]*[ \t]+)+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([^;\n]*\)[ \t]*(?:\{|throws\b)").unwrap(),
+            symbol_extension: Regex::new(r"\.(?:rs|[cm]?js|jsx|ts|tsx|py|go|java|cs|c|h|cc|cpp|hpp|rb|php|swift|kt)$").unwrap(),
+            // Conventional test locations and file names across ecosystems; a
+            // naming hint, never a parse of the file.
+            // `test_x.py` is a test; `test_helpers.go` is code (Go tests are
+            // `_test.go`). The last alternative is the JVM and C# habit of
+            // `FooTest.java`, `FooTests.kt` or `TestFoo.scala` beside the
+            // code (case matters).
+            test_path: Regex::new(r"(?i)(?:^|/)(?:tests?|__tests__|spec|specs|testdata|fixtures)/|(?:^|/)test_[^/]*\.(?:py|pyi|rb|php|js|jsx|ts|tsx|mjs|cjs|rs|ex|exs)$|[._-](?:test|tests|spec)\.[a-z0-9]+$|_test\.[a-z0-9]+$|(?-i:(?:^|/)(?:Test[A-Z][^/]*|[^/]+Tests?)\.(?:java|kt|kts|scala|cs)$)").unwrap(),
+            // Functions, methods, arrow constants (with or without a type
+            // annotation) and the type-level declarations of every supported
+            // language: `class`, `struct`, `impl Trait for X`, `module`...
+            symbol: Regex::new(r"(?m)^\s*(?:(?:pub(?:\([^)]*\))?|async|unsafe|const|export|default|public|private|protected|static|final|override|abstract|internal|open|suspend|sealed|data|declare|readonly)\s+)*(?:(?:fn|function\*?|def|fun)\s+([A-Za-z_][A-Za-z0-9_]*)|func\s+(?:\([^\n)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)|(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*(?:async\s+)?(?:\([^\n)]*\)\s*=>|[A-Za-z_][A-Za-z0-9_]*\s*=>|\([^\n)]*$)|(?:class|struct|enum|interface|trait|module|object|protocol|record|union)\s+([A-Za-z_][A-Za-z0-9_]*)|impl(?:<[^>\n]*>)?\s+(?:[A-Za-z_][A-Za-z0-9_:<>, ]*\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*)|type\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>\n]*>)?\s*=)").unwrap(),
+            acronym: Regex::new("([A-Z]+)([A-Z][a-z])").unwrap(),
+            camel: Regex::new("([a-z0-9])([A-Z])").unwrap(),
+            words: Regex::new("[a-z0-9]+").unwrap(),
+            lines: Regex::new("\\r\\n|\\n|\\r").unwrap(),
+            extension: Regex::new(r"\.(?:rs|[cm]?js|jsx|ts|tsx|py)$").unwrap(),
+            declaration: Regex::new(&format!(r"^{ws}*(?:(?:pub(?:\([^)]*\))?|async|unsafe|const|export|default){ws}+)*(?:fn|function\*?|def){ws}+[A-Za-z0-9_]+")).unwrap(),
+            comment: Regex::new(&format!(r"^{ws}*(?://|#|/\*\*|\*)")).unwrap(),
+        }
+    })
+}
+/// A conventional test location or file name; a naming hint, not a parse.
+/// A chunk's lines with their file line numbers, or `None` when its text
+/// does not match its line range (a malformed or partial chunk).
+pub fn chunk_lines(chunk: &Chunk) -> Option<impl Iterator<Item = (usize, &str)>> {
+    if chunk.start_line == 0
+        || chunk.end_line < chunk.start_line
+        || chunk.text.split('\n').count() != chunk.end_line - chunk.start_line + 1
+    {
+        return None;
+    }
+    Some(
+        chunk
+            .text
+            .split('\n')
+            .enumerate()
+            .map(move |(offset, text)| (chunk.start_line + offset, text)),
+    )
+}
+
+pub fn is_test_path(path: &str) -> bool {
+    patterns().test_path.is_match(path)
+}
+pub fn tokenize(value: &str) -> Vec<String> {
+    let p = patterns();
+    let a = p.acronym.replace_all(value, "$1 $2");
+    let b = p.camel.replace_all(&a, "$1 $2").to_lowercase();
+    p.words
+        .find_iter(&b)
+        .map(|m| m.as_str().to_owned())
+        .collect()
+}
+/// Which lines of a run of source lines import or declare dependencies:
+/// `import`, `from … import`, `use`, `require`, `package`, and the lines of a
+/// multi-line import. They name what a question asks about without doing any
+/// of it, so they must not decide which code an answer shows.
+pub fn import_lines(path: &str, lines: &[&str]) -> Vec<bool> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Script,
+        Python,
+        Rust,
+        Go,
+        Jvm,
+        Ruby,
+        Other,
+    }
+    // An import still open after this many lines was not one.
+    const OPEN_LINES: usize = 200;
+    let kind = match path.rsplit('.').next().unwrap_or("") {
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => Kind::Script,
+        "py" | "pyi" => Kind::Python,
+        "rs" => Kind::Rust,
+        "go" => Kind::Go,
+        "java" | "kt" | "kts" | "scala" => Kind::Jvm,
+        "rb" => Kind::Ruby,
+        _ => Kind::Other,
+    };
+    let mut mask = vec![false; lines.len()];
+    if kind == Kind::Other {
+        return mask;
+    }
+    // The text that closes a multi-line import, and where it opened.
+    let mut open: Option<(&str, usize)> = None;
+    for (index, line) in lines.iter().enumerate() {
+        let line = line.trim();
+        if let Some((close, since)) = open {
+            if index - since > OPEN_LINES {
+                open = None;
+            } else {
+                mask[index] = true;
+                if line.contains(close) {
+                    open = None;
+                }
+                continue;
+            }
+        }
+        let starts = |prefix: &str| line.starts_with(prefix);
+        let (import, close) = match kind {
+            Kind::Script => {
+                let import = starts("import ")
+                    || starts("import{")
+                    || (starts("export ") && (line.contains(" from ") || starts("export {")))
+                    || ((starts("const ") || starts("let ") || starts("var "))
+                        && line.contains("require("));
+                let unclosed = line.contains('{') && !line.contains('}');
+                (import, unclosed.then_some("}"))
+            }
+            Kind::Python => {
+                let import = starts("import ") || (starts("from ") && line.contains(" import "));
+                let unclosed = line.contains('(') && !line.contains(')');
+                (import, unclosed.then_some(")"))
+            }
+            Kind::Rust => {
+                let import = [
+                    "use ",
+                    "pub use ",
+                    "pub(crate) use ",
+                    "pub(super) use ",
+                    "extern crate ",
+                ]
+                .iter()
+                .any(|prefix| starts(prefix));
+                (import, (!line.ends_with(';')).then_some(";"))
+            }
+            Kind::Go => {
+                let import = starts("import ") || starts("import(") || starts("package ");
+                (import, line.ends_with('(').then_some(")"))
+            }
+            Kind::Jvm => (starts("import ") || starts("package "), None),
+            Kind::Ruby => (
+                [
+                    "require ",
+                    "require(",
+                    "require_relative ",
+                    "require_relative(",
+                ]
+                .iter()
+                .any(|prefix| starts(prefix)),
+                None,
+            ),
+            Kind::Other => (false, None),
+        };
+        if import {
+            mask[index] = true;
+            open = close.map(|close| (close, index));
+        }
+    }
+    mask
+}
+pub fn compare_text(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+pub fn compare_chunks(a: &Chunk, b: &Chunk) -> Ordering {
+    b.lexical_score
+        .partial_cmp(&a.lexical_score)
+        .unwrap_or(Ordering::Equal)
+        .then_with(|| compare_text(&a.path, &b.path))
+        .then(a.start_line.cmp(&b.start_line))
+        .then(a.end_line.cmp(&b.end_line))
+}
+pub fn chunk_text(path: &str, text: &str) -> Vec<Chunk> {
+    let p = patterns();
+    let mut lines: Vec<&str> = p.lines.split(text).collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let mut declarations = HashSet::new();
+    let mut boundaries = vec![0];
+    if p.extension.is_match(path) {
+        for (i, line) in lines.iter().enumerate() {
+            if !p.declaration.is_match(line) {
+                continue;
+            }
+            let mut start = i;
+            while start > 0 && p.comment.is_match(lines[start - 1]) {
+                start -= 1;
+            }
+            declarations.insert(start);
+            if !boundaries.contains(&start) {
+                boundaries.push(start);
+            }
+        }
+    }
+    if !boundaries.contains(&lines.len()) {
+        boundaries.push(lines.len());
+    }
+    let mut chunks = vec![];
+    for section in boundaries.windows(2) {
+        let (mut start, section_end) = (section[0], section[1]);
+        let limit = if declarations.contains(&start) {
+            FUNCTION_CHUNK_LINES
+        } else {
+            CHUNK_LINES
+        };
+        while start < section_end {
+            let end = section_end.min(start + limit);
+            chunks.push(Chunk {
+                path: path.into(),
+                start_line: start + 1,
+                end_line: end,
+                text: lines[start..end].join("\n"),
+                lexical_score: 0.0,
+            });
+            if end == section_end {
+                break;
+            }
+            start += limit - CHUNK_OVERLAP;
+        }
+    }
+    chunks
+}
+/// A chunk boundary this short would leave BM25 too few words to rank on:
+/// adjacent definitions are merged until a section reaches this many lines.
+pub const MIN_SECTION_LINES: usize = 20;
+
+/// Chunks that tile a parsed file along its definitions: every top-level or
+/// member definition starts a section (pulled up over the comments,
+/// decorators and attributes above it), sections shorter than
+/// `MIN_SECTION_LINES` are merged with the next, and long sections are split
+/// like `chunk_text` splits a function. Definitions nested inside a function
+/// body do not start sections. The result covers the file from its first line
+/// to its last, so the cache restores it like any other chunking.
+pub fn chunk_by_definitions(
+    path: &str,
+    text: &str,
+    definitions: &[crate::navigation::Definition],
+) -> Vec<Chunk> {
+    use crate::navigation::DefinitionKind;
+    let p = patterns();
+    let mut lines: Vec<&str> = p.lines.split(text).collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    if lines.is_empty() {
+        return vec![];
+    }
+    let bodies: Vec<(usize, usize)> = definitions
+        .iter()
+        .filter(|d| matches!(d.kind, DefinitionKind::Function | DefinitionKind::Method))
+        .map(|d| (d.start_line, d.end_line))
+        .collect();
+    let inside_a_body = |d: &crate::navigation::Definition| {
+        bodies
+            .iter()
+            .any(|(start, end)| *start < d.start_line && d.end_line <= *end)
+    };
+    let attached = |line: &str| {
+        let trimmed = line.trim_start();
+        p.comment.is_match(line) || trimmed.starts_with('@') || trimmed.starts_with("#[")
+    };
+    let mut starts: Vec<usize> = definitions
+        .iter()
+        .filter(|d| d.start_line > 0 && !inside_a_body(d))
+        .map(|d| {
+            let mut start = d.start_line - 1;
+            while start > 0 && attached(lines[start - 1]) {
+                start -= 1;
+            }
+            start
+        })
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    // Merge: a boundary stands only when the section before it is long enough.
+    let mut boundaries = vec![0];
+    for start in starts {
+        let previous = *boundaries.last().unwrap();
+        if start > previous && start - previous >= MIN_SECTION_LINES {
+            boundaries.push(start);
+        }
+    }
+    if *boundaries.last().unwrap() != lines.len() {
+        boundaries.push(lines.len());
+    }
+    let mut chunks = vec![];
+    for section in boundaries.windows(2) {
+        let (mut start, section_end) = (section[0], section[1]);
+        while start < section_end {
+            let end = section_end.min(start + FUNCTION_CHUNK_LINES);
+            chunks.push(Chunk {
+                path: path.into(),
+                start_line: start + 1,
+                end_line: end,
+                text: lines[start..end].join("\n"),
+                lexical_score: 0.0,
+            });
+            if end == section_end {
+                break;
+            }
+            start += FUNCTION_CHUNK_LINES - CHUNK_OVERLAP;
+        }
+    }
+    chunks
+}
+
+/// Chunks for a big parsed file: only its functions, methods and class
+/// headers, so a 300 KB source file costs the index its definitions rather
+/// than the whole text. Long definitions are split like ordinary sections.
+/// A file with nothing to chunk (one generated table) gets no chunks.
+pub fn chunk_definitions(
+    path: &str,
+    text: &str,
+    definitions: &[crate::navigation::Definition],
+) -> Vec<Chunk> {
+    use crate::navigation::DefinitionKind;
+    let p = patterns();
+    let mut lines: Vec<&str> = p.lines.split(text).collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let bounds = |definition: &crate::navigation::Definition| {
+        let start = definition.start_line.checked_sub(1)?;
+        let end = definition.end_line.min(lines.len());
+        (start < end).then_some((start, end))
+    };
+    // Functions and methods whole; a type alias or interface too when it is
+    // short (`AppPageRender` lives in a 300 KB file and is asked for by
+    // name). Constants stay out: a generated table is the reason the file is
+    // this big.
+    let mut spans = definitions
+        .iter()
+        .filter(|d| {
+            matches!(d.kind, DefinitionKind::Function | DefinitionKind::Method)
+                || (d.kind == DefinitionKind::Type && d.end_line - d.start_line < CHUNK_LINES)
+        })
+        .filter_map(bounds)
+        .collect::<Vec<_>>();
+    // The class header names the class; its members are their own chunks, so
+    // the header runs to the first member or a window, whichever is shorter.
+    for class in definitions
+        .iter()
+        .filter(|d| d.kind == DefinitionKind::Class)
+    {
+        let Some((start, end)) = bounds(class) else {
+            continue;
+        };
+        let first_member = spans
+            .iter()
+            .filter(|(s, _)| *s > start && *s < end)
+            .map(|(s, _)| *s)
+            .min()
+            .unwrap_or(end);
+        spans.push((start, end.min(first_member).min(start + CHUNK_LINES)));
+    }
+    spans.sort_unstable();
+    let mut chunks = vec![];
+    let mut covered = 0;
+    for (start, end) in spans {
+        // Members inside an already chunked span are covered by it.
+        let mut start = start.max(covered);
+        if start >= end {
+            continue;
+        }
+        while start < end {
+            let piece_end = end.min(start + FUNCTION_CHUNK_LINES);
+            chunks.push(Chunk {
+                path: path.into(),
+                start_line: start + 1,
+                end_line: piece_end,
+                text: lines[start..piece_end].join("\n"),
+                lexical_score: 0.0,
+            });
+            if piece_end == end {
+                break;
+            }
+            start += FUNCTION_CHUNK_LINES - CHUNK_OVERLAP;
+        }
+        covered = end;
+    }
+    chunks
+}
+/// Long prompts from Codex and OpenCode carry constraint clauses ("must
+/// remain unchanged", "do not touch") whose words crowd the shortlist. A
+/// second, focused query keeps the identifiers, quoted literals and the first
+/// sentence, and drops the constraint clauses; its ranking is fused with the
+/// raw question's, never used instead of it, and Jev still sees the raw text.
+pub fn focused_terms(question: &str) -> Option<String> {
+    static P: OnceLock<(Regex, Regex, Regex)> = OnceLock::new();
+    let (identifier, literal, constraint) = P.get_or_init(|| {
+        (
+            Regex::new(r"[A-Za-z_][A-Za-z0-9_]*(?:(?:::|\.|#)[A-Za-z_][A-Za-z0-9_]*)+|[a-z0-9]+_[a-z0-9_]+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*").unwrap(),
+            Regex::new(r#"`([^`\n]{1,80})`|"([^"\n]{2,80})"|'([^'\n]{2,80})'"#).unwrap(),
+            Regex::new(r"(?i)\b(?:must|should|do not|don't|never|leave|keep|only|without|except)\b[^.;\n]*").unwrap(),
+        )
+    });
+    if question.split_whitespace().count() < 25 {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut push = |text: &str| {
+        let text = text.trim();
+        if !text.is_empty() && !parts.iter().any(|p| p == text) {
+            parts.push(text.to_owned());
+        }
+    };
+    for m in identifier.find_iter(question) {
+        push(m.as_str());
+    }
+    for c in literal.captures_iter(question) {
+        if let Some(inner) = c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3)) {
+            push(inner.as_str());
+        }
+    }
+    let first = question.split(['.', '\n']).next().unwrap_or(question);
+    let first = constraint.replace_all(first, "");
+    push(&first);
+    let focused = parts.join(" ");
+    let same = tokenize(&focused) == tokenize(question);
+    (!same && tokenize(&focused).len() >= 2).then_some(focused)
+}
+
+/// Reciprocal-rank fusion of two rankings of the same corpus, the first
+/// ranking's order breaking ties, cut to the shortlist size.
+pub fn fuse_rankings(raw: Vec<Chunk>, focused: Vec<Chunk>) -> Vec<Chunk> {
+    let key = |c: &Chunk| (c.path.clone(), c.start_line, c.end_line);
+    let mut score: HashMap<(String, usize, usize), (f64, usize, Chunk)> = HashMap::new();
+    for (list_index, list) in [raw, focused].into_iter().enumerate() {
+        for (rank, chunk) in list.into_iter().enumerate() {
+            let entry = score
+                .entry(key(&chunk))
+                .or_insert_with(|| (0.0, list_index * 1000 + rank, chunk));
+            entry.0 += 1.0 / (RRF_CONSTANT + rank as f64 + 1.0);
+        }
+    }
+    let mut fused: Vec<(f64, usize, Chunk)> = score.into_values().collect();
+    fused.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    fused.truncate(SHORTLIST_LIMIT);
+    fused.into_iter().map(|(_, _, chunk)| chunk).collect()
+}
+
+fn normalize(term: String, stems: &mut HashMap<String, String>) -> String {
+    stems.entry(term).or_insert_with_key(|s| stemmer(s)).clone()
+}
+
+/// BM25 over a snapshot: cache tokens once and retain corpus-wide statistics
+/// when filtering candidates. Body, path and declaration names are independent fields.
+pub(crate) struct PreparedCorpus {
+    source_chunks: Arc<[Chunk]>,
+    chunks: Vec<PreparedChunk>,
+    content_stats: FieldStats,
+    path_stats: FieldStats,
+    symbol_stats: FieldStats,
+}
+struct PreparedChunk {
+    source_index: usize,
+    content: Arc<Field>,
+    path: Arc<Field>,
+    symbols: Vec<Symbol>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Symbol {
+    name: String,
+    field: Arc<Field>,
+    #[serde(skip)]
+    reference_weight: f64,
+}
+
+/// Query-independent file features. Raw source text is deliberately not persisted.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct PreparedFile {
+    path: String,
+    path_field: Arc<Field>,
+    chunks: Vec<PreparedChunkFeatures>,
+    // All identifiers, including names with no declaration in the current corpus:
+    // a new declaration can change reference weights in otherwise unchanged files.
+    identifiers: HashSet<String>,
+    /// Chunks cover only the file's definitions, not every line (a big parsed
+    /// file); gaps between chunks are expected.
+    #[serde(default)]
+    parse_only: bool,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct PreparedChunkFeatures {
+    start_line: usize,
+    end_line: usize,
+    source_digest: [u8; 32],
+    content: Arc<Field>,
+    symbols: Vec<Symbol>,
+}
+
+impl PreparedFile {
+    /// Reattach cached boundaries to freshly captured source. File hashes are
+    /// checked by the caller; chunk hashes and complete range coverage defend
+    /// against malformed records without repeating declaration discovery.
+    pub(crate) fn restore_chunks(&self, path: &str, text: &str) -> Option<Vec<Chunk>> {
+        let mut lines: Vec<&str> = patterns().lines.split(text).collect();
+        if lines.last() == Some(&"") {
+            lines.pop();
+        }
+        if lines.is_empty() {
+            return (self.chunks.is_empty() && self.matches(&[])).then(Vec::new);
+        }
+        if self.path != path {
+            return None;
+        }
+        if self.chunks.is_empty() {
+            // A definition-chunked file with nothing to chunk is still cached.
+            return (self.parse_only && self.matches(&[])).then(Vec::new);
+        }
+        let mut previous_end: usize = 0;
+        let mut chunks = Vec::with_capacity(self.chunks.len());
+        for cached in &self.chunks {
+            let start = cached.start_line.checked_sub(1)?;
+            // Definition-only chunks tile each definition, not the file: they
+            // may leave gaps, but they still ascend and never move backwards
+            // by more than the overlap.
+            let tiled = if self.parse_only {
+                start + CHUNK_OVERLAP >= previous_end
+            } else {
+                (chunks.is_empty() && start == 0)
+                    || (!chunks.is_empty()
+                        && (start == previous_end
+                            || previous_end.checked_sub(CHUNK_OVERLAP) == Some(start)))
+            };
+            if cached.end_line <= start
+                || cached.end_line > lines.len()
+                || cached.end_line - start > FUNCTION_CHUNK_LINES
+                || cached.end_line <= previous_end
+                || !tiled
+            {
+                return None;
+            }
+            chunks.push(Chunk {
+                path: path.to_owned(),
+                start_line: cached.start_line,
+                end_line: cached.end_line,
+                text: lines[start..cached.end_line].join("\n"),
+                lexical_score: 0.0,
+            });
+            previous_end = cached.end_line;
+        }
+        ((self.parse_only || previous_end == lines.len()) && self.matches(&chunks))
+            .then_some(chunks)
+    }
+
+    /// Reject incompatible/corrupt records without repeating tokenization or stemming.
+    pub(crate) fn matches(&self, chunks: &[Chunk]) -> bool {
+        self.chunks.len() == chunks.len()
+            && self.path_field.valid_for(self.path.len())
+            && self.identifiers.iter().all(|name| {
+                !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            })
+            && self.chunks.iter().zip(chunks).all(|(prepared, chunk)| {
+                chunk.path == self.path
+                    && prepared.start_line == chunk.start_line
+                    && prepared.end_line == chunk.end_line
+                    && prepared.source_digest
+                        == <[u8; 32]>::from(Sha256::digest(chunk.text.as_bytes()))
+                    && prepared.content.valid_for(chunk.text.len())
+                    && prepared.symbols.len() <= chunk.text.len()
+                    && prepared.symbols.iter().all(|symbol| {
+                        !symbol.name.is_empty()
+                            && chunk.text.contains(&symbol.name)
+                            && symbol.field.valid_for(symbol.name.len())
+                    })
+            })
+    }
+}
+
+fn words(text: &str, stems: &mut HashMap<String, String>) -> Field {
+    let mut field = Field::default();
+    for token in tokenize(text) {
+        *field.counts.entry(normalize(token, stems)).or_default() += 1;
+        field.length += 1;
+    }
+    field
+}
+
+/// Shares stemming work across changed files during one workspace refresh.
+#[derive(Default)]
+pub(crate) struct FilePreparer {
+    stems: HashMap<String, String>,
+}
+impl FilePreparer {
+    pub(crate) fn prepare_file(&mut self, chunks: &[Chunk]) -> PreparedFile {
+        prepare_file_with_stems(chunks, &mut self.stems)
+    }
+    /// For chunks that cover only a file's definitions (see `chunk_definitions`).
+    pub(crate) fn prepare_definition_chunks(
+        &mut self,
+        path: &str,
+        chunks: &[Chunk],
+    ) -> PreparedFile {
+        prepare_chunks_with_stems(path, chunks, &mut self.stems, true)
+    }
+}
+
+#[cfg(test)]
+fn prepare_file(chunks: &[Chunk]) -> PreparedFile {
+    FilePreparer::default().prepare_file(chunks)
+}
+
+fn prepare_file_with_stems(chunks: &[Chunk], stems: &mut HashMap<String, String>) -> PreparedFile {
+    let path = chunks.first().map_or("", |chunk| chunk.path.as_str());
+    prepare_chunks_with_stems(path, chunks, stems, false)
+}
+
+/// `path` is given, not taken from the chunks: a definition-chunked file may
+/// have no chunks at all, and two such files must not share an empty path.
+fn prepare_chunks_with_stems(
+    path: &str,
+    chunks: &[Chunk],
+    stems: &mut HashMap<String, String>,
+    parse_only: bool,
+) -> PreparedFile {
+    debug_assert!(chunks.iter().all(|chunk| chunk.path == path));
+    let supported = patterns().symbol_extension.is_match(path);
+    let pattern = if patterns().typed_extension.is_match(path) {
+        &patterns().typed_symbol
+    } else {
+        &patterns().symbol
+    };
+    let mut identifiers = HashSet::new();
+    let prepared = chunks
+        .iter()
+        .map(|chunk| {
+            let symbols = if supported {
+                identifiers.extend(
+                    chunk
+                        .text
+                        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned),
+                );
+                pattern
+                    .captures_iter(&chunk.text)
+                    .flat_map(|captures| {
+                        captures
+                            .iter()
+                            .skip(1)
+                            .flatten()
+                            .map(|name| name.as_str().to_owned())
+                            .collect::<Vec<_>>()
+                    })
+                    .map(|name| Symbol {
+                        field: Arc::new(words(&name, stems)),
+                        name,
+                        reference_weight: 1.0,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            PreparedChunkFeatures {
+                start_line: chunk.start_line,
+                end_line: chunk.end_line,
+                source_digest: Sha256::digest(chunk.text.as_bytes()).into(),
+                content: Arc::new(words(&chunk.text, stems)),
+                symbols,
+            }
+        })
+        .collect();
+    PreparedFile {
+        path: path.to_owned(),
+        path_field: Arc::new(words(path, stems)),
+        chunks: prepared,
+        identifiers,
+        parse_only,
+    }
+}
+#[derive(Clone, Copy)]
+struct Candidate<'a> {
+    chunk: &'a Chunk,
+    baseline: f64,
+    symbol_aware: f64,
+    fusion: f64,
+}
+
+fn compare_sources(a: &Chunk, b: &Chunk) -> Ordering {
+    compare_text(&a.path, &b.path)
+        .then(a.start_line.cmp(&b.start_line))
+        .then(a.end_line.cmp(&b.end_line))
+        .then_with(|| compare_text(&a.text, &b.text))
+}
+
+fn redundant_source(a: &Chunk, b: &Chunk) -> bool {
+    if a.path != b.path || a.start_line > a.end_line || b.start_line > b.end_line {
+        return false;
+    }
+    let start = a.start_line.max(b.start_line);
+    let end = a.end_line.min(b.end_line);
+    if start > end {
+        return false;
+    }
+    let overlap = end.saturating_sub(start).saturating_add(1);
+    let shorter = (a.end_line - a.start_line)
+        .min(b.end_line - b.start_line)
+        .saturating_add(1);
+    // Suppress substantially overlapping source, not distinct functions or
+    // separate portions of a long function that happen to share a file.
+    overlap >= shorter.div_ceil(2)
+}
+
+/// Give the last shortlist slots to small matching chunks that directly adjoin
+/// the strongest candidates in the same file. They must match the question
+/// themselves; adjacency only decides between otherwise weak candidates.
+fn lift_neighbors(selected: &mut Vec<Chunk>, candidates: &[Candidate<'_>]) {
+    let mut neighbors: Vec<(usize, &Candidate<'_>)> = Vec::new();
+    for (rank, strong) in selected.iter().take(NEIGHBOR_SOURCES).enumerate() {
+        for candidate in candidates {
+            let chunk = candidate.chunk;
+            let adjoins = chunk.path == strong.path
+                && chunk.end_line - chunk.start_line < NEIGHBOR_LINES
+                && ((chunk.start_line > strong.start_line
+                    && chunk.start_line <= strong.end_line + 1
+                    && chunk.end_line > strong.end_line)
+                    || (chunk.end_line < strong.end_line
+                        && chunk.end_line + 1 >= strong.start_line
+                        && chunk.start_line < strong.start_line));
+            if adjoins
+                && !selected.iter().any(|kept| redundant_source(chunk, kept))
+                && !neighbors
+                    .iter()
+                    .any(|(_, kept)| redundant_source(chunk, kept.chunk))
+            {
+                neighbors.push((rank, candidate));
+            }
+        }
+    }
+    // Neighbours of the best candidate first, then the better match.
+    neighbors.sort_by(|(a_rank, a), (b_rank, b)| {
+        a_rank
+            .cmp(b_rank)
+            .then(b.symbol_aware.total_cmp(&a.symbol_aware))
+            .then_with(|| compare_sources(a.chunk, b.chunk))
+    });
+    neighbors.truncate(NEIGHBOR_SLOTS);
+    if neighbors.is_empty() {
+        return;
+    }
+    selected.truncate(SHORTLIST_LIMIT - neighbors.len());
+    for (_, candidate) in neighbors {
+        let mut chunk = candidate.chunk.clone();
+        chunk.lexical_score = candidate.symbol_aware;
+        selected.push(chunk);
+    }
+}
+
+fn fuse_candidates(mut candidates: Vec<Candidate<'_>>) -> Vec<Chunk> {
+    // Each route gets one vote per source, regardless of score scale. Keep body
+    // evidence in the symbol-aware route: names alone lose contextual matches.
+    for use_symbols in [false, true] {
+        let score = |candidate: &Candidate<'_>| {
+            if use_symbols {
+                candidate.symbol_aware
+            } else {
+                candidate.baseline
+            }
+        };
+        let mut order: Vec<_> = (0..candidates.len())
+            .filter(|&index| score(&candidates[index]) > 0.0)
+            .collect();
+        let compare = |&a: &usize, &b: &usize| {
+            score(&candidates[b])
+                .total_cmp(&score(&candidates[a]))
+                .then_with(|| compare_sources(candidates[a].chunk, candidates[b].chunk))
+        };
+        if order.len() > RETRIEVAL_WINDOW {
+            order.select_nth_unstable_by(RETRIEVAL_WINDOW, compare);
+            order.truncate(RETRIEVAL_WINDOW);
+        }
+        order.sort_unstable_by(compare);
+        for (rank, index) in order.into_iter().enumerate() {
+            candidates[index].fusion += 1.0 / (RRF_CONSTANT + (rank + 1) as f64);
+        }
+    }
+    candidates.retain(|candidate| candidate.fusion > 0.0);
+    candidates.sort_unstable_by(|a, b| {
+        b.fusion
+            .total_cmp(&a.fusion)
+            .then_with(|| compare_sources(a.chunk, b.chunk))
+    });
+    let mut ranked = Vec::with_capacity(SHORTLIST_LIMIT);
+    for candidate in candidates {
+        if ranked
+            .iter()
+            .any(|previous| redundant_source(candidate.chunk, previous))
+        {
+            continue;
+        }
+        let mut selected = candidate.chunk.clone();
+        // Preserve the raw BM25 score used by CLI output and deep search.
+        // Fusion chooses shortlist order; its rank-dependent score is not a
+        // replacement for relevance values compared across filtered searches.
+        selected.lexical_score = candidate.symbol_aware;
+        ranked.push(selected);
+        if ranked.len() == SHORTLIST_LIMIT {
+            break;
+        }
+    }
+    ranked
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Field {
+    counts: HashMap<String, usize>,
+    length: usize,
+}
+impl Field {
+    fn valid_for(&self, source_bytes: usize) -> bool {
+        self.length <= source_bytes
+            && self
+                .counts
+                .values()
+                .all(|&count| count > 0 && count <= self.length)
+            && self
+                .counts
+                .values()
+                .try_fold(0usize, |sum, &count| sum.checked_add(count))
+                == Some(self.length)
+            && self.counts.keys().all(|term| {
+                !term.is_empty()
+                    && term.len() <= source_bytes
+                    && term
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct FieldStats {
+    documents: usize,
+    total_length: usize,
+    frequencies: HashMap<String, usize>,
+}
+
+/// Only corpus-wide data is saved here; token fields remain in PreparedFile.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct PreparedStatistics {
+    content: FieldStats,
+    path: FieldStats,
+    symbol: FieldStats,
+    reference_weights: Vec<Vec<f64>>,
+}
+
+impl FieldStats {
+    fn valid_for<'a>(&self, fields: impl Iterator<Item = &'a Field>) -> bool {
+        let mut documents = 0usize;
+        let mut total_length = 0usize;
+        for field in fields {
+            documents += 1;
+            let Some(length) = total_length.checked_add(field.length) else {
+                return false;
+            };
+            total_length = length;
+            if field
+                .counts
+                .keys()
+                .any(|term| !self.frequencies.contains_key(term))
+            {
+                return false;
+            }
+        }
+        self.documents == documents
+            && self.total_length == total_length
+            && self
+                .frequencies
+                .values()
+                .all(|&count| count > 0 && count <= documents)
+            && self.frequencies.keys().all(|term| {
+                !term.is_empty()
+                    && term
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            })
+    }
+
+    fn add(&mut self, field: &Field) {
+        self.documents += 1;
+        self.total_length += field.length;
+        for term in field.counts.keys() {
+            if let Some(frequency) = self.frequencies.get_mut(term) {
+                *frequency += 1;
+            } else {
+                self.frequencies.insert(term.clone(), 1);
+            }
+        }
+    }
+    fn score(&self, field: &Field, terms: &[String]) -> f64 {
+        if self.total_length == 0 || field.length == 0 {
+            return 0.0;
+        }
+        // Positive IDF and standard defaults; use exact token lengths.
+        // https://lucene.apache.org/core/9_6_0/core/org/apache/lucene/search/similarities/BM25Similarity.html
+        const K1: f64 = 1.2;
+        const B: f64 = 0.75;
+        let average = self.total_length as f64 / self.documents as f64;
+        let norm = K1 * (1.0 - B + B * field.length as f64 / average);
+        terms
+            .iter()
+            .map(|term| {
+                let tf = *field.counts.get(term).unwrap_or(&0) as f64;
+                if tf == 0.0 {
+                    return 0.0;
+                }
+                let df = self.frequencies[term] as f64;
+                let idf = (1.0 + (self.documents as f64 - df + 0.5) / (df + 0.5)).ln();
+                idf * (tf * (K1 + 1.0) / (tf + norm))
+            })
+            .sum()
+    }
+}
+impl PreparedCorpus {
+    pub(crate) fn statistics(&self) -> PreparedStatistics {
+        PreparedStatistics {
+            content: self.content_stats.clone(),
+            path: self.path_stats.clone(),
+            symbol: self.symbol_stats.clone(),
+            reference_weights: self
+                .chunks
+                .iter()
+                .map(|chunk| {
+                    chunk
+                        .symbols
+                        .iter()
+                        .map(|symbol| symbol.reference_weight)
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
+    /// An unchanged workspace can reuse its corpus statistics. This path is
+    /// intentionally restricted to ordered, distinct source chunks from the
+    /// workspace cache; the general constructor still accepts arbitrary input.
+    pub(crate) fn from_cached_statistics<'a>(
+        source_chunks: Arc<[Chunk]>,
+        files: impl IntoIterator<Item = &'a PreparedFile>,
+        statistics: &PreparedStatistics,
+    ) -> Result<Self> {
+        let mut chunks = Vec::with_capacity(source_chunks.len());
+        for file in files {
+            for features in &file.chunks {
+                let index = chunks.len();
+                let source = source_chunks
+                    .get(index)
+                    .context("Missing cached source chunk")?;
+                if source.path != file.path
+                    || source.start_line != features.start_line
+                    || source.end_line != features.end_line
+                {
+                    bail!("Cached corpus boundaries mismatch");
+                }
+                let weights = statistics
+                    .reference_weights
+                    .get(index)
+                    .context("Missing cached reference weights")?;
+                if weights.len() != features.symbols.len()
+                    || weights
+                        .iter()
+                        .any(|weight| !weight.is_finite() || !(1.0..=3.0).contains(weight))
+                {
+                    bail!("Invalid cached reference weights");
+                }
+                let mut symbols = features.symbols.clone();
+                for (symbol, weight) in symbols.iter_mut().zip(weights) {
+                    symbol.reference_weight = *weight;
+                }
+                chunks.push(PreparedChunk {
+                    source_index: index,
+                    content: Arc::clone(&features.content),
+                    path: Arc::clone(&file.path_field),
+                    symbols,
+                });
+            }
+        }
+        if chunks.len() != source_chunks.len()
+            || statistics.reference_weights.len() != chunks.len()
+            || !statistics
+                .content
+                .valid_for(chunks.iter().map(|c| c.content.as_ref()))
+            || !statistics
+                .path
+                .valid_for(chunks.iter().map(|c| c.path.as_ref()))
+            || !statistics.symbol.valid_for(
+                chunks
+                    .iter()
+                    .flat_map(|c| c.symbols.iter().map(|s| s.field.as_ref())),
+            )
+        {
+            bail!("Invalid cached corpus statistics");
+        }
+        Ok(Self {
+            source_chunks,
+            chunks,
+            content_stats: statistics.content.clone(),
+            path_stats: statistics.path.clone(),
+            symbol_stats: statistics.symbol.clone(),
+        })
+    }
+
+    pub(crate) fn new(chunks: &[Chunk]) -> Self {
+        let mut by_path: HashMap<&str, Vec<Chunk>> = HashMap::new();
+        let mut paths = Vec::new();
+        for chunk in chunks {
+            if !by_path.contains_key(chunk.path.as_str()) {
+                paths.push(chunk.path.as_str());
+            }
+            by_path.entry(&chunk.path).or_default().push(chunk.clone());
+        }
+        let mut preparer = FilePreparer::default();
+        let files: Vec<_> = paths
+            .iter()
+            .map(|path| preparer.prepare_file(&by_path[path]))
+            .collect();
+        Self::from_files(chunks, &files).expect("freshly prepared files match their source")
+    }
+
+    pub(crate) fn from_files<'a>(
+        chunks: &[Chunk],
+        files: impl IntoIterator<Item = &'a PreparedFile>,
+    ) -> Result<Self> {
+        Self::from_shared_files(Arc::from(chunks), files)
+    }
+
+    /// Share captured source with context/preview consumers without duplicating
+    /// every source string. Prepared chunks refer only to stable array indexes.
+    pub(crate) fn from_shared_files<'a>(
+        chunks: Arc<[Chunk]>,
+        files: impl IntoIterator<Item = &'a PreparedFile>,
+    ) -> Result<Self> {
+        let mut prepared_files = HashMap::new();
+        for file in files {
+            if prepared_files.insert(file.path.as_str(), file).is_some() {
+                bail!("Duplicate prepared file");
+            }
+        }
+        let mut offsets: HashMap<&str, usize> = HashMap::new();
+        let mut seen = HashSet::new();
+        let mut content_stats = FieldStats::default();
+        let mut path_stats = FieldStats::default();
+        let mut symbol_stats = FieldStats::default();
+        let mut prepared_chunks = Vec::new();
+        for (source_index, chunk) in chunks.iter().enumerate() {
+            let file = prepared_files
+                .get(chunk.path.as_str())
+                .context("Missing prepared file")?;
+            let offset = offsets.entry(&chunk.path).or_default();
+            let features = file.chunks.get(*offset).context("Missing prepared chunk")?;
+            *offset += 1;
+            if features.start_line != chunk.start_line || features.end_line != chunk.end_line {
+                bail!("Prepared chunk boundaries do not match source");
+            }
+            // Preserve input order and identical-source deduplication from the
+            // uncached corpus, including callers that provide interleaved files.
+            if !seen.insert((
+                chunk.path.as_str(),
+                chunk.start_line,
+                chunk.end_line,
+                chunk.text.as_str(),
+            )) {
+                continue;
+            }
+            content_stats.add(&features.content);
+            path_stats.add(&file.path_field);
+            for symbol in &features.symbols {
+                symbol_stats.add(&symbol.field);
+            }
+            prepared_chunks.push(PreparedChunk {
+                source_index,
+                content: features.content.clone(),
+                path: file.path_field.clone(),
+                symbols: features.symbols.clone(),
+            });
+        }
+        if prepared_files
+            .iter()
+            .any(|(path, file)| offsets.get(path).copied().unwrap_or(0) != file.chunks.len())
+        {
+            bail!("Prepared file chunk count does not match source");
+        }
+        // Rebuild corpus-wide statistics when any file changes. Each file gets
+        // at most one reference vote, regardless of overlapping/repeated chunks.
+        let mut references: HashMap<&str, usize> = prepared_files
+            .values()
+            .flat_map(|file| file.chunks.iter())
+            .flat_map(|chunk| chunk.symbols.iter().map(|symbol| symbol.name.as_str()))
+            .map(|name| (name, 0))
+            .collect();
+        for file in prepared_files.values() {
+            for identifier in &file.identifiers {
+                if let Some(files) = references.get_mut(identifier.as_str()) {
+                    // identifiers is already distinct within this file, and
+                    // prepared_files has exactly one record per source path.
+                    *files += 1;
+                }
+            }
+        }
+        for prepared in &mut prepared_chunks {
+            for symbol in &mut prepared.symbols {
+                let own_file = prepared_files[chunks[prepared.source_index].path.as_str()];
+                let own_reference = usize::from(own_file.identifiers.contains(&symbol.name));
+                let other_files = references[symbol.name.as_str()] - own_reference;
+                symbol.reference_weight = 1.0 + (other_files as f64).ln_1p().min(2.0);
+            }
+        }
+        Ok(Self {
+            source_chunks: chunks,
+            chunks: prepared_chunks,
+            content_stats,
+            path_stats,
+            symbol_stats,
+        })
+    }
+
+    pub(crate) fn rank(&self, question: &str, include: impl Fn(&Chunk) -> bool) -> Vec<Chunk> {
+        self.rank_with_intent(question, include, RankingIntent::General)
+    }
+
+    pub(crate) fn rank_with_intent(
+        &self,
+        question: &str,
+        include: impl Fn(&Chunk) -> bool,
+        intent: RankingIntent,
+    ) -> Vec<Chunk> {
+        let mut terms: Vec<String> = tokenize(question)
+            .into_iter()
+            .filter(|s| !STOP_WORDS.contains(&s.as_str()))
+            .map(|s| stemmer(&s))
+            .collect();
+        // Stable floating-point accumulation regardless of HashMap random seeds.
+        terms.sort();
+        terms.dedup();
+        if terms.is_empty() {
+            return vec![];
+        }
+        // Rank borrowed candidates first; clone only the final shortlist.
+        let mut candidates = Vec::new();
+        for prepared in &self.chunks {
+            let chunk = &self.source_chunks[prepared.source_index];
+            if !include(chunk) {
+                continue;
+            }
+            let baseline = self.content_stats.score(&prepared.content, &terms)
+                + 0.3 * self.path_stats.score(&prepared.path, &terms);
+            let score = baseline
+                + prepared
+                    .symbols
+                    .iter()
+                    .map(|symbol| {
+                        symbol.reference_weight * self.symbol_stats.score(&symbol.field, &terms)
+                    })
+                    .fold(0.0, f64::max);
+            if score > 0.0 {
+                candidates.push(Candidate {
+                    chunk,
+                    baseline,
+                    symbol_aware: score,
+                    fusion: 0.0,
+                });
+            }
+        }
+        if !matches!(intent, RankingIntent::Implementation) {
+            let mut selected = fuse_candidates(candidates.clone());
+            lift_neighbors(&mut selected, &candidates);
+            return selected;
+        }
+        // Score against the same corpus-wide statistics in both lanes. File
+        // extensions are only candidate hints: tests, callers and comments
+        // still need the reranker's implementation judgment.
+        // Tests repeat the vocabulary of what they exercise and outnumber it, so
+        // they crowded implementations out of the reserved slots. They still
+        // compete in the broad lane, and keep their slots when asked about.
+        let about_tests = terms
+            .iter()
+            .any(|term| matches!(term.as_str(), "test" | "spec" | "fixtur"));
+        let source = fuse_candidates(
+            candidates
+                .iter()
+                .filter(|candidate| {
+                    patterns().symbol_extension.is_match(&candidate.chunk.path)
+                        && (about_tests || !patterns().test_path.is_match(&candidate.chunk.path))
+                })
+                .copied()
+                .collect(),
+        );
+        let broad = fuse_candidates(candidates.clone());
+        let mut selected: Vec<_> = source
+            .into_iter()
+            .take(IMPLEMENTATION_SOURCE_SLOTS)
+            .collect();
+        for candidate in broad {
+            if !selected
+                .iter()
+                .any(|previous| redundant_source(&candidate, previous))
+            {
+                selected.push(candidate);
+            }
+            if selected.len() == SHORTLIST_LIMIT {
+                break;
+            }
+        }
+        lift_neighbors(&mut selected, &candidates);
+        selected
+    }
+}
+
+/// Fuse bounded body/path and symbol-aware BM25 rankings, then suppress
+/// redundant source ranges. Returned scores remain raw relevance values;
+/// shortlist order is determined by rank fusion, not by sorting those scores.
+pub fn rank_lexically(chunks: &[Chunk], question: &str) -> Vec<Chunk> {
+    PreparedCorpus::new(chunks).rank(question, |_| true)
+}
+/// Bound implementation retrieval without letting keyword-rich prose occupy
+/// every reranking slot. General and explanation searches retain broad ranking.
+pub fn rank_lexically_with_intent(
+    chunks: &[Chunk],
+    question: &str,
+    intent: RankingIntent,
+) -> Vec<Chunk> {
+    PreparedCorpus::new(chunks).rank_with_intent(question, |_| true, intent)
+}
+fn js_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{000b}' | '\u{000c}' | '\r' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+pub fn search_workspace(cwd: &Path, question: &str) -> Result<Vec<Chunk>> {
+    Ok(rank_lexically(&workspace_chunks(cwd)?, question))
+}
+
+/// Read one snapshot for a multi-step investigation; no repeated filesystem scans.
+pub fn workspace_chunks(cwd: &Path) -> Result<Vec<Chunk>> {
+    Ok(workspace_files(cwd)?
+        .into_iter()
+        .flat_map(|file| chunk_text(&file.path, &file.text))
+        .collect())
+}
+
+#[derive(Clone)]
+pub(crate) struct WorkspaceFile {
+    pub path: String,
+    pub text: Arc<str>,
+    /// Digest includes the original bytes, including any leading BOM.
+    pub digest: String,
+    /// Digest of the captured, BOM-normalized text, reused by syntax facts.
+    pub text_digest: [u8; 32],
+    pub stamp: Option<SourceStamp>,
+}
+
+pub(crate) fn workspace_files(cwd: &Path) -> Result<Vec<WorkspaceFile>> {
+    let root = cwd
+        .canonicalize()
+        .context("Cannot resolve workspace root")?;
+    let files = workspace_paths(cwd)?;
+    let workers = if files.len() < 64 {
+        1
+    } else {
+        thread::available_parallelism().map_or(1, |count| count.get().min(4))
+    };
+    read_workspace_paths(&root, &files, workers)
+}
+
+/// Discovery remains authoritative even when native filesystem events lag.
+pub(crate) fn workspace_paths(cwd: &Path) -> Result<Vec<String>> {
+    // Release archives keep rg beside oko, including when neither is on PATH.
+    // An explicit override remains authoritative for embedders and MCP setup.
+    let rg = std::env::var_os("OKO_RIPGREP").unwrap_or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| {
+                exe.parent()
+                    .map(|dir| dir.join(if cfg!(windows) { "rg.exe" } else { "rg" }))
+            })
+            .filter(|path| path.is_file())
+            .map_or_else(|| "rg".into(), |path| path.into_os_string())
+    });
+    let output = Command::new(rg)
+        .args(["--no-config", "--files", "--null"])
+        .current_dir(cwd)
+        .output()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("Could not run `rg --files`; install ripgrep and try again.")
+            } else {
+                anyhow::Error::new(e)
+            }
+        })?;
+    if !matches!(output.status.code(), Some(0 | 1)) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!(
+            "File discovery failed: {}",
+            if stderr.trim().is_empty() {
+                format!(
+                    "rg exited with code {}",
+                    output
+                        .status
+                        .code()
+                        .map_or_else(|| "null".into(), |c| c.to_string())
+                )
+            } else {
+                stderr.trim().to_owned()
+            }
+        );
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut files: Vec<String> = stdout
+        .split('\0')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.replace('\\', "/"))
+        .collect();
+    files.sort_by(|a, b| compare_text(a, b));
+    files.dedup();
+    Ok(files)
+}
+
+/// Metadata reuse is enabled only for Unix stamps with subsecond change time.
+/// Other platforms and coarse timestamps continue reading contents.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SourceStamp {
+    device: u64,
+    inode: u64,
+    mode: u32,
+    size: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl SourceStamp {
+    pub(crate) fn device(&self) -> u64 {
+        self.device
+    }
+    fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(Self {
+                device: metadata.dev(),
+                inode: metadata.ino(),
+                mode: metadata.mode(),
+                size: metadata.len(),
+                modified: (metadata.mtime(), metadata.mtime_nsec()),
+                changed: (metadata.ctime(), metadata.ctime_nsec()),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = metadata;
+            None
+        }
+    }
+
+    pub(crate) fn can_reuse(&self, now: SystemTime) -> bool {
+        // Like Git's racy-index protection, recently changed timestamps need
+        // a content check. A two-second window also covers coarse clocks.
+        let Some(cutoff) = now.checked_sub(Duration::from_secs(2)) else {
+            return false;
+        };
+        self.changed.1 > 0
+            && [self.modified, self.changed]
+                .into_iter()
+                .all(|(seconds, nanos)| {
+                    let Ok(seconds) = u64::try_from(seconds) else {
+                        return false;
+                    };
+                    let Ok(nanos) = u32::try_from(nanos) else {
+                        return false;
+                    };
+                    nanos < 1_000_000_000
+                        && UNIX_EPOCH
+                            .checked_add(Duration::new(seconds, nanos))
+                            .is_some_and(|time| time < cutoff)
+                })
+    }
+}
+
+/// A file's stamp whatever its size: what a skipped file is remembered by.
+pub(crate) fn any_file_stamp(root: &Path, file: &str) -> Option<SourceStamp> {
+    let path = root.join(file).canonicalize().ok()?;
+    if !path.starts_with(root) {
+        return None;
+    }
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    SourceStamp::from_metadata(&metadata)
+}
+
+/// The stamp of a file whose directory is known to resolve inside the root.
+/// Only a file that is itself a symlink has its whole path resolved, which is
+/// most of a rescan's cost on a large repository.
+pub(crate) fn file_stamp_in_root(root: &Path, file: &str, any_size: bool) -> Option<SourceStamp> {
+    let metadata = fs::symlink_metadata(root.join(file)).ok()?;
+    if metadata.file_type().is_symlink() {
+        return if any_size {
+            any_file_stamp(root, file)
+        } else {
+            workspace_file_stamp(root, file).ok().flatten()
+        };
+    }
+    if !metadata.is_file() || (!any_size && metadata.len() > file_byte_limit(file) as u64) {
+        return None;
+    }
+    SourceStamp::from_metadata(&metadata)
+}
+
+pub(crate) fn workspace_file_stamp(root: &Path, file: &str) -> Result<Option<SourceStamp>> {
+    let path = root.join(file).canonicalize()?;
+    if !path.starts_with(root) {
+        return Ok(None);
+    }
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_file() || metadata.len() > file_byte_limit(file) as u64 {
+        return Ok(None);
+    }
+    Ok(SourceStamp::from_metadata(&metadata))
+}
+
+fn read_workspace_file(
+    root: &Path,
+    file: &str,
+    capture_stamp: bool,
+) -> Result<Option<WorkspaceFile>> {
+    let capture_started = SystemTime::now();
+    let path = root.join(file).canonicalize()?;
+    if !path.starts_with(root) {
+        return Ok(None);
+    }
+    let handle = fs::File::open(path).context("opening search file")?;
+    let metadata = handle.metadata()?;
+    let limit = file_byte_limit(file);
+    if !metadata.is_file() || metadata.len() > limit as u64 {
+        return Ok(None);
+    }
+    // A file growing after the metadata check cannot cause an unbounded read.
+    let mut bytes = Vec::with_capacity(metadata.len() as usize + 1);
+    (&handle)
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .context("reading search file")?;
+    let stamp = if capture_stamp {
+        let before = SourceStamp::from_metadata(&metadata);
+        let after = handle
+            .metadata()
+            .ok()
+            .as_ref()
+            .and_then(SourceStamp::from_metadata);
+        // Never associate old captured bytes with a newer post-write stamp.
+        before.filter(|before| {
+            after.as_ref() == Some(before)
+                && before.can_reuse(capture_started)
+                && workspace_file_stamp(root, file).ok().flatten().as_ref() == Some(before)
+        })
+    } else {
+        None
+    };
+    if bytes.len() > limit || bytes.contains(&0) {
+        return Ok(None);
+    }
+    // A big file is worth its definitions; a minified one has none to offer.
+    if bytes.len() > MAX_FILE_BYTES && is_minified(&String::from_utf8_lossy(&bytes)) {
+        return Ok(None);
+    }
+    let raw_digest = Sha256::digest(&bytes);
+    let digest = format!("{raw_digest:x}");
+    // TextDecoder strips one leading UTF-8 BOM by default.
+    let (bytes, text_digest) = match bytes.strip_prefix(&[0xef, 0xbb, 0xbf]) {
+        Some(text) => (text, Sha256::digest(text).into()),
+        None => (bytes.as_slice(), raw_digest.into()),
+    };
+    Ok(std::str::from_utf8(bytes).ok().and_then(|text| {
+        (!text.trim_matches(js_whitespace).is_empty()).then(|| WorkspaceFile {
+            path: file.to_owned(),
+            text: Arc::from(text),
+            digest,
+            text_digest,
+            stamp,
+        })
+    }))
+}
+
+pub(crate) fn read_workspace_paths(
+    root: &Path,
+    files: &[String],
+    workers: usize,
+) -> Result<Vec<WorkspaceFile>> {
+    read_workspace_paths_inner(root, files, workers, false)
+}
+
+pub(crate) fn read_workspace_paths_watched(
+    root: &Path,
+    files: &[String],
+    workers: usize,
+) -> Result<Vec<WorkspaceFile>> {
+    read_workspace_paths_inner(root, files, workers, true)
+}
+
+fn read_workspace_paths_inner(
+    root: &Path,
+    files: &[String],
+    workers: usize,
+    capture_stamp: bool,
+) -> Result<Vec<WorkspaceFile>> {
+    let read_batch = |batch: &[String]| {
+        batch
+            .iter()
+            .filter_map(|file| {
+                read_workspace_file(root, file, capture_stamp)
+                    .ok()
+                    .flatten()
+            })
+            .collect::<Vec<_>>()
+    };
+    if workers <= 1 || files.is_empty() {
+        return Ok(read_batch(files));
+    }
+    thread::scope(|scope| {
+        let batches: Vec<_> = files
+            .chunks(files.len().div_ceil(workers.min(4)))
+            .map(|batch| {
+                match thread::Builder::new().spawn_scoped(scope, move || read_batch(batch)) {
+                    Ok(handle) => Ok(handle),
+                    // Resource-constrained hosts can keep using serial reads.
+                    Err(_) => Err(read_batch(batch)),
+                }
+            })
+            .collect();
+        let mut accepted = Vec::new();
+        let mut failure = None;
+        // Joining in batch order preserves the deterministic discovery order.
+        for batch in batches {
+            let result = match batch {
+                Ok(handle) => handle
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Search file reader failed")),
+                Err(files) => Ok(files),
+            };
+            match result {
+                Ok(files) => accepted.extend(files),
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
+        }
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(accepted),
+        }
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn import_lines_by_language() {
+        let marked = |path: &str, text: &str| -> Vec<usize> {
+            let lines: Vec<&str> = text.lines().collect();
+            import_lines(path, &lines)
+                .iter()
+                .enumerate()
+                .filter(|(_, import)| **import)
+                .map(|(index, _)| index + 1)
+                .collect()
+        };
+        assert_eq!(
+            marked(
+                "a.ts",
+                "import type { A } from './a';\nimport {\n  isRemoteAllowed,\n  B,\n} from './b';\nexport { c } from './c';\nconst d = require('d');\nexport function f() {\n  return import('./lazy');\n}\n"
+            ),
+            vec![1, 2, 3, 4, 5, 6, 7]
+        );
+        assert_eq!(
+            marked(
+                "a.py",
+                "from __future__ import annotations\nimport os\nfrom .x import (\n    a,\n    b,\n)\n\ndef importer():\n    return 1\n"
+            ),
+            vec![1, 2, 3, 4, 5, 6]
+        );
+        assert_eq!(
+            marked(
+                "a.rs",
+                "use std::io;\npub(crate) use crate::{\n    a,\n    b,\n};\n\nfn used() {}\n"
+            ),
+            vec![1, 2, 3, 4, 5]
+        );
+        assert_eq!(
+            marked(
+                "a.go",
+                "package main\n\nimport (\n\t\"fmt\"\n)\n\nfunc main() {}\n"
+            ),
+            vec![1, 3, 4, 5]
+        );
+        assert_eq!(
+            marked("A.java", "package a;\nimport b.C;\nclass A {}\n"),
+            vec![1, 2]
+        );
+        assert_eq!(
+            marked(
+                "a.rb",
+                "require 'json'\nrequire_relative 'x'\nclass A; end\n"
+            ),
+            vec![1, 2]
+        );
+        assert!(marked("README.md", "import this\n").is_empty());
+    }
+
+    #[test]
+    fn chunk_lines_rejects_chunks_whose_text_does_not_match_their_range() {
+        let chunk = |start, end, text: &str| Chunk {
+            path: "a.rs".into(),
+            start_line: start,
+            end_line: end,
+            text: text.into(),
+            lexical_score: 0.0,
+        };
+        let good = chunk(3, 4, "a\nb");
+        let lines: Vec<_> = chunk_lines(&good).unwrap().collect();
+        assert_eq!(lines, [(3, "a"), (4, "b")]);
+        assert!(chunk_lines(&chunk(0, 1, "a\nb")).is_none());
+        assert!(chunk_lines(&chunk(5, 2, "a")).is_none());
+        assert!(chunk_lines(&chunk(1, 3, "a\nb")).is_none());
+    }
+
+    #[test]
+    fn jvm_test_files_are_test_paths_by_stem() {
+        for path in [
+            "src/test/java/io/javalin/RoutingTest.java",
+            "io/javalin/RoutingTest.java",
+            "io/javalin/RoutingTests.kt",
+            "io/javalin/TestRouting.scala",
+            "Api/UsersTests.cs",
+            "tests/test_app.py",
+            "src/app.test.ts",
+        ] {
+            assert!(is_test_path(path), "{path}");
+        }
+        for path in [
+            "io/javalin/Javalin.java",
+            "io/javalin/Contest.java",
+            "test_helpers.go",
+            "io/javalin/testing/Latest.java",
+            "src/attest.rs",
+        ] {
+            assert!(!is_test_path(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn parallel_file_reads_preserve_order_bytes_and_eligibility() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut files = Vec::new();
+        for index in 0..96 {
+            let path = format!("{index:03}.rs");
+            fs::write(
+                root.join(&path),
+                format!("\u{feff}fn archive_{index}() {{}}\r\n// 🦀\r\n"),
+            )
+            .unwrap();
+            files.push(path);
+        }
+        for (path, bytes) in [
+            ("binary", b"a\0b".to_vec()),
+            ("invalid", vec![0xff]),
+            ("large", vec![b'x'; MAX_FILE_BYTES + 1]),
+            ("blank", b" \n\r\t".to_vec()),
+        ] {
+            fs::write(root.join(path), bytes).unwrap();
+            files.push(path.into());
+        }
+        files.push("missing".into());
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("external.rs"), "fn external() {}").unwrap();
+        files.push(outside.path().join("external.rs").to_str().unwrap().into());
+        let serial = read_workspace_paths(&root, &files, 1).unwrap();
+        assert_eq!(serial.len(), 96);
+        for _ in 0..3 {
+            let parallel = read_workspace_paths(&root, &files, 4).unwrap();
+            assert_eq!(
+                serial
+                    .iter()
+                    .map(|file| (&file.path, &file.text, &file.digest))
+                    .collect::<Vec<_>>(),
+                parallel
+                    .iter()
+                    .map(|file| (&file.path, &file.text, &file.digest))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert!(serial[0].text.starts_with("fn archive_0"));
+        assert!(serial[0].text.ends_with("// 🦀\r\n"));
+        assert!(read_workspace_paths(&root, &[], 4).unwrap().is_empty());
+    }
+
+    #[test]
+    fn persisted_features_preserve_scores_and_source_order() {
+        let first = chunk_text("engine.rs", "pub fn parse_ledger() { load_accounts(); }\n");
+        let second = chunk_text(
+            "client.ts",
+            "export function loadAccounts() { parse_ledger(); }\n",
+        );
+        let docs = chunk_text("guide.md", "The ledger parser loads account records.\n");
+        let mut chunks = Vec::new();
+        chunks.extend(second.clone());
+        chunks.extend(first.clone());
+        chunks.extend(docs.clone());
+        // Duplicate and interleaved inputs are supported by the public ranker.
+        chunks.extend(first.clone());
+        let mut repeated_first = first.clone();
+        repeated_first.extend(first);
+        let files: Vec<PreparedFile> = [&repeated_first[..], &second, &docs]
+            .into_iter()
+            .map(|file| {
+                let prepared = prepare_file(file);
+                let encoded = serde_json::to_vec(&prepared).unwrap();
+                let decoded: PreparedFile = serde_json::from_slice(&encoded).unwrap();
+                assert!(decoded.matches(file));
+                decoded
+            })
+            .collect();
+        let restored = PreparedCorpus::from_files(&chunks, &files).unwrap();
+        let fresh = PreparedCorpus::new(&chunks);
+        for question in [
+            "ledger parser",
+            "loading accounts",
+            "parse_ledger",
+            "unmatched",
+            "",
+        ] {
+            assert_eq!(
+                restored.rank(question, |_| true),
+                fresh.rank(question, |_| true)
+            );
+            assert_eq!(
+                restored.rank(question, |c| c.path.ends_with(".rs")),
+                fresh.rank(question, |c| c.path.ends_with(".rs"))
+            );
+        }
+    }
+
+    #[test]
+    fn reused_identifiers_notice_new_declarations_and_removed_callers() {
+        let callers = chunk_text("client.rs", "fn existing_client() { parse_ledger(); }\n");
+        // Prepare before a declaration exists. Caching only names known to the
+        // old corpus would miss this reference when the implementation appears.
+        let retained = prepare_file(&callers);
+        assert!(retained.identifiers.contains("parse_ledger"));
+        let implementation = chunk_text("engine.rs", "pub fn parse_ledger() {}\n");
+        let new_file = prepare_file(&implementation);
+        let mut combined = implementation.clone();
+        combined.extend(callers);
+        let refreshed = PreparedCorpus::from_files(&combined, [&new_file, &retained]).unwrap();
+        assert_eq!(
+            refreshed.rank("parse ledger", |_| true),
+            rank_lexically(&combined, "parse ledger")
+        );
+        assert_eq!(
+            refreshed.chunks[0].symbols[0].reference_weight,
+            1.0 + 2.0_f64.ln()
+        );
+        let removed = PreparedCorpus::from_files(&implementation, [&new_file]).unwrap();
+        assert_eq!(removed.chunks[0].symbols[0].reference_weight, 1.0);
+        assert_eq!(
+            removed.rank("parse ledger", |_| true),
+            rank_lexically(&implementation, "parse ledger")
+        );
+    }
+
+    #[test]
+    fn invalid_prepared_records_are_rejected() {
+        let chunks = chunk_text("engine.rs", "fn parse_ledger() {}\n");
+        let prepared = prepare_file(&chunks);
+        assert!(prepared.matches(&chunks));
+        let changed = chunk_text("engine.rs", "fn other_ledger() {}\n");
+        assert!(!prepared.matches(&changed));
+        let renamed = chunk_text("renamed.rs", "fn parse_ledger() {}\n");
+        assert!(!prepared.matches(&renamed));
+        let mut corrupt = prepared.clone();
+        Arc::make_mut(&mut corrupt.chunks[0].content).length = usize::MAX;
+        assert!(!corrupt.matches(&chunks));
+        let mut corrupt = prepared.clone();
+        Arc::make_mut(&mut corrupt.chunks[0].content)
+            .counts
+            .insert("parse".into(), usize::MAX);
+        assert!(!corrupt.matches(&chunks));
+        let mut corrupt = prepared.clone();
+        corrupt.chunks[0].symbols[0].name = "not_in_source".into();
+        assert!(!corrupt.matches(&chunks));
+        assert!(PreparedCorpus::from_files(&chunks, []).is_err());
+        assert!(PreparedCorpus::from_files(&chunks, [&prepared, &prepared]).is_err());
+        let mut corrupt = prepared;
+        corrupt.chunks.clear();
+        assert!(PreparedCorpus::from_files(&chunks, [&corrupt]).is_err());
+    }
+
+    #[test]
+    fn code_names_and_word_variants() {
+        assert_eq!(
+            tokenize("HTTPServer parseRaceboxCSV save_project_v2"),
+            [
+                "http", "server", "parse", "racebox", "csv", "save", "project", "v2"
+            ]
+        );
+        let chunks = chunk_text("project.rs", "fn atomic_rename() {}\n");
+        assert_eq!(
+            rank_lexically(&chunks, "where is renaming done atomically"),
+            rank_lexically(&chunks, "rename atomic")
+        );
+    }
+    #[test]
+    fn function_boundaries_and_overlap() {
+        let text = format!(
+            "header\r\n// doc\r\npub(crate) async fn parse() {{\r\n{}",
+            vec!["body"; 125].join("\r")
+        );
+        let c = chunk_text("x.rs", &text);
+        assert_eq!(
+            c.iter()
+                .map(|c| (c.start_line, c.end_line))
+                .collect::<Vec<_>>(),
+            [(1, 1), (2, 121), (117, 128)]
+        );
+        assert!(chunk_text("x.rs", "").is_empty());
+    }
+    #[test]
+    fn deterministic_utf16_ties_and_limit() {
+        assert_eq!(compare_text("\u{10000}", "\u{e000}"), Ordering::Less);
+        let chunks: Vec<_> = (0..80)
+            .rev()
+            .flat_map(|i| chunk_text(&format!("{i:02}.txt"), "needle"))
+            .collect();
+        let ranked = rank_lexically(&chunks, "needle");
+        assert_eq!(ranked.len(), SHORTLIST_LIMIT);
+        assert_eq!(ranked[0].path, "00.txt");
+        assert_eq!(ranked[SHORTLIST_LIMIT - 1].path, "59.txt");
+        assert!(rank_lexically(&chunks, "where is it").is_empty());
+    }
+    #[test]
+    fn workspace_ignores_and_decoding_limits() {
+        let temp = std::env::temp_dir().join(format!(
+            "oko-rust-search-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(temp.join(".git")).unwrap();
+        fs::write(temp.join(".gitignore"), "ignored.ts\n").unwrap();
+        fs::write(temp.join("good.ts"), "const needle = true;\n").unwrap();
+        fs::write(temp.join("bom.txt"), b"\xef\xbb\xbfneedle").unwrap();
+        fs::write(temp.join("ignored.ts"), "needle").unwrap();
+        fs::write(temp.join(".hidden"), "needle").unwrap();
+        fs::write(temp.join("binary.dat"), b"needle\0").unwrap();
+        fs::write(temp.join("invalid.dat"), b"needle\xc3\x28").unwrap();
+        fs::write(temp.join("large.txt"), vec![b'n'; MAX_FILE_BYTES + 1]).unwrap();
+        let result = search_workspace(&temp, "needle");
+        fs::remove_dir_all(&temp).unwrap();
+        let result = result.unwrap();
+        assert_eq!(
+            result.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+            ["bom.txt", "good.ts"]
+        );
+        assert_eq!(result[0].text, "needle");
+    }
+
+    #[test]
+    fn big_parsed_files_are_read_and_minified_or_unparsed_ones_are_not() {
+        let temp = std::env::temp_dir().join(format!("oko-big-{}", std::process::id()));
+        fs::create_dir_all(&temp).unwrap();
+        let temp = temp.canonicalize().unwrap();
+        let body = "export function needle() {\n  return 1;\n}\n".repeat(MAX_FILE_BYTES / 40 + 1);
+        assert!(body.len() > MAX_FILE_BYTES && body.len() < file_byte_limit("a.ts"));
+        fs::write(temp.join("big.ts"), &body).unwrap();
+        fs::write(temp.join("big.txt"), &body).unwrap();
+        fs::write(
+            temp.join("min.js"),
+            format!("var needle={};", "x".repeat(MAX_FILE_BYTES + 1)),
+        )
+        .unwrap();
+        fs::write(
+            temp.join("huge.ts"),
+            "export function needle() {}\n".repeat(file_byte_limit("a.ts") / 28 + 1),
+        )
+        .unwrap();
+        let files: Vec<String> = ["big.ts", "big.txt", "min.js", "huge.ts"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let read = read_workspace_paths(&temp, &files, 1).unwrap();
+        fs::remove_dir_all(&temp).unwrap();
+        assert_eq!(
+            read.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            ["big.ts"]
+        );
+    }
+
+    #[test]
+    fn focused_terms_keep_identifiers_and_literals_and_drop_constraint_clauses() {
+        let short = "where is the session cookie signed";
+        assert!(focused_terms(short).is_none());
+        let long = "Locate the code that selects the response decoder from the Content-Encoding header in `_decoders.py` and returns a MultiDecoder for several encodings. The existing DecodingError behaviour must remain unchanged and the public API should not change; only the selection logic may be touched. Do not modify tests.";
+        let focused = focused_terms(long).unwrap();
+        for word in [
+            "_decoders.py",
+            "MultiDecoder",
+            "DecodingError",
+            "Content-Encoding",
+        ] {
+            assert!(focused.contains(word), "{focused}");
+        }
+        assert!(
+            !focused.contains("must remain unchanged") && !focused.contains("modify tests"),
+            "{focused}"
+        );
+        let raw = chunk_text(
+            "a.py",
+            "def select_decoder(header):\n    return MultiDecoder([])\n",
+        );
+        let other = chunk_text("b.py", "class DecodingError(Exception):\n    pass\n");
+        let fused = fuse_rankings(raw.clone(), other.clone());
+        assert_eq!(fused.len(), 2);
+        assert_eq!(fused[0].path, "a.py", "the raw ranking's order breaks ties");
+    }
+
+    #[test]
+    fn definition_aligned_chunks_start_at_decorators_merge_short_ones_and_restore() {
+        let mut source = String::from("import os\n\nX = 1\n\n");
+        for i in 0..6 {
+            source.push_str(&format!("@decorator\ndef tiny{i}():\n    return {i}\n\n"));
+        }
+        source.push_str("class Big:\n    \"\"\"Doc.\"\"\"\n");
+        for m in 0..3 {
+            source.push_str(&format!("    @property\n    def method{m}(self):\n"));
+            for j in 0..30 {
+                source.push_str(&format!("        step{j}()\n"));
+            }
+            source.push_str(&format!(
+                "        def inner{m}():\n            pass\n        return {m}\n"
+            ));
+        }
+        let facts = crate::navigation::NavigationPreparer::default().prepare("app.py", &source);
+        let chunks = chunk_by_definitions("app.py", &source, &facts.definitions);
+        let ranges: Vec<_> = chunks.iter().map(|c| (c.start_line, c.end_line)).collect();
+        // Six 4-line functions merge into 20-line sections; every chunk starts
+        // at a decorator or the file/class start, never inside a body.
+        let starts: Vec<&str> = chunks
+            .iter()
+            .map(|c| c.text.lines().next().unwrap().trim())
+            .collect();
+        assert!(
+            starts
+                .iter()
+                .all(|s| s.starts_with('@') || s.starts_with("import") || s.starts_with("class")),
+            "{starts:?}"
+        );
+        assert!(
+            chunks
+                .iter()
+                .all(|c| c.end_line - c.start_line < FUNCTION_CHUNK_LINES)
+        );
+        assert!(chunks.len() >= 4 && chunks.len() <= 8, "{ranges:?}");
+        assert!(
+            !starts.iter().any(|s| s.starts_with("def inner")),
+            "{starts:?}"
+        );
+        // Full coverage, restorable from the persisted ranges.
+        assert_eq!(chunks[0].start_line, 1);
+        assert_eq!(
+            chunks.last().unwrap().end_line,
+            source.trim_end().lines().count()
+        );
+        let prepared = prepare_file(&chunks);
+        assert_eq!(
+            prepared.restore_chunks("app.py", &source).unwrap().len(),
+            chunks.len()
+        );
+    }
+
+    #[test]
+    fn definition_chunks_cover_functions_methods_and_class_headers_only() {
+        let text = "import x from 'y';\nconst TABLE = {\n  a: 1,\n  b: 2,\n};\nexport class Server {\n  private field = 1;\n  handle() {\n    return 1;\n  }\n}\nexport function run() {\n  return 2;\n}\n";
+        let facts = crate::navigation::NavigationPreparer::default().prepare("server.ts", text);
+        let chunks = chunk_definitions("server.ts", text, &facts.definitions);
+        assert_eq!(
+            chunks
+                .iter()
+                .map(|c| (c.start_line, c.end_line))
+                .collect::<Vec<_>>(),
+            [(6, 7), (8, 10), (12, 14)]
+        );
+        assert!(chunks[0].text.starts_with("export class Server"));
+        assert!(chunks.iter().all(|c| !c.text.contains("TABLE")));
+        let prepared = FilePreparer::default().prepare_definition_chunks("server.ts", &chunks);
+        assert_eq!(prepared.restore_chunks("server.ts", text).unwrap().len(), 3);
+        assert!(
+            prepare_file(&chunks)
+                .restore_chunks("server.ts", text)
+                .is_none()
+        );
+        // A file with only a table has nothing to chunk and restores as empty.
+        let table = "export const TABLE = {\n  a: 1,\n};\n";
+        let facts = crate::navigation::NavigationPreparer::default().prepare("table.ts", table);
+        let none = chunk_definitions("table.ts", table, &facts.definitions);
+        assert!(none.is_empty());
+        let empty = FilePreparer::default().prepare_definition_chunks("table.ts", &none);
+        assert_eq!(empty.path, "table.ts");
+        assert_eq!(empty.restore_chunks("table.ts", table), Some(vec![]));
+        // Two chunkless files must coexist in one corpus.
+        let other = FilePreparer::default().prepare_definition_chunks("other.ts", &none);
+        assert!(PreparedCorpus::from_files(&[], [&empty, &other]).is_ok());
+    }
+}
+
+#[cfg(test)]
+#[path = "bm25_tests.rs"]
+mod bm25_tests;
