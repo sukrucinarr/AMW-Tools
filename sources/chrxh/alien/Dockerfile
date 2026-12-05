@@ -1,0 +1,49 @@
+# Runtime image with the headless ALIEN console build (alien-cli), meant for rented GPU
+# instances such as vast.ai.
+#
+# The binary is not compiled here. .github/workflows/docker-nightly-deploy.yml
+# builds it natively on the CI runner and stages it next to resources/ in
+# docker/payload, which is also the build context of this file:
+#
+#     docker build -f Dockerfile -t <user>/alien:nightly docker/payload
+#
+# The context therefore holds nothing but the payload, so neither the CUDA
+# toolkit nor the vcpkg build tree can end up in the published layers.
+
+# The base image carries the SSH, Jupyter and instance portal setup that vast.ai
+# instances are operated through. Its CUDA version has to match the toolkit the
+# binary was built with: the CUDA runtime is linked dynamically, so a build made
+# with CUDA 13.0 needs libcudart.so.13. CUDA 13.0 in turn requires an NVIDIA
+# driver of 580 or newer, which is a filter criterion when renting an instance.
+ARG BASE_IMAGE=vastai/base-image:cuda-13.0.3-auto
+FROM ${BASE_IMAGE}
+
+# Base links ImGui for settings serialization, which comes with the GLFW backend
+# of the GUI. alien-cli never opens a window and calls none of it, but shared libraries
+# of the windowing stack may still have to resolve when the executable is loaded.
+# The Vulkan loader is only needed for the screenshots of the MCP server.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        libgl1 \
+        libglu1-mesa \
+        libvulkan1 \
+        libx11-6 \
+        libxext6 \
+        libxrandr2 \
+        libxinerama1 \
+        libxcursor1 \
+        libxi6 \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY alien-cli /opt/alien/alien-cli
+COPY resources /opt/alien/resources
+ENV PATH="/opt/alien:${PATH}"
+
+# SSH logins start in /workspace, so the simulation files belong there. The base
+# image does not carry that directory, and vast.ai's Jupyter launch mode aborts
+# when it starts Jupyter with --preferred-dir /workspace.
+WORKDIR /workspace
+
+# Deliberately no ENTRYPOINT and no CMD: the base image starts SSH, Jupyter and
+# the instance portal from its own entrypoint, and overriding it would take those
+# down. The simulation is started by hand on the instance, inside tmux.

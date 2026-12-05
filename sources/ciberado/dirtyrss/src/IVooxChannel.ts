@@ -1,0 +1,270 @@
+import * as cheerio from "cheerio"; 
+import { pRateLimit } from 'p-ratelimit';
+import { default as got } from 'got';
+import { Chapter } from './Chapter.js';
+import { Channel } from './Channel.js';
+import NodeCache from 'node-cache';
+import { performance } from 'perf_hooks';
+
+export class IVooxChannel extends Channel {
+
+
+    private static readonly PODCAST_AUTHOR_SELECTOR:string = 'a.text-black.font-weight-normal';
+    private static readonly PODCAST_DESCRIPTION_SELECTOR:string = '.d-flex > .d-none > .text-truncate-3';
+    private static readonly PODCAST_IMAGE_SELECTOR:string = '.image-wrapper img';
+    private static readonly PODCAST_IMAGE2_SELECTOR:string = '.image-wrapper.pr-2 img';
+    private static readonly PODCAST_NUM_CHAPTERS_SELECTOR:string = '.stat > .text-gray:first';
+
+    private static readonly EPISODE_DATE_AND_DURATION_SELECTOR:string = 'span.ml-sm-1';
+    private static readonly EPISODE_DESCRIPTION_SELECTOR:string = 'div.mb-3 > div > p.text-truncate-5';
+    private static readonly EPISODE_SELECTOR:string = '.d-flex > .d-flex > h3 > a';
+    private static readonly EPISODE_IMAGE_SELECTOR:string = '.d-flex > .image-wrapper.pr-2 > img';
+
+    private static readonly IVOOX_FETCH_TIMEOUT_MS:number = parseInt(process.env.IVOOX_FETCH_TIMEOUT_MS ?? "10000");
+    private static readonly IVOOX_FETCH_PAGES_BATCH_SIZE:number = parseInt(process.env.IVOOX_FETCH_PAGES_BATCH_SIZE ?? "5");
+    private static readonly IVOOX_MAX_REQUESTS_PER_SECOND:number = parseInt(process.env.IVOOX_MAX_CALLS_PER_SECOND ?? "90");
+    private static readonly IVOOX_CHAPTERS_PER_PAGE:number = parseInt(process.env.IVOOX_CHAPTERS_PER_PAGE ?? "20");
+
+    private static readonly IVOOX_REQUEST_OPTIONS = {
+        headers: {
+            'User-Agent': "Wget/version (linux-gnu)"
+        }
+    }
+
+    private channelUrl? : string;
+    private channelPageHtml?: string;
+    private numChapters:number = 0;
+
+    constructor(channelName: string) {
+        super(channelName);
+    }
+
+    private fromSpanishDate(text: string): Date {
+        const parts = text.split(/[\/·:]/);
+        const day = parseInt(parts[0], 10);
+        const month = parseInt(parts[1], 10) - 1;
+        const year = parseInt(parts[2], 10);
+
+        return new Date(year, month, day);
+    }
+
+    protected async fetchChannelInformation(): Promise<void> {
+        console.info(`Configuring feed from ${this.channelUrl}`);
+        const channelResponsePage = await this.requestIvoox(this.channelUrl || '');
+        this.channelPageHtml = channelResponsePage.body;
+        const $channelPage = cheerio.load(this.channelPageHtml);
+
+        this.channelName = $channelPage('h1').text().trim();
+        this.author = $channelPage(IVooxChannel.PODCAST_AUTHOR_SELECTOR).text().trim();
+        this.description = $channelPage(IVooxChannel.PODCAST_DESCRIPTION_SELECTOR).text().trim();
+        this.imageUrl = $channelPage(IVooxChannel.PODCAST_IMAGE_SELECTOR).attr('src')?.trim();
+        if (!this.imageUrl || this.imageUrl.length === 0) {
+            this.imageUrl = $channelPage(IVooxChannel.PODCAST_IMAGE2_SELECTOR).attr('data-lazy-src')?.trim();
+        }
+        this.ttlInMinutes = 60;
+        this.siteUrl = this.channelUrl;
+        this.numChapters = parseInt($channelPage(IVooxChannel.PODCAST_NUM_CHAPTERS_SELECTOR).text().replace('.','').trim());
+        this.link = this.channelUrl;
+    }
+
+    protected async fetchEpisodeList(): Promise<Chapter[]> {
+        performance.mark(`fetchEpisodeList_${this.channelName.replace(' ','_')}_start`);
+        console.log(`Chapters: ${this.numChapters}`);
+
+        const pageNumbers = Array.from({ length: Math.ceil(this.numChapters/IVooxChannel.IVOOX_CHAPTERS_PER_PAGE) }, (_, i) => i + 1);
+        
+        let collectedChapters: Chapter[] = [];
+        let timeoutReached = false;
+    
+        const timeoutPromise = new Promise<Chapter[]>((_, reject) => {
+            setTimeout(() => {
+                timeoutReached = true;
+                reject(new Error('Timeout reached'));
+            }, IVooxChannel.IVOOX_FETCH_TIMEOUT_MS);
+        });
+    
+        try {
+            // Dividir las páginas en lotes
+            for (let i = 0; i < pageNumbers.length && !timeoutReached; i += IVooxChannel.IVOOX_FETCH_PAGES_BATCH_SIZE) {
+                const batch = pageNumbers.slice(i, i + IVooxChannel.IVOOX_FETCH_PAGES_BATCH_SIZE);
+                
+                try {
+                    // Procesar el lote actual
+                    const batchResults = await Promise.race([
+                        Promise.all(batch.map(page => this.fetchPageEpisodeList(page))),
+                        timeoutPromise
+                    ]);
+    
+                    collectedChapters.push(...batchResults.flat());
+                } catch (error) {
+                    if (timeoutReached && collectedChapters.length < this.numChapters) {
+                        //Iniciar carga en background para las páginas restantes, solo llenamos la cache
+                        const remainingPages = pageNumbers.slice(i + batch.length);
+                        if (remainingPages.length > 0) {
+                            this.continueLoadingInBackground(remainingPages, collectedChapters);
+                        }
+                        break;
+                    }
+                    throw error;
+                }
+            }
+        } catch (error) {
+            if (!timeoutReached) {
+                throw error;
+            }
+        }
+    
+        collectedChapters.sort((a, b) => b.date.getTime() - a.date.getTime());
+
+        performance.mark(`fetchEpisodeList_${this.channelName.replace(' ','_')}_end`);
+        console.log(performance.measure(
+            `fetchEpisodeList_${this.channelName.replace(' ','_')}`,
+            `fetchEpisodeList_${this.channelName.replace(' ','_')}_start`, 
+            `fetchEpisodeList_${this.channelName.replace(' ','_')}_end`)
+        );
+
+        return collectedChapters;
+    }
+    
+    private async continueLoadingInBackground(remainingPages: number[], existingChapters: Chapter[]): Promise<void> {
+        performance.mark(`Background_${this.channelName.replace(' ','_')}_start`);
+        console.log(`Continuing chapter fetch in background for ${remainingPages.length} remaining pages`);
+        
+        try {
+            const backgroundPromises = remainingPages.map(async (page) => {
+                try {
+                    return await this.fetchPageEpisodeList(page);
+                } catch (error) {
+                    console.error(`Error fetching page ${page} in background:`, error);
+                    return [];
+                }
+            });
+    
+            const newChapters = (await Promise.all(backgroundPromises))
+                .flat();
+            
+            performance.mark(`Background_${this.channelName.replace(' ','_')}_end`);
+            console.log(`Background fetch completed. Total chapters: ${existingChapters.length+newChapters.length}, Background chapters: ${backgroundPromises.length}`);
+            console.log(performance.measure(
+                `Background_${this.channelName.replace(' ','_')}`,
+                `Background_${this.channelName.replace(' ','_')}_start`, 
+                `Background_${this.channelName.replace(' ','_')}_end`)
+            );
+            
+            
+        } catch (error) {
+            console.error('Error during background fetch:', error);
+        }
+    }
+
+    private async fetchPageEpisodeList(pageNumber: number) : Promise<Chapter[]> {
+
+        const $ = cheerio.load('');
+
+        const currentPageUrl = this.channelUrl?.replace('_1.html', `_${pageNumber}.html`);
+        console.log(`  +Fetching page ${pageNumber} from ${currentPageUrl}`);
+
+        const channelResponsePage = await IVooxChannel.limit(async () => await this.requestIvoox(currentPageUrl || ''));
+        const $channelPage = cheerio.load(channelResponsePage.body || '');
+
+        const chapters = await Promise.all(
+              [...$channelPage(IVooxChannel.EPISODE_SELECTOR)]
+                .filter(a => a)
+                .map(a => this.fetchChapterData($(a).text().trim(), `https://ivoox.com${$(a).attr('href')}` || ''))
+        );
+        return chapters;
+    }
+
+    private async fetchChapterData(title: string, url: string): Promise<Chapter> {
+        const cacheKey = `chapter_${url}`;
+        
+        const cachedChapter =   IVooxChannel.chapterCache.get<Chapter>(cacheKey);
+        if (cachedChapter) {
+            return cachedChapter;
+        }
+        
+        const programResponsePage = await IVooxChannel.limit(async () => await this.requestIvoox(url));
+        console.debug(`    ++Podcast "${this.channelName}" chapter "${title}", url=(${url}).`);
+
+        const $chapterPage = cheerio.load(programResponsePage.body);
+
+        const audioUrlTempl = "https://www.ivoox.com/listenembeded_mn_12345678_1.mp3?source=EMBEDEDHTML5";
+
+        const matches = url.match(/\d{6,12}/g) || [];
+        const id = matches.pop()!;
+        const audioRealUrl = audioUrlTempl.replace('12345678', id);
+
+        const description = $chapterPage(IVooxChannel.EPISODE_DESCRIPTION_SELECTOR).text().trim();
+
+        let date = this.fromSpanishDate('01/01/2000');
+        try {
+            date = this.fromSpanishDate($chapterPage(IVooxChannel.EPISODE_DATE_AND_DURATION_SELECTOR).text().split('·')[0].trim() || '01/01/2000');
+        } catch (error) {  
+            console.error(`Error fetching date for chapter ${title}:`, error);
+        }
+        
+        let duration = '00:00';
+        try {
+          duration = $chapterPage(IVooxChannel.EPISODE_DATE_AND_DURATION_SELECTOR).text().split('·')[1].trim() || '00:00';
+        } catch (error) {
+            console.error(`Error fetching duration for chapter ${title}:`, error);
+        }
+
+        let img = ($chapterPage(IVooxChannel.EPISODE_IMAGE_SELECTOR).attr('data-lazy-src') || '').trim();
+        if (img.includes('url=')) {
+            img = img.split('url=')[1];
+        }
+        img = `https://img-static.ivoox.com/index.php?w=175&h=175&url=${img}`;
+
+        const chapter = new Chapter(id, title, audioRealUrl, description, date, img, duration);
+        
+        IVooxChannel.chapterCache.set(cacheKey, chapter);
+
+        return chapter;
+    }
+
+    private async findChannelUrl(): Promise<string | undefined> {
+        console.info(`Searching for the program "${this.channelName}"`);
+        const normalizedName = this.channelName.trim().toLowerCase().replace(/ /g, '-');
+        const searchURL = `https://www.ivoox.com/${normalizedName}_sw_1_1.html`;
+        const searchResponsePage = await this.requestIvoox(searchURL);
+
+        console.debug(`Looking for the program url.`);
+        const $ = cheerio.load(searchResponsePage.body);
+        const selector = `.modulo-type-programa .header-modulo a`;
+        const anchor = $(selector);
+
+        const programUrl = anchor.attr('href')?.toString();
+        console.debug(`Program url: ${programUrl}.`);
+
+        return programUrl;
+    }
+
+    private requestIvoox(url: string) {
+        return got(url, IVooxChannel.IVOOX_REQUEST_OPTIONS);
+    }
+
+    public async generateFeed(): Promise<string | undefined> {
+        console.info(`Creating rss feed.`);
+        console.debug(`Getting channel ${this.channelName} url.`);
+        this.channelUrl = await this.findChannelUrl();
+        if (this.channelUrl === undefined) {
+            console.warn(`Channel url not found for ${this.channelName}.`);
+            return;
+        }
+        console.info(`Channel url is ${this.channelUrl}.`);
+        return super.generateFeed();
+    }
+
+    private static limit = pRateLimit({
+        interval: 1000,
+        rate: IVooxChannel.IVOOX_MAX_REQUESTS_PER_SECOND,
+        concurrency: IVooxChannel.IVOOX_MAX_REQUESTS_PER_SECOND*1.2,
+        maxDelay: 5 * 60000
+    });
+
+    private static chapterCache: NodeCache = new NodeCache({ 
+        stdTTL: 0, // Tiempo de vida en segundos
+    });
+}
+//# sourceMappingURL=IVooxChannel.js.map
