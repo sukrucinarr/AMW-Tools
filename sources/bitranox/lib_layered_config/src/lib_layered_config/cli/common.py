@@ -1,0 +1,385 @@
+"""Utilities shared by CLI command modules.
+
+Tell the CLI story in small, declarative helpers so commands remain tiny. These
+functions construct read queries, choose output modes, format human summaries,
+and surface metadata drawn from ``__init__conf__``.
+
+Contents:
+    * :class:`ReadQuery` - frozen bundle capturing the parameters for configuration reads.
+    * :class:`OutputFormat` - enum for CLI output format selection (re-exported from application.ports).
+    * Metadata helpers (:func:`version_string`, :func:`describe_distribution`).
+    * Query shaping (:func:`build_read_query`, :func:`stringify`).
+    * Output shaping (:func:`json_payload`, :func:`human_payload`, :func:`render_human`).
+    * Human-friendly utilities (:func:`render_human`, :func:`json_paths`).
+
+System Role:
+    Commands import these helpers to stay declarative. They rely on the application
+    layer (`read_config*` functions) and on platform utilities for normalisation.
+    Updates here must be mirrored in ``docs/systemdesign/module_reference.md`` to
+    keep documentation and behaviour aligned.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol, cast
+
+import rich_click as click
+
+from .. import __init__conf__
+from .._platform import normalise_examples_platform as _normalise_examples_platform
+from .._platform import normalise_resolver_platform as _normalise_resolver_platform
+from ..adapters.display.toml_text import is_table, toml_key, toml_path, toml_value
+from ..application.ports import OutputFormat
+from ..core import read_config, read_config_json, read_config_raw
+from ..domain import json_codec
+from ..domain.redaction import redact_mapping
+from .constants import DEFAULT_JSON_INDENT
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from pathlib import Path
+
+    from ..domain.config import SourceInfo
+
+__all__ = [
+    "OutputFormat",
+    "ReadQuery",
+    "build_read_query",
+    "describe_distribution",
+    "human_payload",
+    "json_paths",
+    "json_payload",
+    "normalise_examples_platform_option",
+    "normalise_platform_option",
+    "normalise_targets",
+    "package_metadata",
+    "parse_output_format",
+    "render_human",
+    "resolve_indent",
+    "stringify",
+    "version_string",
+    "wants_json",
+]
+
+
+class _PackageMetadata(Protocol):
+    """Protocol describing package metadata exported by ``__init__conf__``."""
+
+    name: str
+    title: str
+    version: str
+    homepage: str
+    author: str
+    author_email: str
+    shell_command: str
+
+
+package_metadata: _PackageMetadata = cast("_PackageMetadata", __init__conf__)
+
+
+@dataclass(frozen=True, slots=True)
+class ReadQuery:
+    """Immutable bundle of parameters required to execute read commands.
+
+    Capture CLI parameters in a frozen dataclass so functions can accept a
+    self-explanatory object rather than many loose arguments.
+
+    Attributes:
+        vendor: Vendor namespace requested by the user.
+        app: Application identifier within the vendor namespace.
+        slug: Configuration slug (environment/project).
+        profile: Optional profile name for environment-specific configuration paths.
+        start_dir: Starting directory as a string or ``None`` to use the current working directory.
+        default_file: Optional baseline configuration file to load before layered overrides.
+    """
+
+    vendor: str
+    app: str
+    slug: str
+    profile: str | None
+    start_dir: str | None
+    default_file: str | None
+    dotenv_path: str | None
+
+
+def version_string() -> str:
+    """Echo the project version declared in ``__init__conf__``.
+
+    The CLI `--version` option should reflect the single source of truth
+    maintained by release automation.
+
+    Returns:
+        Semantic version string from the generated metadata module.
+    """
+    return package_metadata.version
+
+
+def describe_distribution() -> Iterable[str]:
+    """Yield human-readable metadata lines sourced from ``__init__conf__``.
+
+    Support the `info` command with pre-formatted lines so the CLI stays thin.
+
+    Returns:
+        Sequence of descriptive lines suitable for printing with ``click.echo``.
+    """
+    fields: tuple[tuple[str, str], ...] = (
+        ("name", package_metadata.name),
+        ("title", package_metadata.title),
+        ("version", package_metadata.version),
+        ("homepage", package_metadata.homepage),
+        ("author", package_metadata.author),
+        ("author_email", package_metadata.author_email),
+        ("shell_command", package_metadata.shell_command),
+    )
+    pad = max(len(label) for label, _ in fields)
+    yield f"Info for {package_metadata.name}:"
+    yield ""
+    for label, value in fields:
+        yield f"    {label.ljust(pad)} = {value}"
+
+
+def build_read_query(
+    *,
+    vendor: str,
+    app: str,
+    slug: str,
+    profile: str | None,
+    start_dir: Path | None,
+    default_file: Path | None,
+    dotenv_path: Path | None = None,
+) -> ReadQuery:
+    """Shape CLI parameters into a :class:`ReadQuery`.
+
+    Centralise normalisation so every command builds queries in the same way.
+
+    Args:
+        vendor: Raw CLI string describing the vendor namespace.
+        app: Raw CLI string describing the application name.
+        slug: Raw CLI string describing the configuration slice to read.
+        profile: Optional profile name for environment-specific configuration.
+        start_dir: Optional explicit starting directory.
+        default_file: Optional explicit baseline file.
+        dotenv_path: Optional explicit ``.env`` file path.
+
+    Returns:
+        Frozen, normalised dataclass instance.
+    """
+    return ReadQuery(
+        vendor=vendor,
+        app=app,
+        slug=slug,
+        profile=profile,
+        start_dir=stringify(start_dir),
+        default_file=stringify(default_file),
+        dotenv_path=stringify(dotenv_path),
+    )
+
+
+def normalise_targets(values: Sequence[str]) -> tuple[str, ...]:
+    """Normalise deployment targets to lowercase for resolver routing.
+
+    Deployment helpers expect stable lowercase slugs regardless of user input.
+
+    Returns:
+        Lowercased targets suitable for lookups.
+    """
+    return tuple(value.lower() for value in values)
+
+
+def normalise_platform_option(value: str | None) -> str | None:
+    """Map friendly platform aliases to canonical resolver identifiers.
+
+    Keep command options flexible without leaking resolver-specific tokens.
+
+    Raises:
+        click.BadParameter: When the alias is unrecognised.
+    """
+    try:
+        return _normalise_resolver_platform(value)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--platform") from exc
+
+
+def normalise_examples_platform_option(value: str | None) -> str | None:
+    """Map example-generation platform aliases to canonical values.
+
+    Example templates use only ``posix`` or ``windows``; synonyms must collapse
+    to those keys.
+
+    Raises:
+        click.BadParameter: When the alias is unrecognised.
+    """
+    try:
+        return _normalise_examples_platform(value)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--platform") from exc
+
+
+def stringify(path: Path | None) -> str | None:
+    """Return an absolute path string or ``None`` when the input is ``None``.
+
+    Downstream helpers prefer plain strings (for JSON serialization) while
+    preserving the absence of a path.
+    """
+    return None if path is None else str(path)
+
+
+def wants_json(output_format: OutputFormat) -> bool:
+    """State plainly whether the caller requested JSON output.
+
+    Commands toggle between human and JSON representations; clarity matters.
+    """
+    return output_format == OutputFormat.JSON
+
+
+def parse_output_format(value: str) -> OutputFormat:
+    """Parse a string into an OutputFormat enum at the CLI boundary.
+
+    Args:
+        value: Raw string from CLI (e.g., "human", "json").
+
+    Returns:
+        Corresponding OutputFormat enum member.
+    """
+    return OutputFormat(value.strip().lower())
+
+
+def resolve_indent(*, enabled: bool) -> int | None:
+    """Return the default JSON indentation when pretty-printing is enabled.
+
+    Provide a single source for the CLI's JSON formatting decision.
+    """
+    return DEFAULT_JSON_INDENT if enabled else None
+
+
+def json_payload(query: ReadQuery, indent: int | None, *, include_provenance: bool, redact: bool = False) -> str:
+    """Build a JSON payload for the provided query.
+
+    Commands should share the same logic when emitting machine-readable output.
+
+    Args:
+        query: Normalised read parameters.
+        indent: Indentation width or ``None`` for compact output.
+        include_provenance: When ``True`` use :func:`read_config_json` to include source metadata.
+        redact: When ``True`` mask the values of sensitive keys (passwords, tokens, keys) and
+            the password of every URL in a string value before output.
+
+    Returns:
+        JSON document ready for ``click.echo``.
+    """
+    if include_provenance:
+        return read_config_json(
+            vendor=query.vendor,
+            app=query.app,
+            slug=query.slug,
+            profile=query.profile,
+            start_dir=query.start_dir,
+            default_file=query.default_file,
+            indent=indent,
+            dotenv_path=query.dotenv_path,
+            redact=redact,
+        )
+    config = read_config(
+        vendor=query.vendor,
+        app=query.app,
+        slug=query.slug,
+        profile=query.profile,
+        start_dir=query.start_dir,
+        default_file=query.default_file,
+        dotenv_path=query.dotenv_path,
+    )
+    return config.to_json(indent=indent, redact=redact)
+
+
+def render_human(data: Mapping[str, object], provenance: Mapping[str, SourceInfo]) -> str:
+    """Render configuration as TOML-style sections with provenance comments.
+
+    Produces ``[section.subsection]`` headers for nested mappings and emits
+    the source of each setting as a ``# source:`` comment above its value.
+
+    Args:
+        data: Nested mapping of configuration values.
+        provenance: Mapping of dotted keys to source metadata.
+
+    Returns:
+        Multi-line TOML-style representation with provenance comments.
+
+    Examples:
+        >>> render_human(
+        ...     {"db": {"host": "localhost"}}, {"db.host": {"layer": "app", "path": "/etc/app.toml", "key": "db.host"}}
+        ... )
+        '\\n[db]\\n  # source: layer=app, path=/etc/app.toml\\n  host = "localhost"'
+    """
+    if not data:
+        return "No configuration values were found."
+
+    lines: list[str] = []
+    _render_section(data, provenance, lines, section_path=())
+    return "\n".join(lines).rstrip()
+
+
+def _render_section(
+    data: Mapping[str, object],
+    provenance: Mapping[str, SourceInfo],
+    lines: list[str],
+    section_path: tuple[str, ...],
+) -> None:
+    """Recursively render a configuration section in TOML style.
+
+    Emits leaf values first (with optional provenance comments), then recurses
+    into nested mappings with ``[section.subsection]`` headers.
+
+    Args:
+        data: Mapping of keys and values for this section.
+        provenance: Full provenance mapping (dotted keys).
+        lines: Accumulator for output lines.
+        section_path: Dotted path segments leading to this section.
+    """
+    if section_path:
+        lines.append(f"\n[{toml_path(section_path)}]")
+
+    for key, value in data.items():
+        if is_table(value):
+            continue
+        dotted = ".".join((*section_path, key))
+        info = provenance.get(dotted)
+        if info:
+            path = info["path"] or "(memory)"
+            lines.append(f"  # source: layer={info['layer']}, path={path}")
+        lines.append(f"  {toml_key(key)} = {toml_value(value)}")
+
+    for key, value in data.items():
+        if is_table(value):
+            _render_section(value, provenance, lines, (*section_path, key))
+
+
+def json_paths(paths: Iterable[Path]) -> str:
+    """Return a JSON array of stringified paths written by helper commands.
+
+    Provide machine-readable artifacts for deployment/generation commands.
+    """
+    return json_codec.dumps([str(path) for path in paths], indent=True)
+
+
+def human_payload(query: ReadQuery, *, redact: bool = False) -> str:
+    """Return the config as TOML with a ``# source:`` comment above each value.
+
+    Offer a human-first view that mirrors the JSON content yet remains readable.
+
+    Args:
+        query: Normalised read parameters.
+        redact: When ``True`` mask the values of sensitive keys and the password of every URL
+            in a string value before rendering.
+    """
+    result = read_config_raw(
+        vendor=query.vendor,
+        app=query.app,
+        slug=query.slug,
+        profile=query.profile,
+        start_dir=query.start_dir,
+        default_file=query.default_file,
+        dotenv_path=query.dotenv_path,
+    )
+    data = redact_mapping(result.data) if redact else result.data
+    return render_human(data, result.provenance)

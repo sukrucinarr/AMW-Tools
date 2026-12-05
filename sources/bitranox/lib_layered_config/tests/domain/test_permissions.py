@@ -1,0 +1,91 @@
+"""Tests for permission constants and utilities."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+from lib_layered_config.domain.identifiers import Layer
+from lib_layered_config.domain.permissions import LAYER_PERMISSIONS, DefaultLayerModes
+from tests.support.os_markers import os_agnostic
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, MutableMapping
+
+# ---------------------------------------------------------------------------
+# Permission constant values
+# ---------------------------------------------------------------------------
+
+
+@os_agnostic
+class TestPermissionConstants:
+    """Test permission constant values."""
+
+    def test_layer_permissions_has_app_layer(self) -> None:
+        assert LAYER_PERMISSIONS[Layer.APP] == DefaultLayerModes(directory=0o755, file=0o644)
+
+    def test_layer_permissions_has_host_layer(self) -> None:
+        assert LAYER_PERMISSIONS[Layer.HOST] == DefaultLayerModes(directory=0o755, file=0o644)
+
+    def test_layer_permissions_has_user_layer(self) -> None:
+        assert LAYER_PERMISSIONS[Layer.USER] == DefaultLayerModes(directory=0o700, file=0o600)
+
+    def test_layer_permissions_holds_exactly_the_deployment_layers(self) -> None:
+        assert set(LAYER_PERMISSIONS) == {Layer.APP, Layer.HOST, Layer.USER}
+
+    def test_layer_permissions_finds_an_entry_by_the_plain_layer_value(self) -> None:
+        # Layer is a (str, Enum): its members hash and compare equal to their values.
+        # The cast stands for an untyped caller that indexes with the string.
+        lookup = cast("Mapping[str, DefaultLayerModes]", LAYER_PERMISSIONS)
+        assert lookup["user"] == DefaultLayerModes(directory=0o700, file=0o600)
+
+    def test_layer_permissions_is_read_only(self) -> None:
+        # The cast stands for a caller outside the type checker that tries to change a default.
+        table = cast("MutableMapping[Layer, DefaultLayerModes]", LAYER_PERMISSIONS)
+        with pytest.raises(TypeError):
+            table[Layer.USER] = DefaultLayerModes(directory=0o777, file=0o666)
+
+
+# ---------------------------------------------------------------------------
+# Public API exports
+# ---------------------------------------------------------------------------
+
+
+@os_agnostic
+class TestPublicApiExports:
+    """Test that permission constants are exported from the public API."""
+
+    def test_exports_default_app_dir_mode(self) -> None:
+        from lib_layered_config import DEFAULT_APP_DIR_MODE
+
+        assert DEFAULT_APP_DIR_MODE == 0o755
+
+    def test_exports_default_app_file_mode(self) -> None:
+        from lib_layered_config import DEFAULT_APP_FILE_MODE
+
+        assert DEFAULT_APP_FILE_MODE == 0o644
+
+    def test_exports_default_user_dir_mode(self) -> None:
+        from lib_layered_config import DEFAULT_USER_DIR_MODE
+
+        assert DEFAULT_USER_DIR_MODE == 0o700
+
+    def test_exports_default_user_file_mode(self) -> None:
+        from lib_layered_config import DEFAULT_USER_FILE_MODE
+
+        assert DEFAULT_USER_FILE_MODE == 0o600
+
+
+# ---------------------------------------------------------------------------
+# The removed setters
+# ---------------------------------------------------------------------------
+
+
+@os_agnostic
+@pytest.mark.parametrize("name", ["set_permissions", "set_custom_permissions"])
+def test_the_removed_setters_are_gone_from_the_permissions_module(name: str) -> None:
+    from lib_layered_config.domain import permissions
+
+    assert not hasattr(permissions, name)
+    assert name not in permissions.__all__

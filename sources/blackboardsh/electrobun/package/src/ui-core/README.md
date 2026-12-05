@@ -1,0 +1,88 @@
+# Electrobun UI core
+
+A GPU-direct UI engine for Electrobun apps, written in Zig. HTML + CSS (a stable,
+practical subset) + fine-grained reactivity, rendered with WebGPU (Dawn) — no
+webview, no browser engine. TypeScript uses the C ABI through FFI; Zig can
+compile the engine directly into the app. The C ABI is also available to
+other languages.
+
+The engine is experimental on macOS, Windows, and Linux (X11), on x64 and
+ARM64. macOS uses system text/image services; Windows and Linux use portable
+Zig implementations. Linux has no native Wayland host or native accessibility
+bridge yet, and its WGPU surfaces commonly do not support transparency. The
+portable text backend does not yet implement bidirectional reordering,
+complex Arabic/Indic shaping, or variable-font instances. See the
+[platform support and limitations](https://docs.electrobun.dev/electrobun/apis/ui/overview/#platform-support).
+
+## What's in here
+
+| Area | Module | Notes |
+|---|---|---|
+| DOM | `dom.zig`, `html.zig` | retained tree, u32 ids, dirty bits, forgiving HTML5-ish parser |
+| CSS | `css/*.zig`, `style.zig`, `ua.css` | selectors L4 subset (`:is/:where/:not/:has`, nth), nesting, `@layer`, `@media` (incl. range syntax), `@supports`, `@property`, `@keyframes`, `var()`, `calc/min/max/clamp`, oklch/lab/hsl colors — enough for Tailwind v4 output |
+| Layout | `layout.zig`, `inline.zig`, `grid.zig` | block (margin collapsing), inline formatting (wrapping, baselines, ellipsis, line-clamp), flexbox (full §9 algorithm), grid (tracks, fr, minmax, repeat/auto-fill, placement), absolute/fixed, replaced elements, per-node layout caching |
+| Text | `text/*.zig` | CoreText on macOS; portable OpenType shaping/rasterization on Windows/Linux; font fallback, supported color emoji |
+| Paint | `paint.zig` | stacking contexts/z-index, clips, transforms, opacity/filter layers, shadows, gradients (linear/radial/conic), borders (per-side, dashed/dotted), decorations, hit regions |
+| Render | `render/gpu.zig` + `ui.wgsl`, `render/cpu.zig` | instanced SDF quads on Dawn; CPU twin with identical math for tests / headless / fallback; backdrop-filter, blur |
+| Input | `events.zig` | hit testing, hover/active/focus(-visible/-within), bubbling, wheel scroll, Tab order, form-control behaviors, select popups, text editing with undo, IME composition |
+| Motion | `anim.zig` | CSS transitions (interruptible, reversal shortening), `@keyframes`, velocity-preserving springs |
+| Reactivity | `reactive.zig`, `template.zig`, `app.zig` | signals/computeds/effects in the core; HTML templates with `{expr}`, `if/else`, keyed `each`, `bind:value`, components + slots; comptime-bound Zig apps |
+| A11y | `a11y.zig` | semantic tree → NSAccessibility (macOS) or UI Automation (Windows); tree inspection on every platform |
+| Media | `images.zig`, `svg.zig` | ImageIO/CoreGraphics on macOS; portable PNG/JPEG/GIF/BMP decode and SVG rasterization on Windows/Linux |
+| ABI | `capi.zig`, `host/electrobun.zig` | `ebui_*` functions, batched command buffer, event queue; host for Electrobun WGPU views |
+| Components | `components/electrobun.css` | `eb-*` design system (buttons, inputs, switch, tabs, cards, dialogs, menus, toasts, tables …) — plain CSS, also works in browsers |
+
+## Using it
+
+* **TypeScript (Electrobun main process):** `import { createUIWindow } from "electrobun/main/ui"`
+  with `jsxImportSource: "electrobun/main/ui"`. The warren DOM renderer runs on a
+  DOM-compatible shim, so the same JSX renders in a webview. See `templates/bun-ui`.
+* **Zig:** `const ui = @import("electrobun_ui");` — see `examples/todo.zig` (struct with
+  `ui.Signal`/`ui.List` fields + an HTML template + CSS).
+* **Any language:** the C ABI in `src/capi.zig` (templates + named signals/handlers need no
+  callbacks across the boundary).
+
+## Developing
+
+```
+zig build test                      # unit tests (style, layout, events, templates, a11y, ABI…)
+zig build -Doptimize=ReleaseFast    # tools: shot (CPU → PNG), gpushot (Dawn → PNG + CPU diff), devhost, todo
+zig-out/bin/devhost page.html --dawn path/to/libwebgpu_dawn.dylib   # live-reloading window
+```
+
+### Reviewing native host changes
+
+Review the OS wrapper and the UI host together. A passing renderer test does
+not exercise the native event loop, focus handling, or window destruction.
+For changes across this boundary, spell out these contracts in the review:
+
+- **Thread and lock order:** dispatch to the OS event thread before acquiring
+  `capi.lock`. Do not hold that lock while synchronously waiting for the OS
+  thread, including native handle lookup and handler registration/removal.
+  Check nested callers as well as the immediate function.
+- **Callback lifetime:** retire the attachment's callback token under the lock
+  before unregistering native handlers or freeing the view. A queued callback
+  must resolve a live attachment, never dereference a retired view or acquire
+  a newly allocated view through a reused address.
+- **Event ordering:** distinguish an OS notification from a request to change
+  state. Stale focus notifications must not initiate another focus transfer;
+  deferred navigation must not overwrite a newer request.
+- **Completion:** a setter returning is not proof that animation, layout, or
+  presentation has completed. Tests issue the action once, observe the required
+  state within a deadline, and retain the actual failing observation. A later
+  screenshot is separate evidence.
+
+The lock-order and stale-callback regressions live in
+[`src/capi.zig`](src/capi.zig) and
+[`src/host/electrobun.zig`](src/host/electrobun.zig). The Kitchen native UI suite
+also exercises repeated creation and destruction of animated windows. Keep a
+regression that fails without the fix; a longer timeout alone is not evidence
+that a runtime defect is resolved.
+
+Validate native host changes on macOS, Windows, and Linux with the
+[`VM test matrix`](../../../.github/workflows/test-vm.yml), in addition to
+[`UI core tests`](../../../.github/workflows/ui-core.yml). Use
+[`source desktop smoke diagnostics`](../../../.github/workflows/source-desktop-smoke.yml)
+for focused visible interactions while developing. The
+[publication acceptance tests](../../../BETA_RELEASE.md) still run after
+publication and verify the artifacts users actually download.

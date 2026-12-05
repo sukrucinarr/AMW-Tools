@@ -1,0 +1,3635 @@
+const std = @import("std");
+const builtin = @import("builtin");
+
+pub const install_root_name_environment_variable = "ELECTROBUN_INSTALL_ROOT_NAME";
+
+// Zig's std.DynLib does not support Windows. Keep the SDK's loader
+// surface consistent there by using the equivalent Win32 APIs directly.
+const WindowsDynamicLibrary = struct {
+    const win = std.os.windows;
+
+    extern "kernel32" fn LoadLibraryW(lpLibFileName: [*:0]const u16) callconv(.winapi) ?win.HMODULE;
+    extern "kernel32" fn FreeLibrary(hModule: win.HMODULE) callconv(.winapi) win.BOOL;
+    extern "kernel32" fn GetProcAddress(hModule: win.HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?win.FARPROC;
+
+    module: win.HMODULE,
+
+    fn open(allocator: std.mem.Allocator, path: []const u8) !WindowsDynamicLibrary {
+        const path_w = try std.unicode.wtf8ToWtf16LeAllocZ(allocator, path);
+        defer allocator.free(path_w);
+        const module = LoadLibraryW(path_w.ptr) orelse return error.FileNotFound;
+        return .{ .module = module };
+    }
+
+    fn close(self: *WindowsDynamicLibrary) void {
+        _ = FreeLibrary(self.module);
+    }
+
+    fn lookup(self: *WindowsDynamicLibrary, comptime T: type, name: [:0]const u8) ?T {
+        const address = GetProcAddress(self.module, name.ptr) orelse return null;
+        return @ptrCast(@alignCast(address));
+    }
+};
+
+const DynamicLibrary = if (builtin.os.tag == .windows) WindowsDynamicLibrary else std.DynLib;
+
+fn openDynamicLibrary(allocator: std.mem.Allocator, path: []const u8) !DynamicLibrary {
+    if (builtin.os.tag == .windows) {
+        return DynamicLibrary.open(allocator, path);
+    }
+    return DynamicLibrary.open(path);
+}
+
+// The SDK owns a lazily-initialized event-loop-free Io implementation so its
+// allocator-based public API keeps working without threading `std.Io` through
+// every call site. Apps with their own `Io` can keep using it side by side.
+var io_state: struct {
+    status: std.atomic.Value(u8) = .init(0), // 0 = uninitialized, 1 = initializing, 2 = ready
+    threaded: std.Io.Threaded = undefined,
+} = .{};
+
+/// The `std.Io` instance backing the SDK's filesystem and process helpers.
+pub fn defaultIo() std.Io {
+    while (true) {
+        switch (io_state.status.load(.acquire)) {
+            2 => return io_state.threaded.io(),
+            0 => {
+                if (io_state.status.cmpxchgStrong(0, 1, .acquire, .acquire) == null) {
+                    io_state.threaded = std.Io.Threaded.init(std.heap.page_allocator, .{
+                        .environ = processEnviron(),
+                    });
+                    io_state.status.store(2, .release);
+                    return io_state.threaded.io();
+                }
+            },
+            else => std.atomic.spinLoopHint(),
+        }
+    }
+}
+
+/// The calling process's environment variables.
+pub fn processEnviron() std.process.Environ {
+    return switch (builtin.os.tag) {
+        .windows => .{ .block = .global },
+        else => blk: {
+            const c_environ = std.c.environ;
+            var count: usize = 0;
+            while (c_environ[count] != null) : (count += 1) {}
+            break :blk .{ .block = .{ .slice = @ptrCast(c_environ[0..count :null]) } };
+        },
+    };
+}
+
+fn getEnvVarOwned(allocator: std.mem.Allocator, key: []const u8) ![]u8 {
+    return processEnviron().getAlloc(allocator, key);
+}
+
+fn isSafeInstallRootName(value: []const u8) bool {
+    if (value.len == 0 or value.len > 256 or
+        std.mem.eql(u8, value, ".") or std.mem.eql(u8, value, "..")) return false;
+    for (value) |byte| {
+        if (byte < 0x20 or byte == 0x7f or byte == '/' or byte == '\\') return false;
+    }
+    if (builtin.os.tag == .windows) {
+        if (value[value.len - 1] == ' ' or value[value.len - 1] == '.') return false;
+        if (std.mem.indexOfAny(u8, value, "\"%*:<>?|") != null) return false;
+    }
+    return true;
+}
+
+fn effectiveInstallRootNameOwned(allocator: std.mem.Allocator, fallback: []const u8) ![]u8 {
+    const candidate = getEnvVarOwned(allocator, install_root_name_environment_variable) catch
+        return allocator.dupe(u8, fallback);
+    if (isSafeInstallRootName(candidate)) return candidate;
+    allocator.free(candidate);
+    return allocator.dupe(u8, fallback);
+}
+
+pub const WindowCloseHandler = *const fn (u32) callconv(.c) void;
+pub const WindowShouldCloseHandler = *const fn (u32) callconv(.c) void;
+pub const WindowMoveHandler = *const fn (u32, f64, f64) callconv(.c) void;
+pub const WindowResizeHandler = *const fn (u32, f64, f64, f64, f64) callconv(.c) void;
+pub const WindowFocusHandler = *const fn (u32) callconv(.c) void;
+pub const WindowBlurHandler = *const fn (u32) callconv(.c) void;
+pub const WindowKeyHandler = *const fn (u32, u32, u32, u32, u32) callconv(.c) void;
+pub const DecideNavigationHandler = *const fn (u32, [*:0]const u8) callconv(.c) u32;
+pub const WebviewEventHandler = *const fn (u32, [*:0]const u8, [*:0]const u8) callconv(.c) void;
+pub const WebviewPostMessageHandler = *const fn (u32, [*:0]const u8) callconv(.c) void;
+pub const StatusItemHandler = *const fn (u32, [*:0]const u8) callconv(.c) void;
+pub const GlobalShortcutHandler = *const fn ([*:0]const u8) callconv(.c) void;
+pub const QuitRequestedHandler = *const fn () callconv(.c) void;
+pub const URLOpenHandler = *const fn ([*:0]const u8) callconv(.c) void;
+pub const AppReopenHandler = *const fn () callconv(.c) void;
+
+// Quit-requested plumbing.
+//
+// The core invokes its quit-requested handler when the last window closes (see
+// `setExitOnLastWindowClosed`, on by default), when the app is asked to
+// terminate (Cmd+Q), and on SIGINT/SIGTERM. The JS SDK always registers a
+// handler, which is why closing the last window quits a Bun app. Zig apps used
+// to leave the handler unset, so the process kept running headless after the
+// last window closed. `Core.load` now installs the trampoline below so every
+// Zig app gets the same default: stop the event loop, which lets
+// `runMainThread` return and `main` unwind normally.
+var quit_requested_stop_event_loop: ?*const fn () callconv(.c) void = null;
+var quit_requested_user_handler: ?QuitRequestedHandler = null;
+
+fn quitRequestedTrampoline() callconv(.c) void {
+    if (quit_requested_user_handler) |handler| {
+        handler();
+        return;
+    }
+    if (quit_requested_stop_event_loop) |stop_event_loop| {
+        stop_event_loop();
+    }
+}
+
+pub const Renderer = enum {
+    native,
+    cef,
+};
+
+pub const AppInfo = struct {
+    identifier: []const u8,
+    name: []const u8,
+    channel: []const u8,
+
+    /// True only for the canonical stable and canary release channels.
+    pub fn isPackaged(self: AppInfo) bool {
+        return std.mem.eql(u8, self.channel, "stable") or
+            std.mem.eql(u8, self.channel, "canary");
+    }
+};
+
+test "AppInfo packaged mode reflects build channel" {
+    const base = AppInfo{ .identifier = "dev.example", .name = "Example", .channel = "" };
+
+    try std.testing.expect(!base.isPackaged());
+    try std.testing.expect(!(AppInfo{ .identifier = base.identifier, .name = base.name, .channel = "dev" }).isPackaged());
+    try std.testing.expect((AppInfo{ .identifier = base.identifier, .name = base.name, .channel = "canary" }).isPackaged());
+    try std.testing.expect((AppInfo{ .identifier = base.identifier, .name = base.name, .channel = "stable" }).isPackaged());
+    try std.testing.expect(!(AppInfo{ .identifier = base.identifier, .name = base.name, .channel = "production" }).isPackaged());
+}
+
+pub const OwnedAppInfo = struct {
+    identifier: []u8,
+    name: []u8,
+    channel: []u8,
+
+    pub fn deinit(self: *const OwnedAppInfo, allocator: std.mem.Allocator) void {
+        allocator.free(self.identifier);
+        allocator.free(self.name);
+        allocator.free(self.channel);
+    }
+
+    pub fn borrowed(self: *const OwnedAppInfo) AppInfo {
+        return .{
+            .identifier = self.identifier,
+            .name = self.name,
+            .channel = self.channel,
+        };
+    }
+};
+
+pub const Rect = struct {
+    x: f64 = 0,
+    y: f64 = 0,
+    width: f64 = 800,
+    height: f64 = 600,
+};
+
+const ScreenCaptureLayout = struct {
+    x: f64,
+    y: f64,
+    width: u32,
+    height: u32,
+    byte_len: usize,
+    byte_len_u64: u64,
+};
+
+fn screenCaptureLayout(rectangle: Rect) !ScreenCaptureLayout {
+    if (!std.math.isFinite(rectangle.x) or
+        !std.math.isFinite(rectangle.y) or
+        !std.math.isFinite(rectangle.width) or
+        !std.math.isFinite(rectangle.height))
+    {
+        return error.InvalidScreenCaptureRegion;
+    }
+
+    const max_dimension: f64 = @floatFromInt(std.math.maxInt(u32));
+    if (rectangle.width <= 0 or
+        rectangle.height <= 0 or
+        rectangle.width != @floor(rectangle.width) or
+        rectangle.height != @floor(rectangle.height) or
+        rectangle.width > max_dimension or
+        rectangle.height > max_dimension)
+    {
+        return error.InvalidScreenCaptureRegion;
+    }
+
+    const width: u32 = @intFromFloat(rectangle.width);
+    const height: u32 = @intFromFloat(rectangle.height);
+    const pixel_count = @as(u64, width) * @as(u64, height);
+    if (pixel_count > std.math.maxInt(u64) / 4) {
+        return error.InvalidScreenCaptureRegion;
+    }
+    const byte_len_u64 = pixel_count * 4;
+    if (byte_len_u64 > std.math.maxInt(usize)) {
+        return error.InvalidScreenCaptureRegion;
+    }
+
+    return .{
+        .x = @floor(rectangle.x),
+        .y = @floor(rectangle.y),
+        .width = width,
+        .height = height,
+        .byte_len = @intCast(byte_len_u64),
+        .byte_len_u64 = byte_len_u64,
+    };
+}
+
+pub const TrafficLightOffset = struct {
+    x: f64 = 0,
+    y: f64 = 0,
+};
+
+pub const WindowStyle = struct {
+    borderless: bool = false,
+    titled: bool = true,
+    closable: bool = true,
+    miniaturizable: bool = true,
+    resizable: bool = true,
+    unified_title_and_toolbar: bool = false,
+    full_screen: bool = false,
+    full_size_content_view: bool = false,
+    utility_window: bool = false,
+    doc_modal_window: bool = false,
+    nonactivating_panel: bool = false,
+    hud_window: bool = false,
+};
+
+pub const WindowCallbacks = struct {
+    close: ?WindowCloseHandler = null,
+    should_close: ?WindowShouldCloseHandler = null,
+    move: ?WindowMoveHandler = null,
+    resize: ?WindowResizeHandler = null,
+    focus: ?WindowFocusHandler = null,
+    blur: ?WindowBlurHandler = null,
+    key: ?WindowKeyHandler = null,
+};
+
+pub const WindowOptions = struct {
+    title: []const u8,
+    frame: Rect,
+    style: WindowStyle = .{},
+    title_bar_style: []const u8 = "default",
+    transparent: bool = false,
+    hidden: bool = false,
+    activate: bool = true,
+    centered: bool = false,
+    traffic_light_offset: TrafficLightOffset = .{},
+    callbacks: WindowCallbacks = .{},
+};
+
+pub const WebviewCallbacks = struct {
+    decide_navigation: ?DecideNavigationHandler = null,
+    event: ?WebviewEventHandler = null,
+    event_bridge: ?WebviewPostMessageHandler = null,
+    host_bridge: ?WebviewPostMessageHandler = null,
+    bun_bridge: ?WebviewPostMessageHandler = null,
+    internal_bridge: ?WebviewPostMessageHandler = null,
+};
+
+pub const AllowedProtocols = struct {
+    views: bool = true,
+    app_data: bool = false,
+};
+
+pub const WebviewOptions = struct {
+    window_id: u32,
+    host_webview_id: u32 = 0,
+    renderer: Renderer = .native,
+    url: []const u8 = "",
+    frame: Rect = .{},
+    auto_resize: bool = true,
+    partition: []const u8 = "persist:default",
+    callbacks: WebviewCallbacks = .{},
+    secret_key: []const u8 = "",
+    preload: []const u8 = "",
+    views_root: []const u8 = "",
+    allowed_protocols: AllowedProtocols = .{},
+    sandbox: bool = true,
+    start_transparent: bool = false,
+    start_passthrough: bool = false,
+    /// Effective only for macOS native WKWebView. Other renderers return false
+    /// from setWebviewSpellCheck and leave their behavior unchanged.
+    spell_check: bool = false,
+};
+
+pub const WGPUViewOptions = struct {
+    window_id: u32,
+    frame: Rect = .{},
+    auto_resize: bool = true,
+    start_transparent: bool = false,
+    start_passthrough: bool = false,
+};
+
+pub const TrayOptions = struct {
+    title: []const u8 = "",
+    image: []const u8,
+    is_template: bool = false,
+    width: u32 = 18,
+    height: u32 = 18,
+};
+
+pub const Display = struct {
+    id: i64,
+    bounds: Rect,
+    workArea: Rect,
+    scaleFactor: f64,
+    isPrimary: bool,
+};
+
+pub const Point = struct {
+    x: f64,
+    y: f64,
+};
+
+pub const NotificationOptions = struct {
+    title: []const u8,
+    body: []const u8 = "",
+    subtitle: []const u8 = "",
+    silent: bool = false,
+};
+
+pub const Cookie = struct {
+    name: []const u8,
+    value: []const u8,
+    domain: ?[]const u8 = null,
+    path: ?[]const u8 = null,
+    secure: ?bool = null,
+    httpOnly: ?bool = null,
+    sameSite: ?[]const u8 = null,
+    expirationDate: ?f64 = null,
+};
+
+pub const CookieFilter = struct {
+    url: ?[]const u8 = null,
+    name: ?[]const u8 = null,
+    domain: ?[]const u8 = null,
+    path: ?[]const u8 = null,
+    secure: ?bool = null,
+    session: ?bool = null,
+};
+
+pub const StorageType = enum {
+    cookies,
+    localStorage,
+    sessionStorage,
+    indexedDB,
+    webSQL,
+    cache,
+    all,
+};
+
+pub const OpenFileDialogOptions = struct {
+    starting_folder: []const u8 = "~/",
+    allowed_file_types: []const u8 = "*",
+    can_choose_files: bool = true,
+    can_choose_directory: bool = true,
+    allows_multiple_selection: bool = true,
+};
+
+pub const MessageBoxOptions = struct {
+    box_type: []const u8 = "info",
+    title: []const u8 = "",
+    message: []const u8 = "",
+    detail: []const u8 = "",
+    buttons: []const []const u8 = &.{"OK"},
+    default_id: c_int = 0,
+    cancel_id: c_int = -1,
+};
+
+pub const Paths = struct {
+    home: []u8,
+    appData: []u8,
+    config: []u8,
+    cache: []u8,
+    temp: []u8,
+    logs: []u8,
+    documents: []u8,
+    downloads: []u8,
+    desktop: []u8,
+    pictures: []u8,
+    music: []u8,
+    videos: []u8,
+    userData: []u8,
+    userCache: []u8,
+    userLogs: []u8,
+
+    pub fn deinit(self: *const Paths, allocator: std.mem.Allocator) void {
+        allocator.free(self.home);
+        allocator.free(self.appData);
+        allocator.free(self.config);
+        allocator.free(self.cache);
+        allocator.free(self.temp);
+        allocator.free(self.logs);
+        allocator.free(self.documents);
+        allocator.free(self.downloads);
+        allocator.free(self.desktop);
+        allocator.free(self.pictures);
+        allocator.free(self.music);
+        allocator.free(self.videos);
+        allocator.free(self.userData);
+        allocator.free(self.userCache);
+        allocator.free(self.userLogs);
+    }
+
+    pub fn resolve(allocator: std.mem.Allocator, app_info: AppInfo) !Paths {
+        const home = try getHomeDirOwned(allocator);
+        errdefer allocator.free(home);
+
+        const app_data = try getAppDataDirOwned(allocator, home);
+        errdefer allocator.free(app_data);
+        const config = try getConfigDirOwned(allocator, home);
+        errdefer allocator.free(config);
+        const cache = try getCacheDirOwned(allocator, home);
+        errdefer allocator.free(cache);
+        const temp = try getTempDirOwned(allocator, home);
+        errdefer allocator.free(temp);
+        const logs = try getLogsDirOwned(allocator, home);
+        errdefer allocator.free(logs);
+
+        const documents = try getUserDirOwned(allocator, home, "Documents", "Documents", "XDG_DOCUMENTS_DIR", "Documents");
+        errdefer allocator.free(documents);
+        const downloads = try getUserDirOwned(allocator, home, "Downloads", "Downloads", "XDG_DOWNLOAD_DIR", "Downloads");
+        errdefer allocator.free(downloads);
+        const desktop = try getUserDirOwned(allocator, home, "Desktop", "Desktop", "XDG_DESKTOP_DIR", "Desktop");
+        errdefer allocator.free(desktop);
+        const pictures = try getUserDirOwned(allocator, home, "Pictures", "Pictures", "XDG_PICTURES_DIR", "Pictures");
+        errdefer allocator.free(pictures);
+        const music = try getUserDirOwned(allocator, home, "Music", "Music", "XDG_MUSIC_DIR", "Music");
+        errdefer allocator.free(music);
+        const videos = try getUserDirOwned(allocator, home, "Movies", "Videos", "XDG_VIDEOS_DIR", "Videos");
+        errdefer allocator.free(videos);
+
+        const user_data = try buildAppScopedDir(allocator, app_data, app_info);
+        errdefer allocator.free(user_data);
+        const user_cache = try buildAppScopedDir(allocator, cache, app_info);
+        errdefer allocator.free(user_cache);
+        const user_logs = try buildAppScopedDir(allocator, logs, app_info);
+        errdefer allocator.free(user_logs);
+
+        return .{
+            .home = home,
+            .appData = app_data,
+            .config = config,
+            .cache = cache,
+            .temp = temp,
+            .logs = logs,
+            .documents = documents,
+            .downloads = downloads,
+            .desktop = desktop,
+            .pictures = pictures,
+            .music = music,
+            .videos = videos,
+            .userData = user_data,
+            .userCache = user_cache,
+            .userLogs = user_logs,
+        };
+    }
+};
+
+pub const BrowserWindowRef = struct {
+    registry: *WindowRegistry,
+    id: u32,
+
+    pub fn close(self: BrowserWindowRef) !void {
+        try self.registry.core.closeWindow(self.id);
+        _ = self.registry.ids.remove(self.id);
+    }
+
+    pub fn requestClose(self: BrowserWindowRef) !void {
+        try self.registry.core.requestWindowClose(self.id);
+    }
+
+    pub fn getFrame(self: BrowserWindowRef) !Rect {
+        return try self.registry.core.getWindowFrame(self.id);
+    }
+
+    pub fn center(self: BrowserWindowRef) !void {
+        try self.registry.core.centerWindow(self.id);
+    }
+
+    pub fn setWindowButtonPosition(self: BrowserWindowRef, x: f64, y: f64) !void {
+        try self.registry.core.setWindowButtonPosition(self.id, x, y);
+    }
+
+    pub fn getWindowButtonPosition(self: BrowserWindowRef) !Point {
+        return try self.registry.core.getWindowButtonPosition(self.id);
+    }
+};
+
+pub const SessionPartition = struct {
+    core: *Core,
+    partition: []const u8,
+
+    pub fn getCookies(self: SessionPartition, filter: ?CookieFilter) ![]Cookie {
+        const filter_json = try std.json.Stringify.valueAlloc(self.core.allocator, filter orelse CookieFilter{}, .{});
+        defer self.core.allocator.free(filter_json);
+        return self.core.sessionGetCookies(self.partition, filter_json);
+    }
+
+    pub fn setCookie(self: SessionPartition, cookie: Cookie) !bool {
+        const cookie_json = try std.json.Stringify.valueAlloc(self.core.allocator, cookie, .{});
+        defer self.core.allocator.free(cookie_json);
+        return self.core.sessionSetCookie(self.partition, cookie_json);
+    }
+
+    pub fn removeCookie(self: SessionPartition, url: []const u8, name: []const u8) !bool {
+        return self.core.sessionRemoveCookie(self.partition, url, name);
+    }
+
+    pub fn clearCookies(self: SessionPartition) !void {
+        try self.core.sessionClearCookies(self.partition);
+    }
+
+    pub fn clearStorageData(self: SessionPartition, storage_types: []const StorageType) !void {
+        if (storage_types.len == 0) {
+            try self.core.sessionClearStorageData(self.partition, "[\"all\"]");
+            return;
+        }
+
+        const names = try self.core.allocator.alloc([]const u8, storage_types.len);
+        defer self.core.allocator.free(names);
+        for (storage_types, 0..) |storage_type, index| {
+            names[index] = @tagName(storage_type);
+        }
+
+        const storage_types_json = try std.json.Stringify.valueAlloc(self.core.allocator, names, .{});
+        defer self.core.allocator.free(storage_types_json);
+        try self.core.sessionClearStorageData(self.partition, storage_types_json);
+    }
+};
+
+pub const Session = struct {
+    pub fn fromPartition(core: *Core, partition: []const u8) SessionPartition {
+        return .{
+            .core = core,
+            .partition = partition,
+        };
+    }
+
+    pub fn defaultSession(core: *Core) SessionPartition {
+        return fromPartition(core, "persist:default");
+    }
+};
+
+pub const WgpuAdapterDevice = struct {
+    adapter: ?*anyopaque,
+    device: ?*anyopaque,
+};
+
+/// File name of the bundled Dawn (WebGPU) library, next to the executable.
+pub const wgpu_library_name = switch (builtin.os.tag) {
+    .windows => "webgpu_dawn.dll",
+    .macos => "libwebgpu_dawn.dylib",
+    else => "libwebgpu_dawn.so",
+};
+
+pub const WgpuNative = struct {
+    lib: DynamicLibrary,
+    symbols: Symbols,
+
+    const CreateInstanceFn = *const fn (?*const anyopaque) callconv(.c) ?*anyopaque;
+    const DeviceGetQueueFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
+
+    const Symbols = struct {
+        create_instance: CreateInstanceFn,
+        device_get_queue: DeviceGetQueueFn,
+    };
+
+    pub fn load(allocator: std.mem.Allocator) !WgpuNative {
+        const bundle_paths = try resolveBundlePaths(allocator);
+        defer bundle_paths.deinit(allocator);
+
+        const lib_path = try std.fs.path.join(allocator, &.{ bundle_paths.exe_dir, wgpu_library_name });
+        defer allocator.free(lib_path);
+
+        var lib = try openDynamicLibrary(allocator, lib_path);
+        errdefer lib.close();
+        return .{
+            .lib = lib,
+            .symbols = .{
+                .create_instance = lib.lookup(CreateInstanceFn, "wgpuCreateInstance") orelse return error.MissingCoreSymbol,
+                .device_get_queue = lib.lookup(DeviceGetQueueFn, "wgpuDeviceGetQueue") orelse return error.MissingCoreSymbol,
+            },
+        };
+    }
+
+    pub fn close(self: *WgpuNative) void {
+        self.lib.close();
+    }
+
+    pub fn lookup(self: *WgpuNative, comptime T: type, name: [:0]const u8) ?T {
+        return self.lib.lookup(T, name);
+    }
+
+    pub fn createInstance(self: *WgpuNative) ?*anyopaque {
+        return self.symbols.create_instance(null);
+    }
+
+    pub fn deviceGetQueue(self: *WgpuNative, device: ?*anyopaque) ?*anyopaque {
+        return self.symbols.device_get_queue(device);
+    }
+};
+
+pub const WgpuContext = struct {
+    view_ptr: ?*anyopaque,
+    instance_ptr: ?*anyopaque,
+    surface_ptr: ?*anyopaque,
+    adapter_ptr: ?*anyopaque,
+    device_ptr: ?*anyopaque,
+
+    pub fn createForView(core: *Core, native: *WgpuNative, view_ptr: ?*anyopaque) !WgpuContext {
+        const instance_ptr = native.createInstance() orelse return error.ElectrobunCoreFailure;
+        const surface_ptr = try core.wgpuCreateSurfaceForView(instance_ptr, view_ptr);
+
+        var adapter_device = [2]usize{ 0, 0 };
+        try core.wgpuCreateAdapterDeviceMainThread(
+            instance_ptr,
+            surface_ptr,
+            @ptrCast(&adapter_device),
+        );
+
+        const adapter_ptr: ?*anyopaque = @ptrFromInt(adapter_device[0]);
+        const device_ptr: ?*anyopaque = @ptrFromInt(adapter_device[1]);
+        if (device_ptr == null) {
+            return error.ElectrobunCoreFailure;
+        }
+
+        return .{
+            .view_ptr = view_ptr,
+            .instance_ptr = instance_ptr,
+            .surface_ptr = surface_ptr,
+            .adapter_ptr = adapter_ptr,
+            .device_ptr = device_ptr,
+        };
+    }
+
+    pub fn createForWgpuView(core: *Core, native: *WgpuNative, wgpu_view_id: u32) !WgpuContext {
+        const view_ptr = try core.getWGPUViewPointer(wgpu_view_id);
+        return createForView(core, native, view_ptr);
+    }
+
+    pub fn getQueue(self: WgpuContext, native: *WgpuNative) ?*anyopaque {
+        return native.deviceGetQueue(self.device_ptr);
+    }
+};
+
+pub const WindowRegistry = struct {
+    allocator: std.mem.Allocator,
+    core: *Core,
+    ids: std.AutoHashMap(u32, void),
+
+    pub fn init(allocator: std.mem.Allocator, core: *Core) WindowRegistry {
+        return .{
+            .allocator = allocator,
+            .core = core,
+            .ids = std.AutoHashMap(u32, void).init(allocator),
+        };
+    }
+
+    pub fn deinit(self: *WindowRegistry) void {
+        self.ids.deinit();
+    }
+
+    pub fn createBrowserWindow(self: *WindowRegistry, options: WindowOptions) !BrowserWindowRef {
+        const id = try self.core.createWindow(options);
+        try self.ids.put(id, {});
+        return .{
+            .registry = self,
+            .id = id,
+        };
+    }
+
+    pub fn getById(self: *WindowRegistry, id: u32) ?BrowserWindowRef {
+        if (!self.ids.contains(id)) {
+            return null;
+        }
+        return .{
+            .registry = self,
+            .id = id,
+        };
+    }
+};
+
+pub const BundlePaths = struct {
+    exe_dir: []u8,
+    resources_dir: []u8,
+
+    pub fn deinit(self: *const BundlePaths, allocator: std.mem.Allocator) void {
+        allocator.free(self.exe_dir);
+        allocator.free(self.resources_dir);
+    }
+};
+
+pub fn resolveBundlePaths(allocator: std.mem.Allocator) !BundlePaths {
+    const exe_path = try std.process.executablePathAlloc(defaultIo(), allocator);
+    defer allocator.free(exe_path);
+
+    const exe_dir_name = std.fs.path.dirname(exe_path) orelse return error.InvalidExePath;
+    const exe_dir = try allocator.dupe(u8, exe_dir_name);
+    const resources_dir = try std.fs.path.join(allocator, &.{ exe_dir_name, "..", "Resources" });
+
+    return .{
+        .exe_dir = exe_dir,
+        .resources_dir = resources_dir,
+    };
+}
+
+pub fn resolveAppInfoFromBundle(allocator: std.mem.Allocator, bundle_paths: *const BundlePaths) !OwnedAppInfo {
+    const version_json_path = try std.fs.path.join(allocator, &.{ bundle_paths.resources_dir, "version.json" });
+    defer allocator.free(version_json_path);
+
+    const version_json = try readFileAlloc(allocator, version_json_path);
+    defer allocator.free(version_json);
+
+    const ParsedAppInfo = struct {
+        identifier: []const u8,
+        name: []const u8,
+        channel: []const u8,
+    };
+
+    var parsed = try std.json.parseFromSlice(ParsedAppInfo, allocator, version_json, .{
+        .ignore_unknown_fields = true,
+    });
+    defer parsed.deinit();
+
+    return .{
+        .identifier = try allocator.dupe(u8, parsed.value.identifier),
+        .name = try allocator.dupe(u8, parsed.value.name),
+        .channel = try allocator.dupe(u8, parsed.value.channel),
+    };
+}
+
+/// Reads `runtime.exitOnLastWindowClosed` out of the bundled
+/// Resources/build.json, the same value the JS SDK reads through BuildConfig.
+/// Anything missing or malformed falls back to the documented default: quit
+/// when the last window closes.
+pub fn exitOnLastWindowClosedFromBuildConfig(
+    allocator: std.mem.Allocator,
+    bundle_paths: *const BundlePaths,
+) bool {
+    const build_json_path = std.fs.path.join(
+        allocator,
+        &.{ bundle_paths.resources_dir, "build.json" },
+    ) catch return true;
+    defer allocator.free(build_json_path);
+
+    const build_json = readFileAlloc(allocator, build_json_path) catch return true;
+    defer allocator.free(build_json);
+
+    return exitOnLastWindowClosedFromJson(allocator, build_json);
+}
+
+pub fn exitOnLastWindowClosedFromJson(allocator: std.mem.Allocator, build_json: []const u8) bool {
+    var parsed = std.json.parseFromSlice(std.json.Value, allocator, build_json, .{}) catch return true;
+    defer parsed.deinit();
+
+    if (parsed.value != .object) return true;
+    const runtime_value = parsed.value.object.get("runtime") orelse return true;
+    if (runtime_value != .object) return true;
+    const enabled = runtime_value.object.get("exitOnLastWindowClosed") orelse return true;
+    return switch (enabled) {
+        .bool => |value| value,
+        else => true,
+    };
+}
+
+/// Selects the app-wide WebView RPC transport before the runtime starts.
+/// Missing configuration preserves the WebSocket default. An invalid explicit
+/// value fails rather than unexpectedly opening a network listener.
+pub fn webviewHostTransportEnabledFromBuildConfig(
+    allocator: std.mem.Allocator,
+    bundle_paths: *const BundlePaths,
+) !bool {
+    const path = try std.fs.path.join(allocator, &.{ bundle_paths.resources_dir, "build.json" });
+    defer allocator.free(path);
+    const contents = readFileAlloc(allocator, path) catch |err| switch (err) {
+        error.FileNotFound => return true,
+        else => return err,
+    };
+    defer allocator.free(contents);
+    return webviewHostTransportEnabledFromJson(allocator, contents);
+}
+
+pub fn webviewHostTransportEnabledFromJson(allocator: std.mem.Allocator, source: []const u8) !bool {
+    var parsed = std.json.parseFromSlice(std.json.Value, allocator, source, .{}) catch return error.InvalidRpcTransport;
+    defer parsed.deinit();
+    if (parsed.value != .object) return error.InvalidRpcTransport;
+    const runtime = parsed.value.object.get("runtime") orelse return true;
+    if (runtime != .object) return error.InvalidRpcTransport;
+    const value = runtime.object.get("rpcTransport") orelse return true;
+    if (value != .string) return error.InvalidRpcTransport;
+    if (std.mem.eql(u8, value.string, "native")) return false;
+    if (std.mem.eql(u8, value.string, "websocket")) return true;
+    return error.InvalidRpcTransport;
+}
+
+/// Shared installation identity, independent of analytics collection. Keep the
+/// existing Insights storage directory so enabling hosting preserves old IDs.
+pub const InstallationConfig = struct {
+    /// Optional cloud app ID used to migrate an existing Insights identity.
+    appId: ?[]const u8 = null,
+    storagePath: []const u8,
+};
+
+fn installationConfigurationJson(
+    allocator: std.mem.Allocator,
+    build_json: []const u8,
+    version_json: []const u8,
+    storage_path: []const u8,
+) !?[]u8 {
+    const Settings = struct { appId: []const u8 };
+    const Build = struct { insights: ?Settings = null, managed: ?Settings = null };
+    const Version = struct { managed: ?Settings = null };
+    const build = try std.json.parseFromSlice(Build, allocator, build_json, .{ .ignore_unknown_fields = true });
+    defer build.deinit();
+    const version = try std.json.parseFromSlice(Version, allocator, version_json, .{ .ignore_unknown_fields = true });
+    defer version.deinit();
+    var app_id: ?[]const u8 = null;
+    for ([_]?Settings{ build.value.insights, build.value.managed, version.value.managed }) |settings| {
+        if (settings) |value| {
+            if (value.appId.len == 0) return error.InvalidInstallationConfiguration;
+            if (app_id) |existing| {
+                if (!std.mem.eql(u8, existing, value.appId)) return error.InstallationAppMismatch;
+            } else app_id = value.appId;
+        }
+    }
+    return try std.json.Stringify.valueAlloc(allocator, InstallationConfig{
+        .appId = app_id,
+        .storagePath = storage_path,
+    }, .{ .emit_null_optional_fields = false });
+}
+
+/// Configuration for the shared native Electrobun Insights client. Normal apps
+/// receive this automatically from their bundled build.json and version.json.
+pub const InsightsConfig = struct {
+    appId: []const u8,
+    /// Optional override for local development or staging.
+    apiUrl: []const u8 = "https://api.electrobun.dev",
+    storagePath: []const u8,
+    /// Initial collection preference; false unless explicitly enabled.
+    enabled: bool = false,
+    version: []const u8 = "0.0.0",
+    buildHash: []const u8 = "",
+    channel: []const u8 = "dev",
+    distribution: []const u8 = "direct",
+    updateAuthority: []const u8 = "direct",
+    platform: []const u8 = switch (builtin.os.tag) {
+        .macos => "macos",
+        .windows => "win",
+        else => "linux",
+    },
+    arch: []const u8 = switch (builtin.cpu.arch) {
+        .aarch64 => "arm64",
+        .x86_64 => "x64",
+        else => @tagName(builtin.cpu.arch),
+    },
+};
+
+fn insightsConfigurationJson(
+    allocator: std.mem.Allocator,
+    build_json: []const u8,
+    version_json: []const u8,
+    storage_path: []const u8,
+) !?[]u8 {
+    const Settings = struct {
+        appId: []const u8,
+        apiUrl: []const u8 = "https://api.electrobun.dev",
+        enabled: ?bool = null,
+    };
+    const Build = struct {
+        insights: ?Settings = null,
+        updateAuthority: ?[]const u8 = null,
+        distribution: ?[]const u8 = null,
+    };
+    const Version = struct {
+        version: []const u8 = "0.0.0",
+        hash: []const u8 = "",
+        channel: []const u8 = "dev",
+        updateAuthority: ?[]const u8 = null,
+        distribution: ?[]const u8 = null,
+    };
+    const build = try std.json.parseFromSlice(Build, allocator, build_json, .{ .ignore_unknown_fields = true });
+    defer build.deinit();
+    const settings = build.value.insights orelse return null;
+    if (settings.appId.len == 0 or settings.apiUrl.len == 0) return null;
+    const version = try std.json.parseFromSlice(Version, allocator, version_json, .{ .ignore_unknown_fields = true });
+    defer version.deinit();
+    return try std.json.Stringify.valueAlloc(allocator, InsightsConfig{
+        .appId = settings.appId,
+        .apiUrl = settings.apiUrl,
+        .storagePath = storage_path,
+        .enabled = settings.enabled orelse false,
+        .version = version.value.version,
+        .buildHash = version.value.hash,
+        .channel = version.value.channel,
+        .distribution = version.value.distribution orelse build.value.distribution orelse "direct",
+        .updateAuthority = version.value.updateAuthority orelse build.value.updateAuthority orelse "direct",
+    }, .{});
+}
+
+/// The native updater reads all app identity, release policy, installation ID,
+/// and writable roots from the bundle. Configuration performs no update request.
+pub const UpdaterConfig = struct {
+    exeDir: []const u8,
+    resourcesDir: []const u8,
+};
+
+pub const UpdaterOperationState = enum {
+    idle,
+    queued,
+    running,
+    awaitingApproval,
+    completed,
+    failed,
+    cancelled,
+};
+
+pub const UpdaterManagedInfo = struct {
+    appId: []const u8,
+    apiUrl: ?[]const u8 = null,
+    baseUrl: ?[]const u8 = null,
+};
+
+pub const UpdaterLocalInfo = struct {
+    version: []const u8,
+    hash: []const u8,
+    baseUrl: []const u8,
+    channel: []const u8,
+    name: []const u8,
+    displayName: ?[]const u8 = null,
+    identifier: []const u8,
+    managed: ?UpdaterManagedInfo = null,
+    updateAuthority: ?[]const u8 = null,
+};
+
+pub const UpdaterUpdateInfo = struct {
+    version: []const u8,
+    hash: []const u8,
+    updateAvailable: bool,
+    updateReady: bool,
+    @"error": []const u8,
+};
+
+/// Acceptance means queued/recorded, not that the requested operation succeeded.
+/// Inspect accepted/error, retain operationId, then poll state or events.
+pub const UpdaterRequestResult = struct {
+    schemaVersion: u32,
+    accepted: bool,
+    operationId: ?[]const u8,
+    @"error": ?[]const u8,
+};
+
+pub const UpdaterApproval = struct {
+    id: []const u8,
+    preparedHash: []const u8,
+};
+
+pub const UpdaterOperation = struct {
+    operationId: []const u8,
+    /// Kept as a string so newer core operation names remain inspectable.
+    operation: []const u8,
+    state: UpdaterOperationState,
+    @"error": ?[]const u8,
+    updateInfo: ?UpdaterUpdateInfo,
+};
+
+pub const UpdaterState = struct {
+    schemaVersion: u32,
+    revision: u64,
+    operationId: ?[]const u8,
+    operation: ?[]const u8,
+    operationState: UpdaterOperationState,
+    localInfo: UpdaterLocalInfo,
+    updateInfo: UpdaterUpdateInfo,
+    approval: ?UpdaterApproval,
+    /// True only after helper handoff. The SDK never quits the app for you.
+    quitReady: bool,
+    channelRoot: []const u8,
+    operations: []const UpdaterOperation,
+};
+
+pub const UpdaterEventDetails = struct {
+    fromHash: ?[]const u8 = null,
+    toHash: ?[]const u8 = null,
+    currentHash: ?[]const u8 = null,
+    latestHash: ?[]const u8 = null,
+    patchNumber: ?u64 = null,
+    totalPatchesApplied: ?u64 = null,
+    progress: ?f64 = null,
+    bytesDownloaded: ?u64 = null,
+    totalBytes: ?u64 = null,
+    usedPatchPath: ?bool = null,
+    errorMessage: ?[]const u8 = null,
+    url: ?[]const u8 = null,
+    zstdPath: ?[]const u8 = null,
+    exitCode: ?i64 = null,
+};
+
+pub const UpdaterEvent = struct {
+    sequence: u64,
+    operationId: ?[]const u8 = null,
+    /// Status strings intentionally tolerate additions in newer core releases.
+    status: []const u8,
+    message: []const u8,
+    timestamp: i64,
+    details: ?UpdaterEventDetails = null,
+};
+
+pub const UpdaterEvents = struct {
+    schemaVersion: u32,
+    entries: []const UpdaterEvent,
+    /// Pass this cursor as after_sequence in the next poll.
+    nextSequence: u64,
+    oldestSequence: u64,
+    /// Older entries were evicted. Read state to recover operation outcomes.
+    overflow: bool,
+};
+
+fn parseUpdaterJson(comptime T: type, allocator: std.mem.Allocator, json: []const u8) !std.json.Parsed(T) {
+    // Input is a temporary core-owned/copy buffer; every returned string must
+    // outlive it, including nested operation, approval, and event fields.
+    const parsed = try std.json.parseFromSlice(T, allocator, json, .{
+        .allocate = .alloc_always,
+        .ignore_unknown_fields = true,
+    });
+    errdefer parsed.deinit();
+    if (parsed.value.schemaVersion != 1) return error.UnsupportedUpdaterSchema;
+    return parsed;
+}
+
+pub const Core = struct {
+    allocator: std.mem.Allocator,
+    lib: DynamicLibrary,
+    symbols: Symbols,
+    // The updater is process-global. Only a handle that configured it owns
+    // automatic teardown; a handle whose configuration never succeeded must
+    // not stop another one. Normal apps use one Core handle per process.
+    updater_configured: bool = false,
+
+    const LastErrorFn = *const fn () callconv(.c) [*:0]const u8;
+    const RunMainThreadFn = *const fn ([*:0]const u8, [*:0]const u8, [*:0]const u8, c_int) callconv(.c) c_int;
+    const SetWebviewHostTransportEnabledFn = *const fn (bool) callconv(.c) bool;
+    const ConfigureWebviewRuntimeFn = *const fn (u32, [*:0]const u8, [*:0]const u8) callconv(.c) bool;
+    const GetWindowStyleFn = *const fn (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) callconv(.c) u32;
+    const CreateWindowFn = *const fn (f64, f64, f64, f64, u32, [*:0]const u8, bool, [*:0]const u8, bool, bool, bool, f64, f64, ?WindowCloseHandler, ?WindowMoveHandler, ?WindowResizeHandler, ?WindowFocusHandler, ?WindowBlurHandler, ?WindowKeyHandler, ?WindowShouldCloseHandler) callconv(.c) u32;
+    const CreateWebviewFn = *const fn (u32, u32, [*:0]const u8, [*:0]const u8, f64, f64, f64, f64, bool, [*:0]const u8, ?DecideNavigationHandler, ?WebviewEventHandler, ?WebviewPostMessageHandler, ?WebviewPostMessageHandler, ?WebviewPostMessageHandler, [*:0]const u8, [*:0]const u8, [*:0]const u8, bool, bool, bool, bool) callconv(.c) u32;
+    const SetNextWebviewAllowedProtocolsFn = *const fn (bool, bool) callconv(.c) void;
+    const CreateWGPUViewFn = *const fn (u32, f64, f64, f64, f64, bool, bool, bool) callconv(.c) u32;
+    const SetWindowTitleFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const MinimizeWindowFn = *const fn (u32) callconv(.c) void;
+    const RestoreWindowFn = *const fn (u32) callconv(.c) void;
+    const IsWindowMinimizedFn = *const fn (u32) callconv(.c) bool;
+    const MaximizeWindowFn = *const fn (u32) callconv(.c) void;
+    const UnmaximizeWindowFn = *const fn (u32) callconv(.c) void;
+    const IsWindowMaximizedFn = *const fn (u32) callconv(.c) bool;
+    const SetWindowFullScreenFn = *const fn (u32, bool) callconv(.c) void;
+    const IsWindowFullScreenFn = *const fn (u32) callconv(.c) bool;
+    const SetWindowAlwaysOnTopFn = *const fn (u32, bool) callconv(.c) void;
+    const IsWindowAlwaysOnTopFn = *const fn (u32) callconv(.c) bool;
+    const SetWindowVisibleOnAllWorkspacesFn = *const fn (u32, bool) callconv(.c) void;
+    const IsWindowVisibleOnAllWorkspacesFn = *const fn (u32) callconv(.c) bool;
+    const ShowWindowFn = *const fn (u32, bool) callconv(.c) void;
+    const ActivateWindowFn = *const fn (u32) callconv(.c) void;
+    const HideWindowFn = *const fn (u32) callconv(.c) void;
+    const IsWindowVisibleFn = *const fn (u32) callconv(.c) bool;
+    const SetWindowButtonPositionFn = *const fn (u32, f64, f64) callconv(.c) void;
+    const GetWindowButtonPositionFn = *const fn (u32, *f64, *f64) callconv(.c) void;
+    const CenterWindowFn = *const fn (u32) callconv(.c) void;
+    const SetWindowPositionFn = *const fn (u32, f64, f64) callconv(.c) void;
+    const SetWindowSizeFn = *const fn (u32, f64, f64) callconv(.c) void;
+    const SetWindowFrameFn = *const fn (u32, f64, f64, f64, f64) callconv(.c) void;
+    const GetWindowFrameFn = *const fn (u32, *f64, *f64, *f64, *f64) callconv(.c) void;
+    const CloseWindowFn = *const fn (u32) callconv(.c) void;
+    const RequestWindowCloseFn = *const fn (u32) callconv(.c) void;
+    const ResizeWebviewFn = *const fn (u32, f64, f64, f64, f64, [*:0]const u8) callconv(.c) void;
+    const LoadURLInWebViewFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const LoadHTMLInWebViewFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const UpdatePreloadScriptToWebViewFn = *const fn (u32, [*:0]const u8, [*:0]const u8, bool) callconv(.c) void;
+    const WebviewCanGoBackFn = *const fn (u32) callconv(.c) bool;
+    const WebviewCanGoForwardFn = *const fn (u32) callconv(.c) bool;
+    const WebviewGoBackFn = *const fn (u32) callconv(.c) void;
+    const WebviewGoForwardFn = *const fn (u32) callconv(.c) void;
+    const WebviewReloadFn = *const fn (u32) callconv(.c) void;
+    const WebviewRemoveFn = *const fn (u32) callconv(.c) void;
+    const SetWebviewHTMLContentFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const WebviewSetTransparentFn = *const fn (u32, bool) callconv(.c) void;
+    const WebviewSetPassthroughFn = *const fn (u32, bool) callconv(.c) void;
+    const WebviewSetHiddenFn = *const fn (u32, bool) callconv(.c) void;
+    const WebviewSetSpellCheckFn = *const fn (u32, bool) callconv(.c) bool;
+    const SetWebviewNavigationRulesFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const WebviewFindInPageFn = *const fn (u32, [*:0]const u8, bool, bool) callconv(.c) void;
+    const WebviewStopFindFn = *const fn (u32) callconv(.c) void;
+    const SendInternalMessageToWebviewFn = *const fn (u32, [*:0]const u8) callconv(.c) bool;
+    const SendHostMessageToWebviewViaTransportFn = *const fn (u32, [*:0]const u8) callconv(.c) bool;
+    const PopNextQueuedHostMessageFn = *const fn (*u32) callconv(.c) ?[*:0]u8;
+    const FreeCoreStringFn = *const fn (?[*:0]u8) callconv(.c) void;
+    const InstallationConfigureFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const GetInstallationIdFn = *const fn () callconv(.c) ?[*:0]u8;
+    const InsightsConfigureFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const InsightsTrackFn = *const fn ([*:0]const u8, [*:0]const u8) callconv(.c) bool;
+    const InsightsIdentifyFn = *const fn (?[*:0]const u8) callconv(.c) void;
+    const InsightsVoidFn = *const fn () callconv(.c) void;
+    const InsightsSetEnabledFn = *const fn (bool) callconv(.c) void;
+    const InsightsGetInstallationIdFn = *const fn () callconv(.c) ?[*:0]u8;
+    const UpdaterConfigureFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const UpdaterRequestFn = *const fn ([*:0]const u8) callconv(.c) ?[*:0]u8;
+    const UpdaterGetStateFn = *const fn () callconv(.c) ?[*:0]u8;
+    const UpdaterGetEventsFn = *const fn (u64, u32) callconv(.c) ?[*:0]u8;
+    const UpdaterShutdownFn = *const fn () callconv(.c) void;
+    const WebviewOpenDevToolsFn = *const fn (u32) callconv(.c) void;
+    const WebviewCloseDevToolsFn = *const fn (u32) callconv(.c) void;
+    const WebviewToggleDevToolsFn = *const fn (u32) callconv(.c) void;
+    const WebviewSetPageZoomFn = *const fn (u32, f64) callconv(.c) void;
+    const WebviewGetPageZoomFn = *const fn (u32) callconv(.c) f64;
+    const SetWGPUViewFrameFn = *const fn (u32, f64, f64, f64, f64) callconv(.c) void;
+    const ResizeWGPUViewFn = *const fn (u32, f64, f64, f64, f64, [*:0]const u8) callconv(.c) void;
+    const SetWGPUViewTransparentFn = *const fn (u32, bool) callconv(.c) void;
+    const SetWGPUViewPassthroughFn = *const fn (u32, bool) callconv(.c) void;
+    const SetWGPUViewHiddenFn = *const fn (u32, bool) callconv(.c) void;
+    const RemoveWGPUViewFn = *const fn (u32) callconv(.c) void;
+    const GetWGPUViewPointerFn = *const fn (u32) callconv(.c) ?*anyopaque;
+    const GetWGPUViewNativeHandleFn = *const fn (u32) callconv(.c) ?*anyopaque;
+    const RunWGPUViewTestFn = *const fn (u32) callconv(.c) void;
+    const ToggleWGPUViewTestShaderFn = *const fn (u32) callconv(.c) void;
+    const EvaluateJavaScriptWithNoCompletionFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const CreateTrayFn = *const fn ([*:0]const u8, [*:0]const u8, bool, u32, u32, ?*const fn (u32, [*:0]const u8) callconv(.c) void) callconv(.c) u32;
+    const ShowTrayFn = *const fn (u32) callconv(.c) bool;
+    const HideTrayFn = *const fn (u32) callconv(.c) void;
+    const SetTrayTitleFn = *const fn (u32, [*:0]const u8) callconv(.c) void;
+    const RemoveTrayFn = *const fn (u32) callconv(.c) void;
+    const GetTrayBoundsFn = *const fn (u32) callconv(.c) [*:0]const u8;
+    const SetDockIconVisibleFn = *const fn (bool) callconv(.c) void;
+    const IsDockIconVisibleFn = *const fn () callconv(.c) bool;
+    const GetPrimaryDisplayFn = *const fn () callconv(.c) ?[*:0]const u8;
+    const GetAllDisplaysFn = *const fn () callconv(.c) ?[*:0]const u8;
+    const GetCursorScreenPointFn = *const fn () callconv(.c) ?[*:0]const u8;
+    const CaptureScreenRegionFn = *const fn (f64, f64, u32, u32, [*]u8, u64) callconv(.c) bool;
+    const MoveToTrashFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const ShowItemInFolderFn = *const fn ([*:0]const u8) callconv(.c) void;
+    const OpenExternalFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const OpenPathFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const ShowNotificationFn = *const fn ([*:0]const u8, [*:0]const u8, [*:0]const u8, bool) callconv(.c) void;
+    const ClipboardReadTextFn = *const fn () callconv(.c) ?[*:0]const u8;
+    const ClipboardWriteTextFn = *const fn ([*:0]const u8) callconv(.c) void;
+    const ClipboardClearFn = *const fn () callconv(.c) void;
+    const ClipboardAvailableFormatsFn = *const fn () callconv(.c) ?[*:0]const u8;
+    const SetApplicationMenuFn = *const fn ([*:0]const u8, ?StatusItemHandler) callconv(.c) void;
+    const ShowContextMenuFn = *const fn ([*:0]const u8, ?StatusItemHandler) callconv(.c) void;
+    const OpenFileDialogFn = *const fn ([*:0]const u8, [*:0]const u8, c_int, c_int, c_int) callconv(.c) ?[*:0]const u8;
+    const ShowMessageBoxFn = *const fn ([*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8, c_int, c_int) callconv(.c) c_int;
+    const SetGlobalShortcutCallbackFn = *const fn (?GlobalShortcutHandler) callconv(.c) void;
+    const RegisterGlobalShortcutFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const UnregisterGlobalShortcutFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const UnregisterAllGlobalShortcutsFn = *const fn () callconv(.c) void;
+    const IsGlobalShortcutRegisteredFn = *const fn ([*:0]const u8) callconv(.c) bool;
+    const SessionGetCookiesFn = *const fn ([*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8;
+    const SessionSetCookieFn = *const fn ([*:0]const u8, [*:0]const u8) callconv(.c) bool;
+    const SessionRemoveCookieFn = *const fn ([*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) bool;
+    const SessionClearCookiesFn = *const fn ([*:0]const u8) callconv(.c) void;
+    const SessionClearStorageDataFn = *const fn ([*:0]const u8, [*:0]const u8) callconv(.c) void;
+    const SetURLOpenHandlerFn = *const fn (?URLOpenHandler) callconv(.c) void;
+    const SetAppReopenHandlerFn = *const fn (?AppReopenHandler) callconv(.c) void;
+    const SetQuitRequestedHandlerFn = *const fn (?QuitRequestedHandler) callconv(.c) void;
+    const SetExitOnLastWindowClosedFn = *const fn (bool) callconv(.c) void;
+    const StopEventLoopFn = *const fn () callconv(.c) void;
+    const WaitForShutdownCompleteFn = *const fn (c_int) callconv(.c) void;
+    const ForceExitFn = *const fn (c_int) callconv(.c) void;
+    const QuitGracefullyFn = *const fn (c_int, c_int) callconv(.c) void;
+    const WgpuCreateSurfaceForViewFn = *const fn (?*anyopaque, ?*anyopaque) callconv(.c) ?*anyopaque;
+    const WgpuCreateAdapterDeviceMainThreadFn = *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque) callconv(.c) void;
+    const WgpuSurfaceConfigureMainThreadFn = *const fn (?*anyopaque, ?*anyopaque) callconv(.c) void;
+    const WgpuSurfaceGetCurrentTextureMainThreadFn = *const fn (?*anyopaque, ?*anyopaque) callconv(.c) void;
+    const WgpuSurfacePresentMainThreadFn = *const fn (?*anyopaque) callconv(.c) i32;
+
+    const Symbols = struct {
+        last_error: LastErrorFn,
+        run_main_thread: RunMainThreadFn,
+        configure_webview_runtime: ConfigureWebviewRuntimeFn,
+        set_webview_host_transport_enabled: SetWebviewHostTransportEnabledFn,
+        get_window_style: GetWindowStyleFn,
+        create_window: CreateWindowFn,
+        create_webview: CreateWebviewFn,
+        set_next_webview_allowed_protocols: SetNextWebviewAllowedProtocolsFn,
+        create_wgpu_view: CreateWGPUViewFn,
+        set_window_title: SetWindowTitleFn,
+        minimize_window: MinimizeWindowFn,
+        restore_window: RestoreWindowFn,
+        is_window_minimized: IsWindowMinimizedFn,
+        maximize_window: MaximizeWindowFn,
+        unmaximize_window: UnmaximizeWindowFn,
+        is_window_maximized: IsWindowMaximizedFn,
+        set_window_full_screen: SetWindowFullScreenFn,
+        is_window_full_screen: IsWindowFullScreenFn,
+        set_window_always_on_top: SetWindowAlwaysOnTopFn,
+        is_window_always_on_top: IsWindowAlwaysOnTopFn,
+        set_window_visible_on_all_workspaces: SetWindowVisibleOnAllWorkspacesFn,
+        is_window_visible_on_all_workspaces: IsWindowVisibleOnAllWorkspacesFn,
+        show_window: ShowWindowFn,
+        activate_window: ActivateWindowFn,
+        hide_window: HideWindowFn,
+        is_window_visible: IsWindowVisibleFn,
+        set_window_button_position: SetWindowButtonPositionFn,
+        get_window_button_position: GetWindowButtonPositionFn,
+        center_window: CenterWindowFn,
+        set_window_position: SetWindowPositionFn,
+        set_window_size: SetWindowSizeFn,
+        set_window_frame: SetWindowFrameFn,
+        get_window_frame: GetWindowFrameFn,
+        close_window: CloseWindowFn,
+        request_window_close: RequestWindowCloseFn,
+        resize_webview: ResizeWebviewFn,
+        load_url_in_webview: LoadURLInWebViewFn,
+        load_html_in_webview: LoadHTMLInWebViewFn,
+        update_preload_script_to_webview: UpdatePreloadScriptToWebViewFn,
+        webview_can_go_back: WebviewCanGoBackFn,
+        webview_can_go_forward: WebviewCanGoForwardFn,
+        webview_go_back: WebviewGoBackFn,
+        webview_go_forward: WebviewGoForwardFn,
+        webview_reload: WebviewReloadFn,
+        webview_remove: WebviewRemoveFn,
+        set_webview_html_content: SetWebviewHTMLContentFn,
+        webview_set_transparent: WebviewSetTransparentFn,
+        webview_set_passthrough: WebviewSetPassthroughFn,
+        webview_set_hidden: WebviewSetHiddenFn,
+        webview_set_spell_check: WebviewSetSpellCheckFn,
+        set_webview_navigation_rules: SetWebviewNavigationRulesFn,
+        webview_find_in_page: WebviewFindInPageFn,
+        webview_stop_find: WebviewStopFindFn,
+        send_internal_message_to_webview: SendInternalMessageToWebviewFn,
+        send_host_message_to_webview_via_transport: SendHostMessageToWebviewViaTransportFn,
+        pop_next_queued_host_message: PopNextQueuedHostMessageFn,
+        free_core_string: FreeCoreStringFn,
+        installation_configure: ?InstallationConfigureFn = null,
+        get_installation_id: ?GetInstallationIdFn = null,
+        insights_configure: ?InsightsConfigureFn = null,
+        insights_track: ?InsightsTrackFn = null,
+        insights_identify: ?InsightsIdentifyFn = null,
+        insights_reset: ?InsightsVoidFn = null,
+        insights_set_enabled: ?InsightsSetEnabledFn = null,
+        insights_get_installation_id: ?InsightsGetInstallationIdFn = null,
+        insights_flush: ?InsightsVoidFn = null,
+        insights_shutdown: ?InsightsVoidFn = null,
+        updater_configure: ?UpdaterConfigureFn = null,
+        updater_request: ?UpdaterRequestFn = null,
+        updater_get_state: ?UpdaterGetStateFn = null,
+        updater_get_events: ?UpdaterGetEventsFn = null,
+        updater_shutdown: ?UpdaterShutdownFn = null,
+        webview_open_devtools: WebviewOpenDevToolsFn,
+        webview_close_devtools: WebviewCloseDevToolsFn,
+        webview_toggle_devtools: WebviewToggleDevToolsFn,
+        webview_set_page_zoom: WebviewSetPageZoomFn,
+        webview_get_page_zoom: WebviewGetPageZoomFn,
+        set_wgpu_view_frame: SetWGPUViewFrameFn,
+        resize_wgpu_view: ResizeWGPUViewFn,
+        set_wgpu_view_transparent: SetWGPUViewTransparentFn,
+        set_wgpu_view_passthrough: SetWGPUViewPassthroughFn,
+        set_wgpu_view_hidden: SetWGPUViewHiddenFn,
+        remove_wgpu_view: RemoveWGPUViewFn,
+        get_wgpu_view_pointer: GetWGPUViewPointerFn,
+        get_wgpu_view_native_handle: GetWGPUViewNativeHandleFn,
+        run_wgpu_view_test: RunWGPUViewTestFn,
+        toggle_wgpu_view_test_shader: ToggleWGPUViewTestShaderFn,
+        evaluate_javascript_with_no_completion: EvaluateJavaScriptWithNoCompletionFn,
+        create_tray: CreateTrayFn,
+        show_tray: ShowTrayFn,
+        hide_tray: HideTrayFn,
+        set_tray_title: SetTrayTitleFn,
+        remove_tray: RemoveTrayFn,
+        get_tray_bounds: GetTrayBoundsFn,
+        set_dock_icon_visible: SetDockIconVisibleFn,
+        is_dock_icon_visible: IsDockIconVisibleFn,
+        get_primary_display: GetPrimaryDisplayFn,
+        get_all_displays: GetAllDisplaysFn,
+        get_cursor_screen_point: GetCursorScreenPointFn,
+        capture_screen_region: CaptureScreenRegionFn,
+        move_to_trash: MoveToTrashFn,
+        show_item_in_folder: ShowItemInFolderFn,
+        open_external: OpenExternalFn,
+        open_path: OpenPathFn,
+        show_notification: ShowNotificationFn,
+        clipboard_read_text: ClipboardReadTextFn,
+        clipboard_write_text: ClipboardWriteTextFn,
+        clipboard_clear: ClipboardClearFn,
+        clipboard_available_formats: ClipboardAvailableFormatsFn,
+        set_application_menu: SetApplicationMenuFn,
+        show_context_menu: ShowContextMenuFn,
+        open_file_dialog: OpenFileDialogFn,
+        show_message_box: ShowMessageBoxFn,
+        set_global_shortcut_callback: SetGlobalShortcutCallbackFn,
+        register_global_shortcut: RegisterGlobalShortcutFn,
+        unregister_global_shortcut: UnregisterGlobalShortcutFn,
+        unregister_all_global_shortcuts: UnregisterAllGlobalShortcutsFn,
+        is_global_shortcut_registered: IsGlobalShortcutRegisteredFn,
+        session_get_cookies: SessionGetCookiesFn,
+        session_set_cookie: SessionSetCookieFn,
+        session_remove_cookie: SessionRemoveCookieFn,
+        session_clear_cookies: SessionClearCookiesFn,
+        session_clear_storage_data: SessionClearStorageDataFn,
+        set_url_open_handler: SetURLOpenHandlerFn,
+        set_app_reopen_handler: SetAppReopenHandlerFn,
+        set_quit_requested_handler: SetQuitRequestedHandlerFn,
+        set_exit_on_last_window_closed: SetExitOnLastWindowClosedFn,
+        stop_event_loop: StopEventLoopFn,
+        wait_for_shutdown_complete: WaitForShutdownCompleteFn,
+        force_exit: ForceExitFn,
+        quit_gracefully: QuitGracefullyFn,
+        wgpu_create_surface_for_view: WgpuCreateSurfaceForViewFn,
+        wgpu_create_adapter_device_main_thread: WgpuCreateAdapterDeviceMainThreadFn,
+        wgpu_surface_configure_main_thread: WgpuSurfaceConfigureMainThreadFn,
+        wgpu_surface_get_current_texture_main_thread: WgpuSurfaceGetCurrentTextureMainThreadFn,
+        wgpu_surface_present_main_thread: WgpuSurfacePresentMainThreadFn,
+    };
+
+    pub fn load(allocator: std.mem.Allocator) !Core {
+        const bundle_paths = try resolveBundlePaths(allocator);
+        defer bundle_paths.deinit(allocator);
+
+        const lib_name = switch (builtin.os.tag) {
+            .windows => "ElectrobunCore.dll",
+            .macos => "libElectrobunCore.dylib",
+            else => "libElectrobunCore.so",
+        };
+        const lib_path = try std.fs.path.join(allocator, &.{ bundle_paths.exe_dir, lib_name });
+        defer allocator.free(lib_path);
+
+        var lib = try openDynamicLibrary(allocator, lib_path);
+        errdefer lib.close();
+
+        var core: Core = .{
+            .allocator = allocator,
+            .lib = lib,
+            .symbols = .{
+                .last_error = lib.lookup(LastErrorFn, "electrobun_core_last_error") orelse return error.MissingCoreSymbol,
+                .run_main_thread = lib.lookup(RunMainThreadFn, "electrobun_core_run_main_thread") orelse return error.MissingCoreSymbol,
+                .configure_webview_runtime = lib.lookup(ConfigureWebviewRuntimeFn, "configureWebviewRuntime") orelse return error.MissingCoreSymbol,
+                .set_webview_host_transport_enabled = lib.lookup(SetWebviewHostTransportEnabledFn, "setWebviewHostTransportEnabled") orelse return error.MissingCoreSymbol,
+                .get_window_style = lib.lookup(GetWindowStyleFn, "getWindowStyle") orelse return error.MissingCoreSymbol,
+                .create_window = lib.lookup(CreateWindowFn, "createWindow") orelse return error.MissingCoreSymbol,
+                .create_webview = lib.lookup(CreateWebviewFn, "createWebview") orelse return error.MissingCoreSymbol,
+                .set_next_webview_allowed_protocols = lib.lookup(SetNextWebviewAllowedProtocolsFn, "setNextWebviewAllowedProtocols") orelse return error.MissingCoreSymbol,
+                .create_wgpu_view = lib.lookup(CreateWGPUViewFn, "createWGPUView") orelse return error.MissingCoreSymbol,
+                .set_window_title = lib.lookup(SetWindowTitleFn, "setWindowTitle") orelse return error.MissingCoreSymbol,
+                .minimize_window = lib.lookup(MinimizeWindowFn, "minimizeWindow") orelse return error.MissingCoreSymbol,
+                .restore_window = lib.lookup(RestoreWindowFn, "restoreWindow") orelse return error.MissingCoreSymbol,
+                .is_window_minimized = lib.lookup(IsWindowMinimizedFn, "isWindowMinimized") orelse return error.MissingCoreSymbol,
+                .maximize_window = lib.lookup(MaximizeWindowFn, "maximizeWindow") orelse return error.MissingCoreSymbol,
+                .unmaximize_window = lib.lookup(UnmaximizeWindowFn, "unmaximizeWindow") orelse return error.MissingCoreSymbol,
+                .is_window_maximized = lib.lookup(IsWindowMaximizedFn, "isWindowMaximized") orelse return error.MissingCoreSymbol,
+                .set_window_full_screen = lib.lookup(SetWindowFullScreenFn, "setWindowFullScreen") orelse return error.MissingCoreSymbol,
+                .is_window_full_screen = lib.lookup(IsWindowFullScreenFn, "isWindowFullScreen") orelse return error.MissingCoreSymbol,
+                .set_window_always_on_top = lib.lookup(SetWindowAlwaysOnTopFn, "setWindowAlwaysOnTop") orelse return error.MissingCoreSymbol,
+                .is_window_always_on_top = lib.lookup(IsWindowAlwaysOnTopFn, "isWindowAlwaysOnTop") orelse return error.MissingCoreSymbol,
+                .set_window_visible_on_all_workspaces = lib.lookup(SetWindowVisibleOnAllWorkspacesFn, "setWindowVisibleOnAllWorkspaces") orelse return error.MissingCoreSymbol,
+                .is_window_visible_on_all_workspaces = lib.lookup(IsWindowVisibleOnAllWorkspacesFn, "isWindowVisibleOnAllWorkspaces") orelse return error.MissingCoreSymbol,
+                .show_window = lib.lookup(ShowWindowFn, "showWindow") orelse return error.MissingCoreSymbol,
+                .activate_window = lib.lookup(ActivateWindowFn, "activateWindow") orelse return error.MissingCoreSymbol,
+                .hide_window = lib.lookup(HideWindowFn, "hideWindow") orelse return error.MissingCoreSymbol,
+                .is_window_visible = lib.lookup(IsWindowVisibleFn, "isWindowVisible") orelse return error.MissingCoreSymbol,
+                .set_window_button_position = lib.lookup(SetWindowButtonPositionFn, "setWindowButtonPosition") orelse return error.MissingCoreSymbol,
+                .get_window_button_position = lib.lookup(GetWindowButtonPositionFn, "getWindowButtonPosition") orelse return error.MissingCoreSymbol,
+                .center_window = lib.lookup(CenterWindowFn, "centerWindow") orelse return error.MissingCoreSymbol,
+                .set_window_position = lib.lookup(SetWindowPositionFn, "setWindowPosition") orelse return error.MissingCoreSymbol,
+                .set_window_size = lib.lookup(SetWindowSizeFn, "setWindowSize") orelse return error.MissingCoreSymbol,
+                .set_window_frame = lib.lookup(SetWindowFrameFn, "setWindowFrame") orelse return error.MissingCoreSymbol,
+                .get_window_frame = lib.lookup(GetWindowFrameFn, "getWindowFrame") orelse return error.MissingCoreSymbol,
+                .close_window = lib.lookup(CloseWindowFn, "closeWindow") orelse return error.MissingCoreSymbol,
+                .request_window_close = lib.lookup(RequestWindowCloseFn, "requestWindowClose") orelse return error.MissingCoreSymbol,
+                .resize_webview = lib.lookup(ResizeWebviewFn, "resizeWebview") orelse return error.MissingCoreSymbol,
+                .load_url_in_webview = lib.lookup(LoadURLInWebViewFn, "loadURLInWebView") orelse return error.MissingCoreSymbol,
+                .load_html_in_webview = lib.lookup(LoadHTMLInWebViewFn, "loadHTMLInWebView") orelse return error.MissingCoreSymbol,
+                .update_preload_script_to_webview = lib.lookup(UpdatePreloadScriptToWebViewFn, "updatePreloadScriptToWebView") orelse return error.MissingCoreSymbol,
+                .webview_can_go_back = lib.lookup(WebviewCanGoBackFn, "webviewCanGoBack") orelse return error.MissingCoreSymbol,
+                .webview_can_go_forward = lib.lookup(WebviewCanGoForwardFn, "webviewCanGoForward") orelse return error.MissingCoreSymbol,
+                .webview_go_back = lib.lookup(WebviewGoBackFn, "webviewGoBack") orelse return error.MissingCoreSymbol,
+                .webview_go_forward = lib.lookup(WebviewGoForwardFn, "webviewGoForward") orelse return error.MissingCoreSymbol,
+                .webview_reload = lib.lookup(WebviewReloadFn, "webviewReload") orelse return error.MissingCoreSymbol,
+                .webview_remove = lib.lookup(WebviewRemoveFn, "webviewRemove") orelse return error.MissingCoreSymbol,
+                .set_webview_html_content = lib.lookup(SetWebviewHTMLContentFn, "setWebviewHTMLContent") orelse return error.MissingCoreSymbol,
+                .webview_set_transparent = lib.lookup(WebviewSetTransparentFn, "webviewSetTransparent") orelse return error.MissingCoreSymbol,
+                .webview_set_passthrough = lib.lookup(WebviewSetPassthroughFn, "webviewSetPassthrough") orelse return error.MissingCoreSymbol,
+                .webview_set_hidden = lib.lookup(WebviewSetHiddenFn, "webviewSetHidden") orelse return error.MissingCoreSymbol,
+                .webview_set_spell_check = lib.lookup(WebviewSetSpellCheckFn, "webviewSetSpellCheck") orelse return error.MissingCoreSymbol,
+                .set_webview_navigation_rules = lib.lookup(SetWebviewNavigationRulesFn, "setWebviewNavigationRules") orelse return error.MissingCoreSymbol,
+                .webview_find_in_page = lib.lookup(WebviewFindInPageFn, "webviewFindInPage") orelse return error.MissingCoreSymbol,
+                .webview_stop_find = lib.lookup(WebviewStopFindFn, "webviewStopFind") orelse return error.MissingCoreSymbol,
+                .send_internal_message_to_webview = lib.lookup(SendInternalMessageToWebviewFn, "sendInternalMessageToWebview") orelse return error.MissingCoreSymbol,
+                .send_host_message_to_webview_via_transport = lib.lookup(SendHostMessageToWebviewViaTransportFn, "sendHostMessageToWebviewViaTransport") orelse return error.MissingCoreSymbol,
+                .pop_next_queued_host_message = lib.lookup(PopNextQueuedHostMessageFn, "popNextQueuedHostMessage") orelse return error.MissingCoreSymbol,
+                .free_core_string = lib.lookup(FreeCoreStringFn, "freeCoreString") orelse return error.MissingCoreSymbol,
+                .installation_configure = lib.lookup(InstallationConfigureFn, "installationConfigure"),
+                .get_installation_id = lib.lookup(GetInstallationIdFn, "getInstallationId"),
+                .insights_configure = lib.lookup(InsightsConfigureFn, "insightsConfigure"),
+                .insights_track = lib.lookup(InsightsTrackFn, "insightsTrack"),
+                .insights_identify = lib.lookup(InsightsIdentifyFn, "insightsIdentify"),
+                .insights_reset = lib.lookup(InsightsVoidFn, "insightsReset"),
+                .insights_set_enabled = lib.lookup(InsightsSetEnabledFn, "insightsSetEnabled"),
+                .insights_get_installation_id = lib.lookup(InsightsGetInstallationIdFn, "insightsGetInstallationId"),
+                .insights_flush = lib.lookup(InsightsVoidFn, "insightsFlush"),
+                .insights_shutdown = lib.lookup(InsightsVoidFn, "insightsShutdown"),
+                .updater_configure = lib.lookup(UpdaterConfigureFn, "updaterConfigure"),
+                .updater_request = lib.lookup(UpdaterRequestFn, "updaterRequest"),
+                .updater_get_state = lib.lookup(UpdaterGetStateFn, "updaterGetState"),
+                .updater_get_events = lib.lookup(UpdaterGetEventsFn, "updaterGetEvents"),
+                .updater_shutdown = lib.lookup(UpdaterShutdownFn, "updaterShutdown"),
+                .webview_open_devtools = lib.lookup(WebviewOpenDevToolsFn, "webviewOpenDevTools") orelse return error.MissingCoreSymbol,
+                .webview_close_devtools = lib.lookup(WebviewCloseDevToolsFn, "webviewCloseDevTools") orelse return error.MissingCoreSymbol,
+                .webview_toggle_devtools = lib.lookup(WebviewToggleDevToolsFn, "webviewToggleDevTools") orelse return error.MissingCoreSymbol,
+                .webview_set_page_zoom = lib.lookup(WebviewSetPageZoomFn, "webviewSetPageZoom") orelse return error.MissingCoreSymbol,
+                .webview_get_page_zoom = lib.lookup(WebviewGetPageZoomFn, "webviewGetPageZoom") orelse return error.MissingCoreSymbol,
+                .set_wgpu_view_frame = lib.lookup(SetWGPUViewFrameFn, "setWGPUViewFrame") orelse return error.MissingCoreSymbol,
+                .resize_wgpu_view = lib.lookup(ResizeWGPUViewFn, "resizeWGPUView") orelse return error.MissingCoreSymbol,
+                .set_wgpu_view_transparent = lib.lookup(SetWGPUViewTransparentFn, "setWGPUViewTransparent") orelse return error.MissingCoreSymbol,
+                .set_wgpu_view_passthrough = lib.lookup(SetWGPUViewPassthroughFn, "setWGPUViewPassthrough") orelse return error.MissingCoreSymbol,
+                .set_wgpu_view_hidden = lib.lookup(SetWGPUViewHiddenFn, "setWGPUViewHidden") orelse return error.MissingCoreSymbol,
+                .remove_wgpu_view = lib.lookup(RemoveWGPUViewFn, "removeWGPUView") orelse return error.MissingCoreSymbol,
+                .get_wgpu_view_pointer = lib.lookup(GetWGPUViewPointerFn, "getWGPUViewPointer") orelse return error.MissingCoreSymbol,
+                .get_wgpu_view_native_handle = lib.lookup(GetWGPUViewNativeHandleFn, "getWGPUViewNativeHandle") orelse return error.MissingCoreSymbol,
+                .run_wgpu_view_test = lib.lookup(RunWGPUViewTestFn, "runWGPUViewTest") orelse return error.MissingCoreSymbol,
+                .toggle_wgpu_view_test_shader = lib.lookup(ToggleWGPUViewTestShaderFn, "toggleWGPUViewTestShader") orelse return error.MissingCoreSymbol,
+                .evaluate_javascript_with_no_completion = lib.lookup(EvaluateJavaScriptWithNoCompletionFn, "evaluateJavaScriptWithNoCompletion") orelse return error.MissingCoreSymbol,
+                .create_tray = lib.lookup(CreateTrayFn, "createTray") orelse return error.MissingCoreSymbol,
+                .show_tray = lib.lookup(ShowTrayFn, "showTray") orelse return error.MissingCoreSymbol,
+                .hide_tray = lib.lookup(HideTrayFn, "hideTray") orelse return error.MissingCoreSymbol,
+                .set_tray_title = lib.lookup(SetTrayTitleFn, "setTrayTitle") orelse return error.MissingCoreSymbol,
+                .remove_tray = lib.lookup(RemoveTrayFn, "removeTray") orelse return error.MissingCoreSymbol,
+                .get_tray_bounds = lib.lookup(GetTrayBoundsFn, "getTrayBounds") orelse return error.MissingCoreSymbol,
+                .set_dock_icon_visible = lib.lookup(SetDockIconVisibleFn, "setDockIconVisible") orelse return error.MissingCoreSymbol,
+                .is_dock_icon_visible = lib.lookup(IsDockIconVisibleFn, "isDockIconVisible") orelse return error.MissingCoreSymbol,
+                .get_primary_display = lib.lookup(GetPrimaryDisplayFn, "getPrimaryDisplay") orelse return error.MissingCoreSymbol,
+                .get_all_displays = lib.lookup(GetAllDisplaysFn, "getAllDisplays") orelse return error.MissingCoreSymbol,
+                .get_cursor_screen_point = lib.lookup(GetCursorScreenPointFn, "getCursorScreenPoint") orelse return error.MissingCoreSymbol,
+                .capture_screen_region = lib.lookup(CaptureScreenRegionFn, "captureScreenRegion") orelse return error.MissingCoreSymbol,
+                .move_to_trash = lib.lookup(MoveToTrashFn, "moveToTrash") orelse return error.MissingCoreSymbol,
+                .show_item_in_folder = lib.lookup(ShowItemInFolderFn, "showItemInFolder") orelse return error.MissingCoreSymbol,
+                .open_external = lib.lookup(OpenExternalFn, "openExternal") orelse return error.MissingCoreSymbol,
+                .open_path = lib.lookup(OpenPathFn, "openPath") orelse return error.MissingCoreSymbol,
+                .show_notification = lib.lookup(ShowNotificationFn, "showNotification") orelse return error.MissingCoreSymbol,
+                .clipboard_read_text = lib.lookup(ClipboardReadTextFn, "clipboardReadText") orelse return error.MissingCoreSymbol,
+                .clipboard_write_text = lib.lookup(ClipboardWriteTextFn, "clipboardWriteText") orelse return error.MissingCoreSymbol,
+                .clipboard_clear = lib.lookup(ClipboardClearFn, "clipboardClear") orelse return error.MissingCoreSymbol,
+                .clipboard_available_formats = lib.lookup(ClipboardAvailableFormatsFn, "clipboardAvailableFormats") orelse return error.MissingCoreSymbol,
+                .set_application_menu = lib.lookup(SetApplicationMenuFn, "setApplicationMenu") orelse return error.MissingCoreSymbol,
+                .show_context_menu = lib.lookup(ShowContextMenuFn, "showContextMenu") orelse return error.MissingCoreSymbol,
+                .open_file_dialog = lib.lookup(OpenFileDialogFn, "openFileDialog") orelse return error.MissingCoreSymbol,
+                .show_message_box = lib.lookup(ShowMessageBoxFn, "showMessageBox") orelse return error.MissingCoreSymbol,
+                .set_global_shortcut_callback = lib.lookup(SetGlobalShortcutCallbackFn, "setGlobalShortcutCallback") orelse return error.MissingCoreSymbol,
+                .register_global_shortcut = lib.lookup(RegisterGlobalShortcutFn, "registerGlobalShortcut") orelse return error.MissingCoreSymbol,
+                .unregister_global_shortcut = lib.lookup(UnregisterGlobalShortcutFn, "unregisterGlobalShortcut") orelse return error.MissingCoreSymbol,
+                .unregister_all_global_shortcuts = lib.lookup(UnregisterAllGlobalShortcutsFn, "unregisterAllGlobalShortcuts") orelse return error.MissingCoreSymbol,
+                .is_global_shortcut_registered = lib.lookup(IsGlobalShortcutRegisteredFn, "isGlobalShortcutRegistered") orelse return error.MissingCoreSymbol,
+                .session_get_cookies = lib.lookup(SessionGetCookiesFn, "sessionGetCookies") orelse return error.MissingCoreSymbol,
+                .session_set_cookie = lib.lookup(SessionSetCookieFn, "sessionSetCookie") orelse return error.MissingCoreSymbol,
+                .session_remove_cookie = lib.lookup(SessionRemoveCookieFn, "sessionRemoveCookie") orelse return error.MissingCoreSymbol,
+                .session_clear_cookies = lib.lookup(SessionClearCookiesFn, "sessionClearCookies") orelse return error.MissingCoreSymbol,
+                .session_clear_storage_data = lib.lookup(SessionClearStorageDataFn, "sessionClearStorageData") orelse return error.MissingCoreSymbol,
+                .set_url_open_handler = lib.lookup(SetURLOpenHandlerFn, "setURLOpenHandler") orelse return error.MissingCoreSymbol,
+                .set_app_reopen_handler = lib.lookup(SetAppReopenHandlerFn, "setAppReopenHandler") orelse return error.MissingCoreSymbol,
+                .set_quit_requested_handler = lib.lookup(SetQuitRequestedHandlerFn, "setQuitRequestedHandler") orelse return error.MissingCoreSymbol,
+                .set_exit_on_last_window_closed = lib.lookup(SetExitOnLastWindowClosedFn, "setExitOnLastWindowClosed") orelse return error.MissingCoreSymbol,
+                .stop_event_loop = lib.lookup(StopEventLoopFn, "stopEventLoop") orelse return error.MissingCoreSymbol,
+                .wait_for_shutdown_complete = lib.lookup(WaitForShutdownCompleteFn, "waitForShutdownComplete") orelse return error.MissingCoreSymbol,
+                .force_exit = lib.lookup(ForceExitFn, "forceExit") orelse return error.MissingCoreSymbol,
+                .quit_gracefully = lib.lookup(QuitGracefullyFn, "quitGracefully") orelse return error.MissingCoreSymbol,
+                .wgpu_create_surface_for_view = lib.lookup(WgpuCreateSurfaceForViewFn, "wgpuCreateSurfaceForView") orelse return error.MissingCoreSymbol,
+                .wgpu_create_adapter_device_main_thread = lib.lookup(WgpuCreateAdapterDeviceMainThreadFn, "wgpuCreateAdapterDeviceMainThread") orelse return error.MissingCoreSymbol,
+                .wgpu_surface_configure_main_thread = lib.lookup(WgpuSurfaceConfigureMainThreadFn, "wgpuSurfaceConfigureMainThread") orelse return error.MissingCoreSymbol,
+                .wgpu_surface_get_current_texture_main_thread = lib.lookup(WgpuSurfaceGetCurrentTextureMainThreadFn, "wgpuSurfaceGetCurrentTextureMainThread") orelse return error.MissingCoreSymbol,
+                .wgpu_surface_present_main_thread = lib.lookup(WgpuSurfacePresentMainThreadFn, "wgpuSurfacePresentMainThread") orelse return error.MissingCoreSymbol,
+            },
+        };
+
+        // Honour the app's `runtime.exitOnLastWindowClosed` setting, which the
+        // JS SDK applies at startup too. The core only acts on it when a
+        // quit-requested handler is registered, so install one as well.
+        core.symbols.set_exit_on_last_window_closed(
+            exitOnLastWindowClosedFromBuildConfig(allocator, &bundle_paths),
+        );
+        quit_requested_stop_event_loop = core.symbols.stop_event_loop;
+        quit_requested_user_handler = null;
+        core.symbols.set_quit_requested_handler(quitRequestedTrampoline);
+
+        // Identity performs local work even for hosting-only apps. Insights is
+        // configured separately and remains off unless explicitly enabled.
+        // Neither service configuration changes whether the app can start.
+        core.configureCloudServicesFromBundle(&bundle_paths) catch {};
+        // Local metadata only: startup never checks, downloads, or applies.
+        // Updater failures do not prevent the application's normal startup.
+        core.updaterConfigure(.{ .exeDir = bundle_paths.exe_dir, .resourcesDir = bundle_paths.resources_dir }) catch {};
+
+        return core;
+    }
+
+    pub fn close(self: *Core) void {
+        self.shutdownConfiguredUpdater();
+        self.insightsShutdown();
+        // Drop the core's pointer to our trampoline before unloading the
+        // library so a late quit request can't jump into freed code.
+        self.symbols.set_quit_requested_handler(null);
+        quit_requested_stop_event_loop = null;
+        quit_requested_user_handler = null;
+        self.lib.close();
+    }
+
+    fn lastError(self: *Core) []const u8 {
+        return std.mem.span(self.symbols.last_error());
+    }
+
+    fn dupeZ(self: *Core, value: []const u8) ![:0]u8 {
+        return try self.allocator.dupeSentinel(u8, value, 0);
+    }
+
+    /// Configure the app-wide socket policy before loading any WebViews.
+    pub fn setWebviewHostTransportEnabled(self: *Core, enabled: bool) !void {
+        if (!self.symbols.set_webview_host_transport_enabled(enabled)) {
+            return errorFromLastError(self.lastError());
+        }
+    }
+
+    pub fn configureWebviewRuntimeFromExecutableDir(self: *Core, bundle_paths: *const BundlePaths, rpc_port: u32) !void {
+        const socket_enabled = try webviewHostTransportEnabledFromBuildConfig(self.allocator, bundle_paths);
+        try self.setWebviewHostTransportEnabled(socket_enabled);
+        const full_path = try std.fs.path.join(self.allocator, &.{ bundle_paths.resources_dir, "preload-full.js" });
+        defer self.allocator.free(full_path);
+        const sandboxed_path = try std.fs.path.join(self.allocator, &.{ bundle_paths.resources_dir, "preload-sandboxed.js" });
+        defer self.allocator.free(sandboxed_path);
+
+        const full_preload = try readFileZ(self.allocator, full_path);
+        defer self.allocator.free(full_preload);
+        const sandboxed_preload = try readFileZ(self.allocator, sandboxed_path);
+        defer self.allocator.free(sandboxed_preload);
+
+        if (!self.symbols.configure_webview_runtime(rpc_port, full_preload.ptr, sandboxed_preload.ptr)) {
+            return errorFromLastError(self.lastError());
+        }
+    }
+
+    pub fn defaultWindowStyle(self: *Core) u32 {
+        return self.symbols.get_window_style(
+            false,
+            true,
+            true,
+            true,
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        );
+    }
+
+    pub fn createWindow(self: *Core, options: WindowOptions) !u32 {
+        const title_z = try self.dupeZ(options.title);
+        defer self.allocator.free(title_z);
+        const title_bar_style_z = try self.dupeZ(options.title_bar_style);
+        defer self.allocator.free(title_bar_style_z);
+
+        const style_mask = self.symbols.get_window_style(
+            options.style.borderless,
+            options.style.titled,
+            options.style.closable,
+            options.style.miniaturizable,
+            options.style.resizable,
+            options.style.unified_title_and_toolbar,
+            options.style.full_screen,
+            options.style.full_size_content_view,
+            options.style.utility_window,
+            options.style.doc_modal_window,
+            options.style.nonactivating_panel,
+            options.style.hud_window,
+        );
+
+        const window_id = self.symbols.create_window(
+            options.frame.x,
+            options.frame.y,
+            options.frame.width,
+            options.frame.height,
+            style_mask,
+            title_bar_style_z.ptr,
+            options.transparent,
+            title_z.ptr,
+            options.hidden,
+            options.activate,
+            options.centered,
+            options.traffic_light_offset.x,
+            options.traffic_light_offset.y,
+            options.callbacks.close,
+            options.callbacks.move,
+            options.callbacks.resize,
+            options.callbacks.focus,
+            options.callbacks.blur,
+            options.callbacks.key,
+            options.callbacks.should_close,
+        );
+
+        if (window_id == 0) {
+            return errorFromLastError(self.lastError());
+        }
+
+        return window_id;
+    }
+
+    pub fn setWindowTitle(self: *Core, window_id: u32, title: []const u8) !void {
+        const title_z = try self.dupeZ(title);
+        defer self.allocator.free(title_z);
+        self.symbols.set_window_title(window_id, title_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn minimizeWindow(self: *Core, window_id: u32) !void {
+        self.symbols.minimize_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn restoreWindow(self: *Core, window_id: u32) !void {
+        self.symbols.restore_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowMinimized(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_minimized(window_id);
+    }
+
+    pub fn maximizeWindow(self: *Core, window_id: u32) !void {
+        self.symbols.maximize_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn unmaximizeWindow(self: *Core, window_id: u32) !void {
+        self.symbols.unmaximize_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowMaximized(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_maximized(window_id);
+    }
+
+    pub fn setWindowFullScreen(self: *Core, window_id: u32, full_screen: bool) !void {
+        self.symbols.set_window_full_screen(window_id, full_screen);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowFullScreen(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_full_screen(window_id);
+    }
+
+    pub fn setWindowAlwaysOnTop(self: *Core, window_id: u32, always_on_top: bool) !void {
+        self.symbols.set_window_always_on_top(window_id, always_on_top);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowAlwaysOnTop(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_always_on_top(window_id);
+    }
+
+    pub fn setWindowVisibleOnAllWorkspaces(self: *Core, window_id: u32, visible: bool) !void {
+        self.symbols.set_window_visible_on_all_workspaces(window_id, visible);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowVisibleOnAllWorkspaces(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_visible_on_all_workspaces(window_id);
+    }
+
+    pub fn showWindow(self: *Core, window_id: u32, activate: bool) !void {
+        self.symbols.show_window(window_id, activate);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn activateWindow(self: *Core, window_id: u32) !void {
+        self.symbols.activate_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn hideWindow(self: *Core, window_id: u32) !void {
+        self.symbols.hide_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isWindowVisible(self: *Core, window_id: u32) bool {
+        return self.symbols.is_window_visible(window_id);
+    }
+
+    pub fn setWindowButtonPosition(self: *Core, window_id: u32, x: f64, y: f64) !void {
+        self.symbols.set_window_button_position(window_id, x, y);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn getWindowButtonPosition(self: *Core, window_id: u32) !Point {
+        var x: f64 = 0;
+        var y: f64 = 0;
+        self.symbols.get_window_button_position(window_id, &x, &y);
+        try self.ensureLastCallSucceeded();
+        return .{ .x = x, .y = y };
+    }
+
+    pub fn centerWindow(self: *Core, window_id: u32) !void {
+        self.symbols.center_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWindowPosition(self: *Core, window_id: u32, x: f64, y: f64) !void {
+        self.symbols.set_window_position(window_id, x, y);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWindowSize(self: *Core, window_id: u32, width: f64, height: f64) !void {
+        self.symbols.set_window_size(window_id, width, height);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWindowFrame(self: *Core, window_id: u32, frame: Rect) !void {
+        self.symbols.set_window_frame(
+            window_id,
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+        );
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn getWindowFrame(self: *Core, window_id: u32) !Rect {
+        var x: f64 = 0;
+        var y: f64 = 0;
+        var width: f64 = 0;
+        var height: f64 = 0;
+
+        self.symbols.get_window_frame(window_id, &x, &y, &width, &height);
+        try self.ensureLastCallSucceeded();
+
+        return .{
+            .x = x,
+            .y = y,
+            .width = width,
+            .height = height,
+        };
+    }
+
+    pub fn closeWindow(self: *Core, window_id: u32) !void {
+        self.symbols.close_window(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn requestWindowClose(self: *Core, window_id: u32) !void {
+        self.symbols.request_window_close(window_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn createWebview(self: *Core, options: WebviewOptions) !u32 {
+        const renderer_z = try self.dupeZ(@tagName(options.renderer));
+        defer self.allocator.free(renderer_z);
+        const url_z = try self.dupeZ(options.url);
+        defer self.allocator.free(url_z);
+        const partition_z = try self.dupeZ(options.partition);
+        defer self.allocator.free(partition_z);
+        const secret_key_z = try self.dupeZ(options.secret_key);
+        defer self.allocator.free(secret_key_z);
+        const preload_z = try self.dupeZ(options.preload);
+        defer self.allocator.free(preload_z);
+        const views_root_z = try self.dupeZ(options.views_root);
+        defer self.allocator.free(views_root_z);
+
+        self.symbols.set_next_webview_allowed_protocols(
+            options.allowed_protocols.views,
+            options.allowed_protocols.app_data,
+        );
+
+        const webview_id = self.symbols.create_webview(
+            options.window_id,
+            options.host_webview_id,
+            renderer_z.ptr,
+            url_z.ptr,
+            options.frame.x,
+            options.frame.y,
+            options.frame.width,
+            options.frame.height,
+            options.auto_resize,
+            partition_z.ptr,
+            options.callbacks.decide_navigation,
+            options.callbacks.event,
+            options.callbacks.event_bridge,
+            options.callbacks.host_bridge orelse options.callbacks.bun_bridge,
+            options.callbacks.internal_bridge,
+            secret_key_z.ptr,
+            preload_z.ptr,
+            views_root_z.ptr,
+            options.sandbox,
+            options.start_transparent,
+            options.start_passthrough,
+            options.spell_check,
+        );
+
+        if (webview_id == 0) {
+            return errorFromLastError(self.lastError());
+        }
+
+        return webview_id;
+    }
+
+    pub fn resizeWebview(self: *Core, webview_id: u32, frame: Rect, masks_json: []const u8) !void {
+        const masks_json_z = try self.dupeZ(masks_json);
+        defer self.allocator.free(masks_json_z);
+
+        self.symbols.resize_webview(
+            webview_id,
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            masks_json_z.ptr,
+        );
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn loadURLInWebview(self: *Core, webview_id: u32, url: []const u8) !void {
+        const url_z = try self.dupeZ(url);
+        defer self.allocator.free(url_z);
+        self.symbols.load_url_in_webview(webview_id, url_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn loadHTMLInWebview(self: *Core, webview_id: u32, html: []const u8) !void {
+        const html_z = try self.dupeZ(html);
+        defer self.allocator.free(html_z);
+        self.symbols.load_html_in_webview(webview_id, html_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn updatePreloadScriptToWebview(self: *Core, webview_id: u32, script_identifier: []const u8, script: []const u8, all_frames: bool) !void {
+        const script_identifier_z = try self.dupeZ(script_identifier);
+        defer self.allocator.free(script_identifier_z);
+        const script_z = try self.dupeZ(script);
+        defer self.allocator.free(script_z);
+
+        self.symbols.update_preload_script_to_webview(
+            webview_id,
+            script_identifier_z.ptr,
+            script_z.ptr,
+            all_frames,
+        );
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn canWebviewGoBack(self: *Core, webview_id: u32) bool {
+        return self.symbols.webview_can_go_back(webview_id);
+    }
+
+    pub fn canWebviewGoForward(self: *Core, webview_id: u32) bool {
+        return self.symbols.webview_can_go_forward(webview_id);
+    }
+
+    pub fn webviewGoBack(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_go_back(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn webviewGoForward(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_go_forward(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn reloadWebview(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_reload(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn removeWebview(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_remove(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewHTMLContent(self: *Core, webview_id: u32, html: []const u8) !void {
+        const html_z = try self.dupeZ(html);
+        defer self.allocator.free(html_z);
+        self.symbols.set_webview_html_content(webview_id, html_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewTransparent(self: *Core, webview_id: u32, transparent: bool) !void {
+        self.symbols.webview_set_transparent(webview_id, transparent);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewPassthrough(self: *Core, webview_id: u32, passthrough: bool) !void {
+        self.symbols.webview_set_passthrough(webview_id, passthrough);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewHidden(self: *Core, webview_id: u32, hidden: bool) !void {
+        self.symbols.webview_set_hidden(webview_id, hidden);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewSpellCheck(self: *Core, webview_id: u32, enabled: bool) !bool {
+        const supported = self.symbols.webview_set_spell_check(webview_id, enabled);
+        try self.ensureLastCallSucceeded();
+        return supported;
+    }
+
+    pub fn setWebviewNavigationRules(self: *Core, webview_id: u32, rules_json: []const u8) !void {
+        const rules_json_z = try self.dupeZ(rules_json);
+        defer self.allocator.free(rules_json_z);
+        self.symbols.set_webview_navigation_rules(webview_id, rules_json_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn webviewFindInPage(self: *Core, webview_id: u32, search_text: []const u8, forward: bool, match_case: bool) !void {
+        const search_text_z = try self.dupeZ(search_text);
+        defer self.allocator.free(search_text_z);
+        self.symbols.webview_find_in_page(webview_id, search_text_z.ptr, forward, match_case);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn webviewStopFind(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_stop_find(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn openWebviewDevTools(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_open_devtools(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn closeWebviewDevTools(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_close_devtools(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn toggleWebviewDevTools(self: *Core, webview_id: u32) !void {
+        self.symbols.webview_toggle_devtools(webview_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWebviewPageZoom(self: *Core, webview_id: u32, zoom_level: f64) !void {
+        self.symbols.webview_set_page_zoom(webview_id, zoom_level);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn getWebviewPageZoom(self: *Core, webview_id: u32) f64 {
+        return self.symbols.webview_get_page_zoom(webview_id);
+    }
+
+    pub fn createWGPUView(self: *Core, options: WGPUViewOptions) !u32 {
+        const wgpu_view_id = self.symbols.create_wgpu_view(
+            options.window_id,
+            options.frame.x,
+            options.frame.y,
+            options.frame.width,
+            options.frame.height,
+            options.auto_resize,
+            options.start_transparent,
+            options.start_passthrough,
+        );
+
+        if (wgpu_view_id == 0) {
+            return errorFromLastError(self.lastError());
+        }
+
+        return wgpu_view_id;
+    }
+
+    pub fn setWGPUViewFrame(self: *Core, wgpu_view_id: u32, frame: Rect) !void {
+        self.symbols.set_wgpu_view_frame(
+            wgpu_view_id,
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+        );
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn resizeWGPUView(self: *Core, wgpu_view_id: u32, frame: Rect, masks_json: []const u8) !void {
+        const masks_json_z = try self.dupeZ(masks_json);
+        defer self.allocator.free(masks_json_z);
+
+        self.symbols.resize_wgpu_view(
+            wgpu_view_id,
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            masks_json_z.ptr,
+        );
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWGPUViewTransparent(self: *Core, wgpu_view_id: u32, transparent: bool) !void {
+        self.symbols.set_wgpu_view_transparent(wgpu_view_id, transparent);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWGPUViewPassthrough(self: *Core, wgpu_view_id: u32, passthrough: bool) !void {
+        self.symbols.set_wgpu_view_passthrough(wgpu_view_id, passthrough);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setWGPUViewHidden(self: *Core, wgpu_view_id: u32, hidden: bool) !void {
+        self.symbols.set_wgpu_view_hidden(wgpu_view_id, hidden);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn removeWGPUView(self: *Core, wgpu_view_id: u32) !void {
+        self.symbols.remove_wgpu_view(wgpu_view_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn getWGPUViewPointer(self: *Core, wgpu_view_id: u32) !?*anyopaque {
+        const handle = self.symbols.get_wgpu_view_pointer(wgpu_view_id);
+        try self.ensureLastCallSucceeded();
+        return handle;
+    }
+
+    pub fn getWGPUViewNativeHandle(self: *Core, wgpu_view_id: u32) !?*anyopaque {
+        const handle = self.symbols.get_wgpu_view_native_handle(wgpu_view_id);
+        try self.ensureLastCallSucceeded();
+        return handle;
+    }
+
+    pub fn runWGPUViewTest(self: *Core, wgpu_view_id: u32) !void {
+        self.symbols.run_wgpu_view_test(wgpu_view_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn toggleWGPUViewTestShader(self: *Core, wgpu_view_id: u32) !void {
+        self.symbols.toggle_wgpu_view_test_shader(wgpu_view_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn evaluateJavaScriptWithNoCompletion(self: *Core, webview_id: u32, js: []const u8) !void {
+        const js_z = try self.dupeZ(js);
+        defer self.allocator.free(js_z);
+
+        self.symbols.evaluate_javascript_with_no_completion(webview_id, js_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn sendHostMessageToWebview(self: *Core, webview_id: u32, message: anytype) !void {
+        const message_json = try std.json.Stringify.valueAlloc(self.allocator, message, .{});
+        defer self.allocator.free(message_json);
+        const message_json_z = try self.dupeZ(message_json);
+        defer self.allocator.free(message_json_z);
+
+        if (self.symbols.send_host_message_to_webview_via_transport(webview_id, message_json_z.ptr)) {
+            return;
+        }
+
+        const js = try std.fmt.allocPrint(
+            self.allocator,
+            "window.__electrobun.receiveMessageFromHost({s});",
+            .{message_json},
+        );
+        defer self.allocator.free(js);
+
+        try self.evaluateJavaScriptWithNoCompletion(webview_id, js);
+    }
+
+    pub fn sendMessageToWebview(self: *Core, webview_id: u32, message: anytype) !void {
+        try self.sendHostMessageToWebview(webview_id, message);
+    }
+
+    pub fn popNextQueuedHostMessage(self: *Core, out_webview_id: *u32) ?[*:0]u8 {
+        return self.symbols.pop_next_queued_host_message(out_webview_id);
+    }
+
+    pub fn freeCoreString(self: *Core, value: ?[*:0]u8) void {
+        self.symbols.free_core_string(value);
+    }
+
+    fn configureCloudServicesFromBundle(self: *Core, bundle_paths: *const BundlePaths) !void {
+        if (self.symbols.installation_configure == null and self.symbols.insights_configure == null) return;
+        const build_path = try std.fs.path.join(self.allocator, &.{ bundle_paths.resources_dir, "build.json" });
+        defer self.allocator.free(build_path);
+        const build_json = try readFileAlloc(self.allocator, build_path);
+        defer self.allocator.free(build_json);
+        const version_path = try std.fs.path.join(self.allocator, &.{ bundle_paths.resources_dir, "version.json" });
+        defer self.allocator.free(version_path);
+        const version_json = try readFileAlloc(self.allocator, version_path);
+        defer self.allocator.free(version_json);
+        const app_info = try resolveAppInfoFromBundle(self.allocator, bundle_paths);
+        defer app_info.deinit(self.allocator);
+        const paths = try Paths.resolve(self.allocator, app_info.borrowed());
+        defer paths.deinit(self.allocator);
+        const storage_path = try std.fs.path.join(self.allocator, &.{ paths.userData, "insights" });
+        defer self.allocator.free(storage_path);
+        if (try installationConfigurationJson(self.allocator, build_json, version_json, storage_path)) |configuration| {
+            defer self.allocator.free(configuration);
+            if (self.symbols.installation_configure != null and !try self.installationConfigureJson(configuration)) return error.InvalidInstallationConfiguration;
+        }
+        const configuration = (try insightsConfigurationJson(self.allocator, build_json, version_json, storage_path)) orelse return;
+        defer self.allocator.free(configuration);
+        _ = try self.insightsConfigureJson(configuration);
+    }
+
+    /// Loads the core-owned local installation identity without starting Insights.
+    /// Bundled apps configure this automatically, including apps without hosting
+    /// or Insights. appId is only a migration hint for a prior Insights identity.
+    pub fn installationConfigure(self: *Core, config: InstallationConfig) !bool {
+        if (self.symbols.installation_configure == null) return false;
+        const json = try std.json.Stringify.valueAlloc(self.allocator, config, .{ .emit_null_optional_fields = false });
+        defer self.allocator.free(json);
+        return self.installationConfigureJson(json);
+    }
+
+    pub fn installationConfigureJson(self: *Core, config_json: []const u8) !bool {
+        const configure = self.symbols.installation_configure orelse return false;
+        if (std.mem.indexOfScalar(u8, config_json, 0) != null) return false;
+        const json_z = try self.dupeZ(config_json);
+        defer self.allocator.free(json_z);
+        return configure(json_z.ptr);
+    }
+
+    /// Returns the shared app-install ID without enabling analytics collection.
+    /// The caller owns the copy and frees it with this core's allocator.
+    /// Null means this core lacks identity support or no identity was configured.
+    pub fn getInstallationId(self: *Core) !?[]u8 {
+        const get_id = self.symbols.get_installation_id orelse return null;
+        const id = get_id() orelse return null;
+        defer self.freeCoreString(id);
+        return try self.allocator.dupe(u8, std.mem.span(id));
+    }
+
+    /// Starts the native Insights worker; performs no network request here.
+    /// Returns false when this core does not support Insights or rejects config.
+    pub fn insightsConfigure(self: *Core, config: InsightsConfig) !bool {
+        if (self.symbols.insights_configure == null) return false;
+        const json = try std.json.Stringify.valueAlloc(self.allocator, config, .{});
+        defer self.allocator.free(json);
+        return self.insightsConfigureJson(json);
+    }
+
+    pub fn insightsConfigureJson(self: *Core, config_json: []const u8) !bool {
+        const configure = self.symbols.insights_configure orelse return false;
+        if (std.mem.indexOfScalar(u8, config_json, 0) != null) return false;
+        const json_z = try self.dupeZ(config_json);
+        defer self.allocator.free(json_z);
+        return configure(json_z.ptr);
+    }
+
+    /// Adds a custom event to the bounded native queue. Use .{} for no properties.
+    /// A true result means queued locally, not delivered to the server.
+    pub fn insightsTrack(self: *Core, name: []const u8, properties: anytype) !bool {
+        if (self.symbols.insights_track == null) return false;
+        const json = try std.json.Stringify.valueAlloc(self.allocator, properties, .{});
+        defer self.allocator.free(json);
+        return self.insightsTrackJson(name, json);
+    }
+
+    pub fn insightsTrackJson(self: *Core, name: []const u8, properties_json: []const u8) !bool {
+        const track = self.symbols.insights_track orelse return false;
+        if (std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, properties_json, 0) != null) return false;
+        const name_z = try self.dupeZ(name);
+        defer self.allocator.free(name_z);
+        const properties_z = try self.dupeZ(properties_json);
+        defer self.allocator.free(properties_z);
+        return track(name_z.ptr, properties_z.ptr);
+    }
+
+    /// Associates only future custom events with an opaque application user ID.
+    /// Passing null clears that association without rewriting queued events.
+    /// Neither operation changes the app session or its duration.
+    pub fn insightsIdentify(self: *Core, user_id: ?[]const u8) !void {
+        const identify = self.symbols.insights_identify orelse return;
+        const value = user_id orelse {
+            identify(null);
+            return;
+        };
+        if (std.mem.indexOfScalar(u8, value, 0) != null) return error.InvalidUserId;
+        const value_z = try self.dupeZ(value);
+        defer self.allocator.free(value_z);
+        identify(value_z.ptr);
+    }
+
+    /// Clears the user association; the random installation ID is preserved.
+    pub fn insightsReset(self: *Core) void {
+        if (self.symbols.insights_reset) |reset| reset();
+    }
+
+    pub fn insightsSetEnabled(self: *Core, enabled: bool) void {
+        if (self.symbols.insights_set_enabled) |set_enabled| set_enabled(enabled);
+    }
+
+    /// The caller owns the returned copy and frees it with this core's allocator.
+    pub fn insightsGetInstallationId(self: *Core) !?[]u8 {
+        const get_id = self.symbols.insights_get_installation_id orelse return null;
+        const id = get_id() orelse return null;
+        defer self.freeCoreString(id);
+        return try self.allocator.dupe(u8, std.mem.span(id));
+    }
+
+    /// Requests a background retry without waiting for network availability.
+    pub fn insightsFlush(self: *Core) void {
+        if (self.symbols.insights_flush) |flush| flush();
+    }
+
+    /// Stops the worker and persists pending events before native-library unload.
+    pub fn insightsShutdown(self: *Core) void {
+        if (self.symbols.insights_shutdown) |shutdown| shutdown();
+    }
+
+    /// Whether the complete native updater ABI is present. Older cores remain
+    /// usable; updater calls return UpdaterUnavailable instead of falling back.
+    pub fn updaterAvailable(self: *const Core) bool {
+        return self.symbols.updater_configure != null and
+            self.symbols.updater_request != null and
+            self.symbols.updater_get_state != null and
+            self.symbols.updater_get_events != null and
+            self.symbols.updater_shutdown != null;
+    }
+
+    pub fn updaterConfigure(self: *Core, config: UpdaterConfig) !void {
+        if (!self.updaterAvailable()) return error.UpdaterUnavailable;
+        if (std.mem.indexOfScalar(u8, config.exeDir, 0) != null or
+            std.mem.indexOfScalar(u8, config.resourcesDir, 0) != null) return error.InvalidUpdaterConfiguration;
+        const json = try std.json.Stringify.valueAlloc(self.allocator, .{
+            .schemaVersion = @as(u32, 1),
+            .exeDir = config.exeDir,
+            .resourcesDir = config.resourcesDir,
+        }, .{});
+        defer self.allocator.free(json);
+        const json_z = try self.dupeZ(json);
+        defer self.allocator.free(json_z);
+        if (!self.symbols.updater_configure.?(json_z.ptr)) return error.InvalidUpdaterConfiguration;
+        self.updater_configured = true;
+    }
+
+    /// Raw JSON results are copies owned by core.allocator. Typed methods below
+    /// return std.json.Parsed(T); call deinit() after consuming each result.
+    pub fn updaterRequestJson(self: *Core, request_json: []const u8) ![]u8 {
+        if (!self.updaterAvailable()) return error.UpdaterUnavailable;
+        if (std.mem.indexOfScalar(u8, request_json, 0) != null) return error.InvalidUpdaterRequest;
+        const request_z = try self.dupeZ(request_json);
+        defer self.allocator.free(request_z);
+        return self.copyUpdaterJson(self.symbols.updater_request.?(request_z.ptr));
+    }
+
+    pub fn updaterGetStateJson(self: *Core) ![]u8 {
+        if (!self.updaterAvailable()) return error.UpdaterUnavailable;
+        return self.copyUpdaterJson(self.symbols.updater_get_state.?());
+    }
+
+    pub fn updaterGetEventsJson(self: *Core, after_sequence: u64, limit: u32) ![]u8 {
+        if (!self.updaterAvailable()) return error.UpdaterUnavailable;
+        return self.copyUpdaterJson(self.symbols.updater_get_events.?(after_sequence, limit));
+    }
+
+    fn copyUpdaterJson(self: *Core, response: ?[*:0]u8) ![]u8 {
+        const json = response orelse return error.UpdaterResponseUnavailable;
+        defer self.freeCoreString(json);
+        return self.allocator.dupe(u8, std.mem.span(json));
+    }
+
+    fn updaterRequest(self: *Core, request: anytype) !std.json.Parsed(UpdaterRequestResult) {
+        const json = try std.json.Stringify.valueAlloc(self.allocator, request, .{});
+        defer self.allocator.free(json);
+        const response = try self.updaterRequestJson(json);
+        defer self.allocator.free(response);
+        return parseUpdaterJson(UpdaterRequestResult, self.allocator, response);
+    }
+
+    /// Queue a network check. This call does not wait for the request to finish.
+    pub fn updaterCheck(self: *Core) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{ .schemaVersion = @as(u32, 1), .action = "check" });
+    }
+
+    /// Queue download/preparation in the core worker; safe to call from UI code.
+    pub fn updaterDownload(self: *Core) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{ .schemaVersion = @as(u32, 1), .action = "download" });
+    }
+
+    /// Request apply preparation. Poll for awaitingApproval, save/validate app
+    /// state, then explicitly approve or veto the returned operation/approval.
+    /// This does not create an update helper or invoke a quit handler.
+    pub fn updaterRequestApply(self: *Core) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{ .schemaVersion = @as(u32, 1), .action = "requestApply" });
+    }
+
+    /// Approval acceptance is not permission to exit. Wait for the matching
+    /// state's quitReady flag, then initiate the app's ordinary quit workflow.
+    /// Passing approved=false vetoes this apply without starting a helper.
+    pub fn updaterApproveApply(self: *Core, operation_id: []const u8, approval_id: []const u8, approved: bool) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{
+            .schemaVersion = @as(u32, 1),
+            .action = "approveApply",
+            .operationId = operation_id,
+            .approvalId = approval_id,
+            .approved = approved,
+        });
+    }
+
+    pub fn updaterReconcile(self: *Core) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{ .schemaVersion = @as(u32, 1), .action = "reconcile" });
+    }
+
+    pub fn updaterCancel(self: *Core, operation_id: []const u8) !std.json.Parsed(UpdaterRequestResult) {
+        return self.updaterRequest(.{ .schemaVersion = @as(u32, 1), .action = "cancel", .operationId = operation_id });
+    }
+
+    /// Snapshot includes local bundle metadata, update readiness, approval, and
+    /// recent operation outcomes. Polling never invokes runtime callbacks.
+    pub fn updaterGetState(self: *Core) !std.json.Parsed(UpdaterState) {
+        const json = try self.updaterGetStateJson();
+        defer self.allocator.free(json);
+        return parseUpdaterJson(UpdaterState, self.allocator, json);
+    }
+
+    /// Poll on the application's own thread. An empty entries slice is normal.
+    /// On overflow, read updaterGetState() to recover recent operation results.
+    pub fn updaterGetEvents(self: *Core, after_sequence: u64, limit: u32) !std.json.Parsed(UpdaterEvents) {
+        const json = try self.updaterGetEventsJson(after_sequence, limit);
+        defer self.allocator.free(json);
+        return parseUpdaterJson(UpdaterEvents, self.allocator, json);
+    }
+
+    /// Stops and joins native updater work before library unload. A helper that
+    /// already completed handoff remains responsible for the approved update.
+    /// Explicit shutdown is always available, including on an unused handle.
+    pub fn updaterShutdown(self: *Core) void {
+        if (self.symbols.updater_shutdown) |shutdown| shutdown();
+        self.updater_configured = false;
+    }
+
+    fn shutdownConfiguredUpdater(self: *Core) void {
+        if (self.updater_configured) self.updaterShutdown();
+    }
+
+    pub fn sendInternalMessageToWebview(self: *Core, webview_id: u32, message: anytype) !void {
+        const message_json = try std.json.Stringify.valueAlloc(self.allocator, message, .{});
+        defer self.allocator.free(message_json);
+        const message_json_z = try self.dupeZ(message_json);
+        defer self.allocator.free(message_json_z);
+
+        if (!self.symbols.send_internal_message_to_webview(webview_id, message_json_z.ptr)) {
+            return errorFromLastError(self.lastError());
+        }
+    }
+
+    pub fn createTray(self: *Core, options: TrayOptions) !u32 {
+        const title_z = try self.dupeZ(options.title);
+        defer self.allocator.free(title_z);
+        const image_z = try self.dupeZ(options.image);
+        defer self.allocator.free(image_z);
+
+        const tray_id = self.symbols.create_tray(
+            title_z.ptr,
+            image_z.ptr,
+            options.is_template,
+            options.width,
+            options.height,
+            null,
+        );
+        if (tray_id == 0) {
+            return errorFromLastError(self.lastError());
+        }
+        return tray_id;
+    }
+
+    pub fn setApplicationMenuJson(self: *Core, menu_json: []const u8, handler: ?StatusItemHandler) !void {
+        const menu_json_z = try self.dupeZ(menu_json);
+        defer self.allocator.free(menu_json_z);
+        self.symbols.set_application_menu(menu_json_z.ptr, handler);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn showContextMenuJson(self: *Core, menu_json: []const u8, handler: ?StatusItemHandler) !void {
+        const menu_json_z = try self.dupeZ(menu_json);
+        defer self.allocator.free(menu_json_z);
+        self.symbols.show_context_menu(menu_json_z.ptr, handler);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn showTray(self: *Core, tray_id: u32) !void {
+        if (!self.symbols.show_tray(tray_id)) {
+            return errorFromLastError(self.lastError());
+        }
+    }
+
+    pub fn hideTray(self: *Core, tray_id: u32) !void {
+        self.symbols.hide_tray(tray_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setTrayTitle(self: *Core, tray_id: u32, title: []const u8) !void {
+        const title_z = try self.dupeZ(title);
+        defer self.allocator.free(title_z);
+        self.symbols.set_tray_title(tray_id, title_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn getTrayBounds(self: *Core, tray_id: u32) !Rect {
+        const bounds_json = self.symbols.get_tray_bounds(tray_id);
+        return try parseRectJson(self.allocator, std.mem.span(bounds_json));
+    }
+
+    pub fn removeTray(self: *Core, tray_id: u32) !void {
+        self.symbols.remove_tray(tray_id);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setDockIconVisible(self: *Core, visible: bool) !void {
+        self.symbols.set_dock_icon_visible(visible);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isDockIconVisible(self: *Core) bool {
+        return self.symbols.is_dock_icon_visible();
+    }
+
+    pub fn getPrimaryDisplay(self: *Core) !Display {
+        const json = self.symbols.get_primary_display() orelse return error.ElectrobunCoreFailure;
+        return try parseJsonOwned(self.allocator, Display, std.mem.span(json));
+    }
+
+    pub fn getAllDisplays(self: *Core) ![]Display {
+        const json = self.symbols.get_all_displays() orelse return error.ElectrobunCoreFailure;
+        return try parseJsonSliceOwned(self.allocator, Display, std.mem.span(json));
+    }
+
+    pub fn getCursorScreenPoint(self: *Core) !Point {
+        const json = self.symbols.get_cursor_screen_point() orelse return error.ElectrobunCoreFailure;
+        return try parseJsonOwned(self.allocator, Point, std.mem.span(json));
+    }
+
+    /// Captures a logical desktop rectangle as tightly packed, row-major RGBA
+    /// pixels. Fractional origins are aligned down to the logical pixel grid.
+    /// The returned slice uses `self.allocator`; the caller owns and must free it.
+    pub fn captureScreenRegion(self: *Core, rectangle: Rect) ![]u8 {
+        const layout = try screenCaptureLayout(rectangle);
+        const pixels = try self.allocator.alloc(u8, layout.byte_len);
+        errdefer self.allocator.free(pixels);
+
+        if (!self.symbols.capture_screen_region(
+            layout.x,
+            layout.y,
+            layout.width,
+            layout.height,
+            pixels.ptr,
+            layout.byte_len_u64,
+        )) {
+            return error.ElectrobunCoreFailure;
+        }
+        return pixels;
+    }
+
+    pub fn moveToTrash(self: *Core, path: []const u8) !bool {
+        const path_z = try self.dupeZ(path);
+        defer self.allocator.free(path_z);
+        return self.symbols.move_to_trash(path_z.ptr);
+    }
+
+    pub fn showItemInFolder(self: *Core, path: []const u8) !void {
+        const path_z = try self.dupeZ(path);
+        defer self.allocator.free(path_z);
+        self.symbols.show_item_in_folder(path_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn openExternal(self: *Core, url: []const u8) !bool {
+        const url_z = try self.dupeZ(url);
+        defer self.allocator.free(url_z);
+        return self.symbols.open_external(url_z.ptr);
+    }
+
+    pub fn openPath(self: *Core, path: []const u8) !bool {
+        const path_z = try self.dupeZ(path);
+        defer self.allocator.free(path_z);
+        return self.symbols.open_path(path_z.ptr);
+    }
+
+    pub fn openFileDialog(self: *Core, options: OpenFileDialogOptions) ![]u8 {
+        const starting_folder_z = try self.dupeZ(options.starting_folder);
+        defer self.allocator.free(starting_folder_z);
+        const allowed_file_types_z = try self.dupeZ(options.allowed_file_types);
+        defer self.allocator.free(allowed_file_types_z);
+
+        const result = self.symbols.open_file_dialog(
+            starting_folder_z.ptr,
+            allowed_file_types_z.ptr,
+            if (options.can_choose_files) 1 else 0,
+            if (options.can_choose_directory) 1 else 0,
+            if (options.allows_multiple_selection) 1 else 0,
+        ) orelse return try self.allocator.dupe(u8, "");
+        return try self.allocator.dupe(u8, std.mem.span(result));
+    }
+
+    pub fn openFileDialogPaths(self: *Core, options: OpenFileDialogOptions) ![][]u8 {
+        const payload = try self.openFileDialog(options);
+        defer self.allocator.free(payload);
+        return parseDialogPathsJson(self.allocator, payload);
+    }
+
+    pub fn freeDialogPaths(self: *Core, paths: [][]u8) void {
+        releaseDialogPaths(self.allocator, paths);
+    }
+
+    pub fn showMessageBox(self: *Core, options: MessageBoxOptions) !c_int {
+        const box_type_z = try self.dupeZ(options.box_type);
+        defer self.allocator.free(box_type_z);
+        const title_z = try self.dupeZ(options.title);
+        defer self.allocator.free(title_z);
+        const message_z = try self.dupeZ(options.message);
+        defer self.allocator.free(message_z);
+        const detail_z = try self.dupeZ(options.detail);
+        defer self.allocator.free(detail_z);
+        const buttons_joined = try std.mem.join(self.allocator, ",", options.buttons);
+        defer self.allocator.free(buttons_joined);
+        const buttons_z = try self.dupeZ(buttons_joined);
+        defer self.allocator.free(buttons_z);
+
+        const response = self.symbols.show_message_box(
+            box_type_z.ptr,
+            title_z.ptr,
+            message_z.ptr,
+            detail_z.ptr,
+            buttons_z.ptr,
+            options.default_id,
+            options.cancel_id,
+        );
+        try self.ensureLastCallSucceeded();
+        return response;
+    }
+
+    pub fn showNotification(self: *Core, options: NotificationOptions) !void {
+        const title_z = try self.dupeZ(options.title);
+        defer self.allocator.free(title_z);
+        const body_z = try self.dupeZ(options.body);
+        defer self.allocator.free(body_z);
+        const subtitle_z = try self.dupeZ(options.subtitle);
+        defer self.allocator.free(subtitle_z);
+
+        self.symbols.show_notification(title_z.ptr, body_z.ptr, subtitle_z.ptr, options.silent);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setGlobalShortcutCallback(self: *Core, callback: ?GlobalShortcutHandler) !void {
+        self.symbols.set_global_shortcut_callback(callback);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn registerGlobalShortcut(self: *Core, accelerator: []const u8) !bool {
+        const accelerator_z = try self.dupeZ(accelerator);
+        defer self.allocator.free(accelerator_z);
+        return self.symbols.register_global_shortcut(accelerator_z.ptr);
+    }
+
+    pub fn unregisterGlobalShortcut(self: *Core, accelerator: []const u8) !bool {
+        const accelerator_z = try self.dupeZ(accelerator);
+        defer self.allocator.free(accelerator_z);
+        return self.symbols.unregister_global_shortcut(accelerator_z.ptr);
+    }
+
+    pub fn unregisterAllGlobalShortcuts(self: *Core) !void {
+        self.symbols.unregister_all_global_shortcuts();
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn isGlobalShortcutRegistered(self: *Core, accelerator: []const u8) !bool {
+        const accelerator_z = try self.dupeZ(accelerator);
+        defer self.allocator.free(accelerator_z);
+        return self.symbols.is_global_shortcut_registered(accelerator_z.ptr);
+    }
+
+    pub fn clipboardReadText(self: *Core) !?[]u8 {
+        const text = self.symbols.clipboard_read_text() orelse return null;
+        return try self.allocator.dupe(u8, std.mem.span(text));
+    }
+
+    pub fn clipboardWriteText(self: *Core, text: []const u8) !void {
+        const text_z = try self.dupeZ(text);
+        defer self.allocator.free(text_z);
+        self.symbols.clipboard_write_text(text_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn clipboardClear(self: *Core) !void {
+        self.symbols.clipboard_clear();
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn clipboardAvailableFormatsCsv(self: *Core) ![]u8 {
+        const formats = self.symbols.clipboard_available_formats() orelse return try self.allocator.dupe(u8, "");
+        return try self.allocator.dupe(u8, std.mem.span(formats));
+    }
+
+    pub fn sessionGetCookies(self: *Core, partition: []const u8, filter_json: []const u8) ![]Cookie {
+        const partition_z = try self.dupeZ(partition);
+        defer self.allocator.free(partition_z);
+        const filter_json_z = try self.dupeZ(filter_json);
+        defer self.allocator.free(filter_json_z);
+        const json = self.symbols.session_get_cookies(partition_z.ptr, filter_json_z.ptr) orelse return try self.allocator.alloc(Cookie, 0);
+        const parsed = try std.json.parseFromSlice([]Cookie, self.allocator, std.mem.span(json), .{});
+        return parsed.value;
+    }
+
+    pub fn sessionSetCookie(self: *Core, partition: []const u8, cookie_json: []const u8) !bool {
+        const partition_z = try self.dupeZ(partition);
+        defer self.allocator.free(partition_z);
+        const cookie_json_z = try self.dupeZ(cookie_json);
+        defer self.allocator.free(cookie_json_z);
+        return self.symbols.session_set_cookie(partition_z.ptr, cookie_json_z.ptr);
+    }
+
+    pub fn sessionRemoveCookie(self: *Core, partition: []const u8, url: []const u8, name: []const u8) !bool {
+        const partition_z = try self.dupeZ(partition);
+        defer self.allocator.free(partition_z);
+        const url_z = try self.dupeZ(url);
+        defer self.allocator.free(url_z);
+        const name_z = try self.dupeZ(name);
+        defer self.allocator.free(name_z);
+        return self.symbols.session_remove_cookie(partition_z.ptr, url_z.ptr, name_z.ptr);
+    }
+
+    pub fn sessionClearCookies(self: *Core, partition: []const u8) !void {
+        const partition_z = try self.dupeZ(partition);
+        defer self.allocator.free(partition_z);
+        self.symbols.session_clear_cookies(partition_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn sessionClearStorageData(self: *Core, partition: []const u8, storage_types_json: []const u8) !void {
+        const partition_z = try self.dupeZ(partition);
+        defer self.allocator.free(partition_z);
+        const storage_types_json_z = try self.dupeZ(storage_types_json);
+        defer self.allocator.free(storage_types_json_z);
+        self.symbols.session_clear_storage_data(partition_z.ptr, storage_types_json_z.ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setURLOpenHandler(self: *Core, handler: ?URLOpenHandler) !void {
+        self.symbols.set_url_open_handler(handler);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn setAppReopenHandler(self: *Core, handler: ?AppReopenHandler) !void {
+        self.symbols.set_app_reopen_handler(handler);
+        try self.ensureLastCallSucceeded();
+    }
+
+    /// Override the default quit behaviour. Pass `null` to restore the SDK
+    /// default (stop the event loop so `runMainThread` returns).
+    pub fn setQuitRequestedHandler(self: *Core, handler: ?QuitRequestedHandler) !void {
+        quit_requested_user_handler = handler;
+        self.symbols.set_quit_requested_handler(quitRequestedTrampoline);
+        try self.ensureLastCallSucceeded();
+    }
+
+    /// When enabled (the default), closing the last window quits the app.
+    pub fn setExitOnLastWindowClosed(self: *Core, enabled: bool) !void {
+        self.symbols.set_exit_on_last_window_closed(enabled);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn stopEventLoop(self: *Core) !void {
+        self.symbols.stop_event_loop();
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn waitForShutdownComplete(self: *Core, timeout_ms: c_int) !void {
+        self.symbols.wait_for_shutdown_complete(timeout_ms);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn forceExit(self: *Core, code: c_int) noreturn {
+        self.symbols.force_exit(code);
+        std.process.exit(@intCast(code));
+    }
+
+    pub fn quitGracefully(self: *Core, code: c_int) noreturn {
+        // Core records the code before stopping the loop so the main thread,
+        // which exits as soon as the loop returns, reports it too.
+        self.symbols.quit_gracefully(code, 5000);
+        self.forceExit(code);
+    }
+
+    pub fn wgpuCreateSurfaceForView(self: *Core, instance_ptr: ?*anyopaque, view_ptr: ?*anyopaque) !?*anyopaque {
+        const surface_ptr = self.symbols.wgpu_create_surface_for_view(instance_ptr, view_ptr);
+        try self.ensureLastCallSucceeded();
+        return surface_ptr;
+    }
+
+    pub fn wgpuCreateAdapterDeviceMainThread(
+        self: *Core,
+        instance_ptr: ?*anyopaque,
+        surface_ptr: ?*anyopaque,
+        out_adapter_device: ?*anyopaque,
+    ) !void {
+        self.symbols.wgpu_create_adapter_device_main_thread(instance_ptr, surface_ptr, out_adapter_device);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn wgpuSurfaceConfigureMainThread(self: *Core, surface_ptr: ?*anyopaque, config_ptr: ?*anyopaque) !void {
+        self.symbols.wgpu_surface_configure_main_thread(surface_ptr, config_ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn wgpuSurfaceGetCurrentTextureMainThread(self: *Core, surface_ptr: ?*anyopaque, surface_texture_ptr: ?*anyopaque) !void {
+        self.symbols.wgpu_surface_get_current_texture_main_thread(surface_ptr, surface_texture_ptr);
+        try self.ensureLastCallSucceeded();
+    }
+
+    pub fn wgpuSurfacePresentMainThread(self: *Core, surface_ptr: ?*anyopaque) !i32 {
+        const result = self.symbols.wgpu_surface_present_main_thread(surface_ptr);
+        try self.ensureLastCallSucceeded();
+        return result;
+    }
+
+    pub fn runMainThread(self: *Core, app_info: AppInfo) !void {
+        const identifier_z = try self.dupeZ(app_info.identifier);
+        defer self.allocator.free(identifier_z);
+        const name_z = try self.dupeZ(app_info.name);
+        defer self.allocator.free(name_z);
+        const channel_z = try self.dupeZ(app_info.channel);
+        defer self.allocator.free(channel_z);
+
+        const status = self.symbols.run_main_thread(
+            identifier_z.ptr,
+            name_z.ptr,
+            channel_z.ptr,
+            0,
+        );
+
+        if (status != 0) {
+            return errorFromLastError(self.lastError());
+        }
+    }
+
+    fn ensureLastCallSucceeded(self: *Core) !void {
+        const message = self.lastError();
+        if (message.len != 0) {
+            return errorFromLastError(message);
+        }
+    }
+};
+
+pub fn quit(code: u8) noreturn {
+    std.process.exit(code);
+}
+
+fn getHomeDirOwned(allocator: std.mem.Allocator) ![]u8 {
+    return switch (builtin.os.tag) {
+        .windows => getEnvVarOwned(allocator, "USERPROFILE") catch
+            getEnvVarOwned(allocator, "HOME"),
+        else => getEnvVarOwned(allocator, "HOME"),
+    };
+}
+
+fn getAppDataDirOwned(allocator: std.mem.Allocator, home: []const u8) ![]u8 {
+    return switch (builtin.os.tag) {
+        .macos => std.fs.path.join(allocator, &.{ home, "Library", "Application Support" }),
+        .windows => envOrJoin(allocator, "LOCALAPPDATA", &.{ home, "AppData", "Local" }),
+        else => envOrJoin(allocator, "XDG_DATA_HOME", &.{ home, ".local", "share" }),
+    };
+}
+
+fn getCacheDirOwned(allocator: std.mem.Allocator, home: []const u8) ![]u8 {
+    return switch (builtin.os.tag) {
+        .macos => std.fs.path.join(allocator, &.{ home, "Library", "Caches" }),
+        .windows => envOrJoin(allocator, "LOCALAPPDATA", &.{ home, "AppData", "Local" }),
+        else => envOrJoin(allocator, "XDG_CACHE_HOME", &.{ home, ".cache" }),
+    };
+}
+
+fn getLogsDirOwned(allocator: std.mem.Allocator, home: []const u8) ![]u8 {
+    return switch (builtin.os.tag) {
+        .macos => std.fs.path.join(allocator, &.{ home, "Library", "Logs" }),
+        .windows => envOrJoin(allocator, "LOCALAPPDATA", &.{ home, "AppData", "Local" }),
+        else => envOrJoin(allocator, "XDG_STATE_HOME", &.{ home, ".local", "state" }),
+    };
+}
+
+fn getConfigDirOwned(allocator: std.mem.Allocator, home: []const u8) ![]u8 {
+    return switch (builtin.os.tag) {
+        .macos => std.fs.path.join(allocator, &.{ home, "Library", "Application Support" }),
+        .windows => envOrJoin(allocator, "APPDATA", &.{ home, "AppData", "Roaming" }),
+        else => envOrJoin(allocator, "XDG_CONFIG_HOME", &.{ home, ".config" }),
+    };
+}
+
+fn getTempDirOwned(allocator: std.mem.Allocator, home: []const u8) ![]u8 {
+    return switch (builtin.os.tag) {
+        .windows => blk: {
+            break :blk getEnvVarOwned(allocator, "TEMP") catch
+                getEnvVarOwned(allocator, "TMP") catch
+                std.fs.path.join(allocator, &.{ home, "AppData", "Local", "Temp" });
+        },
+        else => getEnvVarOwned(allocator, "TMPDIR") catch allocator.dupe(u8, "/tmp"),
+    };
+}
+
+fn getUserDirOwned(
+    allocator: std.mem.Allocator,
+    home: []const u8,
+    mac_name: []const u8,
+    win_name: []const u8,
+    xdg_key: []const u8,
+    fallback_name: []const u8,
+) ![]u8 {
+    return switch (builtin.os.tag) {
+        .macos => std.fs.path.join(allocator, &.{ home, mac_name }),
+        .windows => std.fs.path.join(allocator, &.{ home, win_name }),
+        else => linuxXdgUserDirOwned(allocator, home, xdg_key, fallback_name),
+    };
+}
+
+fn envOrJoin(allocator: std.mem.Allocator, env_name: []const u8, fallback_parts: []const []const u8) ![]u8 {
+    return getEnvVarOwned(allocator, env_name) catch |err| switch (err) {
+        error.EnvironmentVariableMissing => std.fs.path.join(allocator, fallback_parts),
+        else => err,
+    };
+}
+
+fn linuxXdgUserDirOwned(
+    allocator: std.mem.Allocator,
+    home: []const u8,
+    key: []const u8,
+    fallback_name: []const u8,
+) ![]u8 {
+    const config_path = try std.fs.path.join(allocator, &.{ home, ".config", "user-dirs.dirs" });
+    defer allocator.free(config_path);
+
+    const fallback = try std.fs.path.join(allocator, &.{ home, fallback_name });
+    errdefer allocator.free(fallback);
+
+    const content = std.Io.Dir.cwd().readFileAlloc(defaultIo(), config_path, allocator, .limited(64 * 1024)) catch return fallback;
+    defer allocator.free(content);
+
+    var lines = std.mem.splitScalar(u8, content, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \t\r");
+        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+
+        const eq_index = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
+        const line_key = trimmed[0..eq_index];
+        if (!std.mem.eql(u8, line_key, key)) continue;
+
+        var value = trimmed[eq_index + 1 ..];
+        value = std.mem.trim(u8, value, " \t\r");
+        if (value.len >= 2 and value[0] == '"' and value[value.len - 1] == '"') {
+            value = value[1 .. value.len - 1];
+        }
+
+        const replaced = try std.mem.replaceOwned(u8, allocator, value, "$HOME", home);
+        allocator.free(fallback);
+        return replaced;
+    }
+
+    return fallback;
+}
+
+fn buildAppScopedDir(allocator: std.mem.Allocator, base: []const u8, app_info: AppInfo) ![]u8 {
+    if (app_info.identifier.len == 0 or app_info.channel.len == 0) {
+        return allocator.dupe(u8, base);
+    }
+    const install_root_name = try effectiveInstallRootNameOwned(allocator, app_info.channel);
+    defer allocator.free(install_root_name);
+    return std.fs.path.join(allocator, &.{ base, app_info.identifier, install_root_name });
+}
+
+test "native paths validate the launcher install root override" {
+    try std.testing.expect(isSafeInstallRootName("stable"));
+    try std.testing.expect(isSafeInstallRootName("Legacy App"));
+    const invalid = [_][]const u8{ "", ".", "..", "nested/root", "nested\\root", "line\nbreak" };
+    for (invalid) |value| try std.testing.expect(!isSafeInstallRootName(value));
+}
+
+fn readFileZ(allocator: std.mem.Allocator, path: []const u8) ![:0]u8 {
+    const content = try readFileAlloc(allocator, path);
+    defer allocator.free(content);
+    return try allocator.dupeSentinel(u8, content, 0);
+}
+
+fn readFileAlloc(allocator: std.mem.Allocator, path: []const u8) ![]u8 {
+    return try std.Io.Dir.cwd().readFileAlloc(defaultIo(), path, allocator, .limited(1024 * 1024));
+}
+
+fn parseRectJson(allocator: std.mem.Allocator, json: []const u8) !Rect {
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json, .{});
+    defer parsed.deinit();
+
+    if (parsed.value != .object) return error.InvalidRectJson;
+
+    const x = parsed.value.object.get("x") orelse return error.InvalidRectJson;
+    const y = parsed.value.object.get("y") orelse return error.InvalidRectJson;
+    const width = parsed.value.object.get("width") orelse return error.InvalidRectJson;
+    const height = parsed.value.object.get("height") orelse return error.InvalidRectJson;
+
+    return .{
+        .x = jsonValueToF64(x) orelse return error.InvalidRectJson,
+        .y = jsonValueToF64(y) orelse return error.InvalidRectJson,
+        .width = jsonValueToF64(width) orelse return error.InvalidRectJson,
+        .height = jsonValueToF64(height) orelse return error.InvalidRectJson,
+    };
+}
+
+fn parseJsonOwned(allocator: std.mem.Allocator, comptime T: type, json: []const u8) !T {
+    var parsed = try std.json.parseFromSlice(T, allocator, json, .{});
+    defer parsed.deinit();
+    return parsed.value;
+}
+
+fn parseJsonSliceOwned(allocator: std.mem.Allocator, comptime T: type, json: []const u8) ![]T {
+    var parsed = try std.json.parseFromSlice([]T, allocator, json, .{});
+    defer parsed.deinit();
+    return try allocator.dupe(T, parsed.value);
+}
+
+pub fn parseDialogPathsJson(allocator: std.mem.Allocator, payload: []const u8) ![][]u8 {
+    if (payload.len == 0) {
+        return allocator.alloc([]u8, 0);
+    }
+
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, payload, .{});
+    defer parsed.deinit();
+    if (parsed.value != .array) return error.InvalidDialogPathsJson;
+
+    const values = parsed.value.array.items;
+    const paths = try allocator.alloc([]u8, values.len);
+    var initialized: usize = 0;
+    errdefer {
+        for (paths[0..initialized]) |path| allocator.free(path);
+        allocator.free(paths);
+    }
+
+    for (values, 0..) |value, index| {
+        if (value != .string) return error.InvalidDialogPathsJson;
+        paths[index] = try allocator.dupe(u8, value.string);
+        initialized += 1;
+    }
+    return paths;
+}
+
+pub fn releaseDialogPaths(allocator: std.mem.Allocator, paths: [][]u8) void {
+    for (paths) |path| allocator.free(path);
+    allocator.free(paths);
+}
+
+fn jsonValueToF64(value: std.json.Value) ?f64 {
+    return switch (value) {
+        .float => |float_value| float_value,
+        .integer => |int_value| @floatFromInt(int_value),
+        else => null,
+    };
+}
+
+fn errorFromLastError(message: []const u8) anyerror {
+    if (message.len == 0) {
+        return error.ElectrobunCoreFailure;
+    }
+    std.debug.print("[electrobun-zig] core error: {s}\n", .{message});
+    return error.ElectrobunCoreFailure;
+}
+
+pub fn allowAllNavigation(_: u32, _: [*:0]const u8) callconv(.c) u32 {
+    return 1;
+}
+
+pub fn noopWebviewEvent(_: u32, _: [*:0]const u8, _: [*:0]const u8) callconv(.c) void {}
+
+pub fn noopWebviewPostMessage(_: u32, _: [*:0]const u8) callconv(.c) void {}
+
+test "dialog path JSON preserves commas and escaped characters" {
+    const allocator = std.testing.allocator;
+    const paths = try parseDialogPathsJson(
+        allocator,
+        "[\"/tmp/report,final.txt\",\"C:\\\\Temp\\\\quoted\\\"file.txt\",\"line\\nbreak\"]",
+    );
+    defer releaseDialogPaths(allocator, paths);
+
+    try std.testing.expectEqual(@as(usize, 3), paths.len);
+    try std.testing.expectEqualStrings("/tmp/report,final.txt", paths[0]);
+    try std.testing.expectEqualStrings("C:\\Temp\\quoted\"file.txt", paths[1]);
+    try std.testing.expectEqualStrings("line\nbreak", paths[2]);
+}
+
+test "screen capture layout floors origins and computes RGBA size" {
+    const layout = try screenCaptureLayout(.{
+        .x = 12.75,
+        .y = -3.125,
+        .width = 2,
+        .height = 3,
+    });
+
+    try std.testing.expectEqual(@as(f64, 12), layout.x);
+    try std.testing.expectEqual(@as(f64, -4), layout.y);
+    try std.testing.expectEqual(@as(u32, 2), layout.width);
+    try std.testing.expectEqual(@as(u32, 3), layout.height);
+    try std.testing.expectEqual(@as(usize, 24), layout.byte_len);
+    try std.testing.expectEqual(@as(u64, 24), layout.byte_len_u64);
+}
+
+test "screen capture layout rejects invalid and overflowing dimensions" {
+    try std.testing.expectError(
+        error.InvalidScreenCaptureRegion,
+        screenCaptureLayout(.{ .width = 0, .height = 1 }),
+    );
+    try std.testing.expectError(
+        error.InvalidScreenCaptureRegion,
+        screenCaptureLayout(.{ .width = 1.5, .height = 1 }),
+    );
+    try std.testing.expectError(
+        error.InvalidScreenCaptureRegion,
+        screenCaptureLayout(.{ .width = 4294967296, .height = 1 }),
+    );
+    try std.testing.expectError(
+        error.InvalidScreenCaptureRegion,
+        screenCaptureLayout(.{ .width = 4294967295, .height = 4294967295 }),
+    );
+    try std.testing.expectError(
+        error.InvalidScreenCaptureRegion,
+        screenCaptureLayout(.{ .x = std.math.inf(f64), .width = 1, .height = 1 }),
+    );
+}
+
+test "build config controls quitting on last window close" {
+    const allocator = std.testing.allocator;
+
+    // Documented default when the app says nothing.
+    try std.testing.expect(exitOnLastWindowClosedFromJson(allocator, "{}"));
+    try std.testing.expect(exitOnLastWindowClosedFromJson(
+        allocator,
+        "{\"runtime\":{\"other\":1}}",
+    ));
+    try std.testing.expect(exitOnLastWindowClosedFromJson(
+        allocator,
+        "{\"runtime\":{\"exitOnLastWindowClosed\":true}}",
+    ));
+
+    // Tray-style apps opt out and must keep running with no windows.
+    try std.testing.expect(!exitOnLastWindowClosedFromJson(
+        allocator,
+        "{\"runtime\":{\"exitOnLastWindowClosed\":false}}",
+    ));
+
+    // Malformed or unexpected shapes fall back to the default.
+    try std.testing.expect(exitOnLastWindowClosedFromJson(allocator, "not json"));
+    try std.testing.expect(exitOnLastWindowClosedFromJson(
+        allocator,
+        "{\"runtime\":{\"exitOnLastWindowClosed\":\"false\"}}",
+    ));
+}
+
+test "shared installation configuration supports hosting without Insights" {
+    const allocator = std.testing.allocator;
+    const local_configuration = (try installationConfigurationJson(allocator, "{}", "{}", "/profile/insights")).?;
+    defer allocator.free(local_configuration);
+    try std.testing.expectEqualStrings("{\"storagePath\":\"/profile/insights\"}", local_configuration);
+    const cases = [_]struct { build: []const u8, version: []const u8 }{
+        .{ .build = "{}", .version = "{\"managed\":{\"appId\":\"app_1\"}}" },
+        .{ .build = "{\"insights\":{\"appId\":\"app_1\",\"enabled\":false}}", .version = "{}" },
+        .{ .build = "{\"insights\":{\"appId\":\"app_1\"}}", .version = "{\"managed\":{\"appId\":\"app_1\"}}" },
+        .{ .build = "{\"managed\":{\"appId\":\"app_1\"}}", .version = "{}" },
+    };
+    for (cases) |case| {
+        const configuration = (try installationConfigurationJson(allocator, case.build, case.version, "/profile/insights")).?;
+        defer allocator.free(configuration);
+        const parsed = try std.json.parseFromSlice(InstallationConfig, allocator, configuration, .{});
+        defer parsed.deinit();
+        try std.testing.expectEqualStrings("app_1", parsed.value.appId.?);
+        try std.testing.expectEqualStrings("/profile/insights", parsed.value.storagePath);
+    }
+    try std.testing.expectError(error.InstallationAppMismatch, installationConfigurationJson(allocator, "{\"insights\":{\"appId\":\"app_1\"}}", "{\"managed\":{\"appId\":\"another_app\"}}", "/profile/insights"));
+    try std.testing.expectError(error.InstallationAppMismatch, installationConfigurationJson(allocator, "{\"managed\":{\"appId\":\"app_1\"}}", "{\"managed\":{\"appId\":\"another_app\"}}", "/profile/insights"));
+    try std.testing.expectError(error.InvalidInstallationConfiguration, installationConfigurationJson(allocator, "{}", "{\"managed\":{\"appId\":\"\"}}", "/profile/insights"));
+}
+
+test "shared identity bindings preserve ownership without invoking Insights" {
+    const Native = struct {
+        var configured = false;
+        var free_count: usize = 0;
+        var installation_id: [32:0]u8 = "1234567890abcdef1234567890abcdef".*;
+
+        fn configure(json: [*:0]const u8) callconv(.c) bool {
+            configured = std.mem.eql(u8, std.mem.span(json), "{\"appId\":\"app_1\",\"storagePath\":\"/profile/insights\"}") or
+                std.mem.eql(u8, std.mem.span(json), "{\"storagePath\":\"/profile/insights\"}");
+            return configured;
+        }
+
+        fn getId() callconv(.c) ?[*:0]u8 {
+            return if (configured) &installation_id else null;
+        }
+
+        fn free(value: ?[*:0]u8) callconv(.c) void {
+            if (value == &installation_id) free_count += 1;
+        }
+    };
+    Native.configured = false;
+    Native.free_count = 0;
+    var core: Core = undefined;
+    core.allocator = std.testing.allocator;
+    core.symbols.installation_configure = Native.configure;
+    core.symbols.get_installation_id = Native.getId;
+    core.symbols.free_core_string = Native.free;
+    try std.testing.expectEqual(@as(?[]u8, null), try core.getInstallationId());
+    try std.testing.expect(try core.installationConfigure(.{ .storagePath = "/profile/insights" }));
+    try std.testing.expect(try core.installationConfigure(.{ .appId = "app_1", .storagePath = "/profile/insights" }));
+    const id = (try core.getInstallationId()).?;
+    defer std.testing.allocator.free(id);
+    try std.testing.expectEqualStrings("1234567890abcdef1234567890abcdef", id);
+    try std.testing.expectEqual(@as(usize, 1), Native.free_count);
+    try std.testing.expect(!try core.installationConfigureJson("{}\x00ignored"));
+    core.symbols.installation_configure = null;
+    core.symbols.get_installation_id = null;
+    try std.testing.expect(!try core.installationConfigure(.{ .appId = "app_1", .storagePath = "/profile/insights" }));
+    try std.testing.expectEqual(@as(?[]u8, null), try core.getInstallationId());
+}
+
+test "Insights configuration is optional and every channel requires explicit enablement" {
+    const allocator = std.testing.allocator;
+    try std.testing.expectEqual(@as(?[]u8, null), try insightsConfigurationJson(allocator, "{}", "{}", "/profile/insights"));
+    const cases = [_]struct { settings: []const u8, channel: []const u8, enabled: bool }{
+        .{ .settings = "", .channel = "dev", .enabled = false },
+        .{ .settings = ",\"enabled\":true", .channel = "dev", .enabled = true },
+        .{ .settings = ",\"enabled\":false", .channel = "dev", .enabled = false },
+        .{ .settings = "", .channel = "canary", .enabled = false },
+        .{ .settings = ",\"enabled\":true", .channel = "canary", .enabled = true },
+        .{ .settings = ",\"enabled\":false", .channel = "canary", .enabled = false },
+        .{ .settings = "", .channel = "stable", .enabled = false },
+        .{ .settings = ",\"enabled\":true", .channel = "stable", .enabled = true },
+        .{ .settings = ",\"enabled\":false", .channel = "stable", .enabled = false },
+    };
+    for (cases) |case| {
+        const build_json = try std.fmt.allocPrint(allocator, "{{\"insights\":{{\"appId\":\"app_1\",\"apiUrl\":\"https://cloud.example\"{s}}}}}", .{case.settings});
+        defer allocator.free(build_json);
+        const version_json = try std.fmt.allocPrint(allocator, "{{\"channel\":\"{s}\"}}", .{case.channel});
+        defer allocator.free(version_json);
+        const payload = (try insightsConfigurationJson(allocator, build_json, version_json, "/profile/insights")).?;
+        defer allocator.free(payload);
+        const parsed = try std.json.parseFromSlice(InsightsConfig, allocator, payload, .{});
+        defer parsed.deinit();
+        try std.testing.expectEqual(case.enabled, parsed.value.enabled);
+        try std.testing.expectEqualStrings(case.channel, parsed.value.channel);
+    }
+}
+
+test "Insights retains build identity and is independent of update authority" {
+    const allocator = std.testing.allocator;
+    const payload = (try insightsConfigurationJson(
+        allocator,
+        "{\"insights\":{\"appId\":\"app_1\",\"apiUrl\":\"https://cloud.example/v1/electrobun\",\"enabled\":true},\"updateAuthority\":\"direct\"}",
+        "{\"version\":\"1.2.3\",\"hash\":\"build-456\",\"channel\":\"stable\",\"updateAuthority\":\"external\",\"distribution\":\"app-store\"}",
+        "/Users/example/Profile with spaces/insights",
+    )).?;
+    defer allocator.free(payload);
+    const parsed = try std.json.parseFromSlice(InsightsConfig, allocator, payload, .{});
+    defer parsed.deinit();
+    try std.testing.expect(parsed.value.enabled);
+    try std.testing.expectEqualStrings("1.2.3", parsed.value.version);
+    try std.testing.expectEqualStrings("build-456", parsed.value.buildHash);
+    try std.testing.expectEqualStrings("external", parsed.value.updateAuthority);
+    try std.testing.expectEqualStrings("app-store", parsed.value.distribution);
+    try std.testing.expectEqualStrings("/Users/example/Profile with spaces/insights", parsed.value.storagePath);
+}
+
+test "Insights preserves the bundled managed custom origin without enabling collection" {
+    const allocator = std.testing.allocator;
+    // Hutch resolves the shared managed domain into insights.apiUrl. Keep the
+    // native ingestion origin intact while consuming the ordinary build data.
+    const payload = (try insightsConfigurationJson(
+        allocator,
+        "{\"insights\":{\"appId\":\"app_1\",\"apiUrl\":\"https://updates.example.test\"},\"managed\":{\"appId\":\"app_1\",\"baseUrl\":\"https://updates.example.test\"}}",
+        "{\"version\":\"1.5.0\",\"hash\":\"custom-build\",\"channel\":\"stable\",\"managed\":{\"appId\":\"app_1\",\"baseUrl\":\"https://updates.example.test\"}}",
+        "/profile/insights",
+    )).?;
+    defer allocator.free(payload);
+    const parsed = try std.json.parseFromSlice(InsightsConfig, allocator, payload, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings("https://updates.example.test", parsed.value.apiUrl);
+    try std.testing.expectEqualStrings("app_1", parsed.value.appId);
+    try std.testing.expectEqualStrings("1.5.0", parsed.value.version);
+    try std.testing.expectEqualStrings("custom-build", parsed.value.buildHash);
+    try std.testing.expectEqualStrings("stable", parsed.value.channel);
+    try std.testing.expect(!parsed.value.enabled);
+}
+
+test "Insights configuration uses the hosted service without an API URL" {
+    const allocator = std.testing.allocator;
+    const payload = (try insightsConfigurationJson(
+        allocator,
+        "{\"insights\":{\"appId\":\"app_1\"}}",
+        "{\"version\":\"1.0.0\",\"hash\":\"build-1\",\"channel\":\"stable\"}",
+        "/profile/insights",
+    )).?;
+    defer allocator.free(payload);
+    const parsed = try std.json.parseFromSlice(InsightsConfig, allocator, payload, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings("https://api.electrobun.dev", parsed.value.apiUrl);
+    try std.testing.expectEqualStrings("app_1", parsed.value.appId);
+    try std.testing.expect(!parsed.value.enabled);
+    const direct: InsightsConfig = .{ .appId = "app_1", .storagePath = "/profile/insights" };
+    try std.testing.expectEqualStrings(parsed.value.apiUrl, direct.apiUrl);
+    try std.testing.expect(!direct.enabled);
+}
+
+test "Insights calls safely decline when loading a core without Insights" {
+    var core: Core = undefined;
+    core.allocator = std.testing.allocator;
+    core.symbols.installation_configure = null;
+    core.symbols.get_installation_id = null;
+    core.symbols.insights_configure = null;
+    core.symbols.insights_track = null;
+    core.symbols.insights_identify = null;
+    core.symbols.insights_reset = null;
+    core.symbols.insights_set_enabled = null;
+    core.symbols.insights_get_installation_id = null;
+    core.symbols.insights_flush = null;
+    core.symbols.insights_shutdown = null;
+    var empty: [0]u8 = .{};
+    const bundle_paths = BundlePaths{ .exe_dir = &empty, .resources_dir = &empty };
+    try core.configureCloudServicesFromBundle(&bundle_paths);
+    try std.testing.expect(!try core.insightsConfigure(.{ .appId = "app", .apiUrl = "https://cloud.example", .storagePath = "/profile/insights" }));
+    try std.testing.expect(!try core.insightsTrack("event", .{}));
+    try core.insightsIdentify("opaque-user");
+    core.insightsReset();
+    core.insightsSetEnabled(true);
+    try std.testing.expectEqual(@as(?[]u8, null), try core.insightsGetInstallationId());
+    core.insightsFlush();
+    core.insightsShutdown();
+}
+
+test "Insights bindings preserve native arguments and string ownership" {
+    const Native = struct {
+        var event_received = false;
+        var user_cleared = false;
+        var free_count: usize = 0;
+        var installation_id: [12:0]u8 = "installation".*;
+
+        fn track(name: [*:0]const u8, properties: [*:0]const u8) callconv(.c) bool {
+            event_received = std.mem.eql(u8, std.mem.span(name), "document_open") and
+                std.mem.eql(u8, std.mem.span(properties), "{\"kind\":\"note\"}");
+            return event_received;
+        }
+
+        fn identify(user_id: ?[*:0]const u8) callconv(.c) void {
+            user_cleared = user_id == null;
+        }
+
+        fn getId() callconv(.c) ?[*:0]u8 {
+            return &installation_id;
+        }
+
+        fn free(value: ?[*:0]u8) callconv(.c) void {
+            if (value == &installation_id) free_count += 1;
+        }
+    };
+    Native.event_received = false;
+    Native.user_cleared = false;
+    Native.free_count = 0;
+    var core: Core = undefined;
+    core.allocator = std.testing.allocator;
+    core.symbols.insights_track = Native.track;
+    core.symbols.insights_identify = Native.identify;
+    core.symbols.insights_get_installation_id = Native.getId;
+    core.symbols.free_core_string = Native.free;
+    try std.testing.expect(try core.insightsTrack("document_open", .{ .kind = "note" }));
+    try std.testing.expect(Native.event_received);
+    try std.testing.expect(!try core.insightsTrack("document\x00ignored", .{}));
+    try core.insightsIdentify(null);
+    try std.testing.expect(Native.user_cleared);
+    const id = (try core.insightsGetInstallationId()).?;
+    defer std.testing.allocator.free(id);
+    try std.testing.expectEqualStrings("installation", id);
+    try std.testing.expectEqual(@as(usize, 1), Native.free_count);
+}
+
+const UpdaterBindingTestNative = struct {
+    var response: [16384:0]u8 = undefined;
+    var request: [2048]u8 = undefined;
+    var request_len: usize = 0;
+    var native_calls: usize = 0;
+    var free_count: usize = 0;
+    var shutdown_count: usize = 0;
+    var quit_count: usize = 0;
+    var configured: bool = true;
+    var return_null: bool = false;
+    var after: u64 = 0;
+    var limit: u32 = 0;
+
+    const accepted = "{\"schemaVersion\":1,\"accepted\":true,\"operationId\":\"0123456789abcdef0123456789abcdef\",\"error\":null}";
+    const state =
+        \\{"schemaVersion":1,"revision":7,"operationId":"0123456789abcdef0123456789abcdef","operation":"requestApply","operationState":"awaitingApproval",
+        \\ "localInfo":{"version":"1.0.0","hash":"old","baseUrl":"https://updates.example","channel":"stable","name":"Example","identifier":"dev.example"},
+        \\ "updateInfo":{"version":"1.0.1","hash":"new","updateAvailable":true,"updateReady":true,"error":""},
+        \\ "approval":{"id":"fedcba9876543210fedcba9876543210","preparedHash":"new"},"quitReady":false,"channelRoot":"/profile/stable",
+        \\ "operations":[{"operationId":"previous","operation":"download","state":"completed","error":null,"updateInfo":null}],"futureField":true}
+    ;
+
+    fn reset() Core {
+        native_calls = 0;
+        free_count = 0;
+        shutdown_count = 0;
+        quit_count = 0;
+        request_len = 0;
+        configured = true;
+        return_null = false;
+        after = 0;
+        limit = 0;
+        setResponse(accepted);
+        var core: Core = undefined;
+        core.allocator = std.testing.allocator;
+        core.updater_configured = false;
+        core.symbols.updater_configure = configure;
+        core.symbols.updater_request = send;
+        core.symbols.updater_get_state = getState;
+        core.symbols.updater_get_events = getEvents;
+        core.symbols.updater_shutdown = shutdown;
+        core.symbols.free_core_string = free;
+        core.symbols.stop_event_loop = noteQuit;
+        core.symbols.quit_gracefully = quitGracefully;
+        return core;
+    }
+
+    fn setResponse(json: []const u8) void {
+        @memcpy(response[0..json.len], json);
+        response[json.len] = 0;
+    }
+
+    fn capture(json: [*:0]const u8) void {
+        const value = std.mem.span(json);
+        request_len = value.len;
+        @memcpy(request[0..request_len], value);
+        native_calls += 1;
+    }
+
+    fn configure(json: [*:0]const u8) callconv(.c) bool {
+        capture(json);
+        return configured;
+    }
+
+    fn send(json: [*:0]const u8) callconv(.c) ?[*:0]u8 {
+        capture(json);
+        return if (return_null) null else &response;
+    }
+
+    fn getState() callconv(.c) ?[*:0]u8 {
+        native_calls += 1;
+        return if (return_null) null else &response;
+    }
+
+    fn getEvents(after_sequence: u64, requested_limit: u32) callconv(.c) ?[*:0]u8 {
+        after = after_sequence;
+        limit = requested_limit;
+        return getState();
+    }
+
+    fn free(value: ?[*:0]u8) callconv(.c) void {
+        if (value == &response) {
+            free_count += 1;
+            // Returned Zig strings must survive native memory being reclaimed.
+            @memset(response[0..response.len], '!');
+        }
+    }
+
+    fn shutdown() callconv(.c) void {
+        shutdown_count += 1;
+    }
+
+    fn noteQuit() callconv(.c) void {
+        quit_count += 1;
+    }
+
+    fn quitGracefully(_: c_int, _: c_int) callconv(.c) void {
+        noteQuit();
+    }
+};
+
+test "updater requires the complete ABI and never silently falls back" {
+    const Native = UpdaterBindingTestNative;
+    var core = Native.reset();
+    try std.testing.expect(core.updaterAvailable());
+    inline for (.{ "updater_configure", "updater_request", "updater_get_state", "updater_get_events", "updater_shutdown" }) |field| {
+        core = Native.reset();
+        @field(core.symbols, field) = null;
+        try std.testing.expect(!core.updaterAvailable());
+        try std.testing.expectError(error.UpdaterUnavailable, core.updaterConfigure(.{ .exeDir = "/app", .resourcesDir = "/app/resources" }));
+        try std.testing.expectError(error.UpdaterUnavailable, core.updaterCheck());
+        try std.testing.expectError(error.UpdaterUnavailable, core.updaterGetState());
+        try std.testing.expectError(error.UpdaterUnavailable, core.updaterGetEvents(0, 64));
+        try std.testing.expectEqual(@as(usize, 0), Native.native_calls);
+    }
+    core.symbols.updater_shutdown = null;
+    core.updaterShutdown();
+    try std.testing.expectEqual(@as(usize, 0), Native.shutdown_count);
+}
+
+test "updater configuration sends only bundle paths and does no work or quit" {
+    const Native = UpdaterBindingTestNative;
+    var core = Native.reset();
+    try core.updaterConfigure(.{ .exeDir = "/app/bin", .resourcesDir = "/app/resources" });
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, Native.request[0..Native.request_len], .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(usize, 3), parsed.value.object.count());
+    try std.testing.expectEqual(@as(i64, 1), parsed.value.object.get("schemaVersion").?.integer);
+    try std.testing.expectEqualStrings("/app/bin", parsed.value.object.get("exeDir").?.string);
+    try std.testing.expectEqualStrings("/app/resources", parsed.value.object.get("resourcesDir").?.string);
+    try std.testing.expectEqual(@as(usize, 1), Native.native_calls);
+    try std.testing.expectEqual(@as(usize, 0), Native.quit_count);
+    Native.configured = false;
+    try std.testing.expectError(error.InvalidUpdaterConfiguration, core.updaterConfigure(.{ .exeDir = "/app", .resourcesDir = "/app/resources" }));
+    const calls = Native.native_calls;
+    try std.testing.expectError(error.InvalidUpdaterConfiguration, core.updaterConfigure(.{ .exeDir = "/app\x00ignored", .resourcesDir = "/app/resources" }));
+    try std.testing.expectError(error.InvalidUpdaterRequest, core.updaterRequestJson("{}\x00ignored"));
+    try std.testing.expectEqual(calls, Native.native_calls);
+}
+
+test "updater automatic teardown belongs only to a successfully configured handle" {
+    const Native = UpdaterBindingTestNative;
+    var owner = Native.reset();
+    try owner.updaterConfigure(.{ .exeDir = "/app/bin", .resourcesDir = "/app/resources" });
+    try std.testing.expect(owner.updater_configured);
+    var unused = Native.reset();
+    unused.shutdownConfiguredUpdater();
+    try std.testing.expectEqual(@as(usize, 0), Native.shutdown_count);
+    Native.configured = false;
+    try std.testing.expectError(error.InvalidUpdaterConfiguration, unused.updaterConfigure(.{ .exeDir = "/wrong", .resourcesDir = "/wrong" }));
+    unused.shutdownConfiguredUpdater();
+    try std.testing.expectEqual(@as(usize, 0), Native.shutdown_count);
+    // A rejected reconfiguration does not discard ownership of the existing
+    // successful configuration on the app's owning handle.
+    try std.testing.expectError(error.InvalidUpdaterConfiguration, owner.updaterConfigure(.{ .exeDir = "/wrong", .resourcesDir = "/wrong" }));
+    owner.shutdownConfiguredUpdater();
+    try std.testing.expectEqual(@as(usize, 1), Native.shutdown_count);
+    try std.testing.expect(!owner.updater_configured);
+    owner.shutdownConfiguredUpdater();
+    try std.testing.expectEqual(@as(usize, 1), Native.shutdown_count);
+    unused.updaterShutdown();
+    try std.testing.expectEqual(@as(usize, 2), Native.shutdown_count);
+}
+
+test "updater queue methods preserve actions, identity, veto, and owned results" {
+    const Native = UpdaterBindingTestNative;
+    var core = Native.reset();
+    inline for (.{ .{ "updaterCheck", "check" }, .{ "updaterDownload", "download" }, .{ "updaterRequestApply", "requestApply" }, .{ "updaterReconcile", "reconcile" } }) |pair| {
+        Native.setResponse(Native.accepted);
+        const result = try @field(Core, pair[0])(&core);
+        defer result.deinit();
+        try std.testing.expect(result.value.accepted);
+        try std.testing.expectEqualStrings("0123456789abcdef0123456789abcdef", result.value.operationId.?);
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, Native.request[0..Native.request_len], .{});
+        defer parsed.deinit();
+        try std.testing.expectEqualStrings(pair[1], parsed.value.object.get("action").?.string);
+        try std.testing.expectEqual(@as(i64, 1), parsed.value.object.get("schemaVersion").?.integer);
+    }
+    for ([_]bool{ false, true }) |approved| {
+        Native.setResponse(Native.accepted);
+        const result = try core.updaterApproveApply("operation-123", "approval-456", approved);
+        defer result.deinit();
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, Native.request[0..Native.request_len], .{});
+        defer parsed.deinit();
+        try std.testing.expectEqualStrings("approveApply", parsed.value.object.get("action").?.string);
+        try std.testing.expectEqualStrings("operation-123", parsed.value.object.get("operationId").?.string);
+        try std.testing.expectEqualStrings("approval-456", parsed.value.object.get("approvalId").?.string);
+        try std.testing.expectEqual(approved, parsed.value.object.get("approved").?.bool);
+    }
+    Native.setResponse("{\"schemaVersion\":1,\"accepted\":false,\"operationId\":null,\"error\":\"OperationNotFound\"}");
+    const cancelled = try core.updaterCancel("stale-operation");
+    defer cancelled.deinit();
+    try std.testing.expect(!cancelled.value.accepted);
+    try std.testing.expectEqualStrings("OperationNotFound", cancelled.value.@"error".?);
+    try std.testing.expect(std.mem.indexOf(u8, Native.request[0..Native.request_len], "stale-operation") != null);
+    try std.testing.expectEqual(@as(usize, 7), Native.free_count);
+    try std.testing.expectEqual(@as(usize, 0), Native.quit_count);
+}
+
+test "updater snapshots and progress retain strings and never trigger quit" {
+    const Native = UpdaterBindingTestNative;
+    var core = Native.reset();
+    Native.setResponse(Native.state);
+    const state = try core.updaterGetState();
+    defer state.deinit();
+    try std.testing.expectEqual(UpdaterOperationState.awaitingApproval, state.value.operationState);
+    try std.testing.expectEqualStrings("fedcba9876543210fedcba9876543210", state.value.approval.?.id);
+    try std.testing.expectEqualStrings("stable", state.value.localInfo.channel);
+    try std.testing.expectEqual(UpdaterOperationState.completed, state.value.operations[0].state);
+    const ready_json = try std.mem.replaceOwned(u8, std.testing.allocator, Native.state, "\"quitReady\":false", "\"quitReady\":true");
+    defer std.testing.allocator.free(ready_json);
+    Native.setResponse(ready_json);
+    const ready = try core.updaterGetState();
+    defer ready.deinit();
+    try std.testing.expect(ready.value.quitReady);
+    Native.setResponse("{\"schemaVersion\":1,\"entries\":[{\"sequence\":9007199254740993,\"operationId\":\"op\",\"status\":\"download-progress\",\"message\":\"Receiving bytes\",\"timestamp\":17,\"details\":{\"progress\":37.5,\"bytesDownloaded\":375,\"totalBytes\":1000}},{\"sequence\":9007199254740994,\"operationId\":null,\"status\":\"future-status\",\"message\":\"New status\",\"timestamp\":18}],\"nextSequence\":9007199254740994,\"oldestSequence\":3,\"overflow\":true}");
+    const events = try core.updaterGetEvents(9007199254740992, 12);
+    defer events.deinit();
+    try std.testing.expectEqual(@as(u64, 9007199254740992), Native.after);
+    try std.testing.expectEqual(@as(u32, 12), Native.limit);
+    try std.testing.expectEqual(@as(u64, 9007199254740994), events.value.nextSequence);
+    try std.testing.expect(events.value.overflow);
+    try std.testing.expectEqual(@as(f64, 37.5), events.value.entries[0].details.?.progress.?);
+    try std.testing.expectEqualStrings("Receiving bytes", events.value.entries[0].message);
+    try std.testing.expectEqualStrings("future-status", events.value.entries[1].status);
+    Native.setResponse("{\"schemaVersion\":1,\"entries\":[{\"sequence\":7,\"status\":\"idle\",\"message\":\"Ready\",\"timestamp\":19}],\"nextSequence\":7,\"oldestSequence\":1,\"overflow\":false}");
+    const global = try core.updaterGetEvents(6, 64);
+    defer global.deinit();
+    try std.testing.expect(global.value.entries[0].operationId == null);
+    Native.setResponse("{\"schemaVersion\":1,\"entries\":[],\"nextSequence\":7,\"oldestSequence\":1,\"overflow\":false}");
+    const empty = try core.updaterGetEvents(7, 64);
+    defer empty.deinit();
+    try std.testing.expectEqual(@as(usize, 0), empty.value.entries.len);
+    try std.testing.expectEqual(@as(usize, 0), Native.quit_count);
+    core.updaterShutdown();
+    try std.testing.expectEqual(@as(usize, 1), Native.shutdown_count);
+}
+
+test "updater native strings are freed on copy failure, parse failure, and unsupported schema" {
+    const Native = UpdaterBindingTestNative;
+    var core = Native.reset();
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    core.allocator = failing.allocator();
+    try std.testing.expectError(error.OutOfMemory, core.updaterGetStateJson());
+    try std.testing.expectEqual(@as(usize, 1), Native.free_count);
+    core = Native.reset();
+    Native.setResponse(Native.state);
+    failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 1 });
+    core.allocator = failing.allocator();
+    try std.testing.expectError(error.OutOfMemory, core.updaterGetState());
+    try std.testing.expectEqual(@as(usize, 1), Native.free_count);
+    try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+    core = Native.reset();
+    Native.setResponse("{\"schemaVersion\":2,\"entries\":[],\"nextSequence\":0,\"oldestSequence\":0,\"overflow\":false}");
+    try std.testing.expectError(error.UnsupportedUpdaterSchema, core.updaterGetEvents(0, 1));
+    try std.testing.expectEqual(@as(usize, 1), Native.free_count);
+    Native.setResponse("{\"schemaVersion\":1}");
+    try std.testing.expectError(error.MissingField, core.updaterGetState());
+    try std.testing.expectEqual(@as(usize, 2), Native.free_count);
+    const partial_approval = try std.mem.replaceOwned(u8, std.testing.allocator, Native.state, ",\"preparedHash\":\"new\"", "");
+    defer std.testing.allocator.free(partial_approval);
+    Native.setResponse(partial_approval);
+    try std.testing.expectError(error.MissingField, core.updaterGetState());
+    try std.testing.expectEqual(@as(usize, 3), Native.free_count);
+    Native.return_null = true;
+    try std.testing.expectError(error.UpdaterResponseUnavailable, core.updaterGetState());
+    try std.testing.expectEqual(@as(usize, 3), Native.free_count);
+}
+
+test "RPC transport config defaults to WebSocket and rejects invalid explicit modes" {
+    const allocator = std.testing.allocator;
+    for ([_][]const u8{ "{}", "{\"runtime\":{}}", "{\"runtime\":{\"rpcTransport\":\"websocket\"}}", "{\"other\":{\"rpcTransport\":\"native\"}}" }) |source| {
+        try std.testing.expect(try webviewHostTransportEnabledFromJson(allocator, source));
+    }
+    try std.testing.expect(!try webviewHostTransportEnabledFromJson(allocator, "{\"runtime\":{\"rpcTransport\":\"native\"}}"));
+    for ([_][]const u8{ "not json", "[]", "{\"runtime\":null}", "{\"runtime\":{\"rpcTransport\":null}}", "{\"runtime\":{\"rpcTransport\":false}}", "{\"runtime\":{\"rpcTransport\":\"Native\"}}", "{\"runtime\":{\"rpcTransport\":\"\"}}" }) |source| {
+        try std.testing.expectError(error.InvalidRpcTransport, webviewHostTransportEnabledFromJson(allocator, source));
+    }
+}
+
+test "RPC transport config is applied before native runtime configuration" {
+    const Probe = struct {
+        var selected: ?bool = null;
+        var configured: usize = 0;
+        fn select(enabled: bool) callconv(.c) bool {
+            selected = enabled;
+            return true;
+        }
+        fn configure(port: u32, full: [*:0]const u8, sandboxed: [*:0]const u8) callconv(.c) bool {
+            if (selected == null or port != 0 or !std.mem.eql(u8, std.mem.span(full), "full") or !std.mem.eql(u8, std.mem.span(sandboxed), "sandboxed")) return false;
+            configured += 1;
+            return true;
+        }
+        fn lastError() callconv(.c) [*:0]const u8 {
+            return "fixture failure";
+        }
+    };
+    const allocator = std.testing.allocator;
+    var temporary = std.testing.tmpDir(.{});
+    defer temporary.cleanup();
+    const path = try temporary.dir.realPathFileAlloc(std.testing.io, ".", allocator);
+    defer allocator.free(path);
+    const paths = BundlePaths{ .exe_dir = path, .resources_dir = path };
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "preload-full.js", .data = "full" });
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "preload-sandboxed.js", .data = "sandboxed" });
+    var core: Core = undefined;
+    core.allocator = allocator;
+    core.symbols.set_webview_host_transport_enabled = Probe.select;
+    core.symbols.configure_webview_runtime = Probe.configure;
+    core.symbols.last_error = Probe.lastError;
+    Probe.selected = null;
+    Probe.configured = 0;
+    try core.configureWebviewRuntimeFromExecutableDir(&paths, 0);
+    try std.testing.expectEqual(true, Probe.selected.?);
+    try std.testing.expectEqual(1, Probe.configured);
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "build.json", .data = "{\"runtime\":{\"rpcTransport\":\"native\"}}" });
+    try core.configureWebviewRuntimeFromExecutableDir(&paths, 0);
+    try std.testing.expectEqual(false, Probe.selected.?);
+    try std.testing.expectEqual(2, Probe.configured);
+    Probe.selected = null;
+    try temporary.dir.writeFile(std.testing.io, .{ .sub_path = "build.json", .data = "{\"runtime\":{\"rpcTransport\":\"invalid\"}}" });
+    try std.testing.expectError(error.InvalidRpcTransport, core.configureWebviewRuntimeFromExecutableDir(&paths, 0));
+    try std.testing.expectEqual(null, Probe.selected);
+    try std.testing.expectEqual(2, Probe.configured);
+}
