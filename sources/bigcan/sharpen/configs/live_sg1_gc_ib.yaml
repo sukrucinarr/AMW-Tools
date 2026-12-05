@@ -1,0 +1,155 @@
+# Live Trading Config — SG1 SAC on Gold Futures via Interactive Brokers
+#
+# Usage:
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/step1
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/step1 --mainnet
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/step1 --dry-run
+#
+# ---------------------------------------------------------------------------
+# PROP-FIRM DECOUPLING (S499c Tier-9 Step-5 base-config migration).
+# This file is the BASE config: checkpoint + alpha contract + env dims +
+# data + container paths. Prop-firm phase and firm-specific DD/target/gates
+# live in configs/deploy/<firm>/<phase>.yaml overlays (allowlist-enforced).
+#
+# Deploy invocations (resolved = this file + overlay):
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/step1
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/step2
+#   python scripts/run_live_ib.py --config configs/live_sg1_gc_ib.yaml --overlay ftmo/funded
+#
+# After this migration the BASE file alone is NOT paper-deployable
+# (validator FAILs: `risk.static_peak` missing); pair with an overlay.
+# ---------------------------------------------------------------------------
+
+# --- IB Connection ---
+exchange:
+  name: "ib"
+  testnet: true                        # true=paper(4002), false=live(4001)
+  asset: "MGC"
+  host: "127.0.0.1"
+  paper_port: 4002
+  live_port: 4001
+  client_id: 2                          # Must differ from gmgp1-gold (client_id=1)
+
+# --- Contract Specification ---
+contract:
+  symbol: "MGC"                        # "GC" for full (100 oz), "MGC" for micro (10 oz)
+  exchange: "COMEX"
+  currency: "USD"
+  multiplier: 10
+  tick_size: 0.10
+  commission_per_side: 0.88            # MGC IB Fixed ~$0.88/side (S471 switch from GC)
+  roll_days_before_expiry: 5
+  order_type: "LMT"
+  limit_offset_ticks: 2
+  market_fallback_timeout: 30.0
+
+# --- Agent ---
+agent:
+  # UPDATE: point to best SG1 checkpoint after validation
+  checkpoint_path: "checkpoints/sg1_best/checkpoint_final.pth"
+  device: "cpu"
+  torch_compile: false                 # Must be false for live inference
+
+# --- SAC Hyperparameters (Phase 1b W2 narrow HPO best — must match checkpoint) ---
+agents:
+  sac:
+    lr_actor: 0.00022148365220787234
+    lr_critic: 0.00018486046430982398
+    lr_alpha: 0.000642523828301745
+    gamma: 0.9677944079144885
+    tau: 0.0020470394844356323
+    batch_size: 512
+    buffer_size: 100
+    initial_alpha: 0.1476793336332415
+    gradient_clip: 9.281178071284028
+
+# --- Network (must match training checkpoint exactly) ---
+network:
+  scale_encoder:
+    input_size: 8
+    channels: [32, 64, 64, 64]
+    kernel_size: 3
+    output_dim: 64
+  private_dim: 5
+  fusion_dim: 256
+  window_size: 30
+
+# --- Features (must match training config: sg1_l1_multiseed.yaml) ---
+features:
+  scales: [3, 15, 60]
+  window_size: 30
+  features_per_scale: 8
+  norm_span: 120
+  asset_class: "cme_futures"
+  bootstrap_bars: 30000               # 60-min scale needs ~7200 1-min bars for EMA(120). 30K is 2x safe.
+
+# --- Signal Gate (must match training — agent trained with composite gating) ---
+signal_gate:
+  enabled: true
+  gate_mode: "composite"
+  atr_threshold: 0.3
+  parkinson_threshold: 0.02
+  volume_threshold: 0.5
+  max_hold_bars: 20
+  gate_always_on_first: true
+
+# --- Bar Clock (CME-aware, 3-min bars for SG-1) ---
+bar_clock:
+  base_interval_minutes: 3
+  execution_delay_seconds: 10.0
+  max_late_seconds: 60.0
+
+# --- Trading ---
+trading:
+  initial_balance: 1000000.0
+  deadband_threshold: 0.25
+  taker_fee: 0.000068                  # ~6.8bps for MGC ($0.88 / ~$13K half-notional) — S471 switch
+  weekend_flatten:
+    enabled: true
+    minutes_before_close: 30           # Flatten 30 min before Friday close
+
+# --- Risk Management (universal live safety; phase-varying keys come from overlay) ---
+# Overlay owns: static_peak (true for step1/step2, false for funded),
+# flatten_on_kill_file. See configs/deploy/ftmo/{step1,step2,funded}.yaml.
+risk:
+  enabled: true
+  max_drawdown_pct: 0.10
+  circuit_breaker_cooldown_bars: 12
+  max_position_pct: 1.0
+  funding_rate_alert: 999.0
+  min_margin_reserve_pct: 0.20
+  # S495-cont (2026-04-23) preemptive override (mirrors sg1-xauusd fix). See
+  # crypto_risk_manager.py:267 — accumulator resets every 24 `check()` calls,
+  # not 24 calendar hours. SG-1 3-min bars with signal_gate + deadband reduce
+  # check() to ~9/day → "daily" window spans ~2-3 calendar days. Default 4.0
+  # trips after 3-4 roundtrips. 10.0 gives ~3-5 roundtrips per reset window.
+  # Structural fix (bar-interval-aware reset) queued.
+  daily_turnover_limit: 10.0
+
+# --- WandB Monitoring ---
+wandb:
+  project: "FinRL-Pro-DS"
+  entity: "bigcan-chiwin-technology"
+  tags: ["live", "sg1", "Gold", "SAC", "3min", "IB", "paper", "MGC", "COMEX", "signal-gated"]
+
+# --- Safety ---
+safety:
+  require_explicit_mainnet: true
+  max_daily_loss_pct: 0.05
+  kill_file: "/tmp/finrl_live_sg1_gc_kill"
+  emergency_flatten_on_error: true
+
+# --- PRISM Regime Overlay (L2 position sizing) ---
+prism:
+  enabled: false                        # Set true to activate regime overlay
+  base_url: "http://prism-api:8001"     # Docker DNS (inside finrl-net)
+  api_key: ""                           # Empty = no auth (internal network)
+  ticker: "GC=F"                        # PRISM ticker (yfinance format)
+  timeframe: "daily"
+  timeout: 5                            # API call timeout in seconds
+  cache_ttl: 60                         # Seconds to cache regime result
+  crisis_flatten: true                  # Flatten to 0 on BEARISH+HIGH_VOL
+  multipliers:
+    LOW_VOL: 1.3
+    NORMAL_VOL: 1.0
+    HIGH_VOL: 0.3

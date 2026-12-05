@@ -1,0 +1,274 @@
+# Live Trading Config — GMGP1-XAUUSD SAC on Gold CFD via cTrader (IC Markets / FTMO)
+# Deploy: extended-window ENSEMBLE v1 (seeds [789, 2025, 1024], ens_pf_weighted)
+# Provenance: Tier B2 extended-window L1 N=10 → Stage 3 WF 8-fold (S550-cont-6 → S551-cont-6).
+# WF Stage 3 verdict (S551-cont-7, 2026-05-28): bootstrap PRIMARY PROMOTE
+#   (P(PF)=1.000, P(MDD)=0.986); legacy G3 uplift FAIL by 0.0015 (1.0985 < 1.10)
+#   audit-only per SharpOps v2.5. G1/G2/G4/G5 PASS (8/8 folds clean).
+#   Median ens_PF 2.722 vs solo seed-2025 median 2.402; ensemble dominates 8/8 folds.
+#   See results/gmgp1_xauusd_extended_wf_ensemble/verdict.json.
+# Predecessor: solo seed-42 fold-07 OANDA L1 (LIVE 2026-04-24 → 2026-05-28).
+#
+# ---------------------------------------------------------------------------
+# PROP-FIRM DECOUPLING (S495 Step 4, 2026-04-24).
+# This file is the BASE config: checkpoint + alpha contract + env dims +
+# data + drift baseline + container paths. Prop-firm phase and firm-
+# specific DD/target/gates live in configs/deploy/<firm>/<phase>.yaml
+# overlays (allowlist-enforced).
+#
+# Deploy invocations (resolved = this file + overlay):
+#   python scripts/deploy_bare_metal.py --script scripts/run_live_ctrader.py \
+#     --config configs/live_gmgp1_xauusd_ctrader.yaml --overlay ftmo/step1
+#   python scripts/deploy_bare_metal.py --script scripts/run_live_ctrader.py \
+#     --config configs/live_gmgp1_xauusd_ctrader.yaml --overlay ftmo/step2
+#   python scripts/deploy_bare_metal.py --script scripts/run_live_ctrader.py \
+#     --config configs/live_gmgp1_xauusd_ctrader.yaml --overlay ftmo/funded
+#
+# After Step 4 migration this BASE file alone is NOT paper-deployable
+# (validator FAILs: `risk.static_peak` missing); pair with an overlay.
+#
+# cTrader credentials via env vars:
+#   CTRADER_CLIENT_ID, CTRADER_CLIENT_SECRET, CTRADER_ACCESS_TOKEN, CTRADER_ACCOUNT_ID
+# ---------------------------------------------------------------------------
+
+# --- cTrader Connection ---
+exchange:
+  name: "ctrader"
+  testnet: true                        # true=IC Markets demo, false=FTMO live
+  asset: "XAUUSD"
+  # OAuth 2.0 credentials (from env vars, NOT hardcoded)
+
+# --- Contract Specification ---
+contract:
+  symbol: "XAUUSD"
+  lot_size: 100                        # 1 standard lot = 100 oz
+  min_lot: 0.01                        # 0.01 lots = 1 oz minimum
+  tick_size: 0.01                      # CFD tick ($0.01 vs CME $0.10)
+  leverage: 1                          # 1:1 (user policy — FTMO 1:30 is cap not floor)
+  order_type: "MKT"                    # Market orders (CFD spreads tight enough)
+  market_fallback_timeout: 10.0        # Seconds before retry
+
+# --- Agent (v2.3 ensemble bundle — seeds [789, 2025, 1024], ens_pf_weighted) ---
+# First ensemble graduation for gmgp1-xauusd. Requires `swap_approved` sentinel
+# pre-touch before first deploy (S538-cont-4 lesson — first deploy looks like a
+# swap since prev_path=None, FTMO tag triggers prop-firm handshake).
+agent:
+  checkpoint_path: ""
+  device: "cpu"
+  torch_compile: false                 # Must be false for live inference
+  ensemble:
+    bundle_path: "/app/bundles/gmgp1_xauusd_extended/ensemble_v1.tar.gz"
+    aggregation_rule: "ens_pf_weighted"
+    require_normalizers: false         # bundle has normalizer_sha256: MISSING; norm_warmup pkl supplied below
+    # Per-seed test PFs from L1-extended N=10 (S550-cont-6 source). Required
+    # explicitly because ens_pf_weighted falls back to equal weights without
+    # this config block (feedback_bundle_seed_pfs_missing_for_ens_pf_weighted).
+    seed_pfs:
+      789:  2.5354
+      2025: 2.6491
+      1024: 2.8181
+
+# --- SAC Hyperparameters (trial #10 HPs — must match training checkpoint) ---
+agents:
+  sac:
+    lr_actor: 0.00048211947849186834
+    lr_critic: 0.00023536913918894482
+    lr_alpha: 0.0000023011482963674244
+    gamma: 0.9734375919828845
+    tau: 0.0056901039341825865
+    batch_size: 512
+    buffer_size: 100
+    initial_alpha: 0.4568170758305432
+    learning_starts: 5000
+    update_interval: 4
+    actor_update_freq: 2
+    gradient_clip: 2.738336834748153
+
+# --- Network (must match training checkpoint exactly) ---
+# GMGP1 uses full multi-scale TCN encoder (NOT summary_stats like GMGP2)
+network:
+  scale_encoder:
+    input_size: 8
+    channels: [32, 64, 64, 64]
+    kernel_size: 3
+    output_dim: 64
+  private_dim: 5
+  fusion_dim: 256
+  window_size: 30
+
+# --- Features (must match training config) ---
+features:
+  scales: [15, 60, 240]
+  window_size: 30
+  features_per_scale: 8
+  asset_class: "cfd_gold"
+  norm_span: 120
+  bootstrap_bars: 100000
+  # S509 train-serve EMA-Z parity. Extended WF fold_07 training ends 2026-02-01.
+  # All 3 ensemble seeds share the same warmup (identical train_end_date), so
+  # any one seed's pkl serves the whole ensemble. Image build must COPY this
+  # checkpoint dir into /app/checkpoints/ so the pkl is reachable here.
+  norm_warmup_path: "/app/checkpoints/gmgp1-xauusd-ext-wf-fold7-seed789_20260527_224418/norm_warmup_15-60-240.pkl"
+
+# --- Bar Clock (CFD 24h market) ---
+bar_clock:
+  base_interval_minutes: 15            # Trade every 15 minutes
+  execution_delay_seconds: 5.0         # CFD data faster than IB
+  max_late_seconds: 30.0               # Shorter for 24h market
+  # XAUUSD: Sun 22:00 UTC → Fri 22:00 UTC, 1h daily break ~21:00-22:00 UTC
+
+# --- Trading ---
+trading:
+  initial_balance: 100000.0            # cTrader demo (reset to $100K via web UI 2026-04-22)
+  deadband_threshold: 0.35             # trial #10 — critical for drift tracker bucketing
+  taker_fee: 0.000235                  # steady-state (S464); IC Markets Raw ~2.35 bps/side
+  weekend_flatten:
+    enabled: true
+    minutes_before_close: 30           # Flatten 30 min before Friday close
+
+# --- Data reference (validator Stage-0; not loaded at runtime — live fetches from cTrader) ---
+# Points at the OANDA parquet the WF checkpoint was trained on. m1 parquet has
+# manifest (m15 derives from m1). Retrain-gate reads backtest_config_ref
+# (configs/gmgp1_xauusd_oanda_wf_fold_07_backtest.yaml) which declares m15.
+data:
+  file_path: "data/oanda/xauusd_m1_m.parquet"
+  ticker: "XAUUSD"
+  handler_type: "multiscale"
+
+# --- Hard Constraints (match training + live-only safety rails) ---
+env:
+  taker_fee: 0.000235                  # mirrors trading.taker_fee for validator parity
+  stop_loss_bps: 125                   # live-only guard (not in training env)
+  max_holding_bars: 15                 # live-only guard (not in training env)
+  atr_cap_percentile: 90
+  atr_cap_max_position: 0.5
+  max_drawdown_pct: 0.10
+  gap_detection: true                  # S468 — match training env
+  gap_atr_mult: 3.0                    # OANDA 73h weekend gap detector
+
+# --- Risk Management (universal live safety; phase-varying keys come from overlay) ---
+# Overlay owns: static_peak (true for step1/step2, false for funded),
+# flatten_on_kill_file. See configs/deploy/ftmo/{step1,step2,funded}.yaml.
+risk:
+  enabled: true
+  max_drawdown_pct: 0.08               # 8% hard stop (2% below FTMO 10% limit)
+  circuit_breaker_cooldown_bars: 12    # 3 hours at 15-min bars
+  max_position_pct: 1.0                # Single asset = 100% allowed
+  daily_turnover_limit: 10.0           # S506 hotfix: 4.0 default fires under gated check() counting (S495-cont). Remove once Option B (UTC-midnight reset) lands.
+  funding_rate_alert: 999.0            # Disabled (CFDs have no funding)
+  min_margin_reserve_pct: 0.10         # 10% margin reserve
+
+# --- WandB Monitoring ---
+wandb:
+  project: "FinRL-Pro-DS"
+  entity: "bigcan-chiwin-technology"
+  tags: ["live", "paper", "gmgp1-xauusd", "cTrader", "XAUUSD", "Gold", "SAC", "15min",
+         "CFD", "FTMO", "prop-firm", "oanda-spot", "wf-stage3", "ensemble",
+         "ens_pf_weighted", "extended-window", "rehpo-trial10", "steady-state",
+         "v2-3-compliant", "v2-5-bootstrap-promote"]
+  run_id: "live-gmgp1-xauusd-ctrader-ensemble-v1-20260528"
+
+# --- Safety ---
+safety:
+  require_explicit_mainnet: true       # Must pass --mainnet for live/challenge trading
+  max_daily_loss_pct: 0.04             # 4% daily loss (1% below FTMO 5% limit)
+  # v2.2 §8.3: kill_file + override under /app/state (volume-backed via
+  # gmgp1-xauusd-state) so repeat-CRIT lockout survives container restarts.
+  kill_file: "/app/state/finrl_live_gmgp1_xauusd_kill"
+  kill_file_override: "/app/state/finrl_live_gmgp1_xauusd_kill.override"
+  flatten_on_kill_file: true           # graceful flatten on CRIT (not "halt")
+  emergency_flatten_on_error: true     # Flatten all positions on unrecoverable error
+
+# --- SharpOps v2.2 §8.2 Live Action-Drift ---
+# Ensemble baseline (ens_pf_weighted, 8-fold concatenated WF OOS = 15,683 bars).
+# Baked by scripts/bake_gmgp1_xauusd_ext_drift_baseline.py.
+# No baseline_seed (ensemble rule, not a per-seed baseline).
+drift:
+  enabled: true
+  baseline_path: "/app/baselines/gmgp1_xauusd_extended_wf_fold_07/ensemble_report.json"
+  window_bars: 1000
+  min_bars_before_check: 500
+  vol_estimator_bars: 20
+
+# --- SharpOps Gates (validator requirement; mirrors §drift/§safe_mode) ---
+# SOURCE OF TRUTH for research: configs/gmgp1_xauusd_ensemble.gates.yaml.
+gates:
+  drift:
+    window_bars: 1000
+    min_bars_before_check: 500
+    deadband_frac_warn: 0.15
+    deadband_frac_crit: 0.30
+    saturation_frac_warn: 0.15
+    saturation_frac_crit: 0.30
+    action_kl_warn: 0.5
+    action_kl_crit: 1.0
+    regime_conditioning: true
+    vol_estimator_bars: 20
+  safe_mode:
+    crit_triggers_flatten: true
+    crit_repeat_window_hours: 24
+    crit_repeat_count_before_lockout: 2
+
+# --- Retrain Policy (hybrid trigger + 12mo cap) ---
+# See scripts/check_retrain_triggers.py. Live DD checks delegated to live-monitor.
+retrain_policy:
+  enabled: true
+  last_trained_date: "2026-02-01"        # extended WF fold_07 train_end
+  staleness_cap_days: 365
+  validation_pf_baseline: 2.722          # WF median ens_pf_weighted (8 folds)
+  oos_pf_floor_ratio: 0.70               # floor: 1.91
+  dd_trigger_ratio: 0.50                 # 4% live DD trigger (vs 8% hard stop)
+  gate_window_days: 90
+  gate_lag_days: 1
+  feature_drift_p_threshold: 0.01
+  feature_drift_ks_stat_threshold: 0.20  # PRIMARY trigger: max CDF gap ≥ 0.20
+  backtest_config_ref: "configs/gmgp1_xauusd_wf_extended.yaml"
+  data_file_path: "data/oanda/xauusd_m15_m.parquet"
+
+# --- PRISM Regime Overlay (L2 position sizing) ---
+prism:
+  enabled: false                        # Set true to activate regime overlay
+  base_url: "http://prism-api:8001"     # Docker DNS (inside finrl-net)
+  api_key: ""                           # Empty = no auth (internal network)
+  ticker: "XAUUSD=X"                   # PRISM ticker (yfinance format)
+  timeframe: "daily"
+  timeout: 5                            # API call timeout in seconds
+  cache_ttl: 60                         # Seconds to cache regime result
+  crisis_flatten: true                  # Flatten to 0 on BEARISH+HIGH_VOL
+  multipliers:
+    LOW_VOL: 1.3
+    NORMAL_VOL: 1.0
+    HIGH_VOL: 0.3
+
+# ---------------------------------------------------------------------------
+# Provenance (S546, 2026-05-21) — S470 item 7
+# ---------------------------------------------------------------------------
+provenance:
+  schema_version: 1
+  block_added: "2026-05-21 (S546)"
+  block_updated: "2026-05-28 (S551-cont-7) — solo → v2.3 ensemble swap"
+  strategy: gmgp1-xauusd
+  agent_type: ensemble                   # v2.3 bundle, ens_pf_weighted
+  upstream_hpo_run: gmgp1_xauusd_ftmo_rehpo_20260421  # trial #10 (HPs inherited)
+  upstream_l1_run: gmgp1_xauusd_l1_multiseed_extended  # N=10, S550-cont-6
+  upstream_wf_run: gmgp1_xauusd_wf_extended            # 8-fold, S551-cont-6
+  ensemble_seeds: [789, 2025, 1024]
+  ensemble_rule: ens_pf_weighted
+  wf_metrics: "median ens_PF 2.722, CV 0.130, ens dominates 8/8 folds vs best solo 2.402"
+  stage_3_verdict: PROMOTE                                            # bootstrap PRIMARY
+  stage_3_verdict_source: v2_5_bootstrap                              # P(PF)=1.000, P(MDD)=0.986
+  stage_3_verdict_path: "results/gmgp1_xauusd_extended_wf_ensemble/verdict.json"
+  bundle_path: "bundles/gmgp1_xauusd_extended/ensemble_v1.tar.gz"
+  bundle_sha256: "13881339e0ae"          # truncated; full in .sha256 sidecar
+  drift_baseline_path: "baselines/gmgp1_xauusd_extended_wf_fold_07/ensemble_report.json"
+  norm_warmup_path: "checkpoints/gmgp1-xauusd-ext-wf-fold7-seed789_20260527_224418/norm_warmup_15-60-240.pkl"
+  predecessor_checkpoint: "checkpoints/WF_seed42_fold_07_20260424_061803/checkpoint_final.pth"
+  predecessor_live_since: "2026-04-24"
+  predecessor_retired: "2026-05-28"
+  live_run_id: "live-gmgp1-xauusd-ctrader-ensemble-v1-20260528"
+  paper_deploy_since: "2026-05-28"
+  audit_history:
+    - "2026-04-24: Stage 2.5 SOLO_BEST verdict, paper deploy on IC Markets demo (solo seed 42)"
+    - "2026-04-24 (S495-cont): prop-firm decoupling Step 4 (base config + FTMO overlays)"
+    - "2026-04-30 (S490): CFDBarClock false-STALL during XAU rollover; heartbeat fix shipped"
+    - "2026-05-10 (S540): 45h-idle OOM exit 137; force-recreate shipped; tracemalloc queued"
+    - "2026-05-28 (S551-cont-7): solo → v2.3 ensemble v1 swap; WF bootstrap PRIMARY PROMOTE"

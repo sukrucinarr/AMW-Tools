@@ -1,0 +1,768 @@
+# FinRL Multi-Strategy Orchestrator
+#
+# Manages IB Gateway + Portainer + N trading strategy containers.
+# Single image (finrl-live-engine) serves all strategies via env vars.
+#
+# Preferred: use the management script (auto-detects compose version):
+#   ./scripts/manage_strategies.sh build
+#   ./scripts/manage_strategies.sh up all
+#   ./scripts/manage_strategies.sh up ib
+#   ./scripts/manage_strategies.sh up gmgp1-gold
+#   ./scripts/manage_strategies.sh logs gmgp1-gold -f
+#   ./scripts/manage_strategies.sh ps
+#
+# Or directly (use docker-compose or docker compose depending on install):
+#   docker-compose -f docker/live/docker-compose.yaml \
+#                  -f docker/live/docker-compose.desktop.yaml \
+#                  --profile all up -d
+#
+# Adding a new strategy:
+#   1. Copy an IB or crypto service block above the "Add new strategies" comment
+#   2. Change: container_name, STRATEGY_NAME, STRATEGY_RUNNER, STRATEGY_CONFIG
+#   3. Point checkpoint volume to the correct local directory
+#   4. Create matching live config YAML in configs/
+
+# ============================================================
+#  Strategy templates (YAML anchors)
+# ============================================================
+
+x-common-env: &common-env
+  WANDB_API_KEY: ${WANDB_API_KEY:?Set WANDB_API_KEY in .env}
+  PYTHONPATH: /app
+  TZ: UTC
+  MAX_STALE_SECONDS: ${MAX_STALE_SECONDS:-600}
+
+x-healthcheck: &strategy-healthcheck
+  test: ["CMD-SHELL", "/app/healthcheck.sh"]
+  interval: 5m
+  timeout: 10s
+  start_period: 5m
+  retries: 3
+
+x-ib-strategy: &ib-strategy
+  image: finrl-live-engine:latest
+  depends_on:
+    ibgateway:
+      condition: service_healthy
+  network_mode: "service:ibgateway"
+  restart: unless-stopped
+  healthcheck: *strategy-healthcheck
+  deploy:
+    resources:
+      limits:
+        memory: 1536M
+        cpus: "2.0"
+x-crypto-strategy: &crypto-strategy
+  image: finrl-live-engine:latest
+  networks: [finrl-net]
+  restart: unless-stopped
+  healthcheck: *strategy-healthcheck
+  deploy:
+    resources:
+      limits:
+        memory: 1536M
+        cpus: "2.0"
+# ============================================================
+#  Infrastructure
+# ============================================================
+
+services:
+  # --- IB Gateway (headless via IBC + Xvfb) ---
+  # Custom image bakes IBC config template patches (OverrideTwsApiPort=4002,
+  # CommandServerPort=7462) so a fresh Jts volume still opens the TWS API
+  # without a manual VNC-in click. See docker/live/Dockerfile.ibgateway.
+  ibgateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.ibgateway
+    image: finrl-ibgateway:latest
+    container_name: ibgateway
+    environment:
+      TWS_USERID: ${TWS_USERID:?Set TWS_USERID in .env}
+      TWS_PASSWORD: ${TWS_PASSWORD:?Set TWS_PASSWORD in .env}
+      TRADING_MODE: ${TRADING_MODE:-paper}
+      TWS_ACCEPT_INCOMING: "true"
+      READ_ONLY_API: "no"
+      VNC_SERVER_PASSWORD: ${VNC_PASSWORD:?Set VNC_PASSWORD in .env}
+      TWOFA_TIMEOUT_ACTION: restart
+      EXISTING_SESSION_DETECTED_ACTION: primaryoverride
+    volumes:
+      - ibgateway-jts:/home/ibgateway/Jts
+    networks: [finrl-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/4002'"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+
+  # --- Portainer CE (web UI for remote management) ---
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer-data:/data
+    networks: [finrl-net]
+    restart: unless-stopped
+
+  # --- Build-only service (builds the shared image) ---
+  engine-base:
+    build:
+      context: ../..
+      dockerfile: docker/live/Dockerfile.live-engine
+    image: finrl-live-engine:latest
+    profiles: [build]
+    entrypoint: ["echo", "Image built successfully"]
+
+  # ============================================================
+  #  IB Strategies (Gold / Futures via Interactive Brokers)
+  # ============================================================
+
+  gmgp1-gold:
+    <<: *ib-strategy
+    container_name: gmgp1-gold
+    profiles: [ib, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "gmgp1-gold"
+      finrl.broker: "ib"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: ib
+      IB_HOST: localhost
+      IB_PORT: "4002"
+      STRATEGY_NAME: gmgp1-gold
+      STRATEGY_RUNNER: scripts/run_live_ib.py
+      STRATEGY_CONFIG: /app/configs/live_gmgp1_gc_ib.yaml
+      # S499c Tier-9 Step-5 decoupling: base config (live_gmgp1_gc_ib.yaml) is
+      # NOT paper-deployable alone (validator FAILs: risk.static_peak missing);
+      # overlay supplies static_peak/flatten_on_kill_file/challenge/gates. See
+      # configs/deploy/ftmo/{step1,step2,funded}.yaml. Override via env var
+      # GMGP1_GOLD_OVERLAY (e.g. ftmo/step2, ftmo/funded).
+      STRATEGY_OVERLAY: ${GMGP1_GOLD_OVERLAY:-ftmo/step1}
+      METRICS_PORT: "9101"
+      MAX_STALE_SECONDS: "4500"  # 75min: covers 60-min CME maintenance + 15-min bar
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/gmgp1_v5_l1_seed456:/app/checkpoints/gmgp1_v5_l1_seed456:ro
+      - gmgp1-gold-logs:/app/logs
+      - gmgp1-gold-state:/app/state
+    # Override ib-strategy anchor default (1536M) to absorb reconnect-cascade spikes
+    # after IB Error 201 / HMDS 322 storms. Steady-state RAM ~326 MiB; bump ceiling
+    # to 2 GiB to prevent OOM exit=137 (observed 2026-04-20 06:22 UTC).
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+
+  sg1-gold:
+    <<: *ib-strategy
+    container_name: sg1-gold
+    profiles: [sg1, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sg1-gold"
+      finrl.broker: "ib"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: ib
+      IB_HOST: localhost
+      IB_PORT: "4002"
+      STRATEGY_NAME: sg1-gold
+      STRATEGY_RUNNER: scripts/run_live_ib.py
+      STRATEGY_CONFIG: /app/configs/live_sg1_gc_ib.yaml
+      # S499c Tier-9 Step-5 decoupling: base config (live_sg1_gc_ib.yaml) is
+      # NOT paper-deployable alone (validator FAILs: risk.static_peak missing);
+      # overlay supplies static_peak/flatten_on_kill_file/challenge/gates. See
+      # configs/deploy/ftmo/{step1,step2,funded}.yaml. Override via env var
+      # SG1_GOLD_OVERLAY (e.g. ftmo/step2, ftmo/funded).
+      STRATEGY_OVERLAY: ${SG1_GOLD_OVERLAY:-ftmo/step1}
+      METRICS_PORT: "9102"
+      MAX_STALE_SECONDS: "4500"  # 75min: covers 60-min CME maintenance + 3-min bar
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/sg1_best:/app/checkpoints/sg1_best:ro
+      - sg1-gold-logs:/app/logs
+      - sg1-gold-state:/app/state
+
+  # ============================================================
+  #  Crypto Strategies (Bybit / CCXT)
+  # ============================================================
+
+  gmgp1-btc:
+    <<: *crypto-strategy
+    container_name: gmgp1-btc
+    profiles: [crypto, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "gmgp1-btc"
+      finrl.broker: "crypto"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: crypto
+      STRATEGY_NAME: gmgp1-btc
+      STRATEGY_RUNNER: scripts/run_live.py
+      STRATEGY_CONFIG: /app/configs/live_gmgp1_btc_bybit.yaml
+      # S498: prop-firm decoupling Step 5. Base config strips phase-varying
+      # DD/target/gates; overlay supplies them. See docstring of
+      # configs/live_gmgp1_btc_bybit.yaml.
+      STRATEGY_OVERLAY: ${GMGP1_BTC_OVERLAY:-velotrade/step1}
+      METRICS_PORT: "9103"
+      # 2026-05-04 (S527-cont) venue re-cutover: Bybit testnet → Bybit mainnet demo.
+      # Testnet abandoned — broken indexPrice (~½ of last) + 1.21% spread + thin
+      # ask-side book caused 30208 price-band rejections on every realistic buy
+      # limit + EC_NoImmediateQtyToFill on reduce-only flatten orders. See S527.
+      # Broker reads BYBIT_DEMO_* in demo mode (exchange_perp_broker.py:200-204
+      # → enable_demo_trading(True) → api-demo.bybit.com, real orderbook + sim fills).
+      # Old BYBIT_TESTNET_* + BINANCE_DEMO_* kept commented for rollback (.env).
+      BYBIT_DEMO_API_KEY: ${BYBIT_DEMO_API_KEY:-}
+      BYBIT_DEMO_API_SECRET: ${BYBIT_DEMO_API_SECRET:-}
+      # BYBIT_TESTNET_API_KEY: ${BYBIT_TESTNET_API_KEY:-}
+      # BYBIT_TESTNET_API_SECRET: ${BYBIT_TESTNET_API_SECRET:-}
+      # BINANCE_DEMO_API_KEY: ${BINANCE_DEMO_API_KEY:-}
+      # BINANCE_DEMO_API_SECRET: ${BINANCE_DEMO_API_SECRET:-}
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/gmgp1-btc-l1-multiseed_20260407_070227:/app/checkpoints/gmgp1-btc-l1-multiseed_20260407_070227:ro
+      - gmgp1-btc-logs:/app/logs
+      - gmgp1-btc-state:/app/state
+
+  # SHELVED (re-run only if funding >8%/yr — see project memory). Guarded behind the
+  # `retired` profile so no routine `--profile crypto|all up` can deploy it against live creds.
+  funding-arb:
+    <<: *crypto-strategy
+    container_name: funding-arb
+    profiles: [retired]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "funding-arb"
+      finrl.broker: "crypto"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: crypto
+      STRATEGY_NAME: funding-arb
+      STRATEGY_RUNNER: scripts/run_live.py
+      STRATEGY_CONFIG: /app/configs/live_funding_arb.yaml
+      METRICS_PORT: "9104"
+      BYBIT_API_KEY: ${BYBIT_API_KEY:-}
+      BYBIT_API_SECRET: ${BYBIT_API_SECRET:-}
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/funding_arb_best:/app/checkpoints/funding_arb_best:ro
+      - funding-arb-logs:/app/logs
+      - funding-arb-state:/app/state
+
+  # RETIRED (Sync-1H pilot failure). Guarded behind the `retired` profile so no routine
+  # `--profile crypto|all up` can deploy it against live creds.
+  sync-1h:
+    <<: *crypto-strategy
+    container_name: sync-1h
+    profiles: [retired]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sync-1h"
+      finrl.broker: "crypto"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: crypto
+      STRATEGY_NAME: sync-1h
+      STRATEGY_RUNNER: scripts/run_live.py
+      STRATEGY_CONFIG: /app/configs/live_sync_1h.yaml
+      METRICS_PORT: "9105"
+      BYBIT_API_KEY: ${BYBIT_API_KEY:-}
+      BYBIT_API_SECRET: ${BYBIT_API_SECRET:-}
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/sync_1h_best:/app/checkpoints/sync_1h_best:ro
+      - sync-1h-logs:/app/logs
+      - sync-1h-state:/app/state
+
+  # --- Velotrade Prop Firm (DXtrade) ---
+  velotrade-btc:
+    <<: *crypto-strategy
+    container_name: velotrade-btc
+    profiles: [velotrade, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "velotrade-btc"
+      finrl.broker: "dxtrade"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: dxtrade
+      STRATEGY_NAME: velotrade-btc
+      STRATEGY_RUNNER: scripts/run_live_dxtrade.py
+      STRATEGY_CONFIG: /app/configs/live_velotrade_btc.yaml
+      METRICS_PORT: "9107"
+      DXTRADE_SERVER: ${DXTRADE_SERVER:-}
+      DXTRADE_USERNAME: ${DXTRADE_USERNAME:-}
+      DXTRADE_PASSWORD: ${DXTRADE_PASSWORD:-}
+      DXTRADE_ACCOUNT_ID: ${DXTRADE_ACCOUNT_ID:-}
+    volumes:
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/velotrade_btc_best:/app/checkpoints/velotrade_btc_best:ro
+      - velotrade-btc-logs:/app/logs
+      - velotrade-btc-state:/app/state
+
+  # --- SG-1 BTC Bybit Testnet (paper validation) — S498-cont Step 5 migration.
+  # Seed 42 solo interim per Stage 2.5 AMBIGUOUS_RERUN verdict. Runs the
+  # Velotrade overlay against a Bybit testnet account so the challenge state
+  # machine + drift gates exercise the same code paths the eventual DXtrade
+  # deploy will hit. Switch STRATEGY_RUNNER → run_live_dxtrade.py + STRATEGY_CONFIG
+  # → live_sg1_btc_dxtrade.yaml + DXTRADE_* env block once the Velotrade DXtrade
+  # account is provisioned and Bybit testnet PnL has validated the strategy.
+  # Venue cutover 2026-05-02: was Binance demo, now Bybit testnet (replacing).
+  # Creds: SG1_BTC_BYBIT_TESTNET_* in docker/live/.env (isolated from gmgp1-btc).
+  sg1-btc:
+    <<: *crypto-strategy
+    container_name: sg1-btc
+    profiles: [crypto, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sg1-btc"
+      finrl.broker: "crypto"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: crypto
+      STRATEGY_NAME: sg1-btc
+      STRATEGY_RUNNER: scripts/run_live.py
+      STRATEGY_CONFIG: /app/configs/live_sg1_btc_bybit.yaml
+      STRATEGY_OVERLAY: ${SG1_BTC_OVERLAY:-velotrade/step1}
+      METRICS_PORT: "9109"
+      # 2026-05-04 (S527-cont) venue re-cutover: Bybit testnet → Bybit mainnet demo.
+      # See gmgp1-btc service block above for full rationale (testnet broken
+      # indexPrice + thin book → unrecoverable on the testnet venue).
+      # Per-strategy SG1_BTC_BYBIT_DEMO_* in .env mapped to broker-expected
+      # BYBIT_DEMO_* inside the container, keeping SG-1 + GMGP1 demo UIDs
+      # isolated (sg1-btc userID <ACCT_11>, gmgp1-btc userID <ACCT_10>).
+      # Old SG1_BTC_BYBIT_TESTNET_* + SG1_BTC_BINANCE_DEMO_* kept commented for rollback.
+      BYBIT_DEMO_API_KEY: ${SG1_BTC_BYBIT_DEMO_API_KEY:-}
+      BYBIT_DEMO_API_SECRET: ${SG1_BTC_BYBIT_DEMO_API_SECRET:-}
+      # BYBIT_TESTNET_API_KEY: ${SG1_BTC_BYBIT_TESTNET_API_KEY:-}
+      # BYBIT_TESTNET_API_SECRET: ${SG1_BTC_BYBIT_TESTNET_API_SECRET:-}
+      # BINANCE_DEMO_API_KEY: ${SG1_BTC_BINANCE_DEMO_API_KEY:-}
+      # BINANCE_DEMO_API_SECRET: ${SG1_BTC_BINANCE_DEMO_API_SECRET:-}
+    volumes:
+      # S548: DECAY-01 fold_07 seed-456 ckpt + norm_warmup pkl are now baked
+      # into the image via Dockerfile COPY (mirrors sg1-xauusd VS-v2 pattern) —
+      # sidesteps Docker Desktop Windows bind-mount silent failure on
+      # force-recreate. Previous bind:
+      # `${CHECKPOINT_DIR}/sg1-btc-velotrade-l1-multiseed-seed42_20260423_234030`
+      # (FU-2 L1 seed42 norm_warmup, training cutoff 2026-01-31). Rollback:
+      # restore the FU-2 bind + revert the Dockerfile COPY line + rebuild.
+      - sg1-btc-logs:/app/logs
+      - sg1-btc-state:/app/state
+
+  # SG-1 EURUSD cTrader IC Markets demo (Hyper Growth soak) — S550-cont-3.
+  # Pivoted from Bybit demo (S550-cont-2) after pre-flight discovered Bybit
+  # has no EUR/USDT pair on spot/swap/future. cTrader IC Markets has EURUSD
+  # as a core CFD pair AND it's the same instrument the graduation venue
+  # (The5ers HG + FTMO MT5 EURUSD CFD) uses — so paper PnL extrapolates.
+  # Bundle: ensemble_v1 (seeds [2025, 3141, 9999], ens_pf_weighted) per
+  # SharpOps v2.5 bootstrap PROMOTE (P(PF)=1.0000 / vs_best_solo=0.9994).
+  # Creds: SG1_EURUSD_CTRADER_* in docker/live/.env (cTID <ACCT_1> distinct
+  # from gmgp1-xauusd <ACCT_7> + sg1-xauusd <ACCT_8>). OAuth tokens shared
+  # across all three (single cTrader user grant covers all accounts);
+  # CTRADER_ACCOUNT_ID is the per-account routing key.
+  sg1-eurusd:
+    <<: *crypto-strategy
+    container_name: sg1-eurusd
+    profiles: [ctrader, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sg1-eurusd"
+      finrl.broker: "ctrader"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: ctrader
+      STRATEGY_NAME: sg1-eurusd
+      STRATEGY_RUNNER: scripts/run_live_ctrader.py
+      STRATEGY_CONFIG: /app/configs/live_sg1_eurusd_ctrader.yaml
+      STRATEGY_OVERLAY: ${SG1_EURUSD_OVERLAY:-hyper_growth/step1}
+      METRICS_PORT: "9110"
+      # Per-strategy SG1_EURUSD_CTRADER_* in .env override shared CTRADER_*
+      # defaults (gmgp1-xauusd pattern). OAuth tokens identical to sg1-xauusd
+      # (single cTrader user grant); only ACCOUNT_ID (cTID <ACCT_1>) routes
+      # orders to the SG-1 EURUSD demo account.
+      CTRADER_CLIENT_ID:     ${SG1_EURUSD_CTRADER_CLIENT_ID:-${CTRADER_CLIENT_ID:-}}
+      CTRADER_CLIENT_SECRET: ${SG1_EURUSD_CTRADER_CLIENT_SECRET:-${CTRADER_CLIENT_SECRET:-}}
+      CTRADER_ACCESS_TOKEN:  ${SG1_EURUSD_CTRADER_ACCESS_TOKEN:-${CTRADER_ACCESS_TOKEN:-}}
+      CTRADER_REFRESH_TOKEN: ${SG1_EURUSD_CTRADER_REFRESH_TOKEN:-${CTRADER_REFRESH_TOKEN:-}}
+      CTRADER_ACCOUNT_ID:    ${SG1_EURUSD_CTRADER_ACCOUNT_ID:-${CTRADER_ACCOUNT_ID:-}}
+    volumes:
+      # L1 trial-18 seed-2025 ckpt dir baked into image via Dockerfile COPY
+      # (mirrors sg1-btc DECAY-01 pattern). The .pth itself is unused at
+      # runtime (the bundle's per-seed checkpoints own the agent weights), but
+      # copying the whole dir keeps the norm_warmup_3-15-60.pkl co-located
+      # with its source ckpt for audit. live_sg1_eurusd_ctrader.yaml
+      # features.norm_warmup_path reads the pkl from this dir.
+      - sg1-eurusd-logs:/app/logs
+      - sg1-eurusd-state:/app/state
+    # cTrader containers need 4G for bootstrap + reconnect headroom (S491 OOM
+    # cluster; S540 bump to 4G fleet-wide on cTrader profile).
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+
+  # S551 (2026-05-26): OANDA practice sibling of sg1-eurusd. cTrader app
+  # auth fragility (CH_CLIENT_AUTH_FAILURE 2026-05-26 ~03:30 UTC) drove
+  # pivot to OANDA v20. Same bundle / drift baseline / norm_warmup / overlay
+  # as the cTrader entry — only broker layer differs. Runs in parallel with
+  # (currently halted) sg1-eurusd cTrader container during soak. Distinct
+  # volumes + run_id + metrics_port so they never collide.
+  # Creds: OANDA_API_TOKEN (shared across sub-accounts) +
+  # SG1_EURUSD_OANDA_ACCOUNT_ID -> OANDA_ACCOUNT_ID (per-strategy isolation).
+  # See .agent/artifacts/oanda_broker_architecture.md for the full design.
+  sg1-eurusd-oanda:
+    <<: *crypto-strategy
+    container_name: sg1-eurusd-oanda
+    profiles: [oanda, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sg1-eurusd-oanda"
+      finrl.broker: "oanda"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: oanda
+      STRATEGY_NAME: sg1-eurusd-oanda
+      STRATEGY_RUNNER: scripts/run_live_oanda.py
+      STRATEGY_CONFIG: /app/configs/live_sg1_eurusd_oanda.yaml
+      STRATEGY_OVERLAY: ${SG1_EURUSD_OANDA_OVERLAY:-hyper_growth/step1}
+      METRICS_PORT: "9112"
+      # OANDA env. Single personal token covers all sub-accounts under
+      # this OANDA user; per-strategy isolation is via OANDA_ACCOUNT_ID
+      # (SG1_EURUSD_OANDA_ACCOUNT_ID overrides the shared default).
+      OANDA_API_TOKEN: ${OANDA_API_TOKEN:-}
+      OANDA_ENV: ${OANDA_ENV:-practice}
+      OANDA_ACCOUNT_ID: ${SG1_EURUSD_OANDA_ACCOUNT_ID:-${OANDA_ACCOUNT_ID:-}}
+    volumes:
+      - sg1-eurusd-oanda-logs:/app/logs
+      - sg1-eurusd-oanda-state:/app/state
+    # Same 4G as cTrader sibling — engine bootstrap memory profile is
+    # identical (bundle load + norm_warmup + obs builder). OANDA broker
+    # itself is much lighter than cTrader (no Twisted reactor + OAuth
+    # state machine) but the engine dominates RAM.
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+
+  gmgp1-xauusd:
+    <<: *crypto-strategy
+    container_name: gmgp1-xauusd
+    profiles: [ctrader, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "gmgp1-xauusd"
+      finrl.broker: "ctrader"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: ctrader
+      STRATEGY_NAME: gmgp1-xauusd
+      STRATEGY_RUNNER: scripts/run_live_ctrader.py
+      STRATEGY_CONFIG: /app/configs/live_gmgp1_xauusd_ctrader.yaml
+      # S497: prop-firm decoupling Step 5. Base config strips phase-varying
+      # DD/target/gates; overlay supplies them. See docstring of
+      # configs/live_gmgp1_xauusd_ctrader.yaml.
+      STRATEGY_OVERLAY: ${GMGP1_XAUUSD_OVERLAY:-ftmo/step1}
+      METRICS_PORT: "9106"
+      CTRADER_CLIENT_ID: ${CTRADER_CLIENT_ID:-}
+      CTRADER_CLIENT_SECRET: ${CTRADER_CLIENT_SECRET:-}
+      CTRADER_ACCESS_TOKEN: ${CTRADER_ACCESS_TOKEN:-}
+      CTRADER_REFRESH_TOKEN: ${CTRADER_REFRESH_TOKEN:-}
+      CTRADER_ACCOUNT_ID: ${CTRADER_ACCOUNT_ID:-}
+    volumes:
+      # Live config (commit d437437d) points at the OANDA WF fold-07 seed-42
+      # solo checkpoint trained 2026-04-24 06:18 UTC, not the older
+      # L1-multiseed paper checkpoint. The L1 mount was stale (image bake
+      # masked it until S497 force-recreate exposed the drift).
+      - ${CHECKPOINT_DIR:?Set CHECKPOINT_DIR}/WF_seed42_fold_07_20260424_061803:/app/checkpoints/WF_seed42_fold_07_20260424_061803:ro
+      - gmgp1-xauusd-logs:/app/logs
+      - gmgp1-xauusd-state:/app/state
+    # S491: override crypto-strategy anchor default (1536M) — cTrader containers
+    # hit 5 OOMs in the 24h window ending 2026-04-22 (1.5G too tight for bootstrap
+    # + reconnect spikes). 3G gives headroom over the S488 gmgp1-gold 2G fix.
+    # S540: bump to 4G — 3G still OOM'd (exit 137) after 45h spanning weekend
+    # TradFi suppression window on 2026-05-10 22:35 UTC. Belt-and-suspenders
+    # while tracemalloc diagnostics (see project_gmgp1_xauusd_45h_idle_oom_s540)
+    # identify the leak source. Same risk class on sg1-xauusd — not yet bumped.
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+
+  sg1-xauusd:
+    <<: *crypto-strategy
+    container_name: sg1-xauusd
+    profiles: [ctrader, all]
+    labels:
+      finrl.monitor: "true"
+      finrl.strategy: "sg1-xauusd"
+      finrl.broker: "ctrader"
+    environment:
+      <<: *common-env
+      BROKER_TYPE: ctrader
+      STRATEGY_NAME: sg1-xauusd
+      STRATEGY_RUNNER: scripts/run_live_ctrader.py
+      STRATEGY_CONFIG: /app/configs/live_sg1_xauusd_ctrader.yaml
+      # S497: prop-firm decoupling Step 5. Base config strips phase-varying
+      # DD/target/gates; overlay supplies them. See docstring of
+      # configs/live_sg1_xauusd_ctrader.yaml.
+      STRATEGY_OVERLAY: ${SG1_XAUUSD_OVERLAY:-ftmo/step1}
+      METRICS_PORT: "9108"                       # next after 9107 (reserved block)
+      # SG-1 XAUUSD uses a separate IC Markets demo login — isolate creds so a
+      # rotation on one strategy doesn't clobber the other. Fallback to the
+      # shared CTRADER_* vars (GMGP1 pattern) if strategy-specific ones unset.
+      CTRADER_CLIENT_ID:     ${SG1_XAUUSD_CTRADER_CLIENT_ID:-${CTRADER_CLIENT_ID:-}}
+      CTRADER_CLIENT_SECRET: ${SG1_XAUUSD_CTRADER_CLIENT_SECRET:-${CTRADER_CLIENT_SECRET:-}}
+      CTRADER_ACCESS_TOKEN:  ${SG1_XAUUSD_CTRADER_ACCESS_TOKEN:-${CTRADER_ACCESS_TOKEN:-}}
+      CTRADER_REFRESH_TOKEN: ${SG1_XAUUSD_CTRADER_REFRESH_TOKEN:-${CTRADER_REFRESH_TOKEN:-}}
+      CTRADER_ACCOUNT_ID:    ${SG1_XAUUSD_CTRADER_ACCOUNT_ID:-${CTRADER_ACCOUNT_ID:-}}
+    volumes:
+      # VS v2 Phase 2 fold7 ckpts are now baked into the image via Dockerfile
+      # COPY (S543, 2026-05-20) — sidesteps Docker Desktop Windows bind-mount
+      # silent failure on force-recreate. To roll back: revert this block + the
+      # 3 Dockerfile COPY lines + rebuild.
+      - sg1-xauusd-logs:/app/logs
+      - sg1-xauusd-state:/app/state
+    # S491: override crypto-strategy anchor default (1536M) — same rationale as
+    # gmgp1-xauusd above; cTrader containers need 3G for bootstrap + reconnect
+    # headroom after S491 OOM cluster.
+    # S540: bump to 4G alongside gmgp1-xauusd — same image / broker / heartbeat
+    # path; did not OOM in S540 sweep but flagged same-risk-class in the
+    # project_gmgp1_xauusd_45h_idle_oom_s540 ticket.
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+
+  # ============================================================
+  #  Data Collectors (no trading, no checkpoints)
+  # ============================================================
+
+  hl-lob-recorder:
+    image: finrl-live-engine:latest
+    container_name: hl-lob-recorder
+    profiles: [hl-recorder, all]
+    networks: [finrl-net]
+    restart: unless-stopped
+    # Override the strategy entrypoint (which requires STRATEGY_RUNNER / _CONFIG)
+    # — this service is a pure data collector, not a trading strategy.
+    entrypoint: []
+    working_dir: /app
+    # Named volume mount point is created root-owned; image's finrl user cannot
+    # mkdir inside. Collector has no broker credentials / trading surface, so
+    # running as root is acceptable here.
+    user: "0:0"
+    command: >
+      python scripts/record_hyperliquid_lob.py
+      --coin ${HL_COIN:-BTC}
+      --duration-hours ${HL_DURATION_HOURS:-168}
+      --interval ${HL_SNAPSHOT_INTERVAL:-1.0}
+      --flush-interval ${HL_FLUSH_INTERVAL:-300}
+      --depth ${HL_DEPTH:-10}
+    environment:
+      <<: *common-env
+    volumes:
+      - hyperliquid-data:/app/data/hyperliquid
+    # Healthcheck: a parquet part file must have been written in the last 15 min
+    # (flush_interval default = 5 min). If the WS stalled silently, this flags it.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          python -c "import glob,os,time,sys;
+          fs=glob.glob('/app/data/hyperliquid/**/*.parquet', recursive=True);
+          sys.exit(0 if any(time.time()-os.path.getmtime(f)<900 for f in fs) else 1)"
+      interval: 5m
+      timeout: 10s
+      start_period: 10m
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  # ============================================================
+  #  Add new strategies here. Copy a template above and change:
+  #    container_name, STRATEGY_NAME, STRATEGY_RUNNER,
+  #    STRATEGY_CONFIG, checkpoint volume mount, log volume.
+  #
+  #  IB strategies: use <<: *ib-strategy, profiles: [ib, all]
+  #  Crypto strategies: use <<: *crypto-strategy, profiles: [crypto, all]
+  #  Each strategy gets its own log volume (add to volumes: below).
+  # ============================================================
+
+  # ============================================================
+  #  Monitoring (Prometheus + Grafana)
+  # ============================================================
+
+  prometheus:
+    build:
+      context: .
+      dockerfile: Dockerfile.prometheus
+    image: finrl-prometheus:latest
+    container_name: prometheus
+    profiles: [monitoring, all]
+    volumes:
+      - prometheus-data:/prometheus
+    networks: [finrl-net]
+    restart: unless-stopped
+
+  grafana:
+    build:
+      context: .
+      dockerfile: Dockerfile.grafana
+    image: finrl-grafana:latest
+    container_name: grafana
+    profiles: [monitoring, all]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-finrl}
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks: [finrl-net]
+    restart: unless-stopped
+
+  watchdog:
+    build:
+      context: ../..
+      dockerfile: docker/live/Dockerfile.watchdog
+    image: finrl-watchdog:latest
+    container_name: watchdog
+    profiles: [monitoring, all]
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      WANDB_API_KEY: ${WANDB_API_KEY:?Set WANDB_API_KEY in .env}
+      SWEEP_INTERVAL: "300"
+      WANDB_CHECK_INTERVAL: "1800"
+      ALERT_COOLDOWN: "300"
+      IGNORE_WANDB_RUNS: ${IGNORE_WANDB_RUNS:-}
+      IGNORE_CONTAINERS: ${IGNORE_CONTAINERS:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [finrl-net]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Long-term memory: Ollama (embeddings) + agent-memory (MCP server, LanceDB)
+  # Replaces the previous GCS-backed Gemini setup. See plan
+  # google-cloud-is-too-splendid-patterson.md for migration details.
+  # Image finrl-agent-memory:2.0.0 must be built on the desktop after rsync of
+  # the mcp-servers/agent-memory/ source tree (no in-repo build context).
+  # ---------------------------------------------------------------------------
+  ollama-embed:
+    image: ollama/ollama:latest
+    container_name: ollama-embed
+    profiles: [memory, all]
+    environment:
+      OLLAMA_KEEP_ALIVE: "24h"
+      OLLAMA_NUM_PARALLEL: "4"
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [finrl-net]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  agent-memory:
+    image: finrl-agent-memory:2.1.0
+    container_name: agent-memory
+    profiles: [memory, all]
+    stdin_open: true
+    tty: false
+    environment:
+      LANCEDB_URI: /data/lancedb/v1
+      OLLAMA_URL: http://ollama-embed:11434
+      EMBED_MODEL: nomic-embed-text
+      MCP_SOURCE: agent-memory
+      OPENCLAW_DEVICE: finrl-desktop
+    volumes:
+      - agent-memory-data:/data/lancedb
+    networks: [finrl-net]
+    depends_on:
+      ollama-embed:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  # ---------------------------------------------------------------------------
+  # Nightly LanceDB backup sidecar for agent-memory.
+  # busybox crond runs 0 3 * * * UTC -> tar gz of /data/lancedb/v1 into
+  # the agent-memory-backups named volume, retaining 30 days.
+  # See docker/live/agent-memory-backup/{Dockerfile,backup.sh,crontab}.
+  # ---------------------------------------------------------------------------
+  agent-memory-backup:
+    build:
+      context: ./agent-memory-backup
+      dockerfile: Dockerfile
+    image: finrl-agent-memory-backup:1.0.0
+    container_name: agent-memory-backup
+    profiles: [memory, all]
+    environment:
+      TZ: UTC
+      BACKUP_RETENTION_DAYS: "30"
+      BACKUP_DIR: /backups
+      SOURCE_DIR: /data/lancedb
+    volumes:
+      - agent-memory-data:/data/lancedb:ro
+      - agent-memory-backups:/backups
+    networks: [finrl-net]
+    depends_on:
+      - agent-memory
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.25"
+
+networks:
+  finrl-net:
+    driver: bridge
+
+volumes:
+  ibgateway-jts:
+  portainer-data:
+  prometheus-data:
+  grafana-data:
+  gmgp1-gold-logs:
+  sg1-gold-logs:
+  gmgp1-btc-logs:
+  sg1-btc-logs:
+  sg1-eurusd-logs:
+  sg1-eurusd-oanda-logs:
+  funding-arb-logs:
+  sync-1h-logs:
+  gmgp1-xauusd-logs:
+  sg1-xauusd-logs:
+  velotrade-btc-logs:
+  gmgp1-gold-state:
+  sg1-gold-state:
+  gmgp1-btc-state:
+  sg1-btc-state:
+  sg1-eurusd-state:
+  sg1-eurusd-oanda-state:
+  funding-arb-state:
+  sync-1h-state:
+  gmgp1-xauusd-state:
+  sg1-xauusd-state:
+  velotrade-btc-state:
+  hyperliquid-data:
+  agent-memory-data:
+  agent-memory-backups:
+  ollama-models:

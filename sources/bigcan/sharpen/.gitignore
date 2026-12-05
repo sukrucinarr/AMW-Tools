@@ -1,0 +1,187 @@
+# MCP config (contains API keys) + local rollback/backup variants
+.mcp.json*
+
+# Local-pulled backups (Phase-2 off-host copy of agent-memory LanceDB tarballs)
+.backups/
+
+# Resolved deploy configs (base + overlay merges, per-deploy artifacts)
+configs/deploy/_resolved/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+.wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.env
+.env.*
+*.pem
+instances.json
+.venv
+ENV/
+env/
+venv/
+
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Type checkers
+.pyre/
+.pytype/
+.mypy_cache/
+cython_debug/
+
+# Editor / tool backups
+*.bak
+
+# VS Code
+.vscode/
+!.vscode/settings.json
+
+# Poetry
+poetry.lock
+
+# ──────────────────────────────────────
+# Project-Specific
+# ──────────────────────────────────────
+
+# Data (track DVC pointers, not raw data)
+/data/
+!data/*.dvc
+!data/**/*.dvc
+
+# Logs
+logs/
+*.log
+
+# Experiment artifacts
+mlruns/
+wandb/
+checkpoints/
+reports/
+results/
+models/
+tmp/
+figs/
+collected/
+hpo_results/
+
+# Generated configs / state files
+best_params.yaml
+deepscalper_tuned.yaml
+trading_state.json
+recent_runs.json
+deploy_package.zip
+deploy_package_*.zip
+deploy_dhpo_*.zip
+configs/_*_runtime/
+env.txt
+*.db
+
+# Crucible persistent state (SQLite trial ledger + data catalog; flat files stay authoritative)
+*.sqlite
+*.sqlite3
+.crucible/
+crucible_state/
+
+# Docker artifacts
+docker/*.log
+
+# Legacy directories (prevent re-creation)
+specs/
+prompts/
+audits/
+media/
+archive/
+.specify/
+.idea/
+
+# Agent runtime artifacts
+.agent/audits/
+.agent/reports/
+
+# Agent memory (ephemeral logs, keep core.md + SKILL.md)
+.agent/memory/logs/*
+!.agent/memory/logs/.gitkeep
+.agent/memory/snapshots/*
+!.agent/memory/snapshots/.gitkeep
+
+# Model weights / checkpoints (binary, use DVC or artifact store)
+*.pth
+*.pt
+*.onnx
+alphaseek_train/
+
+# Research papers & large data snapshots (don't bloat git history)
+*.pdf
+*.jsonl
+# Exception: live-replay capture fixtures (E1 Tier-3 regression input).
+# Small (<1MB), versioned, scrubbed of secrets at pull time.
+!tests/fixtures/live_replay/*.jsonl
+
+# Contest data snapshots
+contest/*/data/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings and worktrees
+.claude/
+
+# Selftest artifact: scripts/research/taiwan_txo_vrp_validation.py writes its report to
+# `$TMPDIR/_txo_vrp_validation_selftest`, and TMPDIR is unset on Windows, so the fallback
+# is the repo root. Two tests in tests/research invoke it, so a plain test run litters here.
+_txo_vrp_validation_selftest/
+
+# OSS publication pipeline: the --replace-text rule files carry REAL broker account ids
+# and the Tailscale host in plaintext. The tooling is tracked; these never are.
+scripts/oss/replacements.txt
+scripts/oss/replacements2.txt
+scripts/oss/*.private.txt
+scripts/oss/out/
+scripts/oss/*.git/
