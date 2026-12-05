@@ -1,0 +1,1176 @@
+package decompiler
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"aotopsy/internal/sdk"
+)
+
+// LiftState is the per-function symbolic-execution state: register and
+// stack-slot "values" are pseudocode expression FRAGMENTS stored as
+// strings (not an expression tree), built via string concatenation --
+// this mirrors flutterdec's control_flow/expression_lift.rs LiftState
+// exactly (the report's central architectural finding: this decompiler
+// family is a string-rewriting system, not an AST-based one).
+type LiftState struct {
+	Regs   map[string]string // register name -> expr string
+	Locals map[int64]string  // frame-relative byte offset -> local var name
+	// RegClass maps a register to the Dart class ID of the object it currently
+	// holds, when known (0/absent = unknown). It lets fieldExpr resolve `.fNN`
+	// on typed non-receiver objects (e.g. a freshly `new`-ed instance), not just
+	// the receiver. It is maintained CONSERVATIVELY: a register's class is
+	// cleared before every instruction that writes it (clearWrittenRegClasses)
+	// and only re-established by an explicit typing event (an allocation call, or
+	// a mov from another typed register). A stale class here would fabricate a
+	// wrong field name -- exactly the §2 error this project forbids -- so the
+	// invariant is "clear by default, set only on proof".
+	RegClass map[string]int
+	LastCmp  [2]string
+	HasCmp   bool
+	// Pool resolves an object-pool index to its display text. Set by the
+	// emitter, which is the only layer that has the deserialized pool; nil
+	// in unit tests that lift instructions in isolation, in which case a
+	// pool operand renders as `pool[N]` rather than its contents.
+	Pool PoolLookup
+
+	// Spills holds `var _tN = <expr>;` declarations produced by setReg when a
+	// forwarded expression outgrew maxForwardedExprLen. The emitter drains
+	// them after every instruction, before the statement that uses the name.
+	Spills []string
+	// spillSeq numbers those temporaries. It is a POINTER so clones and joins
+	// share one sequence per function: two states each minting `_t1` for
+	// different expressions would collide in the emitted source. Nil means no
+	// sink is attached (the pre-emission fixpoint), and setReg drops an
+	// over-long value rather than naming something it cannot declare.
+	spillSeq *int
+}
+
+// AttachSpillSink makes this state materialize over-long expressions into named
+// temporaries instead of dropping them. Only the emitter calls it: it is the
+// layer that can actually write the declaration out.
+func (s *LiftState) AttachSpillSink(seq *int) { s.spillSeq = seq }
+
+// TakeSpills returns and clears the pending temporary declarations.
+func (s *LiftState) TakeSpills() []string {
+	if len(s.Spills) == 0 {
+		return nil
+	}
+	out := s.Spills
+	s.Spills = nil
+	return out
+}
+
+// newLiftState seeds the registers that hold a known value for the whole of
+// generated code. nullReg is FuncIR.NullReg: on ARM64 the SDK reserves R22 to
+// cache Object::null(), so seeding it means every read renders as `null`
+// rather than `x22` -- in conditions, arguments and field bases alike. Pass
+// "" where the architecture has no such register (x86_64, which loads null
+// from the object pool instead).
+func newLiftState(nullReg string) *LiftState {
+	s := &LiftState{Regs: make(map[string]string), Locals: make(map[int64]string), RegClass: make(map[string]int)}
+	if nullReg != "" {
+		s.setReg(nullReg, "null")
+	}
+	return s
+}
+
+// Clone returns a deep-enough copy for the emitter's "try branch A with a
+// snapshot, then branch B with the same snapshot" flow-sensitive walk
+// (flutterdec's emit_block does this per branch instead of a real
+// dataflow join across paths).
+//
+// P4-6 (E-004/E-005): Locals is intentionally shared by reference (not
+// deep-copied). emitBranch relies on this sharing for cross-branch local-name
+// visibility: when branch A defines a local at frame offset N and branch B
+// also accesses offset N, both branches see the same name. Deep-copying
+// Locals would break this — branch B would lose names defined in branch A.
+// Regs IS deep-copied because register state is path-local (each branch's
+// register values diverge after the branch condition), while Locals is
+// frame-global (a stack slot is the same slot regardless of which branch
+// wrote to it).
+func (s *LiftState) Clone() *LiftState {
+	// spillSeq is carried before the copy loop below: it decides whether an
+	// over-long value survives the clone as a name or is dropped.
+	c := &LiftState{Regs: make(map[string]string, len(s.Regs)), Locals: s.Locals, RegClass: make(map[string]int, len(s.RegClass)), LastCmp: s.LastCmp, HasCmp: s.HasCmp, Pool: s.Pool, spillSeq: s.spillSeq}
+	for k, v := range s.Regs {
+		c.setReg(k, v)
+	}
+	for k, v := range s.RegClass {
+		c.RegClass[k] = v
+	}
+	return c
+}
+
+// MergeJoin merges two branch states (taken and fallthrough) into a
+// single state for use after the if/else join point. This is the
+// dataflow join that was missing — the old code restored the
+// pre-branch state, losing every register write inside either branch.
+//
+// Merge rules:
+//   - Register present in both with the same value: keep it.
+//   - Register present in both with different values: keep the
+//     pre-branch value (conservative). A text-based emitter cannot
+//     emit phi nodes inside branches because it doesn't know the
+//     phi assignments until after both branches complete. Creating
+//     an undeclared temp (tN) would produce undefined-variable
+//     references in the output. The conservative merge is strictly
+//     better than the old behavior (restore pre-branch for ALL
+//     registers) because it still keeps branch-specific values for
+//     registers that only one branch wrote.
+//   - Register present in only one branch: keep that branch's value
+//     (the other branch didn't write it, so the pre-branch value
+//     would be stale anyway).
+//   - Register present in neither: keep the pre-branch value.
+func (s *LiftState) MergeJoin(taken, fall *LiftState) *LiftState {
+	merged := &LiftState{
+		Regs:    make(map[string]string, len(s.Regs)),
+		Locals:  s.Locals, // Locals is shared by reference (frame-global)
+		LastCmp: s.LastCmp,
+		HasCmp:  s.HasCmp,
+		Pool:    s.Pool,
+	}
+	// Start with pre-branch state as the base.
+	for k, v := range s.Regs {
+		merged.setReg(k, v)
+	}
+	// Collect all register names from all three states.
+	allRegs := make(map[string]bool)
+	for k := range s.Regs {
+		allRegs[k] = true
+	}
+	for k := range taken.Regs {
+		allRegs[k] = true
+	}
+	for k := range fall.Regs {
+		allRegs[k] = true
+	}
+	for reg := range allRegs {
+		preVal, preExists := s.Regs[reg]
+		takenVal, takenExists := taken.Regs[reg]
+		fallVal, fallExists := fall.Regs[reg]
+
+		switch {
+		case takenExists && fallExists && takenVal == fallVal:
+			// Same value in both branches — keep it.
+			merged.setReg(reg, takenVal)
+		case takenExists && fallExists && takenVal != fallVal:
+			// Different values — keep pre-branch value (conservative).
+			// Cannot create phi temp in a text-based emitter without
+			// producing undefined-variable references.
+			if preExists {
+				merged.setReg(reg, preVal)
+			} else {
+				// No pre-branch value; pick taken (arbitrary but stable).
+				merged.setReg(reg, takenVal)
+			}
+		case takenExists && !fallExists:
+			// Only taken branch wrote it.
+			if takenVal != preVal || !preExists {
+				merged.setReg(reg, takenVal)
+			}
+		case !takenExists && fallExists:
+			// Only fall branch wrote it.
+			if fallVal != preVal || !preExists {
+				merged.setReg(reg, fallVal)
+			}
+		case !takenExists && !fallExists && preExists:
+			// Neither branch wrote it — keep pre-branch value.
+			merged.setReg(reg, preVal)
+		}
+	}
+	// LastCmp: if both branches agree, keep it; otherwise clear.
+	if taken.HasCmp && fall.HasCmp && taken.LastCmp == fall.LastCmp {
+		merged.LastCmp = taken.LastCmp
+		merged.HasCmp = true
+	} else {
+		merged.HasCmp = false
+	}
+	// RegClass: keep a class only when both branches agree on it. Any
+	// disagreement (or presence in only one branch) drops it -- never guess a
+	// type across a join.
+	merged.RegClass = make(map[string]int, len(s.RegClass))
+	for reg, tc := range taken.RegClass {
+		if fc, ok := fall.RegClass[reg]; ok && fc == tc {
+			merged.RegClass[reg] = tc
+		}
+	}
+	return merged
+}
+
+// clearWrittenRegClasses drops the tracked class of every register an
+// instruction writes, BEFORE the instruction is lifted. This is the
+// conservative core of the RegClass invariant: after this, a register's class
+// is only re-established by an explicit typing event, so a stale class can never
+// survive a redefinition and fabricate a wrong field name. The write set is
+// derived from the same text analysis the arity liveness uses.
+func (s *LiftState) clearWrittenRegClasses(ins Instr) {
+	if len(s.RegClass) == 0 {
+		return
+	}
+	_, writes := inspectInstrRegUsage(ins, "")
+	for _, w := range writes {
+		delete(s.RegClass, canonReg(w))
+	}
+}
+
+// propagateLoadedFieldClass types the destination of a field LOAD: if the load
+// reads `[base + off]` where base's class is tracked and that field has a known
+// declared type, the destination register now holds an object of that type. This
+// is what walks a `this.a.b.c` chain -- each load re-establishes the next class.
+// dst's stale class was already cleared before the instruction, so a load with no
+// resolvable field type correctly leaves it unknown.
+func propagateLoadedFieldClass(fir *FuncIR, s *LiftState, dst, memTok string) {
+	if fir.FieldTypeResolver == nil {
+		return
+	}
+	op := parseOperand(memTok)
+	if !op.isMem || !op.hasDisp {
+		return
+	}
+	cid, ok := s.RegClass[canonReg(op.memBase)]
+	if !ok || cid <= 0 || op.memDisp < 0 {
+		return
+	}
+	// +1 undoes the tagged-pointer offset, same as dartFieldResolver.
+	if ft := fir.FieldTypeResolver(cid, op.memDisp+1); ft > 0 {
+		s.setRegClass(dst, ft)
+	}
+}
+
+// clearRegClass drops the tracked class of reg (canonical physical register).
+func (s *LiftState) clearRegClass(reg string) {
+	if reg == "" || len(s.RegClass) == 0 {
+		return
+	}
+	delete(s.RegClass, canonReg(reg))
+}
+
+// setRegClass records reg (canonical physical register) as holding class cid.
+func (s *LiftState) setRegClass(reg string, cid int) {
+	if cid <= 0 || reg == "" {
+		return
+	}
+	s.RegClass[canonReg(reg)] = cid
+}
+
+// operand is a parsed instruction operand: either a bare register/
+// immediate token, or a "[base+disp]" memory reference.
+type operand struct {
+	raw     string
+	isMem   bool
+	memBase string
+	memDisp int64
+	hasDisp bool
+}
+
+// splitOperands splits "mnemonic op1, op2, op3" into (mnemonic, [op1,
+// op2, op3]), respecting bracket depth so memory operands with an
+// internal comma-free "[base+disp]" shape stay intact as one token.
+func splitOperands(src string) (string, []string) {
+	src = strings.TrimSpace(src)
+	sp := strings.IndexAny(src, " \t")
+	if sp < 0 {
+		return src, nil
+	}
+	mnemonic := src[:sp]
+	rest := strings.TrimSpace(src[sp+1:])
+	return mnemonic, splitTopLevelCommas(rest)
+}
+
+// splitTopLevelCommas splits a comma list while respecting '['/']'
+// bracket depth, shared by splitOperands and the ARM64/x86 lifters'
+// standalone operand-string splitting needs.
+func splitTopLevelCommas(rest string) []string {
+	var ops []string
+	depth := 0
+	start := 0
+	for i, c := range rest {
+		switch c {
+		case '[':
+			depth++
+		case ']':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				ops = append(ops, strings.TrimSpace(rest[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if start < len(rest) {
+		if tail := strings.TrimSpace(rest[start:]); tail != "" {
+			ops = append(ops, tail)
+		}
+	}
+	return ops
+}
+
+// parseOperand recognizes ARM64 "[x1, #0x8]" and x86 "[rbx+0x8]" /
+// "qword ptr [rbx+0x8]" memory syntax; everything else is a bare token
+// (register or immediate).
+func parseOperand(tok string) operand {
+	tok = strings.TrimSpace(tok)
+	lb := strings.Index(tok, "[")
+	rb := strings.LastIndex(tok, "]")
+	if lb < 0 || rb < lb {
+		return operand{raw: cleanImmPrefix(tok)}
+	}
+	inner := tok[lb+1 : rb]
+	inner = strings.ReplaceAll(inner, ",", "+")
+	parts := splitSignedTerms(inner)
+	op := operand{isMem: true}
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		if i == 0 {
+			// The base register is never itself a signed numeric term
+			// (splitSignedTerms only splits on a LATER +/- as a term
+			// boundary), so it can't carry a leading sign here.
+			op.memBase = strings.TrimPrefix(p, "#")
+			continue
+		}
+		if v, ok := parseSignedImm(p); ok {
+			op.memDisp += v
+			op.hasDisp = true
+		}
+	}
+	return op
+}
+
+// splitSignedTerms splits an ARM64/x86 memory-operand inner string like
+// "rbp-0x8", "x1+0x10", or "rax+rcx*4+0x8" into ["rbp", "-0x8"] /
+// ["x1", "+0x10"] / ["rax", "+rcx*4", "+0x8"] -- i.e. every term after
+// the first KEEPS its sign, unlike a plain FieldsFunc split on '+' alone
+// (which mishandles the far more common x86 "[base-disp]" bare-minus
+// shape entirely -- this was a real bug found testing against a real
+// libapp.so, see decompiler_test.go's regression coverage).
+func splitSignedTerms(inner string) []string {
+	var terms []string
+	start := 0
+	for i := 1; i < len(inner); i++ {
+		c := inner[i]
+		if c != '+' && c != '-' {
+			continue
+		}
+		// A '-' immediately after 'e'/'E' (e.g. hex digits never produce
+		// this, but be defensive) is not a term boundary; in practice
+		// our tokens are plain "0x.." or decimal, so this simple rule is
+		// sufficient.
+		terms = append(terms, strings.TrimSpace(inner[start:i]))
+		start = i
+	}
+	terms = append(terms, strings.TrimSpace(inner[start:]))
+	return terms
+}
+
+// parseSignedImm parses a term that may itself carry a leading sign
+// (from splitSignedTerms) and, for x86's "reg*scale" index terms,
+// returns not-ok (scaled-index addressing isn't modeled as a constant
+// displacement).
+func parseSignedImm(term string) (int64, bool) {
+	term = strings.TrimSpace(term)
+	neg := false
+	if strings.HasPrefix(term, "-") {
+		neg = true
+		term = term[1:]
+	} else if strings.HasPrefix(term, "+") {
+		term = term[1:]
+	}
+	term = strings.TrimSpace(term)
+	if strings.Contains(term, "*") {
+		return 0, false // scaled-index register term, not a constant
+	}
+	v, ok := parseImm(term)
+	if !ok {
+		return 0, false
+	}
+	if neg {
+		v = -v
+	} else if v > 0x7FFFFFFF && v <= 0xFFFFFFFF {
+		// x86asm's default Mem.String() renders some negative 32-bit
+		// displacements as a raw unsigned hex pattern with a leading
+		// '+' instead of a proper minus sign (e.g. "RBP+0xffffff08" for
+		// what is really RBP-0xf8) -- confirmed by testing this
+		// decompiler against a real libapp.so, where "[RBP-0x8]" used a
+		// real minus but "[RBP+0xffffff08]" (a bigger, still-negative
+		// displacement) did not. Reinterpret any unsigned term in the
+		// int32 negative range as its signed int32 value.
+		v = int64(int32(uint32(v))) //nolint:gosec // v is range-checked above to fit in 32 bits before this reinterpret cast
+	}
+	return v, true
+}
+
+func cleanImmPrefix(tok string) string {
+	return strings.TrimPrefix(strings.TrimSpace(tok), "#")
+}
+
+func parseImm(s string) (int64, bool) {
+	s = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+	neg := false
+	if strings.HasPrefix(s, "-") {
+		neg = true
+		s = s[1:]
+	}
+	var v int64
+	if strings.HasPrefix(s, "0x") {
+		u, err := strconv.ParseUint(s[2:], 16, 64)
+		if err != nil {
+			return 0, false
+		}
+		v = int64(u)
+	} else {
+		var err error
+		v, err = strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+	}
+	if neg {
+		v = -v
+	}
+	return v, true
+}
+
+// shiftedOperand resolves operand i, applying the ARM64 shifted-register
+// suffix that may follow it ("lsr #32", "asr #2", "lsl #3").
+//
+// ok is false when a suffix is present but is not a shift this can render.
+// Callers use it to clear HasCmp, so the emitter falls back to its
+// placeholder instead of printing a condition that omits part of what the
+// instruction tests -- silence beats a confident wrong answer.
+func shiftedOperand(fir *FuncIR, s *LiftState, ops []string, i int) (string, bool) {
+	expr := operandExpr(fir, s, ops[i])
+	if len(ops) <= i+1 {
+		return expr, true
+	}
+	spec := strings.ToLower(strings.TrimSpace(ops[i+1]))
+	idx := strings.Index(spec, "#")
+	if idx < 0 {
+		return expr, false
+	}
+	amt := strings.TrimSpace(spec[idx+1:])
+	switch {
+	case strings.HasPrefix(spec, "lsr"), strings.HasPrefix(spec, "asr"):
+		return fmt.Sprintf("(%s >> %s)", expr, amt), true
+	case strings.HasPrefix(spec, "lsl"):
+		return fmt.Sprintf("(%s << %s)", expr, amt), true
+	}
+	return expr, false
+}
+
+// negateExpr renders the arithmetic negation of an operand expression,
+// folding the sign into a literal where it can.
+func negateExpr(expr string) string {
+	if v, ok := parseImm(expr); ok {
+		return strconv.FormatInt(-v, 10)
+	}
+	return "-" + expr
+}
+
+// lookupReg resolves a register token to its current symbolic expression,
+// falling back to the register name itself if unknown (matching
+// flutterdec's lookup_reg).
+func (s *LiftState) lookupReg(tok string) string {
+	tok = strings.ToLower(strings.TrimSpace(tok))
+	if isZeroReg(tok) {
+		return "0"
+	}
+	tok = canonReg(tok)
+	if v, ok := s.Regs[tok]; ok {
+		if v == ffiCallTargetSentinel || strings.HasPrefix(v, thrStubSentinelPrefix) {
+			// Internal-only markers (see applyStore / the ldr/mov
+			// THR-stub-offset check in ApplyOther) -- must never leak into
+			// displayed pseudocode. A register can still hold one of these
+			// values when it's ALSO used as a regular argument/expression
+			// elsewhere (e.g. reused across a nearby call), not just as
+			// the one indirect-call target emitIndirectCall specifically
+			// checks for (which reads s.Regs directly, bypassing this
+			// filter, since it needs the real marker).
+			return tok
+		}
+		return v
+	}
+	return tok
+}
+
+func isZeroReg(tok string) bool {
+	return tok == "xzr" || tok == "wzr"
+}
+
+// operandExpr resolves any operand (register or memory) to an
+// expression string, handling frame-relative loads as local-variable
+// references (fir.FrameReg) and other base registers as a generic field
+// access (fieldExpr) -- mirrors flutterdec's operand_expr.
+func operandExpr(fir *FuncIR, s *LiftState, tok string) string {
+	op := parseOperand(tok)
+	if !op.isMem {
+		if v, ok := parseImm(op.raw); ok {
+			return strconv.FormatInt(v, 10)
+		}
+		return s.lookupReg(op.raw)
+	}
+	base := strings.ToLower(op.memBase)
+	if base == fir.FrameReg && op.hasDisp {
+		if name, ok := s.Locals[op.memDisp]; ok {
+			return name
+		}
+		return localName(op.memDisp)
+	}
+	if base == fir.PoolReg {
+		return poolOperandExpr(fir, s, op)
+	}
+	baseExpr := s.lookupReg(base)
+	// D5: 2-level PP addressing resolution (base register holds PP + offset)
+	if ppOff, ok := parsePPOffset(fir, baseExpr); ok && op.hasDisp {
+		return poolOperandDispExpr(fir, s, ppOff+op.memDisp)
+	}
+	if ppOff, ok := parsePPOffset(fir, base); ok && op.hasDisp {
+		return poolOperandDispExpr(fir, s, ppOff+op.memDisp)
+	}
+	if !op.hasDisp {
+		return baseExpr
+	}
+	if expr, ok := threadFieldExpr(fir, base, op.memDisp); ok {
+		return expr
+	}
+	if expr, ok := stackSlotExpr(fir, base, op.memDisp); ok {
+		return expr
+	}
+	return fieldExpr(baseExpr, op.memDisp, dartFieldResolver(fir, s, base))
+}
+
+// localName renders a frame-relative byte offset as a valid Dart
+// identifier -- found via real-binary testing that a literal minus sign
+// (e.g. "local_-8") is not a legal Dart identifier at all, so negative
+// offsets use an "m" prefix on the magnitude instead, matching
+// fieldExpr's own "-1 => base.m1" convention below.
+func localName(off int64) string {
+	if off < 0 {
+		return fmt.Sprintf("local_m%d", -off)
+	}
+	return fmt.Sprintf("local_%d", off)
+}
+
+// fieldExpr renders a base+offset expression as a Dart-ish field access,
+// mirroring flutterdec's field_expr (including its "-1 => ._tag"
+// special-case for the Dart object-header/class-id tag field).
+//
+// When resolver is non-nil, it is consulted to replace the synthetic
+// fNN/mNN name with the real Dart field name from the class layout
+// (e.g. base.name instead of base.f8).
+// isPointerDecompression recognises the instruction that turns a 32-bit
+// compressed pointer back into a full address, so it can be rendered as the
+// object it produces rather than as arithmetic.
+//
+// Both architectures emit it from the same place in dart-lang/sdk, inside
+// `#if defined(DART_COMPRESSED_POINTERS)`:
+//
+//	ARM64  assembler_arm64.h  add(dst, dst, Operand(HEAP_BITS, LSL, 32))
+//	x86_64 assembler_x64.cc   movl(dest, slot);
+//	                          addq(dest, Address(THR, heap_base_offset()))
+//
+// On ARM64 that is `ADD Xd, Xn, X28, LSL #32`. HEAP_BITS holds
+// `write_barrier_mask << 32 | heap_base >> 32` (constants_arm64.h), so
+// shifting it left by 32 drops the mask off the top and leaves
+// `(heap_base >> 32) << 32`, which IS heap_base -- pointer_tagging.h's
+// kHeapBaseMask = ~(4GB-1) makes the heap 4GB-aligned, so the low bits it
+// clears are already zero. The register is reserved
+// (kReservedCpuRegisters includes HEAP_BITS) and its only other use shifts
+// RIGHT by 32 to recover the write-barrier mask, so a left shift by 32 is
+// unambiguous.
+//
+// On x86_64 it is an add of THR.heap_base, which P-5's Thread field naming
+// already renders by name.
+//
+// Measured before this: 33264 occurrences of `+ (x28 << 32)` in the 3.x
+// ARM64 output and 47041 of `THR.heap_base` on x86_64 -- the single largest
+// source of noise in either, and it says nothing a reader of Dart wants,
+// since compression is invisible at source level.
+// srcTok is the added operand and shiftTok its ARM64 shift suffix ("" when
+// there is none). The x86_64 form is two-operand (`add dst, [r14+off]`) and
+// the ARM64 form three-operand, so both call sites pass their own operands.
+func isPointerDecompression(fir *FuncIR, mnemonic, srcTok, shiftTok string) bool {
+	if mnemonic != "add" {
+		return false
+	}
+	// ARM64: the heap-bits register shifted left by 32.
+	if fir.HeapBitsReg != "" && strings.ToLower(strings.TrimSpace(srcTok)) == fir.HeapBitsReg {
+		return sdk.IsARM64PointerDecompression(srcTok, shiftTok)
+	}
+	// x86_64: an add of the Thread's heap_base field.
+	if fir.ThreadFieldNames != nil {
+		if op := parseOperand(srcTok); op.isMem && op.hasDisp &&
+			strings.ToLower(op.memBase) == fir.ThreadReg {
+			return sdk.IsX86PointerDecompression(op.memBase, op.memDisp, fir.ThreadFieldNames)
+		}
+	}
+	return false
+}
+
+// cachedVMObjectValues moved to internal/sdk.CachedVMObjectValue — shared
+// with disasm (annotation) and signal (classification).
+
+// stackSlotExpr renders a stack-pointer-relative access as a slot rather than
+// a field, reporting ok=false when the base is not the Dart stack pointer.
+// Uses sdk.StackSlotName for the naming convention (stack_pN/stack_mN/stack_sp).
+func stackSlotExpr(fir *FuncIR, baseReg string, off int64) (string, bool) {
+	if fir.StackReg == "" || baseReg != fir.StackReg {
+		return "", false
+	}
+	return sdk.StackSlotName(off), true
+}
+
+// threadFieldExpr renders a Thread-relative access using the SDK-derived
+// field table, reporting ok=false when the base is not THR or the offset is
+// not in the table (in which case the caller falls back to THR.fNN).
+func threadFieldExpr(fir *FuncIR, baseReg string, off int64) (string, bool) {
+	if baseReg != fir.ThreadReg || fir.ThreadFieldNames == nil {
+		return "", false
+	}
+	name, ok := fir.ThreadFieldNames[off]
+	if !ok {
+		return "", false
+	}
+	if v, isValue := sdk.CachedVMObjectValue(name); isValue {
+		return v, true
+	}
+	return "THR." + name, true
+}
+
+// dartFieldResolver returns the Dart field-name resolver for a memory access
+// off baseReg, or nil when naming that base's offsets as Dart fields would be
+// a fabrication.
+//
+// THR is the case that matters. The Thread structure is a VM struct, not a
+// Dart object, so its offsets have nothing to do with any class's field
+// layout -- but fieldExpr was handed the resolver for every base, and the
+// resolver's offset-only fallback names any offset that happens to carry the
+// same field name in every Dart class that has one there. The result was
+// confident nonsense: 43528 `THR.radius` in the x86_64 sample, plus
+// `THR.orientation` and `THR.tilt`. Thread has no such fields.
+//
+// Rendering `THR.f88` instead says only what is known. THR offsets that ARE
+// identified come from the SDK-derived tables in internal/vmtables
+// (thrfields.go / thrfieldsx86.go), applied by the annotator, not from
+// class layouts.
+func dartFieldResolver(fir *FuncIR, s *LiftState, baseReg string) func(int64, int64) string {
+	if fir.FieldNameResolver == nil || baseReg == fir.ThreadReg ||
+		baseReg == fir.PoolReg || baseReg == fir.StackReg {
+		return nil
+	}
+	// Prefer the base register's TRACKED class (from an allocation the value
+	// flowed out of) -- accurate for any object. Fall back to ReceiverClassID
+	// (the receiver `this`) only when the base's class is unknown, exactly as
+	// before, so this is strictly additive: it improves typed bases and leaves
+	// the rest unchanged.
+	cid := fir.ReceiverClassID
+	if s != nil {
+		if c, ok := s.RegClass[canonReg(baseReg)]; ok && c > 0 {
+			cid = c
+		}
+	}
+	// The access displacement is a TAGGED-pointer offset: a field at byte offset
+	// H in the object is loaded from `[taggedPtr + H - 1]` (kHeapObjectTag = 1),
+	// so the raw disp is H-1 while the field layout is keyed by H. Undo the tag
+	// (+1) before the lookup -- without this the resolver never matched and every
+	// field stayed the raw `.fNN`, which is why field resolution had no effect.
+	return func(_ int64, off int64) string {
+		if off < 0 {
+			return ""
+		}
+		return fir.FieldNameResolver(cid, off+1)
+	}
+}
+
+func fieldExpr(base string, off int64, resolver func(int64, int64) string) string {
+	if resolver != nil {
+		if name := resolver(0, off); name != "" {
+			return base + "." + name
+		}
+	}
+	switch {
+	case off == -1:
+		return base + "._tag"
+	case off >= 0:
+		return fmt.Sprintf("%s.f%d", base, off)
+	default:
+		return fmt.Sprintf("%s.m%d", base, -off)
+	}
+}
+
+// ApplyOther lifts one OpOther instruction: updates register/local
+// values in-place and returns an assignment statement line to emit, if
+// the instruction is a store to something other than a tracked local
+// (matching flutterdec's apply_other_lift's stur/str handling).
+func ApplyOther(fir *FuncIR, s *LiftState, ins Instr) (line string, hasLine bool) {
+	mnemonic, ops := splitOperands(ins.Src)
+	mnemonic = normalizeMnemonic(mnemonic)
+
+	// SIMD&FP first: shared across both architectures, and its mnemonics
+	// do not overlap the integer ones below.
+	if line, hasLine, handled := applyFloat(fir, s, mnemonic, ops); handled {
+		return line, hasLine
+	}
+	// Try arch-specific handlers first (mnemonics are arch-disjoint).
+	if line, hasLine, handled := applyOtherARM64(fir, s, mnemonic, ops); handled {
+		return line, hasLine
+	}
+	if line, hasLine, handled := applyOtherX86(fir, s, mnemonic, ops); handled {
+		return line, hasLine
+	}
+
+	switch mnemonic {
+	case "mov", "movz", "lea":
+		if len(ops) >= 2 {
+			// x86_64 uses "mov" for BOTH directions (ARM64 has distinct
+			// str/stur mnemonics, handled below) -- "mov [mem], reg" is a
+			// STORE and must go through applyStore like str/stur does, not
+			// be treated as a register destination. Confirmed a real,
+			// previously-silent gap: x86 MOV-to-memory was setting
+			// s.Regs["[r14+0x628]"] instead of recognizing the memory
+			// write, silently dropping it AND (found while wiring FFI-call
+			// detection) never triggering applyStore's THR.vm_tag_offset
+			// check for x86_64 at all. LEA never writes memory (always
+			// computes an address into a register), so it's excluded here.
+			if mnemonic != "lea" && strings.HasPrefix(strings.TrimSpace(ops[0]), "[") {
+				return applyStore(fir, s, ops[0], ops[1])
+			}
+			dst := strings.ToLower(ops[0])
+			// mirrors the ldr/ldur THR-stub-offset check below -- x86_64
+			// uses "mov" for register loads too (no separate ldr mnemonic).
+			if mnemonic != "lea" && fir.ThreadStubOffsets != nil {
+				if memOp := parseOperand(ops[1]); memOp.isMem && memOp.hasDisp && strings.ToLower(memOp.memBase) == fir.ThreadReg {
+					if name, ok := fir.ThreadStubOffsets[memOp.memDisp]; ok {
+						s.setReg(dst, thrStubSentinelPrefix+name)
+						return "", false
+					}
+				}
+			}
+			s.setReg(dst, operandExpr(fir, s, ops[1]))
+			// A register-to-register move carries the source's tracked class to
+			// the destination (the class was cleared for dst just before this).
+			if cid, ok := s.RegClass[canonReg(ops[1])]; ok && cid > 0 {
+				s.setRegClass(dst, cid)
+			} else {
+				// x86_64 uses `mov` for memory loads too: type the destination
+				// from the loaded field's declared type when known.
+				propagateLoadedFieldClass(fir, s, dst, ops[1])
+			}
+		}
+	case "add", "sub":
+		if len(ops) >= 3 {
+			dst := strings.ToLower(ops[0])
+			shiftTok := ""
+			if len(ops) >= 4 {
+				shiftTok = ops[3]
+			}
+			if isPointerDecompression(fir, mnemonic, ops[2], shiftTok) {
+				s.setReg(dst, operandExpr(fir, s, ops[1]))
+				break
+			}
+			lhs := operandExpr(fir, s, ops[1])
+			rhs := operandExpr(fir, s, ops[2])
+			// ARM64 shifted register operand: add x0, x1, x2, lsl #3
+			// The shift in ops[3] must be applied to rhs before the add/sub.
+			if len(ops) >= 4 {
+				shiftSpec := strings.TrimSpace(ops[3])
+				// shiftSpec is like "lsl #3" or "lsr #2" — extract the
+				// shift amount after the "#" and apply as left shift
+				// (lsl) or right shift (lsr/asr/ror).
+				if idx := strings.Index(shiftSpec, "#"); idx >= 0 {
+					shiftAmt := strings.TrimSpace(shiftSpec[idx+1:])
+					if strings.HasPrefix(shiftSpec, "lsr") || strings.HasPrefix(shiftSpec, "asr") {
+						rhs = fmt.Sprintf("(%s >> %s)", rhs, shiftAmt)
+					} else {
+						rhs = fmt.Sprintf("(%s << %s)", rhs, shiftAmt)
+					}
+				}
+			}
+			if v, ok := boolFromNullOffset(fir, mnemonic, lhs, ops[2]); ok {
+				s.setReg(dst, v)
+				break
+			}
+			s.setReg(dst, simplifyBinExpr(mnemonic, lhs, rhs))
+		} else if len(ops) == 2 {
+			// x86 two-operand form: dst is also the first source.
+			dst := strings.ToLower(ops[0])
+			if isPointerDecompression(fir, mnemonic, ops[1], "") {
+				break // dst already holds the compressed pointer
+			}
+			lhs := s.lookupReg(dst)
+			rhs := operandExpr(fir, s, ops[1])
+			s.setReg(dst, simplifyBinExpr(mnemonic, lhs, rhs))
+		}
+	case "mul", "imul", "and", "orr", "or", "eor", "xor":
+		op := binOpSymbol(mnemonic)
+		// A bitwise op on one register with itself is a constant or an
+		// identity, and both are worth folding at lift time rather than
+		// printing the operation.
+		//
+		// `xor reg, reg` is THE x86 zeroing idiom -- it is how a compiler
+		// writes `0` -- so rendering it as `(rcx ^ rcx)` hides a constant
+		// behind an expression AND leaks the register name into the
+		// output. It was the third most common raw-register leak on the
+		// 3.12.2 x64 sample. ARM64's `eor xd, xn, xn` is the same thing.
+		//
+		// AND/OR with self are identities; folding them costs nothing and
+		// keeps the three cases answered the same way.
+		if self, ok := selfOperand(mnemonic, ops); ok {
+			dst := strings.ToLower(ops[0])
+			if op == "^" {
+				s.setReg(dst, "0")
+			} else { // & and | with self are identities
+				s.setReg(dst, s.lookupReg(self))
+			}
+			break
+		}
+		if len(ops) >= 3 {
+			dst := strings.ToLower(ops[0])
+			s.setReg(dst, fmt.Sprintf("(%s %s %s)", operandExpr(fir, s, ops[1]), op, operandExpr(fir, s, ops[2])))
+		} else if len(ops) == 2 {
+			dst := strings.ToLower(ops[0])
+			s.setReg(dst, fmt.Sprintf("(%s %s %s)", s.lookupReg(dst), op, operandExpr(fir, s, ops[1])))
+		}
+	case "lsl", "shl":
+		if len(ops) >= 2 {
+			dst := strings.ToLower(ops[0])
+			idx := 1
+			lhs := s.lookupReg(dst)
+			if len(ops) >= 3 {
+				lhs = operandExpr(fir, s, ops[1])
+				idx = 2
+			}
+			s.setReg(dst, fmt.Sprintf("(%s << %s)", lhs, operandExpr(fir, s, ops[idx])))
+		}
+	case "lsr", "asr", "shr", "sar":
+		if len(ops) >= 2 {
+			dst := strings.ToLower(ops[0])
+			idx := 1
+			lhs := s.lookupReg(dst)
+			if len(ops) >= 3 {
+				lhs = operandExpr(fir, s, ops[1])
+				idx = 2
+			}
+			s.setReg(dst, fmt.Sprintf("(%s >> %s)", lhs, operandExpr(fir, s, ops[idx])))
+		}
+	// The three flag-setting compares. dart-lang/sdk's
+	// runtime/vm/compiler/assembler/assembler_arm64.h at 3.9.2 defines each
+	// in terms of the operation whose flags it takes:
+	//
+	//	cmp(rn, o) -> subs(ZR, rn, o)   flags from rn - o   =>  rn == o
+	//	cmn(rn, o) -> adds(ZR, rn, o)   flags from rn + o   =>  rn == -o
+	//	tst(rn, o) -> ands(ZR, rn, o)   flags from rn & o   =>  (rn & o) == 0
+	//
+	// `o` is a shifted-register Operand, which is why a third token can be
+	// present. Dropping it, or conflating cmn with cmp, states a condition
+	// the binary does not test.
+	case "cmp":
+		if len(ops) >= 2 {
+			rhs, ok := shiftedOperand(fir, s, ops, 1)
+			s.LastCmp = [2]string{operandExpr(fir, s, ops[0]), rhs}
+			s.HasCmp = ok
+		}
+	case "test", "tst":
+		// The condition is `(a & b) == 0`, not `a == 0`. Storing [a, "0"]
+		// unconditionally is only right for the self-test idiom `test r, r`,
+		// and on this corpus that idiom is the rare case: 878 of 878 ARM64
+		// TST and 1556 of 1612 x86_64 TEST instructions have DISTINCT
+		// operands, so the second one was being dropped almost everywhere.
+		// The write-barrier check
+		//
+		//	AND X16, X17, X16, LSR #2
+		//	TST X16, X28              ; X28 = HEAP_BITS
+		//	B EQ, ...
+		//
+		// rendered as `(x17 & x16) == 0`, losing the `& X28` that is the
+		// whole point of the test.
+		if len(ops) >= 2 {
+			lhs := operandExpr(fir, s, ops[0])
+			rhs, ok := shiftedOperand(fir, s, ops, 1)
+			if rhs == lhs {
+				// `x & x` is zero exactly when x is; say that instead.
+				s.LastCmp = [2]string{lhs, "0"}
+			} else {
+				s.LastCmp = [2]string{fmt.Sprintf("(%s & %s)", lhs, rhs), "0"}
+			}
+			s.HasCmp = ok
+		}
+	// P3-feasible-1: Unary operations — common in Dart AOT compiled code.
+	case "mvn", "not":
+		// mvn (ARM64) / not (x86_64): bitwise NOT
+		if len(ops) >= 2 {
+			dst := strings.ToLower(ops[0])
+			s.setReg(dst, fmt.Sprintf("(~%s)", operandExpr(fir, s, ops[1])))
+		}
+	case "neg":
+		// neg: arithmetic negation (ARM64 and x86_64)
+		if len(ops) >= 2 {
+			dst := strings.ToLower(ops[0])
+			s.setReg(dst, fmt.Sprintf("(-%s)", operandExpr(fir, s, ops[1])))
+		}
+	}
+	return "", false
+}
+
+// ffiCallTargetSentinel marks a register as "was just stored into a Thread
+// field" -- Dart AOT's native/FFI-leaf-call bookkeeping idiom (see
+// applyStore's THR-store handling below for the full rationale).
+// emit.go's emitIndirectCall checks for this instead of falling back to a
+// raw "indirectTarget_xN" name when that same register is used as an
+// indirect call target shortly after.
+const ffiCallTargetSentinel = "__ffi_call_target"
+
+// FFICallMarker is the text emitIndirectCall writes for a recognised FFI
+// native call. Exported because internal/ffitrace scans emitted source for
+// it, and a private copy of the string on that side drifted: it looked for
+// `nativeCall(`, which this package has never emitted, so that detection
+// signal was dead from the day it was written. One constant, one source of
+// truth.
+const FFICallMarker = "ffi_call("
+
+// thrStubSentinelPrefix marks a register as "was just loaded from a known
+// Thread-cached stub entry-point offset" (dart-lang/sdk's
+// CACHED_VM_STUBS_ADDRESSES_LIST, e.g. Thread::write_barrier_entry_point_
+// or Thread::stack_overflow_shared_without_fpu_regs_entry_point_) -- the
+// resolved stub name is appended after the prefix. emit.go's
+// emitIndirectCall checks for this instead of falling back to a raw
+// "indirectTarget_xN"/dynamicCall name when that same register is used as
+// an indirect call target shortly after. See internal/disasm.
+// ThreadStubOffsets's doc comment for how the offset table itself was
+// derived (dart-lang/sdk's generated runtime_offsets_extracted.h, cross-
+// checked against real compiled sample disassembly).
+const thrStubSentinelPrefix = "__thr_stub:"
+
+// applyStore handles a store instruction: writes to a tracked local
+// (silent, no emitted line) or emits an explicit assignment statement to
+// a computed field-access expression (mirroring flutterdec's stur/str
+// handling in apply_other_lift).
+func applyStore(fir *FuncIR, s *LiftState, memTok, srcTok string) (string, bool) {
+	op := parseOperand(memTok)
+	valExpr := operandExpr(fir, s, srcTok)
+	if !op.isMem {
+		return "", false
+	}
+	base := strings.ToLower(op.memBase)
+	if base == fir.ThreadReg && op.hasDisp {
+		// Dart AOT's native/FFI-leaf-call bookkeeping stores the call
+		// target into Thread::vm_tag_ via TransitionGeneratedToNative
+		// (assembler_arm64.cc / assembler_x64.cc), which runs in PRODUCT
+		// builds. The offset differs by architecture and version, so we
+		// check the SDK-derived ThreadFieldNames table for the "vm_tag"
+		// field name rather than hardcoding a specific offset.
+		//
+		// NOTE: FfiCallInstr::EmitNativeCode (il_arm64.cc / il_x64.cc)
+		// also stores to vm_tag_ but only under #if !defined(PRODUCT),
+		// so that path is NOT the one that fires in release builds.
+		// TransitionGeneratedToNative is the PRODUCT-build source.
+		//
+		// Previously this fired on ANY store to ANY Thread field, which
+		// marked 43528 stores as FFI bookkeeping on the x86_64 sample —
+		// most of them write_barrier, stack_overflow checks, etc., not
+		// FFI calls at all. That caused the next BLR through the same
+		// register to be mislabelled as an FFI call.
+		isVMTagStore := false
+		if fir.ThreadFieldNames != nil {
+			if name, ok := fir.ThreadFieldNames[op.memDisp]; ok && name == "vm_tag" {
+				isVMTagStore = true
+			}
+		}
+		if isVMTagStore {
+			// Suppress the emitted line (pure bookkeeping, not application
+			// logic) but mark the register so the upcoming indirect call is
+			// named instead of showing a raw register name.
+			s.setReg(strings.ToLower(srcTok), ffiCallTargetSentinel)
+			return "", false
+		}
+		// A store to a non-vm_tag Thread field is real application logic
+		// (e.g. write_barrier_mask, store_buffer_block). Emit it normally.
+	}
+	if base == fir.FrameReg && op.hasDisp {
+		name, ok := s.Locals[op.memDisp]
+		if !ok {
+			name = localName(op.memDisp)
+			s.Locals[op.memDisp] = name
+		}
+		s.setReg(name, valExpr)
+		return fmt.Sprintf("%s = %s;", name, valExpr), true
+	}
+	// A store through SPREG resolves to a stack slot by REGISTER NAME, so it
+	// is correct even where the "SP" value seed was dropped at a merge join
+	// (which otherwise leaks the raw x15/rsp base into `x15 = ...`).
+	if base == fir.StackReg {
+		if op.hasDisp {
+			if slot, ok := stackSlotExpr(fir, base, op.memDisp); ok {
+				return fmt.Sprintf("%s = %s;", slot, valExpr), true
+			}
+		}
+		return fmt.Sprintf("stack_sp = %s;", valExpr), true
+	}
+	baseExpr := s.lookupReg(base)
+	lhs := baseExpr
+	if op.hasDisp {
+		if ppOff, ok := parsePPOffset(fir, baseExpr); ok {
+			lhs = poolOperandDispExpr(fir, s, ppOff+op.memDisp)
+		} else if expr, ok := threadFieldExpr(fir, base, op.memDisp); ok {
+			lhs = expr
+		} else if expr, ok := stackSlotExpr(fir, base, op.memDisp); ok {
+			lhs = expr
+		} else {
+			lhs = fieldExpr(baseExpr, op.memDisp, dartFieldResolver(fir, s, base))
+		}
+	} else if slot, ok := stackComputedSlot(baseExpr); ok {
+		// A stored-through computed SP-relative address (sub xN, SP, #k;
+		// str src, [xN]) is a stack slot -- render it like the direct
+		// [SP-k] form stackSlotExpr produces, not a raw pointer deref.
+		lhs = slot
+	} else if !isSimpleLvalueExpr(baseExpr) {
+		// baseExpr is itself a compound expression (e.g. "(x15 - 32)",
+		// found testing against a real libapp.so where a computed
+		// pointer is stored through directly) -- render it as a pointer
+		// dereference rather than an invalid "(x - y) = value;" lvalue.
+		lhs = fmt.Sprintf("*(%s)", baseExpr)
+	} else {
+		// `str x1, [x0]` is exactly `str x1, [x0, #0]`: a store THROUGH the
+		// pointer in x0, not a rebinding of whatever variable happens to hold
+		// it. Rendering it as `t35 = value;` claimed the wrong operation, and
+		// where t35 was a call temp -- declared `final t35 = f();` -- it also
+		// produced invalid Dart. The full-corpus sweep found it as
+		// `assign-to-final` in `ThemeData.copyWith`, `RenderParagraph.
+		// performLayout`, `FfiTrampoline_*` and others, in every sample.
+		//
+		// The displaced form already went through fieldExpr above, so the same
+		// machine operation was being rendered two different ways depending on
+		// whether the assembler wrote `#0`. It is one operation; it gets one
+		// rendering.
+		lhs = fieldExpr(baseExpr, 0, dartFieldResolver(fir, s, base))
+	}
+	return fmt.Sprintf("%s = %s;", lhs, valExpr), true
+}
+
+// isSimpleLvalueExpr reports whether expr is plain enough (an
+// identifier, optionally with .field/[index] access) to appear
+// unwrapped on the left of an assignment.
+func isSimpleLvalueExpr(expr string) bool {
+	for _, r := range expr {
+		if r == '(' || r == ' ' || r == '+' || r == '-' || r == '*' {
+			return false
+		}
+	}
+	return expr != ""
+}
+
+func normalizeMnemonic(m string) string {
+	return strings.ToLower(strings.TrimSpace(m))
+}
+
+// selfOperand reports whether a bitwise instruction applies an operation
+// to one register with itself, returning that register's canonical name.
+//
+// Both operand shapes occur: ARM64 is three-operand and non-destructive
+// (`eor xd, xn, xn`), x86_64 two-operand and destructive
+// (`xor rcx, rcx`). Comparison is on the canonical physical register, so
+// a width alias -- `xor ecx, ecx`, which is how a 64-bit zero is usually
+// written -- still matches.
+func selfOperand(mnemonic string, ops []string) (string, bool) {
+	switch mnemonic {
+	case "and", "orr", "or", "eor", "xor":
+	default:
+		return "", false
+	}
+	var a, b string
+	switch {
+	case len(ops) >= 3:
+		a, b = ops[1], ops[2]
+	case len(ops) == 2:
+		a, b = ops[0], ops[1]
+	default:
+		return "", false
+	}
+	ca, cb := canonReg(a), canonReg(b)
+	if ca == "" || ca != cb {
+		return "", false
+	}
+	return ca, true
+}
+
+func binOpSymbol(mnemonic string) string {
+	switch mnemonic {
+	case "mul", "imul":
+		return "*"
+	case "and":
+		return "&"
+	case "orr", "or":
+		return "|"
+	case "eor", "xor":
+		return "^"
+	}
+	return "?"
+}
+
+// simplifyBinExpr constant-folds/zero-eliminates add/sub the way
+// flutterdec's simplify_bin_expr does for its most common cases.
+func simplifyBinExpr(mnemonic, lhs, rhs string) string {
+	op := "+"
+	if mnemonic == "sub" {
+		op = "-"
+	}
+	if rhs == "0" {
+		return lhs
+	}
+	if lv, ok := parseImm(lhs); ok {
+		if rv, ok := parseImm(rhs); ok {
+			if op == "+" {
+				return strconv.FormatInt(lv+rv, 10)
+			}
+			return strconv.FormatInt(lv-rv, 10)
+		}
+	}
+	if rv, ok := parseImm(rhs); ok {
+		if rv < 0 && op == "+" {
+			return fmt.Sprintf("(%s - %d)", lhs, -rv)
+		} else if rv < 0 && op == "-" {
+			return fmt.Sprintf("(%s + %d)", lhs, -rv)
+		}
+	}
+	return fmt.Sprintf("(%s %s %s)", lhs, op, rhs)
+}
+
+// boolFromNullOffset recognises the Dart AOT idiom that materialises `true`
+// and `false` as fixed offsets from the null object:
+//
+//	ADD Xd, NULL_REG, #32   ->  true
+//	ADD Xd, NULL_REG, #48   ->  false
+//
+// The SDK decodes exactly this in runtime/vm/instructions_arm64.cc:
+//
+//	if (instr->IsAddSubImmOp() && ... (instr->RnField() == NULL_REG)) {
+//	  if (imm == kTrueOffsetFromNull)  { *obj = Object::bool_true().ptr(); ... }
+//	  else if (imm == kFalseOffsetFromNull) { *obj = Object::bool_false().ptr(); ... }
+//
+// and runtime/vm/pointer_tagging.h fixes the offsets, unchanged at 2.12.0,
+// 3.1.0 and 3.9.2:
+//
+//	kObjectAlignment     = 2 * word_size          // 16 on 64-bit
+//	kTrueOffsetFromNull  = kObjectAlignment * 2   // 32
+//	kFalseOffsetFromNull = kObjectAlignment * 3   // 48
+//
+// Without this the pseudocode reads `null + 32`, which looks like arithmetic
+// on null and is not what the instruction means.
+func boolFromNullOffset(fir *FuncIR, mnemonic, lhs, imm string) (string, bool) {
+	// lhs is the RESOLVED left operand, not the register token, so the
+	// idiom is still recognised when null reached the register by a copy.
+	if fir.NullReg == "" || mnemonic != "add" || strings.TrimSpace(lhs) != "null" {
+		return "", false
+	}
+	v, ok := parseImm(imm)
+	if !ok {
+		return "", false
+	}
+	return sdk.BoolFromNullOffset(v)
+}
+
+// kTrueOffsetFromNull / kFalseOffsetFromNull moved to internal/sdk
+// (TrueOffsetFromNull / FalseOffsetFromNull).

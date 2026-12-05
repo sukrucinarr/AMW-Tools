@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>blast-physics-js — Ripple Tank, IDI / FFT and Monitor Synthesis</title>
+<style>
+	/* ── Kirra brand tokens ──────────────────────────────────────────
+	   Copied from Kirra's src/kirra.css :root, not invented here. The accent is
+	   RED, app-wide. A plausible-looking variable name is not a brand — read a
+	   token. Keep in step with kirra.css if these change there. */
+	:root {
+		--kirra-accent: #ff0000;          /* --kirra-accent / --mouseover-color */
+		--kirra-accent-press: #cc0000;    /* --click-color   */
+		--kirra-accent-soft: #ff5555;     /* --selected-color */
+		--kirra-accent-bg: var(--kirra-accent-bg);       /* red-tinted dark, for an active chip */
+		--kirra-bg: #1a1a1a;              /* --dark-mode-color  */
+		--kirra-canvas: #000000;          /* --dark-mode-canvas */
+		--kirra-text: #d9d9d9;            /* --dark-mode-text   */
+		--kirra-border: #4d4d4d;          /* --dark-mode-border */
+		--kirra-muted: #9a9a9a;           /* --light-mode-border, as a muted grey */
+		--kirra-dim: #828282;             /* --primary-color    */
+		--kirra-disabled: #736363;        /* --disabled-color   */
+		--kirra-font: Arial, Helvetica, sans-serif;
+	}
+
+	* { margin: 0; padding: 0; box-sizing: border-box; }
+	body { font-family: var(--kirra-font); background: var(--kirra-bg); color: var(--kirra-text); overflow: hidden; }
+	#nav { height: 34px; background: #0d0d0d; border-bottom: 1px solid var(--kirra-border); display: flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 0.74rem; }
+	#nav .brand { font-family: 'Courier New', monospace; color: #888; margin-right: 14px; white-space: nowrap; }
+	#nav .brand b { color: var(--kirra-accent); font-weight: normal; }
+	#nav a { color: #aaa; text-decoration: none; padding: 4px 10px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
+	#nav a:hover { color: #fff; background: #1e1e1e; border-color: #3a3a3a; }
+	#nav a.on { color: #fff; background: var(--kirra-accent-bg); border-color: var(--kirra-accent); }
+	#nav .spacer { flex: 1; }
+	#app { display: flex; height: calc(100vh - 34px); }
+	#viewport { flex: 1; position: relative; background: #0b0b0e; }
+	#viewport > canvas { position: absolute; inset: 0; display: block; }
+	#info-panel { width: 330px; min-width: 300px; background: #111; border-left: 1px solid var(--kirra-border); padding: 10px 12px; font-size: 0.72rem; font-family: 'Courier New', monospace; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+	#info-panel h3 { color: var(--kirra-accent); font-size: 0.8rem; margin-bottom: 2px; }
+	#info-panel .stat { color: #999; line-height: 1.6; }
+	#info-panel .stat b { color: var(--kirra-text); }
+	#info-panel hr { border: none; border-top: 1px solid var(--kirra-border); margin: 2px 0; }
+	#info-panel a { color: var(--kirra-accent-soft); }
+	.modelnote { border-left: 2px solid var(--kirra-border); background: #12161c; color: var(--kirra-muted); border-radius: 3px; padding: 6px 9px; line-height: 1.55; }
+	.modelnote b { color: var(--kirra-text); }
+	#info-panel canvas { width: 100%; height: 110px; background: #0b0b0e; border: 1px solid #2a2a2a; border-radius: 3px; display: block; }
+	#footer { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; background: rgba(0,0,0,0.6); display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 0.72rem; }
+	#tprog { flex: 1; height: 8px; background: var(--kirra-border); border-radius: 4px; cursor: pointer; }
+	#tprog-fill { height: 100%; width: 0%; background: var(--kirra-accent); border-radius: 4px; }
+	#loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: var(--kirra-accent); font-size: 1.2rem; z-index: 100; }
+	#drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(204,34,34,0.25); font-size: 1.4rem; pointer-events: none; }
+</style>
+</head>
+<body>
+<nav id="nav">
+	<span class="brand">blast<b>-</b>physics<b>-</b>js</span>
+	<a href="./index.html">Demos</a>
+	<a href="./analysis.html">Analysis</a>
+	<a href="./throw.html">Throw</a>
+	<a href="./ripple.html" class="on">Ripple Tank</a>
+	<span class="spacer"></span>
+	<a href="https://github.com/brentbuffham/blast-physics-js" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div id="app">
+	<div id="viewport">
+		<div id="loading">Loading SWELLFACTOR.kap…</div>
+		<div id="drop">Drop a .kap file</div>
+		<div id="footer"><span id="tD">t = 0 ms</span><div id="tprog"><div id="tprog-fill"></div></div><span id="sInf">—</span></div>
+	</div>
+	<div id="info-panel">
+		<h3>Ripple Tank — forward wave field</h3>
+		<div class="modelnote">
+			<b>How this differs from a blasthole.</b> The timing, interference and site-law
+			amplitudes are real. The <i>emission</i> is a ripple-tank analogue: each charge
+			radiates a <b>multi-crest wavelet</b>, where a real hole commits a
+			<b>single transient pulse</b>. Each deck is also collapsed to one point source at
+			its midpoint rather than radiating along the column, so there is no stemming /
+			charge / base energy profile. Reflection, refraction, mode conversion and
+			free-face interaction are not modelled.
+		</div>
+		<div class="stat" id="stat-file">—</div>
+		<div class="stat">Drag to orbit · scroll to zoom · click the surface to move the monitor ✚. Height and colour are signed ground motion (P then S front from every fired charge, site-law amplitude).</div>
+		<hr>
+		<h3>Inter-Detonation Interval</h3>
+		<canvas id="cIDI"></canvas>
+		<div class="stat" id="stat-idi">—</div>
+		<hr>
+		<h3>Spectrum — FFT of impulse train</h3>
+		<canvas id="cSpec"></canvas>
+		<div class="stat" id="stat-spec">—</div>
+		<hr>
+		<h3>Monitor — forward array L / T / V</h3>
+		<canvas id="cTrace"></canvas>
+		<div class="stat" id="stat-mon">—</div>
+	</div>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import GUI from "lil-gui";
+import { parseKAP, rippleAmplitude, rippleSourcesFromDecks, resolveRippleParams, rippleWaveFronts,
+         fireTimesFromDecks, computeIDI, computeSpectrum, dominantFrequencies, frequencyBand, FREQUENCY_BANDS,
+         runForwardArraySynthesis, sourcesFromDecks, poeFromPrediction, poeBand, evaluateReceptor, decksFromEntries } from "../src/index.js";
+
+// ── State ─────────────────────────────────────────────────────────────
+var P = {
+	K: 1140, B: 1.6, chargeExponent: 0.5, cp: 5000, cs: 2900, fP: 100, fS: 60, numCrests: 3, spRatio: 0.6,
+	waveletType: "ricker", displayComponent: "combined", cutoffDistance: 1.0,
+	gridCells: 110, maxSources: 250, ampClip: 200,
+	waveHeight: 0, wireframe: false, showGrid: true,
+	planeZ: 0, showTraces: true, showSources: false,
+	timeMs: 0, playing: false, playSpeed: 0.05,
+	monitorTargetPPV: 25, siteSigma: 0.22, seedKind: "berlage", fDom: 30, includeS: true, includeLove: false,
+	showFronts: false, showHoles: true
+};
+var kap = null, decks = [], sources = [], holesXY = [], bounds = null, lastFireS = 1, monitor = { x: 0, y: 0, z: 0 };
+var field = null, gridW = 0, gridH = 0;
+var idiRes = null, specRes = null, faRes = null;
+var lastT = 0, waveHeightCtrl = null, clipCtrl = null, planeZCtrl = null;
+var zRange = { lo: 0, hi: 0 };
+
+function sourceCentroidZ(dks) {
+	var sum = 0, w = 0;
+	(dks || []).forEach(function (d) {
+		if (!(d.mass > 0)) return;
+		sum += ((d.topZ + d.baseZ) / 2) * d.mass; w += d.mass;
+	});
+	return w > 0 ? sum / w : 0;
+}
+
+function setStatus(t) { document.getElementById("sInf").textContent = t; }
+
+// ── 3D scene ──────────────────────────────────────────────────────────
+// The wave field is a displaced mesh rather than a flat image, so the tank
+// can be orbited and zoomed. Rendered in local coordinates about the pattern
+// centre — KAP coordinates are real-world grid (478000, 6772000 …) and lose
+// too much precision once baked into Float32 vertex buffers.
+var container = document.getElementById("viewport");
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b0e);
+var camera = new THREE.PerspectiveCamera(50, 1, 0.5, 20000);
+camera.up.set(0, 0, 1);
+var renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+container.appendChild(renderer.domElement);
+renderer.domElement.style.cursor = "crosshair";
+var controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+var keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
+keyLight.position.set(0.4, -1, 1.2);
+scene.add(keyLight);
+
+var origin = { x: 0, y: 0, z: 0 };
+var surfMesh = null, surfGeo = null, surfMat = null;
+var holePts = null, frontLines = null, monitorMark = null, gridHelper = null;
+var traceGrp = null, srcPts = null;
+
+function toLocalX(x) { return x - origin.x; }
+function toLocalY(y) { return y - origin.y; }
+function toLocalZ(z) { return z - origin.z; }
+
+// ── Load ──────────────────────────────────────────────────────────────
+async function loadKAP(source, name) {
+	document.getElementById("loading").style.display = "block";
+	try {
+		kap = await parseKAP(source, { loadSurfaces: false });
+		decks = kap.decks;
+		holesXY = kap.holes.map(function (h) {
+			return { x: h.collarX, y: h.collarY, z: h.collarZ, toeX: h.toeX, toeY: h.toeY, toeZ: h.toeZ,
+			         t: h.firstFireMs != null ? h.firstFireMs : h.holeTime };
+		});
+		if (!decks.length) throw new Error("KAP has no charged decks — the ripple tank needs charging + timing");
+		bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+		var tMax = 0;
+		decks.forEach(function (d) {
+			var x = (d.topX + d.baseX) / 2, y = (d.topY + d.baseY) / 2;
+			if (x < bounds.minX) bounds.minX = x; if (x > bounds.maxX) bounds.maxX = x;
+			if (y < bounds.minY) bounds.minY = y; if (y > bounds.maxY) bounds.maxY = y;
+			if (d.timingMs > tMax) tMax = d.timingMs;
+		});
+		lastFireS = tMax / 1000;
+		var pad = Math.max(60, 0.35 * Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY));
+		bounds.minX -= pad; bounds.maxX += pad; bounds.minY -= pad; bounds.maxY += pad;
+		monitor = { x: bounds.maxX - pad * 0.4, y: (bounds.minY + bounds.maxY) / 2, z: decks[0].topZ };
+		P.timeMs = 0;
+		// Render about the pattern centre so the mesh sits at the world origin
+		origin.x = (bounds.minX + bounds.maxX) / 2;
+		origin.y = (bounds.minY + bounds.maxY) / 2;
+		var zLo = Infinity, zHi = -Infinity;
+		kap.holes.forEach(function (h) {
+			zLo = Math.min(zLo, h.collarZ, h.toeZ); zHi = Math.max(zHi, h.collarZ, h.toeZ);
+		});
+		zRange = { lo: zLo, hi: zHi };
+		origin.z = (zLo + zHi) / 2;
+		// The membrane samples one elevation; start it at the charge centroid,
+		// which is where the point sources actually sit.
+		P.planeZ = sourceCentroidZ(kap.decks);
+		if (planeZCtrl) planeZCtrl.min(zLo - 5).max(zHi + 5).updateDisplay();
+		P.waveHeight = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) * 0.06;
+		if (waveHeightCtrl) waveHeightCtrl.max(P.waveHeight * 5).updateDisplay();
+		document.getElementById("stat-file").innerHTML = "File: <b>" + name + "</b><br>Holes: <b>" + kap.holes.length + "</b> · Charged decks: <b>" + decks.length + "</b><br>Fire window: <b>0–" + tMax.toFixed(0) + " ms</b>";
+		buildHoles();
+		rebuildSources();
+		calibrateClip();
+		drawFrame(true);
+		fitCamera();
+		analyseTiming();
+		runMonitor();
+		setStatus("Ready — press play or scrub the bar");
+	} catch (e) {
+		console.error(e);
+		setStatus("Load error: " + e.message);
+	}
+	document.getElementById("loading").style.display = "none";
+}
+
+function rebuildSources() {
+	var all = rippleSourcesFromDecks(decks);
+	var step = Math.max(1, Math.ceil(all.length / P.maxSources));
+	sources = step === 1 ? all : all.filter(function (_, i) { return i % step === 0; });
+	// Shift the source clock so t=0 is the first fire
+	var t0 = Infinity; all.forEach(function (s) { if (s.fireS < t0) t0 = s.fireS; });
+	sources = sources.map(function (s) { return { x: s.x, y: s.y, z: s.z, Q: s.Q, fireS: s.fireS - t0 }; });
+	setupGrid();
+}
+
+// ── Viewport / surface construction ───────────────────────────────────
+function resize() {
+	var w = container.clientWidth, h = container.clientHeight;
+	if (!w || !h) return;
+	camera.aspect = w / h;
+	camera.updateProjectionMatrix();
+	renderer.setSize(w, h);
+}
+
+function setupGrid() {
+	if (!bounds) return;
+	var bw = bounds.maxX - bounds.minX, bh = bounds.maxY - bounds.minY;
+	var cellSize = Math.max(bw, bh) / P.gridCells;
+	gridW = Math.max(2, Math.ceil(bw / cellSize) + 1);
+	gridH = Math.max(2, Math.ceil(bh / cellSize) + 1);
+	field = new Float32Array(gridW * gridH);
+
+	if (surfMesh) { scene.remove(surfMesh); surfGeo.dispose(); surfMat.dispose(); }
+	// PlaneGeometry emits row 0 at +Y and column 0 at -X, so vertex index
+	// j*gridW + i maps straight onto (maxY - j·dy, minX + i·dx) — the same
+	// row-major, top-down order the flat version used for its ImageData.
+	surfGeo = new THREE.PlaneGeometry(bw, bh, gridW - 1, gridH - 1);
+	surfGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(gridW * gridH * 3), 3));
+	surfMat = new THREE.MeshPhongMaterial({
+		vertexColors: true, side: THREE.DoubleSide, shininess: 20, wireframe: P.wireframe
+	});
+	surfMesh = new THREE.Mesh(surfGeo, surfMat);
+	surfMesh.position.z = toLocalZ(P.planeZ);
+	scene.add(surfMesh);
+	drawFrame(true);
+}
+
+// ── Ripple field → vertex displacement + colour ───────────────────────
+function computeField(tS) {
+	var rp = Object.assign(resolveRippleParams(P), { _resolved: true });
+	// The membrane samples a single elevation — slide it with "Membrane RL"
+	var pt = { x: 0, y: 0, z: P.planeZ };
+	var clip = P.ampClip;
+	var dx = (bounds.maxX - bounds.minX) / (gridW - 1);
+	var dy = (bounds.maxY - bounds.minY) / (gridH - 1);
+	var pos = surfGeo.attributes.position.array;
+	var col = surfGeo.attributes.color.array;
+	var hScale = P.waveHeight;
+	for (var j = 0; j < gridH; j++) {
+		pt.y = bounds.maxY - j * dy;
+		for (var i = 0; i < gridW; i++) {
+			pt.x = bounds.minX + i * dx;
+			var u = rippleAmplitude(pt, tS, sources, rp);
+			var k = j * gridW + i;
+			field[k] = u;
+			// Soft saturation, not a hard clamp. Clipping at ±1 was invisible
+			// on the flat version but in relief it carves the over-range
+			// regions into flat-topped mesas; tanh keeps the ripple structure
+			// near the sources while staying bounded. 1.5 puts u = clip at
+			// ~0.9 so the colour range is close to the flat version's.
+			var t = Math.tanh(1.5 * u / clip);
+			pos[k * 3 + 2] = t * hScale;
+			// Same signed ramp as the flat version: red crest, blue trough
+			if (t >= 0) { col[k * 3] = (20 + 235 * t) / 255; col[k * 3 + 1] = (20 + 40 * t) / 255; col[k * 3 + 2] = 24 / 255; }
+			else { col[k * 3] = 20 / 255; col[k * 3 + 1] = (30 - 30 * t) / 255; col[k * 3 + 2] = (24 - 231 * t) / 255; }
+		}
+	}
+	surfGeo.attributes.position.needsUpdate = true;
+	surfGeo.attributes.color.needsUpdate = true;
+	surfGeo.computeVertexNormals();
+	surfGeo.boundingSphere = null;
+}
+
+// Pick the clip from the field itself. A fixed 200 mm/s was fine flat — the
+// saturated area just read as solid colour — but in relief everything above
+// the clip flattens into plateaus, so the default has to match the blast.
+// Sampled mid-sequence, where the pattern is most fully engaged.
+function calibrateClip() {
+	if (!bounds || !surfGeo || !sources.length) return;
+	var keep = P.timeMs;
+	// One instant is not representative — only the annulus the wavefronts
+	// currently occupy carries amplitude, so a single sample swung the 98th
+	// percentile by ~8x depending on when it landed. Sample across the
+	// sequence and take the strongest.
+	var best = 0;
+	for (var s = 1; s <= 6; s++) {
+		P.timeMs = lastFireS * 1000 * (s / 7);
+		computeField(P.timeMs / 1000);
+		var mags = [];
+		for (var i = 0; i < field.length; i++) {
+			var a = Math.abs(field[i]);
+			if (a > 0) mags.push(a);
+		}
+		if (!mags.length) continue;
+		mags.sort(function (a, b) { return a - b; });
+		var p98 = mags[Math.floor(0.98 * (mags.length - 1))];
+		if (p98 > best) best = p98;
+	}
+	if (best > 0) {
+		P.ampClip = Math.max(10, Math.round(best / 10) * 10);
+		if (clipCtrl) clipCtrl.max(Math.max(2000, P.ampClip * 4)).updateDisplay();
+	}
+	P.timeMs = keep;
+}
+
+// ── Overlays ──────────────────────────────────────────────────────────
+function buildHoles() {
+	if (holePts) { scene.remove(holePts); holePts.geometry.dispose(); holePts.material.dispose(); holePts = null; }
+	if (traceGrp) { scene.remove(traceGrp); traceGrp = null; }
+	if (srcPts) { scene.remove(srcPts); srcPts.geometry.dispose(); srcPts.material.dispose(); srcPts = null; }
+	if (!holesXY.length || !bounds) return;
+	var span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+
+	// Collars, coloured by fire time
+	var pos = new Float32Array(holesXY.length * 3);
+	for (var i = 0; i < holesXY.length; i++) {
+		pos[i * 3] = toLocalX(holesXY[i].x);
+		pos[i * 3 + 1] = toLocalY(holesXY[i].y);
+		pos[i * 3 + 2] = toLocalZ(holesXY[i].z);
+	}
+	var g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+	g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(holesXY.length * 3), 3));
+	holePts = new THREE.Points(g, new THREE.PointsMaterial({
+		size: span * 0.006, sizeAttenuation: true, vertexColors: true, depthTest: false
+	}));
+	holePts.renderOrder = 3;
+	scene.add(holePts);
+
+	// Full hole traces, split stemming / charge / subdrill. Drawn so the
+	// geometry the model actually uses is visible next to the real hole:
+	// the sources sit at the charge midpoints, not along the column.
+	var byHole = {};
+	decks.forEach(function (d) {
+		if (d.holeIndex == null) return;
+		var e = byHole[d.holeIndex];
+		if (!e) byHole[d.holeIndex] = { top: d, base: d };
+		else {
+			if (d.topZ > e.top.topZ) e.top = d;
+			if (d.baseZ < e.base.baseZ) e.base = d;
+		}
+	});
+	var stem = [], chg = [], sub = [];
+	for (var hi = 0; hi < holesXY.length; hi++) {
+		var h = holesXY[hi], e = byHole[hi];
+		var cx = toLocalX(h.x), cy = toLocalY(h.y), cz = toLocalZ(h.z);
+		var tx = toLocalX(h.toeX), ty = toLocalY(h.toeY), tz = toLocalZ(h.toeZ);
+		if (!e) { stem.push(cx, cy, cz, tx, ty, tz); continue; }
+		var ux = toLocalX(e.top.topX), uy = toLocalY(e.top.topY), uz = toLocalZ(e.top.topZ);
+		var bx = toLocalX(e.base.baseX), by = toLocalY(e.base.baseY), bz = toLocalZ(e.base.baseZ);
+		stem.push(cx, cy, cz, ux, uy, uz);
+		chg.push(ux, uy, uz, bx, by, bz);
+		sub.push(bx, by, bz, tx, ty, tz);
+	}
+	traceGrp = new THREE.Group();
+	traceGrp.add(segs(stem, 0xaa9977));   // stemming
+	traceGrp.add(segs(chg, 0xff88bb));    // charge column
+	traceGrp.add(segs(sub, 0x556066));    // subdrill
+	traceGrp.renderOrder = 3;
+	scene.add(traceGrp);
+
+	// The point sources the model really uses — one per deck, at its midpoint
+	var sp = new Float32Array(decks.length * 3);
+	for (var di = 0; di < decks.length; di++) {
+		var d = decks[di];
+		sp[di * 3] = toLocalX((d.topX + d.baseX) / 2);
+		sp[di * 3 + 1] = toLocalY((d.topY + d.baseY) / 2);
+		sp[di * 3 + 2] = toLocalZ((d.topZ + d.baseZ) / 2);
+	}
+	var sg = new THREE.BufferGeometry();
+	sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+	srcPts = new THREE.Points(sg, new THREE.PointsMaterial({
+		size: span * 0.009, sizeAttenuation: true, color: 0xffe066, depthTest: false
+	}));
+	srcPts.renderOrder = 4;
+	scene.add(srcPts);
+}
+
+function segs(arr, colour) {
+	var g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(arr), 3));
+	return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: colour }));
+}
+
+var _hc = new THREE.Color();
+function updateHoles() {
+	if (srcPts) srcPts.visible = P.showSources;
+	if (traceGrp) traceGrp.visible = P.showHoles && P.showTraces;
+	if (!holePts) return;
+	holePts.visible = P.showHoles;
+	if (!P.showHoles) return;
+	var tMin = Infinity, tMax = -Infinity;
+	holesXY.forEach(function (h) { if (h.t < tMin) tMin = h.t; if (h.t > tMax) tMax = h.t; });
+	var range = (tMax - tMin) || 1;
+	var nowMs = P.timeMs + tMin;
+	var col = holePts.geometry.attributes.color.array;
+	for (var i = 0; i < holesXY.length; i++) {
+		var h = holesXY[i];
+		if (h.t <= nowMs) _hc.setHSL(((200 - 200 * (h.t - tMin) / range) % 360) / 360, 0.9, 0.6);
+		else _hc.setRGB(0.47, 0.47, 0.51);
+		col[i * 3] = _hc.r; col[i * 3 + 1] = _hc.g; col[i * 3 + 2] = _hc.b;
+	}
+	holePts.geometry.attributes.color.needsUpdate = true;
+}
+
+// Wave fronts share one LineSegments buffer — 250 sources × 2 rings as
+// separate objects would be 500 draw calls every frame.
+var FRONT_SEGS = 72;
+function updateFronts() {
+	if (!P.showFronts) { if (frontLines) frontLines.visible = false; return; }
+	var wf = rippleWaveFronts(P.timeMs / 1000, sources, P).filter(function (w) { return w.fired; });
+	var need = Math.max(3, wf.length * 2 * FRONT_SEGS * 2 * 3);
+	if (!frontLines || frontLines.geometry.attributes.position.array.length < need) {
+		if (frontLines) { scene.remove(frontLines); frontLines.geometry.dispose(); frontLines.material.dispose(); }
+		var g = new THREE.BufferGeometry();
+		g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(need), 3));
+		frontLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({
+			color: 0xffffff, transparent: true, opacity: 0.3, depthTest: false
+		}));
+		frontLines.renderOrder = 2;
+		scene.add(frontLines);
+	}
+	var arr = frontLines.geometry.attributes.position.array;
+	var n = 0;
+	for (var wi = 0; wi < wf.length; wi++) {
+		var w = wf[wi], cx = toLocalX(w.x), cy = toLocalY(w.y);
+		var radii = [w.rP, w.rS];
+		for (var ri = 0; ri < 2; ri++) {
+			var r = radii[ri];
+			if (!(r > 0)) continue;
+			for (var s = 0; s < FRONT_SEGS; s++) {
+				var a0 = s / FRONT_SEGS * Math.PI * 2, a1 = (s + 1) / FRONT_SEGS * Math.PI * 2;
+				arr[n++] = cx + Math.cos(a0) * r; arr[n++] = cy + Math.sin(a0) * r; arr[n++] = 0;
+				arr[n++] = cx + Math.cos(a1) * r; arr[n++] = cy + Math.sin(a1) * r; arr[n++] = 0;
+			}
+		}
+	}
+	frontLines.geometry.setDrawRange(0, n / 3);
+	frontLines.geometry.attributes.position.needsUpdate = true;
+	frontLines.visible = true;
+}
+
+function updateMonitorMark() {
+	if (!bounds) return;
+	if (!monitorMark) {
+		var span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+		var r = span * 0.008;
+		monitorMark = new THREE.Group();
+		monitorMark.add(new THREE.Mesh(
+			new THREE.SphereGeometry(r, 14, 14),
+			new THREE.MeshBasicMaterial({ color: 0xffdd33, depthTest: false })
+		));
+		// A mast, so the marker stays findable once the surface wobbles over it
+		var lg = new THREE.BufferGeometry();
+		lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, -r * 8, 0, 0, r * 12]), 3));
+		monitorMark.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xffdd33, depthTest: false })));
+		monitorMark.renderOrder = 4;
+		scene.add(monitorMark);
+	}
+	monitorMark.position.set(toLocalX(monitor.x), toLocalY(monitor.y), 0);
+}
+
+function updateGridHelper() {
+	if (!bounds) return;
+	if (!gridHelper) {
+		var span = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+		gridHelper = new THREE.GridHelper(span, 20, 0x333340, 0x1e1e26);
+		gridHelper.rotation.x = Math.PI / 2;          // GridHelper is XZ by default
+		gridHelper.material.transparent = true;
+		gridHelper.material.opacity = 0.5;
+		scene.add(gridHelper);
+	}
+	// Sit the reference grid at the toes, below everything drawn
+	gridHelper.position.z = Math.min(toLocalZ(zRange.lo), -P.waveHeight) - 2;
+	gridHelper.visible = P.showGrid;
+}
+
+function fitCamera() {
+	if (!bounds) return;
+	var d = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
+	controls.target.set(0, 0, 0);
+	camera.position.set(0, -d * 0.8, d * 0.62);
+	controls.update();
+}
+
+function drawFrame(recompute) {
+	if (!bounds || !surfGeo) return;
+	if (recompute) computeField(P.timeMs / 1000);
+	if (surfMesh) surfMesh.position.z = toLocalZ(P.planeZ);
+	updateFronts();
+	updateHoles();
+	updateMonitorMark();
+	updateGridHelper();
+	document.getElementById("tD").textContent = "t = " + P.timeMs.toFixed(0) + " ms";
+	document.getElementById("tprog-fill").style.width = Math.min(100, P.timeMs / ((lastFireS + 0.5) * 1000) * 100) + "%";
+}
+
+// ── Timing analysis charts ────────────────────────────────────────────
+function chart(canvasId) {
+	var c = document.getElementById(canvasId);
+	c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
+	var ctx = c.getContext("2d");
+	ctx.fillStyle = "#0b0b0e"; ctx.fillRect(0, 0, c.width, c.height);
+	return { c: c, ctx: ctx, W: c.width, H: c.height, pad: 6 * devicePixelRatio };
+}
+function analyseTiming() {
+	var ft = fireTimesFromDecks(decks);
+	idiRes = computeIDI(ft.times, 1);
+	specRes = computeSpectrum(ft.times, { sampleRateHz: 1000, maxHz: 200, weights: ft.weights });
+	// IDI stems
+	var g = chart("cIDI");
+	var t0 = ft.times[0], t1 = ft.times[ft.times.length - 1] || 1;
+	var yMax = Math.max(1, Math.min(250, idiRes.maxInterval));
+	FREQUENCY_BANDS.slice().reverse().forEach(function (b) {
+		var dtLo = b.maxHz === Infinity ? 0 : 1000 / b.maxHz, dtHi = b.minHz > 0 ? 1000 / b.minHz : yMax;
+		var y0 = g.H - g.pad - Math.min(yMax, dtHi) / yMax * (g.H - 2 * g.pad), y1 = g.H - g.pad - Math.min(yMax, dtLo) / yMax * (g.H - 2 * g.pad);
+		g.ctx.fillStyle = b.colour; g.ctx.globalAlpha = 0.12; g.ctx.fillRect(g.pad, y0, g.W - 2 * g.pad, Math.max(0, y1 - y0)); g.ctx.globalAlpha = 1;
+	});
+	for (var i = 1; i < idiRes.fireTimesSorted.length; i++) {
+		var dt = idiRes.intervalAtTime[i]; if (!(dt >= 0)) continue;
+		var x = g.pad + (idiRes.fireTimesSorted[i] - t0) / (t1 - t0 || 1) * (g.W - 2 * g.pad);
+		var y = g.H - g.pad - Math.min(dt, yMax) / yMax * (g.H - 2 * g.pad);
+		g.ctx.strokeStyle = frequencyBand(dt > 0 ? 1000 / dt : Infinity).colour;
+		g.ctx.beginPath(); g.ctx.moveTo(x, g.H - g.pad); g.ctx.lineTo(x, y); g.ctx.stroke();
+	}
+	var dom = dominantFrequencies(idiRes, 3);
+	document.getElementById("stat-idi").innerHTML = "median Δt <b>" + idiRes.medianMs.toFixed(1) + " ms</b> · mean <b>" + idiRes.meanMs.toFixed(1) + " ms</b> · max <b>" + idiRes.maxInterval.toFixed(0) + " ms</b><br>dominant: " +
+		dom.map(function (d) { return "<b>" + d.intervalMs + " ms</b> (" + d.freqHz.toFixed(0) + " Hz ×" + d.count + ")"; }).join(", ");
+	// Spectrum
+	var s = chart("cSpec");
+	var mMax = 0; specRes.mag.forEach(function (v, k) { if (k > 0 && v > mMax) mMax = v; });
+	FREQUENCY_BANDS.forEach(function (b) {
+		var x0 = s.pad + Math.min(200, b.minHz) / 200 * (s.W - 2 * s.pad), x1 = s.pad + Math.min(200, b.maxHz === Infinity ? 200 : b.maxHz) / 200 * (s.W - 2 * s.pad);
+		s.ctx.fillStyle = b.colour; s.ctx.globalAlpha = 0.12; s.ctx.fillRect(x0, s.pad, x1 - x0, s.H - 2 * s.pad); s.ctx.globalAlpha = 1;
+	});
+	s.ctx.strokeStyle = "#e8e8e8"; s.ctx.lineWidth = 1 * devicePixelRatio; s.ctx.beginPath();
+	specRes.freqs.forEach(function (f, k) {
+		if (k === 0) return;
+		var x = s.pad + f / 200 * (s.W - 2 * s.pad), y = s.H - s.pad - (mMax > 0 ? specRes.mag[k] / mMax : 0) * (s.H - 2 * s.pad);
+		if (k === 1) s.ctx.moveTo(x, y); else s.ctx.lineTo(x, y);
+	});
+	s.ctx.stroke();
+	document.getElementById("stat-spec").innerHTML = "mass-weighted · 0–200 Hz · N=" + specRes.N + "<br>peaks: " + specRes.peaks.map(function (p) { return "<b>" + p.freq.toFixed(1) + " Hz</b>"; }).join(", ");
+}
+
+// ── Monitor synthesis ────────────────────────────────────────────────
+function runMonitor() {
+	if (!decks.length) return;
+	var src = sourcesFromDecks(decks, kap.holes);
+	var tMin = Infinity, tMax = 0; src.forEach(function (s) { if (s.fireTimeMs < tMin) tMin = s.fireTimeMs; if (s.fireTimeMs > tMax) tMax = s.fireTimeMs; });
+	var dur = (tMax - tMin) / 1000 + 1.5;
+	faRes = runForwardArraySynthesis({
+		holes: src, monitor: monitor, fs: 1024, durationS: dur,
+		physics: { cp: P.cp, cs: P.cs, K: P.K, B: P.B, E: P.chargeExponent, inclS: P.includeS, spRatio: P.spRatio },
+		love: { include: P.includeLove, factor: 0.3, freqHz: 2, vMps: 800 },
+		seedSpec: { kind: P.seedKind, params: { fDomHz: P.fDom, durationMs: 300, damping: 0.1 } },
+		cutoffSD: 1.0, skipFFT: true
+	});
+	var g = chart("cTrace");
+	var N = faRes.L.length, peak = Math.max(faRes.stats.LPeak, faRes.stats.TPeak, faRes.stats.VPeak) || 1;
+	var comps = [["L", faRes.L, "#ff6b6b"], ["T", faRes.T, "#6bff8f"], ["V", faRes.V, "#6ba8ff"]];
+	comps.forEach(function (cmp, ci) {
+		var band = (g.H - 2 * g.pad) / 3, mid = g.pad + band * (ci + 0.5);
+		g.ctx.strokeStyle = cmp[2]; g.ctx.lineWidth = 1 * devicePixelRatio; g.ctx.beginPath();
+		var step = Math.max(1, Math.floor(N / g.W));
+		for (var i = 0; i < N; i += step) {
+			var x = g.pad + i / N * (g.W - 2 * g.pad), y = mid - cmp[1][i] / peak * band * 0.48;
+			if (i === 0) g.ctx.moveTo(x, y); else g.ctx.lineTo(x, y);
+		}
+		g.ctx.stroke();
+		g.ctx.fillStyle = cmp[2]; g.ctx.font = (10 * devicePixelRatio) + "px monospace"; g.ctx.fillText(cmp[0], g.pad + 2, mid - band * 0.3);
+	});
+	var st = faRes.stats;
+	var poe = poeFromPrediction(st.peakVectorSum, P.monitorTargetPPV, P.siteSigma);
+	var rec = evaluateReceptor(monitor, decksFromEntries(decks), { K: P.K, B: P.B, chargeExponent: P.chargeExponent, distanceMode: "3D", outputMode: "A" });
+	document.getElementById("stat-mon").innerHTML =
+		"Monitor <b>" + monitor.x.toFixed(1) + ", " + monitor.y.toFixed(1) + "</b> · closest deck <b>" + (st.closest ? st.closest.distance3D.toFixed(0) : "—") + " m</b><br>" +
+		"PVS <b>" + st.peakVectorSum.toFixed(2) + " mm/s</b> @ " + (st.peakVectorSumTimeS + faRes.tShift).toFixed(2) + " s · L " + st.LPeak.toFixed(1) + " · T " + st.TPeak.toFixed(1) + " · V " + st.VPeak.toFixed(1) + "<br>" +
+		"site-law dominant deck <b>" + rec.ppvMax.toFixed(2) + " mm/s</b> (hole " + rec.dominantHoleIndex + ")<br>" +
+		"PoE(V > " + P.monitorTargetPPV + " mm/s, σ " + P.siteSigma + ") = <b>" + (poe ? (poe.P * 100).toFixed(1) + "% — " + poeBand(poe.P).label : "—") + "</b><br>" +
+		"polarisation " + st.polarisationDeg.toFixed(1) + "° · geometric brg " + st.geometricBearingDeg.toFixed(0) + "° · seed " + st.seedKind;
+}
+
+// ── Animation ────────────────────────────────────────────────────────
+function animate(ts) {
+	requestAnimationFrame(animate);
+	var dt = Math.min((ts - lastT) / 1000, 0.1); lastT = ts;
+	if (P.playing && bounds) {
+		P.timeMs += dt * 1000 * P.playSpeed;
+		if (P.timeMs > (lastFireS + 0.5) * 1000) P.timeMs = 0;
+		drawFrame(true);
+	}
+	controls.update();
+	renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+// ── UI ───────────────────────────────────────────────────────────────
+var gui = new GUI({ title: "Ripple Tank Controls", width: 290, container: document.getElementById("viewport") });
+gui.domElement.style.position = "absolute"; gui.domElement.style.top = "0px"; gui.domElement.style.left = "0px"; gui.domElement.style.maxHeight = "calc(100% - 26px)"; gui.domElement.style.overflowY = "auto";
+var redraw = function () { drawFrame(true); };
+var fT = gui.addFolder("Time");
+fT.add(P, "playing").name("Play").listen();
+fT.add(P, "playSpeed", 0.01, 1, 0.01).name("Playback (sim s / real s)");
+fT.add(P, "timeMs", 0, 5000, 1).name("Time (ms)").listen().onChange(redraw);
+var fW = gui.addFolder("Wave field");
+fW.add(P, "waveletType", ["ricker", "gaussian", "damped", "berlage"]).name("Wavelet").onChange(redraw);
+fW.add(P, "displayComponent", ["combined", "p", "s"]).name("Component").onChange(redraw);
+fW.add(P, "cp", 1500, 7000, 50).name("cp (m/s)").onChange(function () { redraw(); runMonitor(); });
+fW.add(P, "cs", 800, 4000, 50).name("cs (m/s)").onChange(function () { redraw(); runMonitor(); });
+fW.add(P, "fP", 10, 300, 5).name("fP visual (Hz)").onChange(redraw);
+fW.add(P, "fS", 5, 200, 5).name("fS visual (Hz)").onChange(redraw);
+fW.add(P, "numCrests", 1, 10, 1).name("Crests").onChange(redraw);
+fW.add(P, "spRatio", 0, 1.5, 0.05).name("S/P ratio").onChange(redraw);
+clipCtrl = fW.add(P, "ampClip", 10, 2000, 10).name("Amplitude clip (mm/s)").onChange(redraw);
+fW.add({ auto: function () { calibrateClip(); drawFrame(true); } }, "auto").name("◎ Auto clip from field");
+fW.add(P, "showFronts").name("Wave-front rings").onChange(redraw);
+fW.add(P, "showHoles").name("Holes").onChange(redraw);
+fW.add(P, "showTraces").name("Full hole traces").onChange(redraw);
+fW.add(P, "showSources").name("Point sources (model)").onChange(redraw);
+var f3 = gui.addFolder("3D view");
+planeZCtrl = f3.add(P, "planeZ", 0, 1, 0.25).name("Membrane RL (m)").onChange(function () { drawFrame(true); });
+f3.add({ toSources: function () {
+	P.planeZ = sourceCentroidZ(decks); planeZCtrl.updateDisplay(); drawFrame(true);
+} }, "toSources").name("↧ Snap to source RL");
+waveHeightCtrl = f3.add(P, "waveHeight", 0, 100, 0.5).name("Wave height (m)").onChange(function () {
+	updateGridHelper(); drawFrame(true);
+});
+f3.add(P, "wireframe").name("Wireframe").onChange(function (v) { if (surfMat) surfMat.wireframe = v; });
+f3.add(P, "showGrid").name("Ground grid").onChange(updateGridHelper);
+f3.add({ home: fitCamera }, "home").name("⌂ Reset view");
+var fS = gui.addFolder("Site law");
+fS.add(P, "K", 100, 5000, 10).name("K").onChange(function () { redraw(); runMonitor(); });
+fS.add(P, "B", 0.8, 2.5, 0.01).name("B").onChange(function () { redraw(); runMonitor(); });
+fS.add(P, "chargeExponent", 0.3, 0.8, 0.01).name("charge exponent").onChange(function () { redraw(); runMonitor(); });
+var fM = gui.addFolder("Monitor synthesis");
+fM.add(P, "seedKind", ["berlage", "damped", "ricker", "twoterm"]).name("Seed").onChange(runMonitor);
+fM.add(P, "fDom", 5, 120, 1).name("fDom (Hz)").onChange(runMonitor);
+fM.add(P, "includeS").name("Include S").onChange(runMonitor);
+fM.add(P, "includeLove").name("Include Love").onChange(runMonitor);
+fM.add(P, "monitorTargetPPV", 1, 200, 1).name("Limit V_β (mm/s)").onChange(runMonitor);
+fM.add(P, "siteSigma", 0.05, 0.5, 0.005).name("Site σ (log10)").onChange(runMonitor);
+var fG = gui.addFolder("Performance");
+fG.add(P, "gridCells", 40, 220, 10).name("Grid cells").onFinishChange(setupGrid);
+fG.add(P, "maxSources", 20, 1000, 10).name("Max sources").onFinishChange(rebuildSources);
+fG.close();
+
+// Click to place the monitor. OrbitControls owns the same button, so a press
+// only counts as a click if the pointer barely moved.
+var rayc = new THREE.Raycaster();
+var ptr = new THREE.Vector2();
+var groundPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+var hitPoint = new THREE.Vector3();
+var pressAt = null;
+
+renderer.domElement.addEventListener("pointerdown", function (e) {
+	pressAt = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener("pointerup", function (e) {
+	if (!bounds || !pressAt) return;
+	var moved = Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y);
+	pressAt = null;
+	if (moved > 5) return;
+
+	var r = renderer.domElement.getBoundingClientRect();
+	ptr.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+	ptr.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+	rayc.setFromCamera(ptr, camera);
+
+	var hit = surfMesh ? rayc.intersectObject(surfMesh, false)[0] : null;
+	if (hit) hitPoint.copy(hit.point);
+	else if (!rayc.ray.intersectPlane(groundPlane, hitPoint)) return;
+
+	monitor.x = hitPoint.x + origin.x;
+	monitor.y = hitPoint.y + origin.y;
+	drawFrame(false);
+	runMonitor();
+});
+document.getElementById("tprog").addEventListener("pointerdown", function (e) {
+	var r = e.currentTarget.getBoundingClientRect();
+	P.timeMs = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (lastFireS + 0.5) * 1000;
+	drawFrame(true);
+});
+window.addEventListener("resize", resize);
+var drop = document.getElementById("drop"), vp = document.getElementById("viewport");
+vp.addEventListener("dragover", function (e) { e.preventDefault(); drop.style.display = "flex"; });
+vp.addEventListener("dragleave", function () { drop.style.display = "none"; });
+vp.addEventListener("drop", function (e) { e.preventDefault(); drop.style.display = "none"; if (e.dataTransfer.files.length) loadKAP(e.dataTransfer.files[0], e.dataTransfer.files[0].name); });
+window.rippleDemo = {
+	P: P, drawFrame: drawFrame, runMonitor: runMonitor, calibrateClip: calibrateClip, fitCamera: fitCamera,
+	get sources() { return sources; }, get monitor() { return monitor; },
+	get field() { return field; }, get grid() { return { w: gridW, h: gridH }; },
+	get scene() { return scene; }, get surface() { return surfMesh; }, get camera() { return camera; }
+};
+
+resize();
+try {
+	var resp = await fetch("./SWELLFACTOR.kap");
+	if (!resp.ok) throw new Error("SWELLFACTOR.kap: " + resp.status);
+	await loadKAP(await resp.arrayBuffer(), "SWELLFACTOR.kap");
+	// Time slider range follows the pattern
+	gui.controllersRecursive().forEach(function (c) { if (c.property === "timeMs") c.max((lastFireS + 0.5) * 1000); });
+} catch (e) {
+	document.getElementById("loading").textContent = "Drop a .kap file to begin (" + e.message + ")";
+}
+</script>
+</body>
+</html>

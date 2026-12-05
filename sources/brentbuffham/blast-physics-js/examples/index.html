@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blast-physics-js — Demos</title>
+<style>
+	/* ── Kirra brand tokens ──────────────────────────────────────────
+	   Copied from Kirra's src/kirra.css :root, not invented here. The accent is
+	   RED, app-wide. A plausible-looking variable name is not a brand — read a
+	   token. Keep in step with kirra.css if these change there. */
+	:root {
+		--kirra-accent: #ff0000;          /* --kirra-accent / --mouseover-color */
+		--kirra-accent-press: #cc0000;    /* --click-color   */
+		--kirra-accent-soft: #ff5555;     /* --selected-color */
+		--kirra-accent-bg: var(--kirra-accent-bg);       /* red-tinted dark, for an active chip */
+		--kirra-bg: #1a1a1a;              /* --dark-mode-color  */
+		--kirra-canvas: #000000;          /* --dark-mode-canvas */
+		--kirra-text: #d9d9d9;            /* --dark-mode-text   */
+		--kirra-border: #4d4d4d;          /* --dark-mode-border */
+		--kirra-muted: #9a9a9a;           /* --light-mode-border, as a muted grey */
+		--kirra-dim: #828282;             /* --primary-color    */
+		--kirra-disabled: #736363;        /* --disabled-color   */
+		--kirra-font: Arial, Helvetica, sans-serif;
+	}
+
+	* { margin: 0; padding: 0; box-sizing: border-box; }
+	body {
+		font-family: var(--kirra-font); background: var(--kirra-bg); color: var(--kirra-text);
+		line-height: 1.6; padding: 0 0 64px;
+	}
+	#nav {
+		position: sticky; top: 0; z-index: 10;
+		height: 34px; background: #0d0d0d; border-bottom: 1px solid var(--kirra-border);
+		display: flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 0.74rem;
+	}
+	#nav .brand { font-family: 'Courier New', monospace; color: #888; margin-right: 14px; white-space: nowrap; }
+	#nav .brand b { color: var(--kirra-accent); font-weight: normal; }
+	#nav a { color: #aaa; text-decoration: none; padding: 4px 10px; border-radius: 4px; border: 1px solid transparent; white-space: nowrap; }
+	#nav a:hover { color: #fff; background: #1e1e1e; border-color: #3a3a3a; }
+	#nav a.on { color: #fff; background: var(--kirra-accent-bg); border-color: var(--kirra-accent); }
+	#nav .spacer { flex: 1; }
+	.wrap { max-width: 940px; margin: 0 auto; padding: 44px 24px 0; }
+	header { border-bottom: 1px solid var(--kirra-border); padding-bottom: 24px; margin-bottom: 32px; }
+	h1 { font-size: 1.9rem; font-weight: 600; color: #f0f0f0; letter-spacing: -0.01em; }
+	h1 span { color: var(--kirra-accent); }
+	.tag { color: #999; margin-top: 8px; max-width: 660px; }
+	.meta { margin-top: 14px; font-size: 0.78rem; color: #777; font-family: 'Courier New', monospace; }
+	.meta a { color: var(--kirra-accent-soft); text-decoration: none; }
+	.meta a:hover { text-decoration: underline; }
+
+	h2 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--kirra-accent); margin: 36px 0 14px; }
+
+	.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+	.card {
+		display: block; background: #111; border: 1px solid var(--kirra-border); border-radius: 6px;
+		padding: 18px 18px 16px; text-decoration: none; color: inherit; transition: border-color .15s, transform .15s;
+	}
+	.card:hover { border-color: var(--kirra-accent); transform: translateY(-2px); }
+	.card h3 { font-size: 1rem; color: #f0f0f0; margin-bottom: 6px; }
+	.card p { font-size: 0.82rem; color: #999; }
+	.card .kicker { font-size: 0.68rem; font-family: 'Courier New', monospace; color: var(--kirra-accent); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+	.card ul { list-style: none; margin-top: 10px; font-size: 0.72rem; color: #777; font-family: 'Courier New', monospace; }
+	.card ul li { padding-left: 12px; position: relative; }
+	.card ul li::before { content: "·"; position: absolute; left: 2px; color: #555; }
+	.card ul li.caution { color: var(--kirra-muted); margin-top: 6px; }
+	.card ul li.caution::before { content: "*"; color: var(--kirra-muted); }
+	.note { border-left: 2px solid var(--kirra-border); background: #12161c; color: var(--kirra-muted); border-radius: 4px; padding: 12px 14px; font-size: 0.82rem; margin-top: 18px; line-height: 1.65; }
+	.note b { color: var(--kirra-text); }
+	.note a { color: var(--kirra-accent-soft); text-decoration: none; }
+	.note a:hover { text-decoration: underline; }
+
+	table { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-family: 'Courier New', monospace; }
+	th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid #262626; }
+	th { color: #777; font-weight: normal; }
+	td b { color: var(--kirra-text); font-weight: normal; }
+	td.u { color: #777; }
+
+	footer { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--kirra-border); font-size: 0.76rem; color: #777; }
+	footer a { color: var(--kirra-accent-soft); text-decoration: none; }
+	footer a:hover { text-decoration: underline; }
+	code { background: #000; border: 1px solid #2a2a2a; border-radius: 3px; padding: 1px 5px; font-size: 0.78rem; color: #bbb; }
+</style>
+</head>
+<body>
+<nav id="nav">
+	<span class="brand">blast<b>-</b>physics<b>-</b>js</span>
+	<a href="./index.html" class="on">Demos</a>
+	<a href="./analysis.html">Analysis</a>
+	<a href="./throw.html">Throw</a>
+	<a href="./ripple.html">Ripple Tank</a>
+	<span class="spacer"></span>
+	<a href="https://github.com/brentbuffham/blast-physics-js" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="wrap">
+
+<header>
+	<h1>blast<span>-</span>physics<span>-</span>js</h1>
+	<p class="tag">
+		Zero-dependency JavaScript blast engineering physics — vibration, damage, detonation,
+		flyrock, frequency analysis and blast movement. Runs in the browser as ES modules and in
+		Node.js. Every demo below computes from the library itself, in your browser.
+	</p>
+	<p class="meta">
+		MIT · <a href="https://github.com/brentbuffham/blast-physics-js">github</a>
+		· <a href="https://blastingapps.com">blastingapps.com</a>
+		· <a href="https://kirra-design.com">kirra-design.com</a>
+	</p>
+</header>
+
+<h2>Interactive demos</h2>
+<div class="grid">
+
+	<a class="card" href="./analysis.html">
+		<div class="kicker">Vibration · Damage · Energy</div>
+		<h3>Blast Analysis — Cross-Sections</h3>
+		<p>Three draggable orthogonal planes slice a live-computed field through the blast. Eleven models, evaluated on demand from the KAP.</p>
+		<ul>
+			<li>drag XY / XZ / YZ planes through the volume</li>
+			<li>PPV, Heelan, Holmberg-Persson, powder factor, SDoB</li>
+			<li>optional volumetric point cloud</li>
+		</ul>
+	</a>
+
+	<a class="card" href="./throw.html">
+		<div class="kicker">Blast Movement</div>
+		<h3>Blast Throw &amp; Muckpile</h3>
+		<p>Yang 3DMuck kinematic launch feeding a sphere DEM transport solver. Fire the pattern and watch the muckpile build.</p>
+		<ul>
+			<li>voxelised burden blocks, timed initiation</li>
+			<li>swell and displacement vectors</li>
+			<li>calibrate against pre/post-blast surfaces</li>
+		</ul>
+	</a>
+
+	<a class="card" href="./ripple.html">
+		<div class="kicker">Timing · Signal</div>
+		<h3>Ripple Tank &amp; Frequency</h3>
+		<p>Forward wave field from the initiation sequence as an orbitable 3D membrane, with inter-detonation interval, FFT spectrum and a synthesised monitor trace.</p>
+		<ul>
+			<li>constructive / destructive timing interference</li>
+			<li>IDI histogram and dominant frequency</li>
+			<li>forward array L / T / V synthesis</li>
+			<li class="caution">wave analogue — see modelling note</li>
+		</ul>
+	</a>
+
+</div>
+
+<h2>Models in the analysis demo</h2>
+<table>
+	<tr><th>Model</th><th>Unit</th><th>Module</th></tr>
+	<tr><td><b>PPV (Site Law)</b></td><td class="u">mm/s</td><td class="u">vibration/PPV</td></tr>
+	<tr><td><b>PPV Per-Deck</b></td><td class="u">mm/s</td><td class="u">vibration/PPVDeck</td></tr>
+	<tr><td><b>Scaled Heelan</b></td><td class="u">mm/s</td><td class="u">vibration/ScaledHeelan</td></tr>
+	<tr><td><b>Scaled Heelan Blair</b></td><td class="u">mm/s</td><td class="u">vibration/ScaledHeelanBlair</td></tr>
+	<tr><td><b>Heelan Original</b></td><td class="u">mm/s</td><td class="u">vibration/HeelanOriginal</td></tr>
+	<tr><td><b>Holmberg-Persson</b></td><td class="u">mm/s</td><td class="u">damage/HolmbergPerssonDamage</td></tr>
+	<tr><td><b>Jointed Rock</b></td><td class="u">ratio</td><td class="u">damage/JointedRockDamage</td></tr>
+	<tr><td><b>Borehole Pressure</b></td><td class="u">MPa</td><td class="u">pressure/BoreholePressure</td></tr>
+	<tr><td><b>Powder Factor</b></td><td class="u">kg/m³</td><td class="u">pressure/PowderFactor</td></tr>
+	<tr><td><b>Specific Energy</b></td><td class="u">GJ/m³</td><td class="u">pressure/SEE</td></tr>
+	<tr><td><b>Scaled Depth of Burial</b></td><td class="u">m/kg<sup>1/3</sup></td><td class="u">flyrock/SDoB</td></tr>
+</table>
+<p style="margin-top:12px;font-size:0.78rem;color:#777;">
+	Blair &amp; Minchinton is in the library but is not offered live — it costs roughly
+	0.75 s per evaluated point, so it belongs in an offline pass. See
+	<code>examples/precompute.mjs</code>.
+</p>
+
+<h2>Using the library</h2>
+<p style="font-size:0.86rem;color:#999;max-width:660px;">
+	All three demos load the same <code>SWELLFACTOR.kap</code> sample. Drop your own Kirra
+	<code>.kap</code> file onto any viewport to run the models against your own blast — nothing
+	is uploaded, parsing and evaluation happen locally.
+</p>
+
+<div class="note">
+	<b>Use and interpretation.</b> These are engineering calculations implemented from published
+	methods, and the source for each is linked above. Choosing a model that suits the ground,
+	calibrating its constants to your own site data, and validating output against measurement
+	remain the user's responsibility — as does any decision taken from the results. Supplied
+	under the MIT licence, without warranty of any kind.
+	<br><br>
+	One modelling note: the <a href="./ripple.html">ripple tank</a> is a wave <i>analogue</i>.
+	Its timing and interference behaviour is real, but each charge radiates a multi-crest
+	wavelet from a single point, where a real blasthole commits one transient pulse along the
+	whole charge column. It is documented on the page itself.
+</div>
+
+<footer>
+	Brent Buffham · MIT licence ·
+	<a href="https://github.com/brentbuffham/blast-physics-js">source on GitHub</a>
+</footer>
+
+</div>
+</body>
+</html>

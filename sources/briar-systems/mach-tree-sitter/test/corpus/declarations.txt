@@ -1,0 +1,1335 @@
+================================================================================
+use: simple import
+================================================================================
+
+use std.types.bool;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_declaration
+    path: (module_path
+      (identifier)
+      (identifier)
+      (identifier))))
+
+================================================================================
+use: aliased import
+================================================================================
+
+use h: mach.lang_test.helpers;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_declaration
+    alias: (identifier)
+    path: (module_path
+      (identifier)
+      (identifier)
+      (identifier))))
+
+================================================================================
+use: single segment
+================================================================================
+
+use allocator;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_declaration
+    path: (module_path
+      (identifier))))
+
+================================================================================
+fwd: re-export
+================================================================================
+
+fwd std.types.option;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (forward_declaration
+    path: (module_path
+      (identifier)
+      (identifier)
+      (identifier))))
+
+================================================================================
+fwd: aliased re-export
+================================================================================
+
+fwd opt: std.types.option;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (forward_declaration
+    alias: (identifier)
+    path: (module_path
+      (identifier)
+      (identifier)
+      (identifier))))
+
+================================================================================
+val: simple value declaration
+================================================================================
+
+val CONSTANT: i64 = 42;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+val: pointer type value
+================================================================================
+
+val p: *u8 = nil;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (pointer_type
+      (type_identifier
+        (identifier)))
+    value: (nil_literal)))
+
+================================================================================
+var: without initializer
+================================================================================
+
+var x: i64;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))))
+
+================================================================================
+var: with initializer
+================================================================================
+
+var x: i64 = 10;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+val: a binding without a type is refused
+:error
+================================================================================
+
+val n = 42;
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+var: a binding without a type is refused
+:error
+================================================================================
+
+var n = 42;
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+def: type alias for primitive
+================================================================================
+
+def Age: i64;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_alias_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))))
+
+================================================================================
+def: bodyless handle and abi types
+================================================================================
+
+def Opaque;
+
+#[abi_type("va_list")]
+def VaList;
+
+#[handle("spirv", "sampled_image", Texture2D)]
+pub def Sampler2D;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_alias_declaration
+    name: (identifier))
+  (type_alias_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    name: (identifier))
+  (type_alias_declaration
+    (decorator
+      name: (identifier)
+      (string_literal)
+      (string_literal)
+      (identifier))
+    (modifiers)
+    name: (identifier)))
+
+================================================================================
+def: type alias for pointer
+================================================================================
+
+def Ptr: ptr;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_alias_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))))
+
+================================================================================
+def: type alias for anonymous record
+================================================================================
+
+def IntPair: rec { a: i64; b: i64; };
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_alias_declaration
+    name: (identifier)
+    type: (record_type
+      (field_declaration_list
+        (field_declaration
+          name: (identifier)
+          type: (type_identifier
+            (identifier)))
+        (field_declaration
+          name: (identifier)
+          type: (type_identifier
+            (identifier)))))))
+
+================================================================================
+rec: simple record
+================================================================================
+
+rec Point {
+    x: i64;
+    y: i64;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+rec: generic record single param
+================================================================================
+
+rec Wrap[T] {
+    value: T;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    (type_parameters
+      (identifier))
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+rec: generic record multiple params
+================================================================================
+
+rec Pair[T, U] {
+    left: T;
+    right: U;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    (type_parameters
+      (identifier)
+      (identifier))
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+rec: nested record field types
+================================================================================
+
+rec Outer {
+    inner: Inner;
+    z: i64;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+uni: simple union
+================================================================================
+
+uni IntOrFloat {
+    i: i64;
+    f: f64;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (union_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+uni: union with array field
+================================================================================
+
+uni WordBytes {
+    value: u32;
+    bytes: [4]u8;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (union_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (array_type
+          size: (integer_literal)
+          element: (type_identifier
+            (identifier)))))))
+
+================================================================================
+fun: simple function
+================================================================================
+
+fun add(a: i64, b: i64) i64 {
+    ret a + b;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (binary_expression
+          left: (identifier)
+          right: (identifier))))))
+
+================================================================================
+fun: no return type
+================================================================================
+
+fun noop() {
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list)
+    (block)))
+
+================================================================================
+fun: generic function
+================================================================================
+
+fun identity[T](value: T) T {
+    ret value;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (type_parameters
+      (identifier))
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (identifier)))))
+
+================================================================================
+fun: variadic function
+================================================================================
+
+fun sum(count: i64, ...) i64 {
+    ret 0;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (variadic_parameter))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (integer_literal)))))
+
+================================================================================
+fun: comptime value parameter
+================================================================================
+
+fun make($N: u32, x: u32) u32 {
+    ret x;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (identifier)))))
+
+================================================================================
+fun: signature only
+================================================================================
+
+ext fun puts(s: *u8) i32;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (modifiers)
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (pointer_type
+          (type_identifier
+            (identifier)))))
+    return_type: (type_identifier
+      (identifier))))
+
+================================================================================
+test: simple test declaration
+================================================================================
+
+test smoke_pass_returns_1 {
+    ret 1;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (test_declaration
+    name: (identifier)
+    (block
+      (return_statement
+        (integer_literal)))))
+
+================================================================================
+test: string name is rejected
+:error
+================================================================================
+
+test "label" { }
+
+--------------------------------------------------------------------------------
+
+
+
+================================================================================
+pub: public value
+================================================================================
+
+pub val CONSTANT: i64 = 42;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    (modifiers)
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+pub: public function
+================================================================================
+
+pub fun add(a: i64, b: i64) i64 {
+    ret a + b;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (modifiers)
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (binary_expression
+          left: (identifier)
+          right: (identifier))))))
+
+================================================================================
+pub: public record
+================================================================================
+
+pub rec Point {
+    x: i64;
+    y: i64;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    (modifiers)
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+ext: extern function signature
+================================================================================
+
+ext fun write(fd: i32, buf: *u8, count: u64) i64;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (modifiers)
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (pointer_type
+          (type_identifier
+            (identifier))))
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))))
+
+================================================================================
+pub ext: combined flags
+================================================================================
+
+pub ext fun malloc(size: u64) *u8;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (modifiers)
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (pointer_type
+      (type_identifier
+        (identifier)))))
+
+================================================================================
+multiple declarations in sequence
+================================================================================
+
+use std.types.bool;
+
+rec Point {
+    x: i64;
+    y: i64;
+}
+
+fun sum(p: *Point) i64 {
+    ret p.x + p.y;
+}
+
+val PRIVATE_CONST: i64 = 123;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_declaration
+    path: (module_path
+      (identifier)
+      (identifier)
+      (identifier)))
+  (record_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))))
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (pointer_type
+          (type_identifier
+            (identifier)))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (binary_expression
+          left: (field_expression
+            object: (identifier)
+            field: (identifier))
+          right: (field_expression
+            object: (identifier)
+            field: (identifier))))))
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+decorator: bare inline decorator on function
+================================================================================
+
+#[inline]
+fun fast(x: i64) i64 {
+    ret x * 2;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (decorator
+      name: (identifier))
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (binary_expression
+          left: (identifier)
+          right: (integer_literal))))))
+
+================================================================================
+decorator: symbol decorator with string argument
+================================================================================
+
+#[symbol("main")]
+fun entry(argc: i64, argv: **u8) i64 {
+    ret 0;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (pointer_type
+          (pointer_type
+            (type_identifier
+              (identifier))))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (integer_literal)))))
+
+================================================================================
+decorator: multiple decorators on a global
+================================================================================
+
+#[align(64)] #[symbol("g_lit64")]
+pub var g_lit64: u8 = 7;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (decorator
+      name: (identifier)
+      (integer_literal))
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (modifiers)
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+decorator: comptime-expr argument to align
+================================================================================
+
+#[align($size_of(Pair))]
+pub var g_cmp: u8 = 9;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (decorator
+      name: (identifier)
+      (call_expression
+        function: (comptime_identifier
+          name: (identifier))
+        arguments: (argument_list
+          type: (type_identifier
+            (identifier)))))
+    (modifiers)
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (integer_literal)))
+
+================================================================================
+decorator: section and symbol on function
+================================================================================
+
+#[section(".hottext")] #[symbol("f_hot")]
+fun f_hot(x: i64) i64 { ret x + 1; }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (decorator
+      name: (identifier)
+      (string_literal))
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (binary_expression
+          left: (identifier)
+          right: (integer_literal))))))
+
+================================================================================
+decorator: align on record type
+================================================================================
+
+#[align(32)]
+rec Over { a: u8; }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    (decorator
+      name: (identifier)
+      (integer_literal))
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))))))
+
+================================================================================
+decorator: ext function with library and symbol
+================================================================================
+
+#[library("ws2_32.dll")] #[symbol("WSAStartup")]
+ext fun wsa_startup(ver: u16, data: *u8) i32;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (modifiers)
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (parameter
+        name: (identifier)
+        type: (pointer_type
+          (type_identifier
+            (identifier)))))
+    return_type: (type_identifier
+      (identifier))))
+
+================================================================================
+fun: pack variadic parameter
+================================================================================
+
+fun sum(va: ...) i64 {
+    ret 0;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (pack_parameter
+        name: (identifier)))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (integer_literal)))))
+
+================================================================================
+fun: fixed params then pack
+================================================================================
+
+fun bias(base: i64, va: ...) i64 {
+    ret base;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_identifier
+          (identifier)))
+      (pack_parameter
+        name: (identifier)))
+    return_type: (type_identifier
+      (identifier))
+    (block
+      (return_statement
+        (identifier)))))
+
+================================================================================
+comptime: $project.version root
+================================================================================
+
+val ver: i64 = $project.version;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (field_expression
+      object: (comptime_identifier
+        name: (identifier))
+      field: (identifier))))
+
+================================================================================
+comptime: $bin.name root
+================================================================================
+
+val name: i64 = $bin.name;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (field_expression
+      object: (comptime_identifier
+        name: (identifier))
+      field: (identifier))))
+
+================================================================================
+comptime: $mach.version path
+================================================================================
+
+val v: i64 = $mach.version;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (field_expression
+      object: (comptime_identifier
+        name: (identifier))
+      field: (identifier))))
+
+================================================================================
+comptime: $mach.sys.linux tag
+================================================================================
+
+val x: i64 = $mach.sys.linux;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (field_expression
+      object: (field_expression
+        object: (comptime_identifier
+          name: (identifier))
+        field: (identifier))
+      field: (identifier))))
+
+================================================================================
+decorator: empty argument list
+================================================================================
+
+#[annotations()]
+fun annotated() {}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (decorator
+      name: (identifier))
+    name: (identifier)
+    (parameter_list)
+    (block)))
+
+================================================================================
+comptime: $project.target.sys string
+================================================================================
+
+val sys: i64 = $project.target.sys;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (value_declaration
+    name: (identifier)
+    type: (type_identifier
+      (identifier))
+    value: (field_expression
+      object: (field_expression
+        object: (comptime_identifier
+          name: (identifier))
+        field: (identifier))
+      field: (identifier))))
+
+================================================================================
+tag declaration: cases with and without payload
+================================================================================
+
+pub tag Shape: u8 {
+    empty;
+    circle: f32;
+    rect: rec { w: f32; h: f32; };
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (tag_declaration
+    (modifiers)
+    name: (identifier)
+    discriminator: (type_identifier
+      (identifier))
+    (tag_case_list
+      (tag_case
+        name: (identifier))
+      (tag_case
+        name: (identifier)
+        payload: (type_identifier
+          (identifier)))
+      (tag_case
+        name: (identifier)
+        payload: (record_type
+          (field_declaration_list
+            (field_declaration
+              name: (identifier)
+              type: (type_identifier
+                (identifier)))
+            (field_declaration
+              name: (identifier)
+              type: (type_identifier
+                (identifier)))))))))
+
+================================================================================
+tag declaration: generic with decorated case
+================================================================================
+
+#[deprecated("use res")]
+tag Result[T, E]: u32 {
+    ok: T;
+    #[deprecated]
+    err: E;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (tag_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    name: (identifier)
+    (type_parameters
+      (identifier)
+      (identifier))
+    discriminator: (type_identifier
+      (identifier))
+    (tag_case_list
+      (tag_case
+        name: (identifier)
+        payload: (type_identifier
+          (identifier)))
+      (tag_case
+        (decorator
+          name: (identifier))
+        name: (identifier)
+        payload: (type_identifier
+          (identifier))))))
+
+================================================================================
+decorators on use, fwd, def and test
+================================================================================
+
+#[deprecated("moved")]
+pub use old.path;
+#[deprecated]
+fwd legacy: old.path;
+#[deprecated("use New")]
+def Old: New;
+#[skip]
+test later { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (use_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (modifiers)
+    path: (module_path
+      (identifier)
+      (identifier)))
+  (forward_declaration
+    (decorator
+      name: (identifier))
+    alias: (identifier)
+    path: (module_path
+      (identifier)
+      (identifier)))
+  (type_alias_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    name: (identifier)
+    type: (type_identifier
+      (identifier)))
+  (test_declaration
+    (decorator
+      name: (identifier))
+    name: (identifier)
+    (block)))
+
+================================================================================
+decorator: dotted gpu decorators
+================================================================================
+
+rec Buf { v: [4]u32; }
+
+#[gpu.storage(0, 0)]
+var data: Buf;
+
+#[gpu.stage("compute")]
+#[gpu.workgroup(1, 1, 1)]
+fun main() {
+    data.v[0] = data.v[0] + 5;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (record_declaration
+    name: (identifier)
+    (field_declaration_list
+      (field_declaration
+        name: (identifier)
+        type: (array_type
+          size: (integer_literal)
+          element: (type_identifier
+            (identifier))))))
+  (variable_declaration
+    (decorator
+      name: (identifier)
+      (integer_literal)
+      (integer_literal))
+    name: (identifier)
+    type: (type_identifier
+      (identifier)))
+  (function_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (decorator
+      name: (identifier)
+      (integer_literal)
+      (integer_literal)
+      (integer_literal))
+    name: (identifier)
+    (parameter_list)
+    (block
+      (expression_statement
+        (assignment_expression
+          left: (index_expression
+            object: (field_expression
+              object: (identifier)
+              field: (identifier))
+            index: (integer_literal))
+          right: (binary_expression
+            left: (index_expression
+              object: (field_expression
+                object: (identifier)
+                field: (identifier))
+              index: (integer_literal))
+            right: (integer_literal)))))))
+
+================================================================================
+ext var with a decorator
+================================================================================
+
+#[symbol("probe_counter")]
+pub ext var counter: i64;
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (variable_declaration
+    (decorator
+      name: (identifier)
+      (string_literal))
+    (modifiers)
+    name: (identifier)
+    type: (type_identifier
+      (identifier))))
+
+================================================================================
+comptime: $error directive at declaration scope
+================================================================================
+
+$if ($mach.build.sys == $mach.sys.linux) {
+    val ON_LINUX: u1 = 1;
+}
+$or {
+    $error("unsupported system");
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comptime_if_declaration
+    condition: (binary_expression
+      left: (field_expression
+        object: (field_expression
+          object: (comptime_identifier
+            name: (identifier))
+          field: (identifier))
+        field: (identifier))
+      right: (field_expression
+        object: (field_expression
+          object: (comptime_identifier
+            name: (identifier))
+          field: (identifier))
+        field: (identifier)))
+    (declaration_block
+      (value_declaration
+        name: (identifier)
+        type: (type_identifier
+          (identifier))
+        value: (integer_literal)))
+    (comptime_or_declaration_clause
+      (declaration_block
+        (comptime_directive
+          (call_expression
+            function: (comptime_identifier
+              name: (identifier))
+            arguments: (argument_list
+              (string_literal))))))))
