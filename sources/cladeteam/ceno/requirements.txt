@@ -1,0 +1,24 @@
+# Core: HuggingFace transformers + tokenizer/model code dependencies
+torch>=2.7.0a0,<2.8
+transformers==4.48.3
+accelerate>=0.34,<2
+numpy>=1.24,<3
+pandas>=2.0,<3
+tqdm>=4.66,<5
+scipy>=1.10,<2
+scikit-learn>=1.3,<2
+biopython>=1.83,<2
+
+# VEP data layer
+zarr>=2.18,<3
+
+# --- Part 3 uses a SEPARATE vLLM environment/container ---
+# Do not combine these HF pins with requirements-vllm.txt in one environment.
+# In the separate generation environment:
+#   pip install -r requirements-vllm.txt
+# The generation CLI selects the configured CENO attention implementation.
+# --- CUDA model kernels ---
+# CENO-P packed-MSA scoring and configured base CUDA BF16 precision require
+# the matching kernels below. CPU / explicit FP32 can use the ordinary fallback.
+# Install CUDA-compatible builds for the active PyTorch environment with:
+#   pip install mamba-ssm==2.2.4 causal-conv1d==1.2.2.post1 flash-attn==2.7.3 --no-build-isolation

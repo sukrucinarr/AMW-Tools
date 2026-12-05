@@ -1,0 +1,246 @@
+//! Traceability matrix generation.
+
+use std::collections::HashMap;
+
+use serde::Serialize;
+
+use crate::graph::KnowledgeGraph;
+use crate::model::{ItemType, RelationshipType};
+
+/// A row in the traceability matrix.
+#[derive(Debug, Clone, Serialize)]
+pub struct MatrixRow {
+    /// Source item ID.
+    pub source_id: String,
+    /// Source item name.
+    pub source_name: String,
+    /// Source item type.
+    pub source_type: String,
+    /// Target item IDs (relationships).
+    pub targets: Vec<MatrixTarget>,
+}
+
+/// A target in the traceability matrix.
+#[derive(Debug, Clone, Serialize)]
+pub struct MatrixTarget {
+    /// Target item ID.
+    pub id: String,
+    /// Target item name.
+    pub name: String,
+    /// Target item type.
+    pub target_type: String,
+    /// Relationship type.
+    pub relationship: String,
+}
+
+/// The complete traceability matrix.
+#[derive(Debug, Clone, Serialize)]
+pub struct TraceabilityMatrix {
+    /// Matrix rows (one per source item).
+    pub rows: Vec<MatrixRow>,
+    /// Column headers (item types).
+    pub columns: Vec<String>,
+    /// Total number of relationships.
+    pub total_relationships: usize,
+}
+
+impl TraceabilityMatrix {
+    /// Generates a traceability matrix from a knowledge graph.
+    pub fn generate(graph: &KnowledgeGraph) -> Self {
+        let relation_types = RelationshipType::all();
+        let mut rows: Vec<MatrixRow> = graph
+            .items()
+            .map(|item| Self::build_row(item, graph, &relation_types))
+            .collect();
+
+        let total_relationships = rows.iter().map(|r| r.targets.len()).sum();
+
+        Self::sort_rows(&mut rows);
+
+        let columns = Self::build_columns();
+
+        Self {
+            rows,
+            columns,
+            total_relationships,
+        }
+    }
+
+    /// Builds a matrix row for an item.
+    fn build_row(
+        item: &crate::model::Item,
+        graph: &KnowledgeGraph,
+        relation_types: &[RelationshipType],
+    ) -> MatrixRow {
+        let mut targets = Vec::new();
+
+        Self::collect_targets_by_direction(
+            item,
+            graph,
+            relation_types,
+            &mut targets,
+            RelationshipType::is_upstream,
+        );
+        Self::collect_targets_by_direction(
+            item,
+            graph,
+            relation_types,
+            &mut targets,
+            RelationshipType::is_downstream,
+        );
+
+        MatrixRow {
+            source_id: item.id.as_str().to_string(),
+            source_name: item.name.clone(),
+            source_type: item.item_type.display_name().to_string(),
+            targets,
+        }
+    }
+
+    /// Collects targets of every active-schema relation matching a direction.
+    fn collect_targets_by_direction(
+        item: &crate::model::Item,
+        graph: &KnowledgeGraph,
+        relation_types: &[RelationshipType],
+        targets: &mut Vec<MatrixTarget>,
+        matches_direction: fn(&RelationshipType) -> bool,
+    ) {
+        for rel_type in relation_types.iter().copied().filter(matches_direction) {
+            let ids: Vec<_> = item.relationship_ids(rel_type).cloned().collect();
+            Self::add_targets(&ids, rel_type.as_str(), graph, targets);
+        }
+    }
+
+    /// Adds targets for a list of reference IDs.
+    fn add_targets(
+        ref_ids: &[crate::model::ItemId],
+        relationship: &str,
+        graph: &KnowledgeGraph,
+        targets: &mut Vec<MatrixTarget>,
+    ) {
+        for ref_id in ref_ids {
+            if let Some(target) = graph.get(ref_id) {
+                targets.push(MatrixTarget {
+                    id: ref_id.as_str().to_string(),
+                    name: target.name.clone(),
+                    target_type: target.item_type.display_name().to_string(),
+                    relationship: relationship.to_string(),
+                });
+            }
+        }
+    }
+
+    /// Sorts rows by the active schema's type declaration order, then by ID.
+    fn sort_rows(rows: &mut [MatrixRow]) {
+        let order = Self::build_columns();
+        let mut positions: HashMap<&str, usize> = HashMap::with_capacity(order.len());
+        for (index, name) in order.iter().enumerate() {
+            positions.entry(name.as_str()).or_insert(index);
+        }
+        let position = |name: &str| positions.get(name).copied().unwrap_or(order.len());
+        rows.sort_by(|a, b| {
+            position(&a.source_type)
+                .cmp(&position(&b.source_type))
+                .then(a.source_id.cmp(&b.source_id))
+        });
+    }
+
+    /// Builds column headers from item types.
+    fn build_columns() -> Vec<String> {
+        ItemType::all()
+            .iter()
+            .map(|t| t.display_name().to_string())
+            .collect()
+    }
+
+    /// Converts the matrix to CSV format.
+    pub fn to_csv(&self) -> String {
+        let mut csv = String::new();
+
+        // Header
+        csv.push_str(
+            "Source ID,Source Name,Source Type,Target ID,Target Name,Target Type,Relationship\n",
+        );
+
+        // Rows
+        for row in &self.rows {
+            if row.targets.is_empty() {
+                csv.push_str(&format!(
+                    "{},{},{},,,, \n",
+                    Self::escape_csv(&row.source_id),
+                    Self::escape_csv(&row.source_name),
+                    Self::escape_csv(&row.source_type),
+                ));
+            } else {
+                for target in &row.targets {
+                    csv.push_str(&format!(
+                        "{},{},{},{},{},{},{}\n",
+                        Self::escape_csv(&row.source_id),
+                        Self::escape_csv(&row.source_name),
+                        Self::escape_csv(&row.source_type),
+                        Self::escape_csv(&target.id),
+                        Self::escape_csv(&target.name),
+                        Self::escape_csv(&target.target_type),
+                        Self::escape_csv(&target.relationship),
+                    ));
+                }
+            }
+        }
+
+        csv
+    }
+
+    /// Escapes a value for CSV output.
+    fn escape_csv(value: &str) -> String {
+        if value.contains(',') || value.contains('"') || value.contains('\n') {
+            format!("\"{}\"", value.replace('"', "\"\""))
+        } else {
+            value.to_string()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::graph::KnowledgeGraphBuilder;
+    use crate::model::{ItemId, Relationship};
+    use crate::schema::builtin;
+    use crate::test_utils::{create_test_item, create_test_item_with_relationships};
+
+    #[test]
+    fn test_matrix_generation() {
+        let sol = create_test_item("SOL-001", builtin::SOLUTION);
+        let uc = create_test_item_with_relationships(
+            "UC-001",
+            builtin::USE_CASE,
+            vec![Relationship::new(
+                ItemId::new_unchecked("SOL-001"),
+                builtin::REFINES,
+            )],
+        );
+
+        let graph = KnowledgeGraphBuilder::new()
+            .add_item(sol)
+            .add_item(uc)
+            .build()
+            .unwrap();
+
+        let matrix = TraceabilityMatrix::generate(&graph);
+        assert_eq!(matrix.rows.len(), 2);
+        assert!(matrix.total_relationships > 0);
+    }
+
+    #[test]
+    fn test_matrix_csv() {
+        let sol = create_test_item("SOL-001", builtin::SOLUTION);
+
+        let graph = KnowledgeGraphBuilder::new().add_item(sol).build().unwrap();
+
+        let matrix = TraceabilityMatrix::generate(&graph);
+        let csv = matrix.to_csv();
+        assert!(csv.contains("Source ID"));
+        assert!(csv.contains("SOL-001"));
+    }
+}

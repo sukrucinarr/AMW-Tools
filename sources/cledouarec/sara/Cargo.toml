@@ -1,0 +1,80 @@
+[workspace]
+resolver = "2"
+members = [
+    "sara-core",
+    "sara-cli",
+    "sara-mcp",
+]
+
+[workspace.package]
+version = "0.12.5"
+edition = "2024"
+rust-version = "1.95.0"
+authors = ["Sara Team"]
+license = "Apache-2.0"
+repository = "https://github.com/cledouarec/sara"
+
+[workspace.dependencies]
+# Graph data structure
+petgraph = "0.8.3"
+
+# CLI argument parsing
+clap = { version = "4.6.1", features = ["derive", "string"] }
+
+# Serialization
+serde = { version = "1.0.228", features = ["derive"] }
+serde_yaml = "0.9.34"
+serde_json = "1.0.150"
+toml = "1.1.2"
+indexmap = { version = "2.13", features = ["serde"] }
+
+# Git operations (pure Rust via gitoxide, read-only local access only)
+gix = { version = "0.85.0", default-features = false, features = ["max-performance-safe", "revision", "sha1", "zlib-rs"] }
+
+# Terminal output
+colored = "3.1.1"
+console = "0.16.3"
+
+# Logging
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# Error handling
+thiserror = "2.0.18"
+
+# Parallel processing
+rayon = "1.12.0"
+
+# Fuzzy string matching
+strsim = "0.11.1"
+
+# Unique identifiers
+uuid = { version = "1", features = ["v4", "v7"] }
+
+# Date and time
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# Templating
+tera = "2.0.0"
+
+# Interactive prompts
+inquire = "0.9.4"
+
+# Model Context Protocol server (official Rust SDK)
+rmcp = { version = "3.8.0", default-features = false, features = ["server", "macros", "transport-io"] }
+
+# Async runtime of the MCP server
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync"] }
+
+# JSON Schemas of the MCP tool parameters and results
+schemars = "1.2.3"
+
+# Testing
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
