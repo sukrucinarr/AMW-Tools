@@ -1,0 +1,536 @@
+import { Schema } from "effect"
+
+/**
+ * Shared wire contract for the relay HTTP API.
+ *
+ * These schemas are the single source of truth for the JSON shapes exchanged
+ * between the relay's HTTP responders (`src/http-api.ts`) and its clients
+ * (`src/relay-client.ts`, used by the CLI and the MCP server). Server-side
+ * producers derive their types from here so the contract cannot drift.
+ */
+
+export const SessionSummary = Schema.Struct({
+  id: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  connected: Schema.Boolean,
+  pageUrl: Schema.NullOr(Schema.String),
+  stateKeys: Schema.Array(Schema.String),
+  readOnly: Schema.optionalKey(Schema.Boolean),
+})
+
+export interface SessionSummary extends Schema.Schema.Type<typeof SessionSummary> {}
+
+export const ExecuteSessionSummary = SessionSummary.pipe(Schema.fieldsAssign({
+  created: Schema.optionalKey(Schema.Boolean),
+}))
+
+export interface ExecuteSessionSummary extends Schema.Schema.Type<typeof ExecuteSessionSummary> {}
+
+export const SessionContainer = Schema.Struct({
+  session: SessionSummary,
+})
+
+export interface SessionContainer extends Schema.Schema.Type<typeof SessionContainer> {}
+
+export const SessionsContainer = Schema.Struct({
+  sessions: Schema.Array(SessionSummary),
+})
+
+export interface SessionsContainer extends Schema.Schema.Type<typeof SessionsContainer> {}
+
+export const SessionDeleted = Schema.Struct({
+  deleted: Schema.Boolean,
+  id: Schema.String,
+})
+
+export interface SessionDeleted extends Schema.Schema.Type<typeof SessionDeleted> {}
+
+export const TargetSelection = Schema.Struct({
+  urlIncludes: Schema.optionalKey(Schema.NonEmptyString),
+  index: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+}).check(Schema.makeFilter((selection) => {
+  const hasUrl = selection.urlIncludes !== undefined
+  const hasIndex = selection.index !== undefined
+  return hasUrl !== hasIndex ? undefined : "targetSelection must contain exactly one of urlIncludes or index"
+}))
+
+export interface TargetSelection extends Schema.Schema.Type<typeof TargetSelection> {}
+
+export const ExecuteRequest = Schema.Struct({
+  sessionId: Schema.optionalKey(Schema.String),
+  code: Schema.String,
+  createIfMissing: Schema.Boolean,
+  targetSelection: Schema.optionalKey(TargetSelection),
+  // Legacy per-call opt-out: omitted/true enables discovery; false disables it.
+  experimentalWebMcp: Schema.optionalKey(Schema.Boolean),
+})
+
+export interface ExecuteRequest extends Schema.Schema.Type<typeof ExecuteRequest> {}
+
+export const SessionAdoptRequest = Schema.Struct({
+  sessionId: Schema.optionalKey(Schema.String),
+  createIfMissing: Schema.Boolean,
+  targetSelection: Schema.optionalKey(TargetSelection),
+  active: Schema.optionalKey(Schema.Literal(true)),
+}).check(Schema.makeFilter((request) => {
+  const hasSelection = request.targetSelection !== undefined
+  const hasActive = request.active === true
+  return hasSelection !== hasActive ? undefined : "session adopt must select exactly one target or the active tab"
+}))
+
+export interface SessionAdoptRequest extends Schema.Schema.Type<typeof SessionAdoptRequest> {}
+
+export const SessionNewRequest = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  readOnly: Schema.optionalKey(Schema.Boolean),
+})
+
+export interface SessionNewRequest extends Schema.Schema.Type<typeof SessionNewRequest> {}
+
+export const SessionEnsureRequest = Schema.Struct({
+  id: Schema.NonEmptyString,
+  readOnly: Schema.optionalKey(Schema.Boolean),
+})
+
+export interface SessionEnsureRequest extends Schema.Schema.Type<typeof SessionEnsureRequest> {}
+
+export const SessionEnsureResponse = Schema.Struct({
+  session: SessionSummary,
+})
+
+export interface SessionEnsureResponse extends Schema.Schema.Type<typeof SessionEnsureResponse> {}
+
+export const SessionIdRequest = Schema.Struct({
+  id: Schema.String,
+})
+
+export interface SessionIdRequest extends Schema.Schema.Type<typeof SessionIdRequest> {}
+
+export const SessionAdoptResponse = Schema.Struct({
+  session: ExecuteSessionSummary,
+  adoptedUrl: Schema.String,
+  adoptedTargetId: Schema.String,
+})
+
+export interface SessionAdoptResponse extends Schema.Schema.Type<typeof SessionAdoptResponse> {}
+
+export const ExecuteLogLocation = Schema.Struct({
+  url: Schema.String,
+  lineNumber: Schema.Number,
+  columnNumber: Schema.Number,
+})
+
+export interface ExecuteLogLocation extends Schema.Schema.Type<typeof ExecuteLogLocation> {}
+
+export const ExecuteLogEntry = Schema.Struct({
+  source: Schema.Literals(["script", "page"]),
+  type: Schema.String,
+  text: Schema.String,
+  location: Schema.optionalKey(ExecuteLogLocation),
+  repeatCount: Schema.optionalKey(Schema.Number),
+})
+
+export interface ExecuteLogEntry extends Schema.Schema.Type<typeof ExecuteLogEntry> {}
+
+export const ExecuteLogSummary = Schema.Struct({
+  totalCount: Schema.Number,
+  returnedCount: Schema.Number,
+  repeatedCount: Schema.Number,
+  omittedCount: Schema.Number,
+})
+
+export interface ExecuteLogSummary extends Schema.Schema.Type<typeof ExecuteLogSummary> {}
+
+/**
+ * What changed in the browser during one execute call: URL movement, main
+ * frame navigations, error counts, and human handoffs. Delivered with the
+ * call that caused it so agents never fish warnings out of a later response.
+ */
+export const ExecuteAftermath = Schema.Struct({
+  startUrl: Schema.NullOr(Schema.String),
+  endUrl: Schema.NullOr(Schema.String),
+  navigations: Schema.Array(Schema.String),
+  consoleErrorCount: Schema.Number,
+  pageErrorCount: Schema.Number,
+  handoffs: Schema.Number,
+})
+
+export interface ExecuteAftermath extends Schema.Schema.Type<typeof ExecuteAftermath> {}
+
+export const ExecuteMedia = Schema.Struct({
+  type: Schema.Literal("image"),
+  mimeType: Schema.String,
+  data: Schema.String,
+  size: Schema.Number,
+})
+
+export interface ExecuteMedia extends Schema.Schema.Type<typeof ExecuteMedia> {}
+
+export const WebMcpTool = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  frameId: Schema.String,
+  inputSchema: Schema.Record(Schema.String, Schema.Json),
+  annotations: Schema.optionalKey(Schema.Struct({
+    readOnly: Schema.optionalKey(Schema.Boolean),
+    untrustedContent: Schema.optionalKey(Schema.Boolean),
+    consequential: Schema.optionalKey(Schema.Boolean),
+    autosubmit: Schema.optionalKey(Schema.Boolean),
+  })),
+  requiresConfirmation: Schema.Boolean,
+})
+
+export interface WebMcpTool extends Schema.Schema.Type<typeof WebMcpTool> {}
+
+export const WebMcpDiscovery = Schema.Struct({
+  status: Schema.Literals(["available", "unsupported", "unavailable"]),
+  revision: Schema.String,
+  totalTools: Schema.Number,
+  tools: Schema.optionalKey(Schema.Array(WebMcpTool)),
+  changed: Schema.optionalKey(Schema.Boolean),
+  offset: Schema.Number,
+  nextOffset: Schema.optionalKey(Schema.Number),
+  omittedTools: Schema.optionalKey(Schema.Number),
+  message: Schema.optionalKey(Schema.String),
+})
+
+export interface WebMcpDiscovery extends Schema.Schema.Type<typeof WebMcpDiscovery> {}
+
+export const ExecuteResponse = Schema.Struct({
+  text: Schema.String,
+  value: Schema.optionalKey(Schema.Unknown),
+  media: Schema.optionalKey(Schema.Array(ExecuteMedia)),
+  isError: Schema.Boolean,
+  logs: Schema.Array(ExecuteLogEntry),
+  logSummary: Schema.optionalKey(ExecuteLogSummary),
+  warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+  diagnostic: Schema.optionalKey(Schema.String),
+  aftermath: Schema.optionalKey(ExecuteAftermath),
+  webmcp: Schema.optionalKey(WebMcpDiscovery),
+  session: ExecuteSessionSummary,
+})
+
+export interface ExecuteResponse extends Schema.Schema.Type<typeof ExecuteResponse> {}
+
+export const AuthenticatedJsonMethod = Schema.Literals(["GET", "POST", "PUT", "PATCH", "DELETE"])
+
+export type AuthenticatedJsonMethod = Schema.Schema.Type<typeof AuthenticatedJsonMethod>
+
+export const AuthenticatedJsonRequest = Schema.Struct({
+  sessionId: Schema.NonEmptyString,
+  origin: Schema.NonEmptyString,
+  startUrl: Schema.optionalKey(Schema.NonEmptyString),
+  method: AuthenticatedJsonMethod,
+  path: Schema.NonEmptyString,
+  body: Schema.optionalKey(Schema.Json),
+  sensitive: Schema.optionalKey(Schema.Boolean),
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120_000 }))),
+  maxResponseBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }))),
+})
+
+export interface AuthenticatedJsonRequest extends Schema.Schema.Type<typeof AuthenticatedJsonRequest> {}
+
+export const AuthenticatedJsonOutcome = Schema.TaggedUnion({
+  Success: {
+    status: Schema.Int,
+    value: Schema.Json,
+  },
+  OriginMismatch: {
+    expectedOrigin: Schema.String,
+    actualOrigin: Schema.String,
+  },
+  RequestFailed: {
+    outcome: Schema.Literals(["not-sent", "unknown"]),
+  },
+  HttpError: {
+    status: Schema.Int,
+  },
+  ResponseTooLarge: {
+    status: Schema.Int,
+    maxResponseBytes: Schema.Int,
+  },
+  InvalidJson: {
+    status: Schema.Int,
+  },
+  SensitiveCaptureActive: {},
+})
+
+export type AuthenticatedJsonOutcome = typeof AuthenticatedJsonOutcome.Type
+
+export const TargetSummary = Schema.Struct({
+  id: Schema.String,
+  type: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  tabId: Schema.optionalKey(Schema.Number),
+  sessionId: Schema.optionalKey(Schema.String),
+  browserRigSessionId: Schema.optionalKey(Schema.String),
+  owner: Schema.optionalKey(Schema.Literals(["relay", "user"])),
+  crashed: Schema.optionalKey(Schema.Boolean),
+  /** Chrome is rejecting debugger commands while another extension's UI is open in the tab. */
+  protectedUi: Schema.optionalKey(Schema.Boolean),
+})
+
+export interface TargetSummary extends Schema.Schema.Type<typeof TargetSummary> {}
+
+export const TargetSummaries = Schema.Array(TargetSummary)
+
+export const ExtensionStatus = Schema.Struct({
+  connected: Schema.Boolean,
+  version: Schema.NullOr(Schema.String),
+  protocolVersion: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  protocolCompatible: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  protocolLegacy: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  rejectedConnections: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  activeTargets: Schema.Number,
+  childTargets: Schema.optionalKey(Schema.Number),
+  cdpClients: Schema.optionalKey(Schema.Number),
+  sessions: Schema.optionalKey(Schema.Array(SessionSummary)),
+  targets: Schema.optionalKey(TargetSummaries),
+})
+
+export interface ExtensionStatus extends Schema.Schema.Type<typeof ExtensionStatus> {}
+
+export const RelayVersion = Schema.Struct({
+  version: Schema.String,
+  buildId: Schema.optionalKey(Schema.String),
+  instanceId: Schema.optionalKey(Schema.String),
+  startedAt: Schema.optionalKey(Schema.String),
+  pid: Schema.optionalKey(Schema.Number),
+  managed: Schema.optionalKey(Schema.Boolean),
+  managedEntrypointId: Schema.optionalKey(Schema.String),
+  managedEntrypointModifiedAt: Schema.optionalKey(Schema.Number),
+})
+
+export interface RelayVersion extends Schema.Schema.Type<typeof RelayVersion> {}
+
+export const RelayShutdownRequest = Schema.Struct({
+  instanceId: Schema.NonEmptyString,
+})
+
+export interface RelayShutdownRequest extends Schema.Schema.Type<typeof RelayShutdownRequest> {}
+
+export const RelayShutdownResponse = Schema.Struct({
+  stopping: Schema.Literal(true),
+})
+
+export interface RelayShutdownResponse extends Schema.Schema.Type<typeof RelayShutdownResponse> {}
+
+export const NetworkContentMode = Schema.Literals(["omit", "embed"])
+
+export const NetworkStartRequest = Schema.Struct({
+  sessionId: Schema.NonEmptyString,
+  urlFilter: Schema.optionalKey(Schema.String),
+  resourceTypes: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMaxLength(50))),
+  content: Schema.optionalKey(NetworkContentMode),
+  maxBodyBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }))),
+  maxTotalBodyBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000_000 }))),
+  maxEntries: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+})
+
+export interface NetworkStartRequest extends Schema.Schema.Type<typeof NetworkStartRequest> {}
+
+export const NetworkSessionRequest = Schema.Struct({ sessionId: Schema.NonEmptyString })
+export interface NetworkSessionRequest extends Schema.Schema.Type<typeof NetworkSessionRequest> {}
+
+export const NetworkStopRequest = NetworkSessionRequest.pipe(Schema.fieldsAssign({
+  outputPath: Schema.optionalKey(Schema.String),
+  secrets: Schema.optionalKey(Schema.NonEmptyString),
+}))
+export interface NetworkStopRequest extends Schema.Schema.Type<typeof NetworkStopRequest> {}
+
+export const NetworkStatusResponse = Schema.Struct({
+  active: Schema.Boolean,
+  startedAt: Schema.optionalKey(Schema.String),
+  entryCount: Schema.Number,
+  responseCount: Schema.Number,
+  failureCount: Schema.Number,
+  capturedBodyBytes: Schema.Number,
+  truncatedBodyCount: Schema.Number,
+  droppedEntryCount: Schema.Number,
+  urlFilter: Schema.optionalKey(Schema.String),
+  resourceTypes: Schema.optionalKey(Schema.Array(Schema.String)),
+  content: Schema.optionalKey(NetworkContentMode),
+  secrets: Schema.optionalKey(Schema.String),
+})
+export interface NetworkStatusResponse extends Schema.Schema.Type<typeof NetworkStatusResponse> {}
+
+export const AuthProfileSlotSummary = Schema.Struct({
+  ref: Schema.String,
+  sources: Schema.Array(Schema.String),
+  expiresAt: Schema.optionalKey(Schema.String),
+  expired: Schema.Boolean,
+})
+
+export const AuthProfileSummary = Schema.Struct({
+  name: Schema.String,
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+  slotCount: Schema.Number,
+  slots: Schema.Array(AuthProfileSlotSummary),
+})
+export interface AuthProfileSummary extends Schema.Schema.Type<typeof AuthProfileSummary> {}
+
+export const NetworkStopResponse = NetworkStatusResponse.pipe(Schema.fieldsAssign({
+  active: Schema.Literal(false),
+  stoppedAt: Schema.String,
+  outputPath: Schema.optionalKey(Schema.String),
+  authProfile: Schema.optionalKey(AuthProfileSummary),
+  updatedSecretRefs: Schema.Array(Schema.String),
+  observedSecretRefs: Schema.Array(Schema.String),
+}))
+export interface NetworkStopResponse extends Schema.Schema.Type<typeof NetworkStopResponse> {}
+
+export const NetworkCancelResponse = Schema.Struct({ cancelled: Schema.Boolean })
+export interface NetworkCancelResponse extends Schema.Schema.Type<typeof NetworkCancelResponse> {}
+
+export const AuthProfileRequest = Schema.Struct({ name: Schema.NonEmptyString })
+export interface AuthProfileRequest extends Schema.Schema.Type<typeof AuthProfileRequest> {}
+
+export const AuthRefreshRequest = Schema.Struct({
+  sessionId: Schema.NonEmptyString,
+  name: Schema.NonEmptyString,
+  urlFilter: Schema.optionalKey(Schema.String),
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+})
+export interface AuthRefreshRequest extends Schema.Schema.Type<typeof AuthRefreshRequest> {}
+
+export const AuthRunRequest = Schema.Struct({
+  name: Schema.NonEmptyString,
+  command: Schema.NonEmptyString,
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+  cwd: Schema.optionalKey(Schema.String),
+  timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+})
+export interface AuthRunRequest extends Schema.Schema.Type<typeof AuthRunRequest> {}
+
+export const AuthRunResponse = Schema.Struct({
+  exitCode: Schema.Number,
+  signal: Schema.NullOr(Schema.String),
+  stdout: Schema.String,
+  stderr: Schema.String,
+  stdoutTruncated: Schema.Boolean,
+  stderrTruncated: Schema.Boolean,
+  durationMs: Schema.Number,
+})
+export interface AuthRunResponse extends Schema.Schema.Type<typeof AuthRunResponse> {}
+
+export const RecordingMode = Schema.Literals(["tab-capture", "cdp"])
+
+export const RecordingRequestedMode = Schema.Literals(["auto", "tab-capture", "cdp"])
+
+export const RecordingQuality = Schema.Struct({
+  width: Schema.Number,
+  height: Schema.Number,
+  frameRate: Schema.Number,
+  sourceFrameCount: Schema.Number,
+  encodedSourceFrameCount: Schema.Number,
+  coalescedFrameCount: Schema.Number,
+  droppedFrameCount: Schema.Number,
+  achievedSourceFrameRate: Schema.Number,
+  achievedEncodedSourceFrameRate: Schema.Number,
+  screenshotFallback: Schema.Boolean,
+  sourceWidth: Schema.optionalKey(Schema.Number),
+  sourceHeight: Schema.optionalKey(Schema.Number),
+})
+
+export interface RecordingQuality extends Schema.Schema.Type<typeof RecordingQuality> {}
+
+export const RecordingTargetRequest = Schema.Struct({
+  sessionId: Schema.optionalKey(Schema.String),
+  tabId: Schema.optionalKey(Schema.Number),
+})
+
+export interface RecordingTargetRequest extends Schema.Schema.Type<typeof RecordingTargetRequest> {}
+
+export const RecordingStartRequest = RecordingTargetRequest.pipe(Schema.fieldsAssign({
+  outputPath: Schema.String,
+  mode: Schema.optionalKey(RecordingRequestedMode),
+  audio: Schema.optionalKey(Schema.Boolean),
+  frameRate: Schema.optionalKey(Schema.Number),
+  videoBitsPerSecond: Schema.optionalKey(Schema.Number),
+  audioBitsPerSecond: Schema.optionalKey(Schema.Number),
+  maxDurationMs: Schema.optionalKey(Schema.Number),
+}))
+
+export interface RecordingStartRequest extends Schema.Schema.Type<typeof RecordingStartRequest> {}
+
+export const RecordingArtifactType = Schema.Literals(["webm", "mp4"])
+
+export const RecordingStartResponse = Schema.Struct({
+  success: Schema.Boolean,
+  tabId: Schema.optionalKey(Schema.Number),
+  startedAt: Schema.optionalKey(Schema.Number),
+  path: Schema.optionalKey(Schema.String),
+  mimeType: Schema.optionalKey(Schema.String),
+  mode: Schema.optionalKey(RecordingMode),
+  artifactType: Schema.optionalKey(RecordingArtifactType),
+  frameRate: Schema.optionalKey(Schema.Number),
+  error: Schema.optionalKey(Schema.String),
+})
+
+export interface RecordingStartResponse extends Schema.Schema.Type<typeof RecordingStartResponse> {}
+
+export const RecordingStopResponse = Schema.Struct({
+  success: Schema.Boolean,
+  tabId: Schema.optionalKey(Schema.Number),
+  duration: Schema.optionalKey(Schema.Number),
+  path: Schema.optionalKey(Schema.String),
+  size: Schema.optionalKey(Schema.Number),
+  mode: Schema.optionalKey(RecordingMode),
+  artifactType: Schema.optionalKey(RecordingArtifactType),
+  frameCount: Schema.optionalKey(Schema.Number),
+  quality: Schema.optionalKey(RecordingQuality),
+  error: Schema.optionalKey(Schema.String),
+})
+
+export interface RecordingStopResponse extends Schema.Schema.Type<typeof RecordingStopResponse> {}
+
+export const RecordingStatusResponse = Schema.Struct({
+  isRecording: Schema.Boolean,
+  tabId: Schema.optionalKey(Schema.Number),
+  startedAt: Schema.optionalKey(Schema.Number),
+  path: Schema.optionalKey(Schema.String),
+  size: Schema.optionalKey(Schema.Number),
+  mode: Schema.optionalKey(RecordingMode),
+  artifactType: Schema.optionalKey(RecordingArtifactType),
+  frameCount: Schema.optionalKey(Schema.Number),
+  quality: Schema.optionalKey(RecordingQuality),
+})
+
+export interface RecordingStatusResponse extends Schema.Schema.Type<typeof RecordingStatusResponse> {}
+
+export const RecordingCancelResponse = Schema.Struct({
+  success: Schema.Boolean,
+  error: Schema.optionalKey(Schema.String),
+})
+
+export interface RecordingCancelResponse extends Schema.Schema.Type<typeof RecordingCancelResponse> {}
+
+export const RelayErrorCode = Schema.Literals([
+  "invalid-request",
+  "relay-starting",
+  "auth-profile-not-found",
+  "capture-conflict",
+  "session-already-exists",
+  "session-inactive",
+  "session-not-found",
+  "session-timeout",
+  "setup-failed",
+  "target-ambiguous",
+  "target-changed",
+  "target-not-found",
+  "target-owned",
+  "internal",
+])
+
+export type RelayErrorCode = Schema.Schema.Type<typeof RelayErrorCode>
+
+export const ErrorEnvelope = Schema.Struct({
+  error: Schema.String,
+  code: Schema.optionalKey(RelayErrorCode),
+})
+
+export interface ErrorEnvelope extends Schema.Schema.Type<typeof ErrorEnvelope> {}

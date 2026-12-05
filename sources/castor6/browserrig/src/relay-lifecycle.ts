@@ -1,0 +1,371 @@
+import { Effect, Schedule, Schema } from "effect"
+import { spawn } from "node:child_process"
+import path from "node:path"
+import process from "node:process"
+import * as RelayClient from "./relay-client.ts"
+import type { ExtensionStatus, RelayVersion } from "./relay-schema.ts"
+import {
+  browserRigBuildId,
+  browserRigVersion,
+  buildArtifactMetadata,
+  type BuildArtifactMetadata,
+} from "./version.ts"
+
+export type RelayReadiness = {
+  readonly version: RelayVersion
+  readonly started: boolean
+  readonly buildProblem?: string
+}
+
+export type EnsureRelayOptions = {
+  readonly relay: RelayClient.Interface
+  readonly start?: Effect.Effect<void, Error>
+  readonly buildId?: string
+  readonly currentVersion?: string
+  readonly currentManagedEntrypoint?: BuildArtifactMetadata
+  readonly retryTimes?: number
+  readonly retryDelayMs?: number
+}
+
+class RelayStillRunning extends Error {}
+
+export class RelayStartFailed extends Schema.TaggedError<RelayStartFailed>()(
+  "RelayLifecycle.RelayStartFailed",
+  {
+    message: Schema.String,
+    endpoint: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
+
+export class ExtensionDisconnected extends Schema.TaggedError<ExtensionDisconnected>()(
+  "RelayLifecycle.ExtensionDisconnected",
+  { message: Schema.String },
+) {}
+
+export class ExtensionProtocolIncompatible extends Schema.TaggedError<ExtensionProtocolIncompatible>()(
+  "RelayLifecycle.ExtensionProtocolIncompatible",
+  {
+    message: Schema.String,
+    protocolVersion: Schema.NullOr(Schema.Number),
+  },
+) {}
+
+export function relayBuildProblem(version: RelayVersion, buildId = browserRigBuildId): string | undefined {
+  if (!version.buildId) {
+    return `Running relay does not report a build id; restart it with the current CLI (${buildId}).`
+  }
+  if (version.buildId !== buildId) {
+    return `Running relay build ${version.buildId} does not match CLI build ${buildId}; restart the relay.`
+  }
+  return undefined
+}
+
+export const ensureRelay = Effect.fn("RelayLifecycle.ensureRelay")(function* (options: EnsureRelayOptions) {
+  const buildId = options.buildId ?? browserRigBuildId
+  const currentVersion = options.currentVersion ?? browserRigVersion
+  const currentManagedEntrypoint = options.currentManagedEntrypoint ?? managedRelayBuild()
+  const probe = options.relay.version
+  const initial = yield* Effect.result(probe)
+  if (initial._tag === "Success") {
+    const buildProblem = relayBuildProblem(initial.success, buildId)
+    if (!buildProblem) {
+      return { version: initial.success, started: false } satisfies RelayReadiness
+    }
+
+    const restart = yield* prepareStaleRelayRestart({
+      relay: options.relay,
+      version: initial.success,
+      currentBuildId: buildId,
+      currentVersion,
+      currentManagedEntrypoint,
+    })
+    if (restart._tag === "Unsupported") {
+      return { version: initial.success, started: false, buildProblem } satisfies RelayReadiness
+    }
+    if (restart._tag === "Changed") {
+      const replacementProblem = relayBuildProblem(restart.version, buildId)
+      return {
+        version: restart.version,
+        started: false,
+        ...(replacementProblem ? { buildProblem: replacementProblem } : {}),
+      } satisfies RelayReadiness
+    }
+
+    const replacement = yield* waitForRelayExitOrReplacement({
+      relay: options.relay,
+      version: initial.success,
+      ...(options.retryTimes === undefined ? {} : { retryTimes: options.retryTimes }),
+      ...(options.retryDelayMs === undefined ? {} : { retryDelayMs: options.retryDelayMs }),
+    })
+    if (replacement) {
+      const replacementProblem = relayBuildProblem(replacement, buildId)
+      return {
+        version: replacement,
+        started: false,
+        ...(replacementProblem ? { buildProblem: replacementProblem } : {}),
+      } satisfies RelayReadiness
+    }
+
+    yield* options.start ?? startManagedRelay()
+    const version = yield* waitForRelayReady(options)
+    const replacementProblem = relayBuildProblem(version, buildId)
+    return {
+      version,
+      started: true,
+      ...(replacementProblem ? { buildProblem: replacementProblem } : {}),
+    } satisfies RelayReadiness
+  }
+  const relayWasAbsent = isRelayUnreachable(initial.failure)
+  if (!relayWasAbsent && !isRelayStarting(initial.failure)) {
+    return yield* Effect.fail(initial.failure)
+  }
+
+  if (relayWasAbsent) yield* options.start ?? startManagedRelay()
+  const version = yield* waitForRelayReady(options)
+  const buildProblem = relayBuildProblem(version, buildId)
+  return { version, started: relayWasAbsent, ...(buildProblem ? { buildProblem } : {}) } satisfies RelayReadiness
+})
+
+function waitForRelayReady(options: EnsureRelayOptions): Effect.Effect<RelayVersion, Error | RelayClient.RelayClientError> {
+  return options.relay.version.pipe(
+    Effect.retry({
+      times: options.retryTimes ?? 200,
+      schedule: Schedule.spaced(options.retryDelayMs ?? 50),
+      while: isRelayStartingOrUnreachable,
+    }),
+    Effect.mapError((error) => isRelayStartingOrUnreachable(error)
+      ? new RelayStartFailed({
+        message: `BrowserRig relay did not start at ${options.relay.endpoint}`,
+        endpoint: options.relay.endpoint,
+        cause: error,
+      })
+      : error),
+  )
+}
+
+function prepareStaleRelayRestart(options: {
+  readonly relay: RelayClient.Interface
+  readonly version: RelayVersion
+  readonly currentBuildId: string
+  readonly currentVersion: string
+  readonly currentManagedEntrypoint: BuildArtifactMetadata | undefined
+}): Effect.Effect<
+  | { readonly _tag: "Stopped" }
+  | { readonly _tag: "Changed"; readonly version: RelayVersion }
+  | { readonly _tag: "Unsupported" },
+  Error | RelayClient.RelayClientError
+> {
+  return Effect.gen(function* () {
+    const confirmed = yield* Effect.result(options.relay.version)
+    if (confirmed._tag === "Failure") {
+      if (isRelayUnreachable(confirmed.failure)) return { _tag: "Stopped" } as const
+      return yield* Effect.fail(confirmed.failure)
+    }
+    if (!isSameRelayInstance(options.version, confirmed.success)) {
+      return { _tag: "Changed", version: confirmed.success } as const
+    }
+    const instanceId = confirmed.success.instanceId
+    const shutdown = options.relay.shutdown
+    if (
+      confirmed.success.managed !== true
+      || !instanceId
+      || !shutdown
+      || !isNewerManagedBuild({
+        currentBuildId: options.currentBuildId,
+        currentVersion: options.currentVersion,
+        ...(options.currentManagedEntrypoint
+          ? { currentManagedEntrypoint: options.currentManagedEntrypoint }
+          : {}),
+        running: confirmed.success,
+      })
+    ) {
+      return { _tag: "Unsupported" } as const
+    }
+    yield* shutdown(instanceId).pipe(
+      Effect.catch((error) => isRelayUnreachable(error) || isRelayInstanceChanged(error)
+        ? Effect.void
+        : Effect.fail(error)),
+    )
+    return { _tag: "Stopped" } as const
+  })
+}
+
+function waitForRelayExitOrReplacement(options: {
+  readonly relay: RelayClient.Interface
+  readonly version: RelayVersion
+  readonly retryTimes?: number
+  readonly retryDelayMs?: number
+}): Effect.Effect<RelayVersion | undefined, Error | RelayClient.RelayClientError> {
+  return options.relay.version.pipe(
+    Effect.flatMap((version) => isSameRelayInstance(options.version, version)
+      ? Effect.fail(new RelayStillRunning("Stale BrowserRig relay is still running"))
+      : Effect.succeed(version)),
+    Effect.catch((error) => isRelayUnreachable(error) ? Effect.succeed(undefined) : Effect.fail(error)),
+    Effect.retry({
+      times: options.retryTimes ?? 200,
+      schedule: Schedule.spaced(options.retryDelayMs ?? 50),
+      while: (error) => error instanceof RelayStillRunning || isRelayStarting(error),
+    }),
+  )
+}
+
+function isSameRelayInstance(left: RelayVersion, right: RelayVersion): boolean {
+  if (left.instanceId || right.instanceId) {
+    return left.instanceId !== undefined && left.instanceId === right.instanceId
+  }
+  return left.pid !== undefined && right.pid !== undefined && left.pid === right.pid
+}
+
+export function isNewerManagedBuild(options: {
+  readonly currentBuildId: string
+  readonly currentVersion: string
+  readonly currentManagedEntrypoint?: BuildArtifactMetadata
+  readonly running: RelayVersion
+}): boolean {
+  if (!options.currentBuildId.startsWith("build-") || !options.running.buildId?.startsWith("build-")) {
+    return false
+  }
+  const versionOrder = compareStableVersions(options.currentVersion, options.running.version)
+  if (versionOrder === undefined || versionOrder < 0) return false
+  if (versionOrder > 0) return true
+  return options.currentManagedEntrypoint !== undefined
+    && options.currentManagedEntrypoint.id === options.running.managedEntrypointId
+    && options.currentManagedEntrypoint.modifiedAt > (options.running.managedEntrypointModifiedAt ?? Number.POSITIVE_INFINITY)
+}
+
+function compareStableVersions(left: string, right: string): number | undefined {
+  const leftParts = parseStableVersion(left)
+  const rightParts = parseStableVersion(right)
+  if (!leftParts || !rightParts) return undefined
+  for (let index = 0; index < leftParts.length; index++) {
+    const difference = leftParts[index]! - rightParts[index]!
+    if (difference !== 0) return Math.sign(difference)
+  }
+  return 0
+}
+
+function parseStableVersion(value: string): readonly [number, number, number] | undefined {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value)
+  if (!match) return undefined
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+function isRelayInstanceChanged(error: unknown): boolean {
+  return error instanceof RelayClient.RelayRejected && error.status === 409
+}
+
+export const ensureExtensionConnected = Effect.fn("RelayLifecycle.ensureExtensionConnected")(function* (options: {
+  readonly relay: RelayClient.Interface
+  readonly waitForReconnect?: boolean
+  readonly retryTimes?: number
+  readonly retryDelayMs?: number
+}) {
+  const check = options.relay.extensionStatus.pipe(Effect.flatMap((status): Effect.Effect<
+    ExtensionStatus,
+    ExtensionProtocolIncompatible | ExtensionDisconnected
+  > => {
+    if (status.protocolCompatible === false) {
+      return Effect.fail(new ExtensionProtocolIncompatible({
+        message: `BrowserRig extension protocol ${status.protocolVersion ?? "unknown"} is incompatible with this relay.`,
+        protocolVersion: status.protocolVersion ?? null,
+      }))
+    }
+    return status.connected
+      ? Effect.succeed(status)
+      : Effect.fail(new ExtensionDisconnected({
+        message: "BrowserRig extension is not connected. Load extension/dist in Chromium; it reconnects automatically when the relay starts.",
+      }))
+  }))
+  if (!options.waitForReconnect) {
+    return yield* check
+  }
+  return yield* check.pipe(
+    Effect.retry({
+      times: options.retryTimes ?? 50,
+      schedule: Schedule.spaced(options.retryDelayMs ?? 200),
+      while: (error) => error instanceof ExtensionDisconnected || isRelayStartingOrUnreachable(error),
+    }),
+  )
+})
+
+export function stoppedRelayStatus(endpoint: string): {
+  readonly endpoint: string
+  readonly relay: { readonly running: false }
+  readonly extension: null
+  readonly sessions: readonly []
+  readonly targets: readonly []
+} {
+  return { endpoint, relay: { running: false }, extension: null, sessions: [], targets: [] }
+}
+
+export function statusCollections(status: ExtensionStatus): {
+  readonly sessions: NonNullable<ExtensionStatus["sessions"]>
+  readonly targets: NonNullable<ExtensionStatus["targets"]>
+} | undefined {
+  return status.sessions && status.targets ? { sessions: status.sessions, targets: status.targets } : undefined
+}
+
+export function startManagedRelay(
+  entrypoint = process.argv[1],
+  executable = process.execPath,
+  execArgv: readonly string[] = process.execArgv,
+): Effect.Effect<void, Error> {
+  return Effect.try({
+    try: () => {
+      if (!entrypoint) {
+        throw new Error("Cannot locate the browserrig CLI entrypoint")
+      }
+      const launch = managedRelayLaunch(entrypoint, executable, execArgv)
+      const child = spawn(launch.executable, launch.args, {
+        detached: true,
+        stdio: "ignore",
+        env: { ...process.env, BROWSERRIG_MANAGED_RELAY: "1" },
+      })
+      child.unref()
+    },
+    catch: (cause) => cause instanceof Error ? cause : new Error("Failed to start BrowserRig relay", { cause }),
+  })
+}
+
+export function managedRelayLaunch(
+  entrypoint: string,
+  executable = process.execPath,
+  execArgv: readonly string[] = process.execArgv,
+): { readonly executable: string; readonly args: string[] } {
+  return {
+    executable,
+    args: [...execArgv, managedRelayEntrypoint(entrypoint), "serve"],
+  }
+}
+
+export function managedRelayEntrypoint(entrypoint: string): string {
+  const name = path.basename(entrypoint)
+  if (name === "browserrig-mcp") {
+    return path.join(path.dirname(entrypoint), "browserrig")
+  }
+  if (name === "mcp.js" || name === "index.js" || name === "browserrig-client.js") {
+    return path.join(path.dirname(entrypoint), "cli.js")
+  }
+  if (name === "mcp-main.ts" || name === "index.ts" || name === "browserrig-client.ts") {
+    return path.join(path.dirname(entrypoint), "cli.ts")
+  }
+  return entrypoint
+}
+
+export function managedRelayBuild(entrypoint = process.argv[1]): BuildArtifactMetadata | undefined {
+  if (!entrypoint) return undefined
+  return buildArtifactMetadata(managedRelayEntrypoint(entrypoint))
+}
+
+function isRelayUnreachable(error: unknown): error is RelayClient.RelayUnreachable {
+  return error instanceof RelayClient.RelayUnreachable
+}
+
+function isRelayStarting(error: unknown): error is RelayClient.RelayRejected {
+  return error instanceof RelayClient.RelayRejected && error.code === "relay-starting"
+}
+
+function isRelayStartingOrUnreachable(error: unknown): error is RelayClient.RelayRejected | RelayClient.RelayUnreachable {
+  return isRelayStarting(error) || isRelayUnreachable(error)
+}

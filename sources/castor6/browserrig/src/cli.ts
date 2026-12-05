@@ -1,0 +1,1112 @@
+#!/usr/bin/env node
+import { formatRecordingQuality } from "./recording-presentation.ts"
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Config, Console, Deferred, Effect, FileSystem, Layer, Option } from "effect"
+import { Argument, Command, Flag } from "effect/unstable/cli"
+import path from "node:path"
+import process from "node:process"
+import { fileURLToPath } from "node:url"
+import { createDoctorReport, formatDoctorReport } from "./doctor.ts"
+import {
+  issueAutoSubmitConfig,
+  parseIssueClassification,
+  parseIssueSurface,
+  recordIssueReport,
+} from "./issue-report.ts"
+import { runMcpServer } from "./mcp.ts"
+import * as RelayClient from "./relay-client.ts"
+import * as RelayLifecycle from "./relay-lifecycle.ts"
+import type { ExecuteAftermath, ExecuteLogEntry, ExecuteResponse, NetworkStatusResponse, NetworkStopResponse } from "./relay-schema.ts"
+import { startRelay } from "./relay.ts"
+import { defaultJournalBaseDir, formatJournalEntry, readJournalEntries } from "./session-journal.ts"
+import * as SessionStore from "./session-store.ts"
+import { browserRigVersion } from "./version.ts"
+import { resolveExplicitSessionSelector, resolveSessionDeletionId } from "./cli-session-selector.ts"
+import { formatWebMcpDiscovery } from "./webmcp.ts"
+
+const packageRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+const sessionIdConfig = Config.option(Config.string("BROWSERRIG_SESSION"))
+const targetUrlConfig = Config.option(Config.string("BROWSERRIG_TARGET_URL"))
+const targetIndexConfig = Config.option(Config.int("BROWSERRIG_TARGET_INDEX"))
+const encodedCliOperandsMarker = "bc-cli-operands:v1"
+const encodedCliOperandPrefix = "bc-cli-operand:"
+
+export function normalizeCliArguments(args: ReadonlyArray<string>): ReadonlyArray<string> {
+  const delimiter = args.indexOf("--")
+  const secretsRun = args.findIndex((argument, index) => argument === "secrets" && args[index + 1] === "run")
+  if (delimiter === -1 || secretsRun === -1 || secretsRun > delimiter) return args
+  return [
+    ...args.slice(0, delimiter),
+    encodedCliOperandsMarker,
+    ...args.slice(delimiter + 1).map((operand) => `${encodedCliOperandPrefix}${encodeURIComponent(operand)}`),
+  ]
+}
+
+function decodeCliOperands(operands: ReadonlyArray<string>): ReadonlyArray<string> {
+  if (operands[0] !== encodedCliOperandsMarker) return operands
+  return operands.slice(1).map((operand) => {
+    if (!operand.startsWith(encodedCliOperandPrefix)) throw new Error("Invalid encoded secrets run operand")
+    return decodeURIComponent(operand.slice(encodedCliOperandPrefix.length))
+  })
+}
+
+const readExecuteFile = Effect.fnUntraced(function* (filePath: string) {
+  const fs = yield* FileSystem.FileSystem
+  return yield* fs.readFileString(path.resolve(filePath)).pipe(
+    Effect.mapError((cause) => new Error(`read execute file ${filePath}`, { cause })),
+  )
+})
+
+const ensureCliRelay = Effect.fnUntraced(function* () {
+  const relay = yield* RelayClient.Service
+  const readiness = yield* RelayLifecycle.ensureRelay({ relay })
+  if (readiness.started) {
+    yield* Console.error(`Started BrowserRig relay at ${relay.endpoint}`)
+  }
+  if (readiness.buildProblem) {
+    return yield* Effect.fail(new Error(readiness.buildProblem))
+  }
+  return readiness
+})
+
+const ensureCliRelayAndExtension = Effect.fnUntraced(function* () {
+  const relay = yield* RelayClient.Service
+  const readiness = yield* ensureCliRelay()
+  yield* RelayLifecycle.ensureExtensionConnected({ relay, waitForReconnect: readiness.started })
+})
+
+const resolveExistingSessionId = Effect.fnUntraced(function* (explicitSessionId: string | undefined) {
+  const store = yield* SessionStore.Service
+  const sessionId = explicitSessionId ?? (yield* store.read)
+  if (!sessionId) {
+    return yield* Effect.fail(new Error("No session provided and no current BrowserRig session exists"))
+  }
+  yield* ensureSessionExists(sessionId)
+  return sessionId
+})
+
+const ensureSessionExists = Effect.fnUntraced(function* (id: string) {
+  const relay = yield* RelayClient.Service
+  yield* ensureCliRelay()
+  const sessions = yield* relay.sessions
+  const exists = sessions.some((session) => {
+    return session.id === id
+  })
+  if (!exists) {
+    return yield* Effect.fail(new RelayClient.RelayRejected({
+      message: `Session not found: ${id}`,
+      status: 404,
+      path: "/cli/sessions",
+      code: "session-not-found",
+    }))
+  }
+})
+
+const recordingTarget = Effect.fnUntraced(function* (options: {
+  readonly session: Option.Option<string>
+  readonly tabId: Option.Option<number>
+}) {
+  const sessionId = optionString(options.session)
+  const tabId = optionNumber(options.tabId)
+  if (sessionId && tabId !== undefined) {
+    return yield* Effect.fail(new Error("Use only one recording target selector: --session or --tab-id"))
+  }
+  return {
+    ...(sessionId ? { sessionId } : {}),
+    ...(tabId === undefined ? {} : { tabId }),
+  }
+})
+
+const parseRecordingModeOption = Effect.fnUntraced(function* (value: string | undefined) {
+  if (value === undefined) {
+    return undefined
+  }
+  if (value === "auto" || value === "tab-capture" || value === "cdp") {
+    return value
+  }
+  return yield* Effect.fail(new Error("Recording mode must be auto, tab-capture, or cdp"))
+})
+
+function formatExecuteLogs(logs: readonly ExecuteLogEntry[]): string {
+  return [
+    "Console logs:",
+    ...logs.map((log) => {
+      const location = log.location?.url ? ` ${log.location.url}:${log.location.lineNumber}:${log.location.columnNumber}` : ""
+      return `[${log.source}:${log.type}]${location} ${log.text}`
+    }),
+  ].join("\n")
+}
+
+/** One-line aftermath summary, or null when nothing interesting happened. */
+function formatAftermath(aftermath: ExecuteAftermath): string | null {
+  const parts: string[] = []
+  if (aftermath.startUrl !== aftermath.endUrl) {
+    parts.push(`Page: ${aftermath.startUrl ?? "none"} -> ${aftermath.endUrl ?? "none"}`)
+  }
+  if (aftermath.navigations.length > 1) {
+    parts.push(`navigations=${aftermath.navigations.length}`)
+  }
+  if (aftermath.pageErrorCount > 0) {
+    parts.push(`pageErrors=${aftermath.pageErrorCount}`)
+  }
+  if (aftermath.handoffs > 0) {
+    parts.push(`handoffs=${aftermath.handoffs}`)
+  }
+  return parts.length > 0 ? parts.join(" ") : null
+}
+
+type CliErrorDetails = {
+  readonly _tag: string
+  readonly message: string
+  readonly code?: string
+  readonly status?: number
+}
+
+type ExecuteJsonEnvelope = {
+  readonly ok: boolean
+  readonly isError: boolean
+  readonly text: string
+  readonly value: unknown | null
+  readonly valueUnavailable: boolean
+  readonly error?: CliErrorDetails
+  readonly logs: readonly ExecuteLogEntry[]
+  readonly logSummary?: ExecuteResponse["logSummary"]
+  readonly warnings: readonly string[]
+  readonly diagnostic?: string
+  readonly aftermath?: ExecuteAftermath
+  readonly webmcp?: ExecuteResponse["webmcp"]
+  readonly media?: ExecuteResponse["media"]
+  readonly session?: ExecuteResponse["session"]
+}
+
+export function executeJsonEnvelope(result: ExecuteResponse): ExecuteJsonEnvelope {
+  const hasStructuredValue = Object.hasOwn(result, "value") && result.value !== undefined
+  return {
+    ok: !result.isError,
+    isError: result.isError,
+    text: result.text,
+    value: hasStructuredValue ? result.value : null,
+    valueUnavailable: !hasStructuredValue,
+    ...(result.isError ? { error: { _tag: "ScriptError", message: result.text } } : {}),
+    logs: result.logs,
+    ...(result.logSummary ? { logSummary: result.logSummary } : {}),
+    warnings: result.warnings ?? [],
+    ...(result.diagnostic ? { diagnostic: result.diagnostic } : {}),
+    ...(result.aftermath ? { aftermath: result.aftermath } : {}),
+    ...(result.webmcp ? { webmcp: result.webmcp } : {}),
+    ...(result.media ? { media: result.media } : {}),
+    session: result.session,
+  }
+}
+
+export function formatSessionContinuation(sessionId: string): string {
+  return `Session: ${sessionId}. Continue with --session ${sessionId}.`
+}
+
+export function cliErrorDetails(error: unknown): CliErrorDetails {
+  const tag = typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string" ? error._tag : "Error"
+  const message = error instanceof Error ? error.message : String(error)
+  const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : undefined
+  return { _tag: tag, message, ...(code ? { code } : {}), ...(status === undefined ? {} : { status }) }
+}
+
+function errorJsonEnvelope(error: unknown): ExecuteJsonEnvelope {
+  const details = cliErrorDetails(error)
+  return { ok: false, isError: true, text: details.message, value: null, valueUnavailable: true, error: details, logs: [], warnings: [] }
+}
+
+function optionString(value: Option.Option<string>): string | undefined {
+  return Option.isSome(value) ? value.value : undefined
+}
+
+function optionNumber(value: Option.Option<number>): number | undefined {
+  return Option.isSome(value) ? value.value : undefined
+}
+
+const serve = Command.make(
+  "serve",
+  {},
+  Effect.fn("Cli.serve")(function* () {
+    const port = yield* RelayClient.portConfig
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const shutdown = yield* Deferred.make<void>()
+        const relay = yield* startRelay({
+          port,
+          shutdown: () => {
+            Effect.runFork(Deferred.succeed(shutdown, undefined))
+          },
+        })
+        yield* Console.log(`browserrig relay listening at ${relay.url}`)
+        yield* Console.log("Load extension/dist as an unpacked extension, then run session adopt --active or execute from another terminal.")
+        yield* Deferred.await(shutdown)
+      }),
+    )
+  }),
+).pipe(Command.withDescription("Start the local BrowserRig relay"))
+
+const execute = Command.make(
+  "execute",
+  {
+    code: Argument.string("code").pipe(Argument.variadic({ min: 0 })),
+    file: Flag.string("file").pipe(Flag.optional, Flag.withDescription("Read execute code from a file")),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Continue an existing BrowserRig session; omit to create a fresh one")),
+    targetUrl: Flag.string("target-url").pipe(Flag.optional, Flag.withDescription("Use the attached page whose URL contains this text")),
+    targetIndex: Flag.integer("target-index").pipe(Flag.optional, Flag.withDescription("Use the attached page at this zero-based index")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print a machine-readable result envelope: { ok, isError, text, value, valueUnavailable, error?, logs, warnings, diagnostic?, aftermath, session }")),
+  },
+  Effect.fn("Cli.execute")(function* ({ code, file, session, targetUrl, targetIndex, json }) {
+    const run = Effect.gen(function* () {
+      const relay = yield* RelayClient.Service
+      const filePath = optionString(file)
+      if (code.length > 0 && filePath) {
+        return yield* Effect.fail(new Error("Use either positional code or --file, not both"))
+      }
+      if (code.length === 0 && !filePath) {
+        return yield* Effect.fail(new Error("Execute requires positional code or --file <path>"))
+      }
+      const executeCode = filePath ? yield* readExecuteFile(filePath) : code.join(" ")
+      yield* ensureCliRelayAndExtension()
+      const explicitSessionId = optionString(session) ?? Option.getOrUndefined(yield* sessionIdConfig)
+      const targetUrlValue = optionString(targetUrl) ?? Option.getOrUndefined(yield* targetUrlConfig)
+      const targetIndexValue = optionNumber(targetIndex) ?? Option.getOrUndefined(yield* targetIndexConfig)
+      if (targetIndexValue !== undefined && targetIndexValue < 0) {
+        return yield* Effect.fail(new Error("Target index must be a non-negative integer"))
+      }
+      if (targetUrlValue && targetIndexValue !== undefined) {
+        return yield* Effect.fail(new Error("Use only one target selector: --target-url/BROWSERRIG_TARGET_URL or --target-index/BROWSERRIG_TARGET_INDEX"))
+      }
+      const result = yield* relay.execute({
+        ...(explicitSessionId ? { sessionId: explicitSessionId } : {}),
+        code: executeCode,
+        createIfMissing: !explicitSessionId,
+        ...(targetUrlValue || targetIndexValue !== undefined
+          ? {
+            targetSelection: {
+              ...(targetUrlValue ? { urlIncludes: targetUrlValue } : {}),
+              ...(targetIndexValue !== undefined ? { index: targetIndexValue } : {}),
+            },
+          }
+          : {}),
+      })
+      if (!explicitSessionId && !json) {
+        yield* Console.error(formatSessionContinuation(result.session.id))
+      }
+      return result
+    })
+    if (json) {
+      const envelope = yield* run.pipe(
+        Effect.map(executeJsonEnvelope),
+        Effect.catch((error) => Effect.succeed(errorJsonEnvelope(error))),
+      )
+      yield* Console.log(JSON.stringify(envelope, null, 2))
+      if (!envelope.ok) {
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+      }
+      return
+    }
+    const outcome = yield* Effect.result(run)
+    if (outcome._tag === "Failure") {
+      yield* Console.error(outcome.failure.message)
+      yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
+      return
+    }
+    const result = outcome.success
+    const print = result.isError ? Console.error : Console.log
+    yield* print(result.text)
+    if (result.webmcp) yield* print(formatWebMcpDiscovery(result.webmcp))
+    if (result.logs.length > 0) {
+      yield* print(formatExecuteLogs(result.logs))
+    }
+    yield* Effect.forEach(result.warnings ?? [], (warning) => print(`Warning: ${warning}`))
+    if (result.diagnostic) {
+      yield* print(`Diagnostic: ${result.diagnostic}`)
+    }
+    const aftermath = result.aftermath ? formatAftermath(result.aftermath) : null
+    if (aftermath) {
+      yield* print(aftermath)
+    }
+    if (result.isError) {
+      yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
+    }
+  }),
+).pipe(Command.withDescription("Execute Playwright code against the attached browser"))
+
+const sessionNew = Command.make(
+  "new",
+  {
+    name: Argument.string("name").pipe(Argument.optional, Argument.withDescription("Optional lowercase session id")),
+    readOnly: Flag.boolean("read-only").pipe(Flag.withDefault(false), Flag.withDescription("Create a read-only session: the relay rejects input-dispatching CDP so scripts can inspect but not click or type")),
+  },
+  Effect.fn("Cli.sessionNew")(function* ({ name, readOnly }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const store = yield* SessionStore.Service
+    const result = yield* relay.sessionNew(optionString(name), readOnly ? { readOnly: true } : {})
+    yield* store.write(result.id)
+    yield* Console.log(result.id)
+  }),
+).pipe(Command.withDescription("Create a BrowserRig session and make it current"))
+
+const sessionList = Command.make(
+  "list",
+  {
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.sessionList")(function* ({ json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const store = yield* SessionStore.Service
+    const sessions = yield* relay.sessions
+    const current = yield* store.read
+    if (json) {
+      yield* Console.log(JSON.stringify({ current: current ?? undefined, sessions }, null, 2))
+      return
+    }
+    if (sessions.length === 0) {
+      yield* Console.log("No sessions")
+      return
+    }
+    yield* Effect.forEach(sessions, (item) => {
+      const marker = item.id === current ? "*" : " "
+      const page = item.pageUrl ?? "no page yet"
+      const keys = item.stateKeys.length ? ` state=${item.stateKeys.join(",")}` : ""
+      const readOnly = item.readOnly ? " read-only" : ""
+      return Console.log(`${marker} ${item.id} ${page}${keys}${readOnly}`)
+    })
+  }),
+).pipe(Command.withDescription("List BrowserRig sessions"))
+
+const sessionCurrent = Command.make(
+  "current",
+  {},
+  Effect.fn("Cli.sessionCurrent")(function* () {
+    const store = yield* SessionStore.Service
+    const current = yield* store.read
+    yield* Console.log(current ?? "none")
+  }),
+).pipe(Command.withDescription("Print the current default session"))
+
+const sessionUse = Command.make(
+  "use",
+  {
+    id: Argument.string("id"),
+  },
+  Effect.fn("Cli.sessionUse")(function* ({ id }) {
+    const store = yield* SessionStore.Service
+    yield* ensureSessionExists(id)
+    yield* store.write(id)
+    yield* Console.log(id)
+  }),
+).pipe(Command.withDescription("Set the current default session"))
+
+const sessionReset = Command.make(
+  "reset",
+  {
+    id: Argument.string("id").pipe(Argument.optional),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Reset this BrowserRig session id")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print a machine-readable result envelope")),
+  },
+  Effect.fn("Cli.sessionReset")(function* ({ id, session, json }) {
+    const run = Effect.gen(function* () {
+      const relay = yield* RelayClient.Service
+      const sessionId = yield* resolveExistingSessionId(resolveExplicitSessionSelector({
+        positional: optionString(id),
+        flag: optionString(session),
+        environment: Option.getOrUndefined(yield* sessionIdConfig),
+      }))
+      return yield* relay.sessionReset(sessionId)
+    })
+    if (json) {
+      const envelope = yield* run.pipe(
+        Effect.map((resetSession) => ({ ok: true as const, session: resetSession })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error: cliErrorDetails(error) })),
+      )
+      yield* Console.log(JSON.stringify(envelope, null, 2))
+      if (!envelope.ok) {
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+      }
+      return
+    }
+    const resetSession = yield* run
+    yield* Console.log(resetSession.id)
+  }),
+).pipe(Command.withDescription("Reset a BrowserRig session state and page"))
+
+const sessionAdopt = Command.make(
+  "adopt",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Adopt into an existing BrowserRig session; omit to create a fresh one")),
+    active: Flag.boolean("active").pipe(Flag.withDefault(false), Flag.withDescription("Attach and adopt the active tab in the last focused browser window")),
+    targetUrl: Flag.string("target-url").pipe(Flag.optional, Flag.withDescription("Adopt the attached page whose URL contains this text")),
+    targetIndex: Flag.integer("target-index").pipe(Flag.optional, Flag.withDescription("Adopt the attached page at this zero-based target index")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print a machine-readable result envelope")),
+  },
+  Effect.fn("Cli.sessionAdopt")(function* ({ session, active, targetUrl, targetIndex, json }) {
+    const run = Effect.gen(function* () {
+      const relay = yield* RelayClient.Service
+      yield* ensureCliRelayAndExtension()
+      const explicitSessionId = optionString(session) ?? Option.getOrUndefined(yield* sessionIdConfig)
+      const targetUrlValue = optionString(targetUrl)
+      const targetIndexValue = optionNumber(targetIndex)
+      if (!active && !targetUrlValue && targetIndexValue === undefined) {
+        return yield* Effect.fail(new Error("session adopt requires --active, --target-url, or --target-index"))
+      }
+      if (targetIndexValue !== undefined && targetIndexValue < 0) {
+        return yield* Effect.fail(new Error("Target index must be a non-negative integer"))
+      }
+      const selectorCount = Number(active) + Number(targetUrlValue !== undefined) + Number(targetIndexValue !== undefined)
+      if (selectorCount !== 1) {
+        return yield* Effect.fail(new Error("Use only one target selector: --active, --target-url, or --target-index"))
+      }
+      return yield* relay.sessionAdopt({
+        ...(explicitSessionId ? { sessionId: explicitSessionId } : {}),
+        createIfMissing: !explicitSessionId,
+        ...(active
+          ? { active: true }
+          : {
+              targetSelection: {
+                ...(targetUrlValue ? { urlIncludes: targetUrlValue } : {}),
+                ...(targetIndexValue !== undefined ? { index: targetIndexValue } : {}),
+              },
+            }),
+      })
+    })
+    if (json) {
+      const envelope = yield* run.pipe(
+        Effect.map((result) => ({ ok: true as const, session: result.session, adoptedUrl: result.adoptedUrl })),
+        Effect.catch((error) => Effect.succeed({ ok: false as const, error: cliErrorDetails(error) })),
+      )
+      yield* Console.log(JSON.stringify(envelope, null, 2))
+      if (!envelope.ok) {
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+      }
+      return
+    }
+    const result = yield* run
+    yield* Console.log(`${result.session.created ? "Created and adopted" : "Adopted"} session '${result.session.id}' default page: ${result.adoptedUrl}`)
+    if (result.session.created) {
+      yield* Console.error(formatSessionContinuation(result.session.id))
+    }
+  }),
+).pipe(Command.withDescription("Attach or select a browser tab and make it the session's default page"))
+
+const sessionDelete = Command.make(
+  "delete",
+  {
+    id: Argument.string("id").pipe(Argument.optional),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Delete this BrowserRig session id")),
+  },
+  Effect.fn("Cli.sessionDelete")(function* ({ id, session }) {
+    const relay = yield* RelayClient.Service
+    const store = yield* SessionStore.Service
+    const selectedSessionId = resolveExplicitSessionSelector({
+      positional: optionString(id),
+      flag: optionString(session),
+      environment: Option.getOrUndefined(yield* sessionIdConfig),
+    })
+    const sessionId = resolveSessionDeletionId({
+      explicit: selectedSessionId,
+      persisted: selectedSessionId ? undefined : (yield* store.read),
+    })
+    yield* ensureCliRelay()
+    yield* relay.sessionDelete(sessionId)
+    const current = yield* store.read
+    if (current === sessionId) {
+      yield* store.clear
+    }
+    yield* Console.log(sessionId)
+  }),
+).pipe(Command.withDescription("Delete a BrowserRig session"))
+
+const session = Command.make("session").pipe(
+  Command.withDescription("Manage BrowserRig sessions"),
+  Command.withSubcommands([sessionNew, sessionList, sessionCurrent, sessionUse, sessionReset, sessionAdopt, sessionDelete]),
+)
+
+const status = Command.make(
+  "status",
+  {
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.status")(function* ({ json }) {
+    const relay = yield* RelayClient.Service
+    const store = yield* SessionStore.Service
+    const relayResult = yield* Effect.result(relay.version)
+    if (relayResult._tag === "Failure") {
+      if (!(relayResult.failure instanceof RelayClient.RelayUnreachable)) {
+        if (json) {
+          yield* Console.log(JSON.stringify({
+            endpoint: relay.endpoint,
+            relay: { running: false, error: relayResult.failure.message },
+            extension: null,
+            sessions: [],
+            targets: [],
+          }, null, 2))
+        } else {
+          yield* Console.error(`Relay status failed: ${relayResult.failure.message}`)
+        }
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+        return
+      }
+      const stopped = RelayLifecycle.stoppedRelayStatus(relay.endpoint)
+      if (json) {
+        yield* Console.log(JSON.stringify(stopped, null, 2))
+      } else {
+        yield* Console.log(`Relay: stopped (${relay.endpoint})`)
+        yield* Console.log("Run browserrig execute to start it automatically.")
+      }
+      yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
+      return
+    }
+    const version = relayResult.success
+    const buildProblem = RelayLifecycle.relayBuildProblem(version)
+    const [extensionStatus, current] = yield* Effect.all([relay.extensionStatus, store.read])
+    const collections = RelayLifecycle.statusCollections(extensionStatus)
+    const [sessions, targets] = collections
+      ? [collections.sessions, collections.targets]
+      : yield* Effect.all([relay.sessions, relay.targets])
+    if (json) {
+      yield* Console.log(JSON.stringify({
+        endpoint: relay.endpoint,
+        relay: { running: true, version: version.version, buildId: version.buildId ?? null, stale: buildProblem !== undefined },
+        extension: extensionStatus,
+        currentSession: current ?? null,
+        sessions,
+        targets,
+      }, null, 2))
+      if (buildProblem) {
+        yield* Effect.sync(() => {
+          process.exitCode = 1
+        })
+      }
+      return
+    }
+    yield* Console.log(`Relay: ${relay.endpoint} (${version.version})`)
+    if (buildProblem) {
+      yield* Console.log(`Warning: ${buildProblem}`)
+    }
+    yield* Console.log(`Extension: ${extensionStatus.connected ? "connected" : "disconnected"}${extensionStatus.version ? ` (${extensionStatus.version})` : ""}`)
+    if ((extensionStatus.rejectedConnections ?? 0) > 0) {
+      yield* Console.log(`Warning: ${extensionStatus.rejectedConnections} competing browser/profile connection attempt(s) rejected; the active connection was preserved. Use BrowserRig in one browser/profile at a time.`)
+    }
+    if (extensionStatus.protocolVersion !== undefined && extensionStatus.protocolVersion !== null) {
+      const compatibility = extensionStatus.protocolCompatible === false ? "incompatible" : "compatible"
+      const legacy = extensionStatus.protocolLegacy === true ? ", inferred from legacy hello" : ""
+      yield* Console.log(`Extension protocol: ${extensionStatus.protocolVersion} (${compatibility}${legacy})`)
+    }
+    yield* Console.log(`Active targets: ${extensionStatus.activeTargets}`)
+    if (extensionStatus.childTargets !== undefined) {
+      yield* Console.log(`Child targets: ${extensionStatus.childTargets}`)
+    }
+    if (extensionStatus.cdpClients !== undefined) {
+      yield* Console.log(`CDP clients: ${extensionStatus.cdpClients}`)
+    }
+    yield* Console.log(`Current session: ${current ?? "none"}`)
+    if (sessions.length === 0) {
+      yield* Console.log("Sessions: none")
+    } else {
+      yield* Console.log("Sessions:")
+      yield* Effect.forEach(sessions, (item) => {
+        const marker = item.id === current ? "*" : " "
+        return Console.log(`${marker} ${item.id} ${item.pageUrl ?? "no page yet"}`)
+      })
+    }
+    if (targets.length === 0) {
+      yield* Console.log("Targets: none")
+    } else {
+      yield* Console.log("Targets:")
+      yield* Effect.forEach(targets, (target, index) => {
+        const tab = target.tabId === undefined ? "" : ` tab=${target.tabId}`
+        const browserRigSession = target.browserRigSessionId ? ` session=${target.browserRigSessionId}` : ""
+        const owner = target.owner ? ` owner=${target.owner}` : ""
+        const health = `${target.crashed ? " crashed=true" : ""}${target.protectedUi ? " protected-ui=true" : ""}`
+        return Console.log(`- [${index}] ${target.type} ${target.id}${tab}${browserRigSession}${owner}${health} ${target.url || "about:blank"}`)
+      })
+    }
+    if (buildProblem) {
+      yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
+    }
+  }),
+).pipe(Command.withDescription("Show relay, extension, and target status"))
+
+const recordingStart = Command.make(
+  "start",
+  {
+    outputPath: Argument.string("output-path").pipe(Argument.withDescription("Path to write the recording artifact; tabCapture requires .webm, CDP accepts .webm or .mp4")),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Record the page for this BrowserRig or CDP session id")),
+    tabId: Flag.integer("tab-id").pipe(Flag.optional, Flag.withDescription("Record this attached Chrome tab id")),
+    mode: Flag.string("mode").pipe(Flag.optional, Flag.withDescription("Recording mode: auto, tab-capture, or cdp. auto uses CDP for relay-owned tabs and tabCapture for user-owned tabs")),
+    audio: Flag.boolean("audio").pipe(Flag.withDefault(false), Flag.withDescription("Include tab audio")),
+    frameRate: Flag.integer("frame-rate").pipe(Flag.optional, Flag.withDescription("Output frame rate, defaults to 30 for tab-capture and 25 for CDP")),
+    maxDurationMs: Flag.integer("max-duration-ms").pipe(Flag.optional, Flag.withDescription("Auto-stop guard in milliseconds, defaults to 900000")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.recordingStart")(function* ({ outputPath, session, tabId, mode, audio, frameRate, maxDurationMs, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelayAndExtension()
+    const target = yield* recordingTarget({ session, tabId })
+    const modeValue = yield* parseRecordingModeOption(optionString(mode))
+    const frameRateValue = optionNumber(frameRate)
+    const maxDurationMsValue = optionNumber(maxDurationMs)
+    const resolvedOutputPath = path.resolve(outputPath)
+    const result = yield* relay.recordingStart({
+      ...target,
+      outputPath: resolvedOutputPath,
+      ...(modeValue === undefined ? {} : { mode: modeValue }),
+      audio,
+      ...(frameRateValue === undefined ? {} : { frameRate: frameRateValue }),
+      ...(maxDurationMsValue === undefined ? {} : { maxDurationMs: maxDurationMsValue }),
+    })
+    if (!result.success) {
+      return yield* Effect.fail(new Error(result.error ?? "Failed to start recording"))
+    }
+    yield* Console.log(json ? JSON.stringify(result, null, 2) : `Recording started: ${result.path ?? resolvedOutputPath} tab=${result.tabId ?? "unknown"} mode=${result.mode ?? "tab-capture"} artifact=${result.artifactType ?? "webm"} mime=${result.mimeType ?? "video/webm"} fps=${result.frameRate ?? "unknown"}`)
+  }),
+).pipe(Command.withDescription("Start recording an attached tab"))
+
+const recordingStop = Command.make(
+  "stop",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Stop recording for this CDP session id")),
+    tabId: Flag.integer("tab-id").pipe(Flag.optional, Flag.withDescription("Stop recording for this Chrome tab id")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.recordingStop")(function* ({ session, tabId, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const target = yield* recordingTarget({ session, tabId })
+    const result = yield* relay.recordingStop(target)
+    if (!result.success) {
+      return yield* Effect.fail(new Error(result.error ?? "Failed to stop recording"))
+    }
+    if (json) return yield* Console.log(JSON.stringify(result, null, 2))
+    const frames = result.frameCount === undefined ? "" : `, frames=${result.frameCount}`
+    yield* Console.log(`Recording saved: ${result.path ?? "unknown"} (${result.size ?? 0} bytes, ${result.duration ?? 0}ms, mode=${result.mode ?? "tab-capture"}, artifact=${result.artifactType ?? "webm"}${frames})`)
+    yield* Console.log(formatRecordingQuality(result.quality))
+  }),
+).pipe(Command.withDescription("Stop recording and write the artifact"))
+
+const recordingStatus = Command.make(
+  "status",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Check recording for this CDP session id")),
+    tabId: Flag.integer("tab-id").pipe(Flag.optional, Flag.withDescription("Check recording for this Chrome tab id")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.recordingStatus")(function* ({ session, tabId, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const target = yield* recordingTarget({ session, tabId })
+    const result = yield* relay.recordingStatus(target)
+    if (json) {
+      yield* Console.log(JSON.stringify(result, null, 2))
+      return
+    }
+    if (!result.isRecording) {
+      yield* Console.log("Recording: inactive")
+      return
+    }
+    const frames = result.frameCount === undefined ? "" : ` frameCount=${result.frameCount}`
+    yield* Console.log(`Recording: active tab=${result.tabId ?? "unknown"} mode=${result.mode ?? "tab-capture"} artifact=${result.artifactType ?? "webm"} path=${result.path ?? "unknown"} size=${result.size ?? 0}${frames} startedAt=${result.startedAt ?? "unknown"}`)
+    yield* Console.log(formatRecordingQuality(result.quality))
+  }),
+).pipe(Command.withDescription("Check current recording status"))
+
+const recordingCancel = Command.make(
+  "cancel",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Cancel recording for this CDP session id")),
+    tabId: Flag.integer("tab-id").pipe(Flag.optional, Flag.withDescription("Cancel recording for this Chrome tab id")),
+  },
+  Effect.fn("Cli.recordingCancel")(function* ({ session, tabId }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const target = yield* recordingTarget({ session, tabId })
+    const result = yield* relay.recordingCancel(target)
+    if (!result.success) {
+      return yield* Effect.fail(new Error(result.error ?? "Failed to cancel recording"))
+    }
+    yield* Console.log("Recording cancelled")
+  }),
+).pipe(Command.withDescription("Cancel recording without writing a file"))
+
+const recording = Command.make("recording").pipe(
+  Command.withDescription("Record an attached tab to WebM or MP4"),
+  Command.withSubcommands([recordingStart, recordingStop, recordingStatus, recordingCancel]),
+)
+
+const networkSession = Effect.fnUntraced(function* (session: Option.Option<string>) {
+  return yield* resolveExistingSessionId(optionString(session) ?? Option.getOrUndefined(yield* sessionIdConfig))
+})
+
+const parseNetworkContent = Effect.fnUntraced(function* (content: Option.Option<string>) {
+  const value = optionString(content)
+  if (value === undefined || value === "embed" || value === "omit") return value
+  return yield* Effect.fail(new Error("Network content must be embed or omit"))
+})
+
+function formatNetworkStatus(status: NetworkStatusResponse): string {
+  if (!status.active) return "Network capture: inactive"
+  return `Network capture: active entries=${status.entryCount} responses=${status.responseCount} failures=${status.failureCount} bodyBytes=${status.capturedBodyBytes} truncated=${status.truncatedBodyCount} dropped=${status.droppedEntryCount} startedAt=${status.startedAt ?? "unknown"}`
+}
+
+function formatNetworkResult(result: NetworkStopResponse): string {
+  const output = result.outputPath ? ` output=${result.outputPath}` : ""
+  const profile = result.authProfile ? ` secrets=${result.authProfile.name}(${result.authProfile.slotCount})` : ""
+  return `Network capture stopped: entries=${result.entryCount} responses=${result.responseCount} failures=${result.failureCount} bodyBytes=${result.capturedBodyBytes} truncated=${result.truncatedBodyCount} dropped=${result.droppedEntryCount}${output}${profile}`
+}
+
+const networkStart = Command.make(
+  "start",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Capture the default page for this BrowserRig session")),
+    urlFilter: Flag.string("url").pipe(Flag.optional, Flag.withDescription("Capture only requests whose URL contains this text")),
+    resourceTypes: Flag.string("resource-type").pipe(Flag.atMost(50), Flag.withDescription("Capture this Playwright resource type; repeat for multiple types")),
+    content: Flag.string("content").pipe(Flag.optional, Flag.withDescription("Response and request body mode: embed (default) or omit")),
+    maxBodyBytes: Flag.integer("max-body-bytes").pipe(Flag.optional, Flag.withDescription("Maximum captured bytes per body, defaults to 1000000")),
+    maxTotalBodyBytes: Flag.integer("max-total-body-bytes").pipe(Flag.optional, Flag.withDescription("Maximum captured body bytes for the whole capture, defaults to 25000000")),
+    maxEntries: Flag.integer("max-entries").pipe(Flag.optional, Flag.withDescription("Maximum request entries, defaults to 1000")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.networkStart")(function* ({ session, urlFilter, resourceTypes, content, maxBodyBytes, maxTotalBodyBytes, maxEntries, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelayAndExtension()
+    const sessionId = yield* networkSession(session)
+    const contentValue = yield* parseNetworkContent(content)
+    const urlFilterValue = optionString(urlFilter)
+    const maxBodyBytesValue = optionNumber(maxBodyBytes)
+    const maxTotalBodyBytesValue = optionNumber(maxTotalBodyBytes)
+    const maxEntriesValue = optionNumber(maxEntries)
+    const result = yield* relay.networkStart({
+      sessionId,
+      ...(urlFilterValue === undefined ? {} : { urlFilter: urlFilterValue }),
+      ...(resourceTypes.length === 0 ? {} : { resourceTypes }),
+      ...(contentValue === undefined ? {} : { content: contentValue }),
+      ...(maxBodyBytesValue === undefined ? {} : { maxBodyBytes: maxBodyBytesValue }),
+      ...(maxTotalBodyBytesValue === undefined ? {} : { maxTotalBodyBytes: maxTotalBodyBytesValue }),
+      ...(maxEntriesValue === undefined ? {} : { maxEntries: maxEntriesValue }),
+    })
+    yield* Console.log(json ? JSON.stringify(result, null, 2) : formatNetworkStatus(result))
+  }),
+).pipe(Command.withDescription("Start session-scoped network capture"))
+
+const networkStatus = Command.make(
+  "status",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.networkStatus")(function* ({ session, json }) {
+    const relay = yield* RelayClient.Service
+    const sessionId = yield* networkSession(session)
+    const result = yield* relay.networkStatus({ sessionId })
+    yield* Console.log(json ? JSON.stringify(result, null, 2) : formatNetworkStatus(result))
+  }),
+).pipe(Command.withDescription("Show session-scoped network capture status"))
+
+const networkStop = Command.make(
+  "stop",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s")),
+    output: Flag.string("output").pipe(Flag.optional, Flag.withAlias("o"), Flag.withDescription("Write a credential-redacted HAR artifact to this path")),
+    secrets: Flag.string("secrets").pipe(Flag.optional, Flag.withDescription("Store captured credentials under this reusable profile name")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.networkStop")(function* ({ session, output, secrets, json }) {
+    const relay = yield* RelayClient.Service
+    const sessionId = yield* networkSession(session)
+    const outputValue = optionString(output)
+    const secretsValue = optionString(secrets)
+    if (!outputValue && !secretsValue) {
+      return yield* Effect.fail(new Error("network stop requires --output, --secrets, or both"))
+    }
+    const result = yield* relay.networkStop({
+      sessionId,
+      ...(outputValue ? { outputPath: path.resolve(outputValue) } : {}),
+      ...(secretsValue ? { secrets: secretsValue } : {}),
+    })
+    yield* Console.log(json ? JSON.stringify(result, null, 2) : formatNetworkResult(result))
+  }),
+).pipe(Command.withDescription("Stop capture and write a redacted artifact or reusable secret profile"))
+
+const networkCancel = Command.make(
+  "cancel",
+  { session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s")) },
+  Effect.fn("Cli.networkCancel")(function* ({ session }) {
+    const relay = yield* RelayClient.Service
+    const sessionId = yield* networkSession(session)
+    const result = yield* relay.networkCancel({ sessionId })
+    yield* Console.log(result.cancelled ? "Network capture cancelled" : "Network capture was not active")
+  }),
+).pipe(Command.withDescription("Cancel capture without writing an artifact"))
+
+const network = Command.make("network").pipe(
+  Command.withDescription("Capture authenticated network exchanges for direct client derivation"),
+  Command.withSubcommands([networkStart, networkStatus, networkStop, networkCancel]),
+)
+
+const secretsStatus = Command.make(
+  "status",
+  {
+    name: Argument.string("name"),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.secretsStatus")(function* ({ name, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const result = yield* relay.authStatus({ name })
+    if (json) {
+      yield* Console.log(JSON.stringify(result, null, 2))
+      return
+    }
+    yield* Console.log(`Secrets profile ${result.name}: slots=${result.slotCount} updatedAt=${result.updatedAt}`)
+    yield* Effect.forEach(result.slots, (slot) => Console.log(`- ${slot.ref} sources=${slot.sources.join(",")} expired=${slot.expired}${slot.expiresAt ? ` expiresAt=${slot.expiresAt}` : ""}`))
+  }),
+).pipe(Command.withDescription("Show secret profile metadata without revealing values"))
+
+const secretsRefresh = Command.make(
+  "refresh",
+  {
+    name: Argument.string("name"),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s")),
+    urlFilter: Flag.string("url").pipe(Flag.optional, Flag.withDescription("Observe credentials only on matching request URLs")),
+    timeoutMs: Flag.integer("timeout-ms").pipe(Flag.optional, Flag.withDescription("Page reload timeout, defaults to 30000")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.secretsRefresh")(function* ({ name, session, urlFilter, timeoutMs, json }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelayAndExtension()
+    const sessionId = yield* networkSession(session)
+    const urlFilterValue = optionString(urlFilter)
+    const timeoutMsValue = optionNumber(timeoutMs)
+    const result = yield* relay.authRefresh({
+      sessionId,
+      name,
+      ...(urlFilterValue === undefined ? {} : { urlFilter: urlFilterValue }),
+      ...(timeoutMsValue === undefined ? {} : { timeoutMs: timeoutMsValue }),
+    })
+    yield* Console.log(json ? JSON.stringify(result, null, 2) : `Secrets profile ${name} refreshed: observed=${result.observedSecretRefs.length} changed=${result.updatedSecretRefs.length}`)
+  }),
+).pipe(Command.withDescription("Reload a session page and refresh a profile while preserving stable references"))
+
+const secretsRun = Command.make(
+  "run",
+  {
+    name: Argument.string("name"),
+    command: Argument.string("command").pipe(Argument.variadic({ min: 1 })),
+    cwd: Flag.string("cwd").pipe(Flag.optional, Flag.withDescription("Child process working directory")),
+    timeoutMs: Flag.integer("timeout-ms").pipe(Flag.optional, Flag.withDescription("Child timeout in milliseconds, defaults to 120000")),
+  },
+  Effect.fn("Cli.secretsRun")(function* ({ name, command, cwd, timeoutMs }) {
+    const relay = yield* RelayClient.Service
+    yield* ensureCliRelay()
+    const [executable, ...args] = decodeCliOperands(command)
+    if (!executable) return yield* Effect.fail(new Error("secrets run requires a command after --"))
+    const cwdValue = optionString(cwd)
+    const timeoutMsValue = optionNumber(timeoutMs)
+    const result = yield* relay.authRun({
+      name,
+      command: executable,
+      args,
+      cwd: path.resolve(cwdValue ?? process.cwd()),
+      ...(timeoutMsValue === undefined ? {} : { timeoutMs: timeoutMsValue }),
+    })
+    yield* Effect.sync(() => {
+      if (result.stdout) process.stdout.write(result.stdout)
+      if (result.stderr) process.stderr.write(result.stderr)
+      if (result.stdoutTruncated || result.stderrTruncated) process.stderr.write("\nBrowserRig truncated child output.\n")
+      if (result.exitCode !== 0) process.exitCode = result.exitCode
+    })
+  }),
+).pipe(Command.withDescription("Run a command with profile values injected as BROWSERRIG_SECRET_* environment variables"))
+
+const secrets = Command.make("secrets").pipe(
+  Command.withDescription("Inspect, refresh, and use captured credentials without revealing their values"),
+  Command.withSubcommands([secretsStatus, secretsRefresh, secretsRun]),
+)
+
+const issueReport = Command.make(
+  "report",
+  {
+    classification: Flag.string("classification").pipe(Flag.withDescription("Report classification: operational, suspected-bug, or security")),
+    component: Flag.string("component").pipe(Flag.withDescription("BrowserRig component, such as relay, extension, session, cli, mcp, or dsh")),
+    summary: Flag.string("summary").pipe(Flag.withDescription("Concise problem summary")),
+    actual: Flag.string("actual").pipe(Flag.withDescription("Observed BrowserRig behavior")),
+    error: Flag.string("error").pipe(Flag.optional, Flag.withDescription("Exact safe error text")),
+    errorCode: Flag.string("error-code").pipe(Flag.optional, Flag.withDescription("Stable lowercase BrowserRig error code")),
+    reproduction: Flag.string("reproduction").pipe(Flag.optional, Flag.withDescription("Deterministic reproduction steps")),
+    expected: Flag.string("expected").pipe(Flag.optional, Flag.withDescription("Expected BrowserRig behavior")),
+    recovery: Flag.string("recovery").pipe(Flag.optional, Flag.withDescription("Recovery already attempted")),
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Primary affected BrowserRig session")),
+    relatedSessions: Flag.string("related-session").pipe(Flag.atMost(20), Flag.withDescription("Related BrowserRig session; repeat for multiple sessions")),
+    surface: Flag.string("surface").pipe(Flag.optional, Flag.withDescription("Reporting surface metadata: cli or dsh; defaults to cli")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print a machine-readable report result")),
+  },
+  Effect.fn("Cli.issueReport")(function* ({
+    classification,
+    component,
+    summary,
+    actual,
+    error,
+    errorCode,
+    reproduction,
+    expected,
+    recovery,
+    session,
+    relatedSessions,
+    surface,
+    json,
+  }) {
+    const primarySessionId = optionString(session) ?? Option.getOrUndefined(yield* sessionIdConfig)
+    const errorValue = optionString(error)
+    const errorCodeValue = optionString(errorCode)
+    const reproductionValue = optionString(reproduction)
+    const expectedValue = optionString(expected)
+    const recoveryValue = optionString(recovery)
+    const result = yield* recordIssueReport({
+      classification: yield* Effect.try({
+        try: () => parseIssueClassification(classification),
+        catch: (cause) => cause instanceof Error ? cause : new Error("Invalid issue classification", { cause }),
+      }),
+      component,
+      summary,
+      actual,
+      ...(errorValue ? { error: errorValue } : {}),
+      ...(errorCodeValue ? { errorCode: errorCodeValue } : {}),
+      ...(reproductionValue ? { reproduction: reproductionValue } : {}),
+      ...(expectedValue ? { expected: expectedValue } : {}),
+      ...(recoveryValue ? { recovery: recoveryValue } : {}),
+      ...(primarySessionId ? { primarySessionId } : {}),
+      relatedSessionIds: relatedSessions,
+      surface: yield* Effect.try({
+        try: () => parseIssueSurface(optionString(surface) ?? "cli"),
+        catch: (cause) => cause instanceof Error ? cause : new Error("Invalid issue surface", { cause }),
+      }),
+    }, {
+      autoSubmit: yield* issueAutoSubmitConfig,
+    })
+    if (json) {
+      yield* Console.log(JSON.stringify(result, null, 2))
+      return
+    }
+    yield* Console.log(`${result.created ? "Recorded" : "Updated"} BrowserRig issue report ${result.reportId}`)
+    yield* Console.log(`Local report: ${result.localPath}`)
+    if (result.submission.githubUrl) {
+      yield* Console.log(`GitHub issue: ${result.submission.githubUrl}`)
+    } else if (result.submission.status !== "not-eligible" && result.submission.status !== "disabled") {
+      yield* Console.log(`GitHub submission: ${result.submission.status}${result.submission.reason ? ` (${result.submission.reason})` : ""}`)
+    }
+  }),
+).pipe(Command.withDescription("Record a structured BrowserRig issue and optionally submit an eligible report to GitHub"))
+
+const issue = Command.make("issue").pipe(
+  Command.withDescription("Record BrowserRig product and operational issues"),
+  Command.withSubcommands([issueReport]),
+)
+
+const journal = Command.make(
+  "journal",
+  {
+    session: Flag.string("session").pipe(Flag.optional, Flag.withAlias("s"), Flag.withDescription("Show the journal for this BrowserRig session id")),
+    limit: Flag.integer("limit").pipe(Flag.optional, Flag.withDescription("Number of most recent entries to show, defaults to 20")),
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.journal")(function* ({ session, limit, json }) {
+    const store = yield* SessionStore.Service
+    const sessionId = optionString(session) ?? Option.getOrUndefined(yield* sessionIdConfig) ?? (yield* store.read)
+    if (!sessionId) {
+      return yield* Effect.fail(new Error("No session provided and no current BrowserRig session exists"))
+    }
+    const entries = yield* Effect.tryPromise({
+      try: () => readJournalEntries({ baseDir: defaultJournalBaseDir(), sessionId, limit: optionNumber(limit) ?? 20 }),
+      catch: (cause) => new Error(`read session journal for ${sessionId}`, { cause }),
+    })
+    if (json) {
+      yield* Console.log(JSON.stringify({ session: sessionId, entries }, null, 2))
+      return
+    }
+    if (entries.length === 0) {
+      yield* Console.log(`No journal entries for session ${sessionId}`)
+      return
+    }
+    yield* Console.log(`Journal for ${sessionId} (last ${entries.length}):`)
+    yield* Effect.forEach(entries, (entry) => {
+      return Console.log(formatJournalEntry(entry))
+    })
+  }),
+).pipe(Command.withDescription("Show what agents did in a BrowserRig session"))
+
+const doctor = Command.make(
+  "doctor",
+  {
+    json: Flag.boolean("json").pipe(Flag.withDefault(false), Flag.withDescription("Print machine-readable JSON")),
+  },
+  Effect.fn("Cli.doctor")(function* ({ json }) {
+    const report = yield* createDoctorReport({ packageRoot })
+    if (json) {
+      yield* Console.log(JSON.stringify(report, null, 2))
+    } else {
+      yield* Console.log(formatDoctorReport(report))
+    }
+    if (report.status === "fail") {
+      yield* Effect.sync(() => {
+        process.exitCode = 1
+      })
+    }
+  }),
+).pipe(Command.withDescription("Diagnose the local BrowserRig install and runtime"))
+
+const skill = Command.make(
+  "skill",
+  {},
+  Effect.fn("Cli.skill")(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* fs.readFileString(path.join(packageRoot, "skills", "browserrig", "SKILL.md")).pipe(
+      Effect.mapError((cause) => new Error("read browserrig skill", { cause })),
+    )
+    yield* Console.log(text.trimEnd())
+  }),
+).pipe(Command.withDescription("Print the BrowserRig agent skill text"))
+
+const mcp = Command.make(
+  "mcp",
+  {},
+  Effect.fn("Cli.mcp")(function* () {
+    yield* runMcpServer
+  }),
+).pipe(Command.withDescription("Run the BrowserRig MCP server over stdio"))
+
+const browserRig = Command.make("browserrig").pipe(
+  Command.withDescription("Control the user's existing browser through the BrowserRig extension"),
+  Command.withSubcommands([serve, execute, session, status, network, secrets, recording, issue, journal, doctor, skill, mcp]),
+)
+
+const mainLayer = Layer.mergeAll(RelayClient.layerFetch, SessionStore.layer).pipe(
+  // CLI commands consume FileSystem directly in addition to SessionStore, so
+  // Node services intentionally remain exposed downstream.
+  Layer.provideMerge(NodeServices.layer),
+)
+
+Command.runWith(browserRig, { version: browserRigVersion })(normalizeCliArguments(process.argv.slice(2))).pipe(
+  Effect.provide(mainLayer),
+  NodeRuntime.runMain,
+)
