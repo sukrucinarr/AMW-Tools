@@ -1,0 +1,3680 @@
+openapi: 3.1.0
+info:
+  title: Snorlax-Bot
+  version: 0.18.0
+  description: |
+    Locked v0.18 LAN contract. Clients use SNORLAX_URL + SNORLAX_TOKEN.
+    They never call vLLM, never call tools, never call MCP, and never read
+    the Spark filesystem. Additive workspace GETs are runtime reads of the
+    existing sandbox (same roots as the tool loop), not a second tool loop.
+    Runtime owns the protocol. Clients render only and never invent fields.
+
+    Seeded agent: id `snorlax-bot`, name Snorlax, title Assistant, kind
+    `agent`. GET/POST /v1/agents/snorlax-bot/messages is the user–Snorlax
+    1:1 only (user + that agent). Never the channel transcript.
+    PATCH `{ name, title, description, avatar }` on kind=agent (including
+    seed `snorlax-bot`) returns 200. Avatar is string|null (data URL or
+    existing image id). No new upload route. Id is not a patch field.
+    DELETE of kind=agent including seed `snorlax-bot` is 204, gone from
+    GET /v1/agents, and is not auto-reseeded. An empty agent roster is OK.
+    Seeded group channel: id `snorlax-bot-group`, name Snorlax-Bot, kind
+    `channel`. Listed by GET /v1/agents like an agent. Every agent is a
+    member; new agents auto-join the seed only if that row still exists.
+    If the seed channel is gone they join nothing. POST /v1/agents with
+    `kind=channel` plus `name` and `memberIds` creates extra channels.
+    Missing name, unknown member ids, and channel ids in memberIds are 422.
+    Seeded channel identity PATCH is 409 `{ error }`. User-created channel
+    PATCH `{ name, memberIds }` is 200. DELETE of kind=channel including seed
+    `snorlax-bot-group` is 204, gone from GET, no auto-reseed — never
+    recreate `snorlax-bot-group`. Empty roster
+    (no agents and/or no channels) is OK. User-created channel DELETE is 204.
+    Members come from memberIds. New agents auto-join the seed only while
+    it exists. User-created agent DELETE is still 204.
+
+    Runtime-owned tools (v0.5): list_dir, read_file, write_file, delete_file,
+    shell, web_search, web_fetch. v0.28 adds watch_video (auto-run). v0.36
+    adds remember / forget (auto-run; per-agent files under
+    ~/.snorlax-bot/memory/{agentId}; tool line Remembered / Forgot). The FastAPI runtime runs a function-calling
+    loop against the local OpenAI-compat server (cap 8 rounds). Clients never
+    construct tool calls. Tools auto-run except mutating shell (v0.32
+    kind=approve) and create_routine / delete_routine (v0.33 kind=widget
+    Save / Don't and Remove / Keep). Read-only shell (ls, cat, pwd, git
+    status, git log, git diff, including simple flags/paths) still
+    auto-runs. pause_routine auto-runs. Question widgets are not
+    tool-approval. Mutating shell is a dedicated kind=approve card, not
+    kind=widget. Routine confirm reuses kind=widget.
+    Workspaces live under ~/.snorlax-bot/workspaces/ (agents/{id} for 1:1).
+    Channel shared project is a pane toggle (user-created + seed), default
+    off (`sharedProject`). When on, channel / handoff turns use
+    channels/{id}/; when off, the speaking agent's workspace. The channel
+    project is that sandbox dir, not a picker for a folder on the host Mac.
+    Path jail: tools cannot leave the active workspace root. Shell has no extra network; HTTP is web_search / web_fetch only. Search provider is
+    configuration (SNORLAX_SEARCH_PROVIDER / SNORLAX_SEARCH_URL), not a
+    hardcoded vendor. DELETE of an agent or channel (including seed) drops that
+    workspace dir (no dir reseed). Tool activity persists as Message
+    `kind=tool` (short content, same senderId) so GET matches live SSE.
+    Compact 12px muted status sits under the speaking agent's LEFT streak;
+    the final answer is a normal LEFT bubble. Report-back does not copy a
+    peer's tool lines. Desktop may show a 320px computer pane (file tree +
+    text preview) over those same sandbox roots. iOS sees chat/status lines
+    only (no file browser this slice). No folder or path field;
+    sharedProject is a boolean toggle. MCP is runtime-owned (stdio + LAN
+    from mcp.json under SNORLAX_DATA_DIR); clients never speak MCP. No
+    marketplace UI, no Settings picker, no browser-use GUI, no screenshot
+    stream, no terminal GUI. Question widgets are v0.8. Skills and cron
+    routines are v0.9. MCP connect chrome is v0.10 (GET /v1/plugins +
+    POST /v1/plugins/{id}/auth + kind=connect). MCP Add custom is v0.12
+    (POST /v1/plugins + DELETE /v1/plugins/{id}; DELETE is uninstall plus
+    disconnect). No separate disconnect endpoint.
+    Hand-edited mcp.json still works. Plugins list is Settings only, not
+    the agent pane. No marketplace catalog / public plugin store.
+    Assistant markdown is v0.11 (clients render LEFT kind=message; content
+    stays a plain string; runtime does not rewrite). v0.45 renders fenced
+    mermaid as diagrams on completed LEFT kind=message (invalid falls
+    back to fence chrome). v0.46 renders TeX math on completed LEFT
+    kind=message (inline \( \) and block $$; invalid falls back to
+    monospace source). v0.48 clients display completed LEFT
+    kind=message as short multi-bubbles split on blank lines
+    (mid-stream stays one bubble). No new HTTP.
+
+    Images persist and are returned; they are never sent to the model. No mDNS.
+
+    Mentions are runtime-routed. Hop 0 is the user→current-agent turn.
+    Max depth 3 (A→B→C→D ok; D→E dropped). Max 4 peer sends per user turn.
+    Same-edge A→B once per turn. Drops are silent in the UI.
+    Report-back into A's 1:1 is not a peer send and does not spend hop
+    budget. If B is hop/cap dropped, A still reports that B was not reached.
+
+    v0.1.1: a 1:1 transcript is only the user and that agent. Peer /
+    involve / DM / hop traffic is addressed in a channel (default
+    `snorlax-bot-group`) only.
+    422 only for an unknown mention chip id. Typed `@foo` is plain text.
+
+    v0.2: a user @chip in A's 1:1 (or A DMing B) opens a channel *thread*
+    under a kind=handoff root authored as A. Pack B wakes with
+    `{ originating, userAsk, brief, mentionedIds }` (not a quote).
+    brief is the last 8 user+A messages of that 1:1, cap 2k chars.
+    GET channel messages returns handoff roots (timeline) only.
+    `?threadId=` (alias `?replyTo=`) returns that thread. Originating
+    user messages that caused a handoff include `handoff: { channelId,
+    threadId }`. Hop/cap drops omit that field.
+
+    v0.3: header click opens an info pane (desktop 320px overlay on chat,
+    iOS sheet). kind=agent is identity. Seed channel pane is a read-only
+    member list from memberIds. User-created channel pane has a gear
+    (PATCH name + memberIds). Never treat snorlax-bot-group as an agent profile. Delete stays on the sidebar (right-click / iOS swipe),
+    including the seed row. No computer preview or connectors. Routines
+    list under agent identity (v0.9).
+
+    v0.4: collaboration report-back. 1:1 @involves log as handoff threads
+    on seed `snorlax-bot-group` when present (body `channelId` ignored).
+    If the seed is gone and the 1:1 POST body has `channelId` that is an
+    existing kind=channel row, log there. Else skip the log (no handoff
+    field, no jump chip; B still wakes; A's report-back still runs).
+    Unknown/stale `channelId` after seed delete: skip log, do not 422, do
+    not recreate seed. When B's thread turn completes or B
+    is hop/cap dropped, enqueue a non-hop assistant generation for A on
+    A's 1:1. Prompt pack `{ from, result, threadId, userAsk }` is not a
+    Message field. Persist role=assistant senderId=A, no from field, no
+    mentions of B. Fire A's report as each peer lands; hold the originating
+    1:1 POST SSE until every mentioned B has done or been dropped and A
+    has reported for each. Extra `message.done` on the same stream. B is
+    prompted to do the work; no ACK classifier. Extra-channel @stays in
+    that channel. Extra user-created channels are kind=channel rows.
+
+    v0.5: runtime tool loop. Additive SSE `tool.start` / `tool.done` traces
+    (`{ id, name, summary, ok?, senderId, senderName }`). Tool activity also
+    persists as Message `kind=tool` so GET matches. A turn that ran tools
+    always finishes with a normal assistant `kind=message`. Existing
+    `message.delta` / `message.done` / `error` are unchanged. Desktop may
+    show muted traces; unknown events must be ignored. Seeded channel DELETE
+    is 204, gone from GET, no auto-reseed.
+
+    v0.6: computer pane GETs. `GET /v1/agents/{id}/workspace` lists the
+    active conversation's sandbox (1:1 → workspaces/agents/{id}/; channel
+    with sharedProject true → workspaces/channels/{id}/; channel with
+    sharedProject false → first member agent's workspace). `GET .../file`
+    returns UTF-8 text (256k cap, truncated?). 404 conversation or missing
+    path. 422 path escape or binary / too large. Path default `.`. No
+    host-folder picker fields. No new SSE required; unknown events ignored.
+    Seed channel DELETE stays 204. Seed identity PATCH stays 409 except
+    sharedProject.
+
+    v0.7: runtime MCP client. FastAPI loads mcp.json from SNORLAX_DATA_DIR
+    (default ~/.snorlax-bot). Empty or missing file means no MCP; built-ins
+    still work. stdio subprocess servers and LAN HTTP/SSE (streamable HTTP
+    or legacy SSE). Tools join the existing OpenAI loop (auto-run, cap 8,
+    kind=tool persist, tool.start/tool.done). Namespaced as server__tool;
+    built-in names win on collision. MCP HTTP is a runtime path like
+    web_fetch, not the agent shell. Shell still has no extra network. A
+    failed MCP server start does not prevent boot. A failed MCP tool still
+    leaves a normal assistant follow-up. LAN URLs may be loopback, RFC1918,
+    or .local; 169.254.169.254 is rejected. No new client routes required.
+    Desktop/iOS never speak MCP.
+
+    v0.8: question widgets. Runtime-owned `ask_user_question` ends that
+    agent turn (no more tokens or tools after the card). Persist as Message
+    `kind=widget` (LEFT, same speaker as the agent) with body
+    `{ prompt, helpText?, options[1-6]: { label, value?, description?,
+    style? }, allowCustom?, multiSelect?, dismissOnMoveOn? }` plus
+    `widgetStatus` pending|resolved|dismissed and `widgetValues` on that
+    same Message. SSE: persist, then `message.done` with the full Message,
+    then the stream ends. No `widget.*` event. Unknown events still
+    ignorable. Answer is POST `{ widgetReply: { id, values?, dismissed? } }`
+    on that transcript — not a user-right bubble and not a new user
+    Message. Picked `values` are the option `value` (default label, or
+    custom text if allowCustom); multiSelect is several values, else 422
+    if more than one. Dismiss = decline; do not wake the agent. A pick
+    wakes the agent with those values on the same POST. One pending widget
+    per transcript: 409 if the model emits a second, or if the user POSTs
+    normal content while pending unless `dismissOnMoveOn` (then
+    auto-dismiss, no agent wake for the widget, then run the new user
+    message). Phrase the prompt as a natural question, not a menu
+    instruction. 1:1 isolation: only that speaker's transcript; B never
+    widgets into A's 1:1; report-back never copies B's cards. Channel:
+    widget only in a thread (`replyTo` set), never the timeline. Tools
+    stay auto-run (no approval widget).
+
+    v0.9: skills and cron routines. Skills are SKILL.md files the runtime
+    loads from SNORLAX_DATA_DIR/skills/<slug>/SKILL.md (default
+    ~/.snorlax-bot/skills/<slug>/SKILL.md). YAML frontmatter name +
+    description, then markdown body. A skill is a reusable recipe; it has
+    no trigger of its own. No marketplace / skill picker. One routine =
+    one agent + one SKILL.md slug. Cron is 5-field, Asia/Taipei (fixed
+    zone, not the Mac TZ). No Slack/GitHub/Origin or other event
+    listeners. No teach-a-task. GET /v1/agents/{id}/routines lists
+    `{ id, name, skill, schedule, enabled }` (bare array). Missing agent
+    is 404. kind=channel is 409 (routines are agent-only). Pause/enable
+    is PATCH `/v1/agents/{id}/routines/{rid}` `{ enabled }` (resume =
+    enable); unknown routine 404; channel 409. Chrome is list +
+    enable/pause only — no create / edit / delete UI, no extra sheet.
+    POST may seed a routine for tests `{ name, skill, schedule }` (201);
+    422 unknown skill / bad cron / channel id. No DELETE. A due cron
+    wakes that agent in the FastAPI process if enabled. Persist a normal
+    assistant Message in that agent's 1:1: senderId=A, kind=message,
+    optional `routineName` for the kicker. Not a hop, not a widget, not
+    a channel post. Isolation + report-back stand: never paint B in A's
+    1:1. Do not run while paused. Missed ticks while the runtime was
+    down are skipped (no catch-up storm). Tools still auto-run. Widgets
+    OK if that run needs a decision (reuse v0.8 kind=widget; no second
+    protocol). Agent info pane: Routines list under the 72px identity
+    (desktop 320px overlay, iOS sheet). Channel pane unchanged. No extra
+    computer preview. Clients never speak MCP or the model. No Mac
+    folder picker. Seed DELETE 204, no auto-reseed. Unknown SSE events
+    still ignorable. Existing message.delta / message.done / tool.* /
+    kind=widget stand. Out of scope: box/VNC, teach-a-task, MCP
+    marketplace UI, event listeners, computer pane changes, Mac folder
+    picker. Do not reintroduce computerPane.ts (helpers stay
+    workspaceTree.ts).
+
+    v0.10: MCP connect chrome. Runtime still owns MCP (v0.7 mcp.json stdio
+    + LAN). Clients never speak MCP or the model. GET /v1/plugins returns
+    a bare array `{ id, name, status: connected|needsAuth }` (catalog may
+    be empty). POST /v1/plugins/{id}/auth returns `{ authorizationUrl }`
+    for the OS browser (desktop system browser; iOS
+    ASWebAuthenticationSession); the OAuth callback hits the runtime.
+    No uninstall / delete / store / search API this slice. No Add-custom
+    UI (hand-edited mcp.json still works). Connect card is Message
+    `kind=connect` (widget chrome family, NOT kind=widget) with
+    `{ prompt, helpText?, pluginId }` plus `connectStatus`
+    pending|connected|dismissed. SSE: persist, then `message.done`, stream
+    ends. No `connect.*` event on the card emit. Unknown events remain
+    ignorable. Answer is POST `{ connectReply: { id } }` or
+    `{ dismissed: true }` — not a user-right bubble and not a new user
+    Message. Dismiss does not wake and does not return a URL. Connect
+    `{ id }` stays pending until auth finishes and emits `connect.url`
+    `{ url, pluginId }` then ends (clients open the OS browser). The
+    OAuth callback (GET on Spark :8787, or POST complete with code+state)
+    PATCHes that Message to connectStatus=connected and continues the
+    agent turn (tools auto-run, no approval widgets). Sending the card
+    ends the turn until connect or dismiss. Isolation matches widgets:
+    A's 1:1 only A's cards; channel thread only, never the timeline; B
+    never paints in A's 1:1.
+    Plugins list is Settings only (runtime-global), not the agent pane.
+    Isolation, report-back, widgets, cron, seed DELETE 204, Mac oMLX, and
+    no Mac folder picker stand. OpenAPI **0.10.0**.
+
+    v0.11: assistant markdown. Clients render only. Message.content stays
+    a string. Do not add contentType, mime, html, or blocks[]. The runtime
+    does not rewrite assistant text to HTML or split one message into
+    many. SSE message.delta is still text chunks of that same string.
+    User messages stay plain text as stored. Clients render markdown.
+    widget, connect, tool, and routine fields stay intact. No MCP mix-in.
+    Assistant LEFT kind=message (from A) is 14px markdown with no grey
+    agent bubble, 16/14 headings, lists, and bold. User-right stays plain
+    text (https:// URLs tappable). Fenced code is full-turn 8px radius /
+    elevated fill + 1px border / 12px muted language + Copy / 12px/1.45
+    mono with horizontal scroll. https:// links are accent, hover
+    underline, OS browser. Inline code is 13px mono, 4px radius, accent
+    18% mix. Tool lines, widget
+    cards, connect cards, thinking, and handoff are unchanged. Out of
+    scope: mermaid, math/KaTeX, raw HTML (escape/strip; never inject HTML
+    from model text). Isolation, report-back, widgets, cron, connect
+    chrome, seed DELETE 204, Mac oMLX, no Mac folder picker, and
+    workspaceTree.ts (never reintroduce computerPane.ts) stand. OpenAPI
+    **0.11.0**.
+
+    v0.12: MCP Add custom. Runtime still owns MCP (v0.7 mcp.json stdio +
+    LAN). Clients never speak MCP or the model. Settings Plugins is
+    Settings-only and runtime-global. POST /v1/plugins body
+    `{ name, transport: "stdio" | "url", command?, args?: string[], url? }`
+    → 201 `{ id, name, status: connected|needsAuth }`. stdio: command
+    required (args optional); 422 if name or command missing. url: url
+    required; allow https and http (LAN); 422 if missing/invalid. Persist
+    into mcp.json under SNORLAX_DATA_DIR. DELETE /v1/plugins/{id}
+    uninstalls (drops the row and credentials); 204; unknown 404. Do not
+    auto-open a connect card. GET /v1/plugins and
+    POST /v1/plugins/{id}/auth stay as v0.10. kind=connect isolation
+    unchanged. DELETE /v1/plugins/{id} is uninstall plus disconnect
+    (drops the row and credentials). No separate disconnect endpoint.
+    No store, no search
+    catalog. Keep v0.8 widgets, v0.9 routines, seed DELETE 204, content
+    string. Isolation, report-back, markdown, Mac oMLX, no Mac folder
+    picker, and workspaceTree.ts (never reintroduce computerPane.ts)
+    stand. Out of scope: full Box/VNC, teach-a-task, event listeners,
+    marketplace catalog. OpenAPI **0.12.0**.
+
+    v0.13: event listeners, webhook first. Runtime-owned. A routine has
+    either cron or a trigger, never both. Result still fires as that
+    agent's 1:1 LEFT kind=message as A, with routineName kicker (same as
+    v0.9 cron). Isolation + report-back stand. B never paints in A's 1:1.
+    Channel thread only if that's how cron already works — keep existing
+    1:1-as-A behavior. Every event-trigger routine has a URL + Copy in
+    the agent identity pane row. HTTP POST to that URL fires the routine
+    (same SKILL.md / prompt path as cron). Slack/GitHub listeners only if
+    that MCP plugin is already connected. Do not block this slice on
+    Slack/GitHub. No new OAuth / connect chrome. If a plugin isn't
+    connected, omit those trigger types or 422 — webhook must still work
+    with zero plugins. Chrome: muted line shows the trigger (`Webhook` /
+    `Weekdays 9:00`). Pause still works (PATCH enabled). No New routine
+    button in chrome. Seed/API-created routines are enough; pane gets
+    Copy for webhook URL. Out: full Box/VNC, teach-a-task, marketplace
+    catalog. Desktop first, iOS match.
+
+    GET /v1/agents/{id}/routines and PATCH `{ enabled }` stand. POST
+    `{ name, skill, schedule }` remains cron. POST `{ name, skill,
+    trigger: { type: webhook } }` mints a webhook and returns
+    `webhookUrl` (secret token in the path, not query). POST of an event
+    routine without a trigger is 422. POST with both schedule and trigger
+    is 422. Incoming fire is POST `{webhookUrl}` (`/v1/hooks/{token}`).
+    No Bearer; the token is in the URL. Success 204 then run the skill
+    into that agent's 1:1. Paused or unknown token is 404 and does not
+    run. GET adds `kind` (`cron` | `webhook` | `slack` | `github`);
+    `schedule` only for cron; `webhookUrl` only for kind=webhook (Copy;
+    clients must not paint it); optional `label` for Slack/GitHub.
+    Null fields are omitted. Slack/GitHub `trigger.type` is 422 unless
+    GET /v1/plugins shows that plugin status=connected; inbound
+    Slack/GitHub delivery is not in this slice — use webhook. Do not
+    emit Connect cards from the pane. OpenAPI **0.13.0**. Isolation,
+    report-back, widgets, markdown, MCP connect + Add custom, seed DELETE
+    204, Mac oMLX, no Mac folder picker, workspaceTree.ts (never
+    reintroduce computerPane.ts) stand.
+
+    v0.14: Box computer preview. Runtime owns a per-agent sandbox display
+    (1280x800). Clients never send clicks this slice. Clients never speak
+    MCP or the model. GET /v1/agents/{id}/computer returns
+    `{ hasSandbox, width: 1280, height: 800, imageUrl }`. Screenshot is
+    Bearer PNG at `imageUrl` (`GET /v1/agents/{id}/computer/screenshot`,
+    same SNORLAX_TOKEN as other GETs). Channel
+    id is 409. Missing agent is 404. No click/key/scroll POST this slice.
+    File-tree workspace GETs stay as they are (v0.6 Computer pane /
+    workspaceTree.ts). Do not reintroduce computerPane.ts. Do not change
+    the existing 320px file-tree column this slice. Chrome is the agent
+    identity pane only (desktop 320px overlay / iOS sheet), above
+    Routines: 12px muted Computer, then a 16:10 shot (288x180, 8px
+    radius, 1px --border). Letterbox the 1280x800 sandbox into that.
+    Display only: default cursor, no overlay, no Open, no clicks. Live:
+    paint whatever screenshot the runtime last sent (poll GET computer /
+    screenshot at a modest interval, e.g. ~1-2s while the pane is open; do
+    not spin when closed). If that agent has no sandbox: omit imageUrl, no
+    frame, 12px muted `No computer yet.` Otherwise the desktop is always
+    on, even idle (still show the last/idle screenshot). iOS: same block
+    in the agent sheet, 16:10, 8pt radius, 1pt border, 12pt labels. No
+    tap-to-open. No extra sheet. Channel pane unchanged. Run result /
+    tools / widgets / connect / markdown / routines / MCP Add custom
+    unchanged. Teach-a-task waits. Out of scope: user takeover,
+    teach-a-task, a separate Box window, VNC, click/key POST. Isolation,
+    report-back, seed DELETE 204, Mac oMLX, no Mac folder picker,
+    workspaceTree.ts stand. OpenAPI **0.14.0**.
+
+    v0.15: Box takeover (desktop + runtime only). iOS is unchanged this
+    slice — no tap-to-open, no session POST, no ios/ UI work. GET
+    `/v1/agents/{id}/computer` and Bearer PNG screenshot stand (v0.14).
+    GET may include `driving: user | agent | idle` when hasSandbox.
+    `POST /v1/agents/{id}/computer/session` → **201** `{ sessionId }`
+    (takeover session). `DELETE .../computer/session` or
+    `DELETE .../computer/session/{sessionId}` → **204** (Done). While
+    the session exists: `POST .../pointer` `{ x, y, type: move|down|up|click }`
+    and `POST .../key` `{ key, type: down|up|type, text? }` in 1280x800
+    coords (200). Agent tools that drive the sandbox (`computer_click`,
+    `computer_key`) while a session exists → **409** (`computer session is active`); POST messages to that agent is also 409 (agent paused).
+    Channel id → **409** on these routes. Missing agent 404. No session
+    + pointer/key → 409. No sandbox + POST session → 404. Desktop
+    chrome: Computer header 12px muted `Computer` + trailing 12px `Open`
+    when hasSandbox; the 288x180 shot is pointer cursor and click also
+    Opens. Empty `No computer yet.` has no Open. Open is an overlay over
+    chat + info pane (sidebar stays). Scrim `--bg`. 1280x800 letterboxed
+    to fit, 8px radius, 1px border. 52px bar: 24px avatar + name, 12px
+    muted `You're driving · agent paused`, trailing primary `Done` 36px.
+    Esc = Done. Pointer and keys map to sandbox coords. Composer is
+    inert so keystrokes do not leak into chat. Agent does not run
+    tools / drive the sandbox while the session is up. Done returns
+    to display-only; preview picks up the last frame. Channel pane
+    unchanged. Isolation / report-back / widgets / markdown / routines
+    / MCP / seed DELETE stand. No Mac folder picker.
+    `workspaceTree.ts` (never reintroduce `computerPane.ts`). File-tree
+    column untouched. Teach-a-task waits. Out: teach-a-task,
+    recording, a separate OS window, VNC. OpenAPI **0.15.0**.
+
+    v0.16: teach-a-task (desktop + runtime only). iOS is unchanged this
+    slice — no Record, no Save-as-skill, no ios/ UI work (generated /v1
+    types only if this OpenAPI bump requires). Spec rides this PR.
+    Record only exists inside a desktop takeover session (the v0.15
+    Open overlay). Preview Open and iOS still are unchanged.
+    Chrome — 52px takeover bar: 12px muted `Record` left of primary
+    `Done`. Recording: that control is 12px `--danger` `Stop` plus a
+    6px danger dot (static if Reduce Motion). Done is disabled while
+    recording. Esc while recording = Stop. Esc otherwise still Done.
+    Stop opens a 320px sheet (same family as Add plugin). Title
+    `Save as skill`. Name 14px. Primary `Save` 36px, disabled until
+    name. × / Cancel discards — no SKILL.md. Save writes that agent's
+    skill (v0.9 list, no extra chrome) and returns to takeover with
+    `Record` muted again. Optional 1.5s 12px `Saved` on the bar.
+    HTTP: Record only inside a takeover session.
+    `POST /v1/agents/{id}/computer/record` → 201 `{ recording: true }`.
+    409 without session / already recording.
+    `DELETE /v1/agents/{id}/computer/record` → 204 Stop. Does NOT write
+    SKILL.md. Capture stays pending until save or discard (next record
+    / session end discards).
+    `POST /v1/agents/{id}/skills { name }` → 201 Skill `{ id, name }`
+    writes SKILL.md under that agent's v0.9 skills dir from the pending
+    capture. 422 empty name / no pending capture. Discard is skip this
+    POST. GET /computer may include `recording` (boolean) when
+    hasSandbox. Channel 409. Missing agent 404. Capture records
+    pointer/key (and screenshot context) so the skill is runnable later
+    via v0.9 — not an empty stub SKILL.md. Keep pointer/key/session as
+    v0.15. Keep v0.9 skill load path. No marketplace, no markdown
+    editor API.
+    Isolation, report-back, widgets, markdown, MCP, routines, seed
+    DELETE 204, Mac oMLX, no Mac folder picker, workspaceTree.ts
+    stand. Takeover session 201/204 and pointer/key routes stay.
+    Out of scope: blank New skill UI, edit generated markdown,
+    marketplace, iOS record, VNC, a separate OS window. OpenAPI
+    **0.16.0**.
+
+    v0.17: create/delete routine chrome. One impl PR covering runtime
+    + desktop + iOS. Spec rides this PR. OpenAPI **0.17.0**. **No
+    second PR.** Agent identity pane Routines header gets trailing
+    12px `Add` (same family as Plugins `Add`; iOS 12pt). Empty still
+    `No routines yet.` — Add still shows. Add sheet (same family as
+    Add plugin / Save as skill, 320px): title `Add routine`; Name
+    14px; skill list is that agent's SKILL.md as 44px rows via GET
+    `/v1/agents/{id}/skills` `{ id, name }` (v0.9 path; not a markdown
+    editor). None: 12px `No skills yet.` and Add stays disabled.
+    Segmented `Schedule` / `Webhook`. Schedule: cron field, placeholder
+    `0 9 * * 1-5`, 12px muted `Taipei. Weekdays 9:00 is 0 9 * * 1-5.`
+    Webhook: no extra fields; after save the row is kind=webhook with
+    existing Copy (never paint the URL). Primary Add 36px, disabled
+    until name + skill + (cron if Schedule). Header × cancels. Rows
+    stay 44px: name 14px, trailing enable/pause. Muted 12px line is
+    `Webhook` / Taipei cron (`Weekdays 9:00`) as v0.13. Webhook rows
+    keep Copy left of Remove, then the pause switch. Every row gets
+    muted 12px `Remove` + confirm copy `Remove {name}?` then danger
+    Remove / Cancel. Pause stays. No edit-in-place this slice. HTTP:
+    GET skills `{ id, name }` (empty 200 `[]`; channel 409). POST
+    `{ name, skill, schedule }` cron 201; `{ name, skill, trigger:
+    { type: webhook } }` 201 with webhookUrl. 422 missing name/skill,
+    unknown skill, bad cron, both schedule+trigger. Slack/GitHub
+    trigger still 422 (no builder this slice).
+    `DELETE /v1/agents/{id}/routines/{routineId}` → 204. Unknown 404.
+    Channel 409. Pause PATCH `{ enabled }` unchanged. Keep webhook
+    inbound and cron fire as v0.13. Out of scope: marketplace catalog,
+    iOS Open/Record/takeover, skill markdown editor, Slack/GitHub
+    trigger builder (those kinds remain list-only if the plugin is
+    connected). Isolation, report-back, widgets, markdown, MCP,
+    computer preview/takeover/record, seed DELETE 204, Mac oMLX, no
+    Mac folder picker, workspaceTree.ts stand. OpenAPI **0.17.0**.
+
+    v0.18: skill markdown editor. One impl PR covering runtime + desktop
+    + iOS. Spec rides this PR. OpenAPI **0.18.0**. **No second PR.**
+    Agent identity pane **Skills** block **below Routines**. Computer /
+    Routines / Add-routine unchanged. Channel pane unchanged. Chrome:
+    12px muted `Skills`. Empty: `No skills yet.` Row 44px: name 14px,
+    trailing 12px muted `Edit` then `Remove`. Confirm: `Remove {name}?`
+    then danger `Remove` / `Cancel`. **No blank Add** — create stays
+    teach-a-task `POST /skills { name }` from a capture. Edit is a
+    **320px sheet**. Title `Edit skill`. Name 14px. Body is a textarea,
+    **12px/1.45 mono**, **min-height 200px** — **source, not rendered
+    preview**. Primary `Save` 36px / iOS 44pt, **disabled until name
+    and body**. × discards. iOS matches (sheet + TextEditor, 12pt/1.45
+    mono, min-height 200pt, 44pt Save). No extra sheet beyond Edit.
+    HTTP: List stays `GET /v1/agents/{id}/skills` `{ id, name }`
+    (v0.17). `GET /v1/agents/{id}/skills/{sid}` → `{ id, name, body }`
+    (`body` is the full SKILL.md **source** including YAML frontmatter
+    plus recipe). `PATCH /v1/agents/{id}/skills/{sid} { name, body }`
+    → **200** `{ id, name, body }`. Write the file in place; keep the
+    slug / `id` unless a name change truly requires a new slug —
+    prefer keep `id` stable. `DELETE /v1/agents/{id}/skills/{sid}` →
+    **204**. Does not cascade-delete routines that still name the
+    skill. **No blank POST** for a new empty skill. Unknown sid 404.
+    Channel 409. Empty name/body on PATCH 422. Out of scope:
+    marketplace catalog, iOS Open/Record/takeover, `/` autocomplete,
+    blank New skill. Isolation,
+    report-back, widgets, markdown, MCP, computer preview/takeover/
+    record, routines Add/Remove, seed DELETE 204, Mac oMLX, no Mac
+    folder picker, workspaceTree.ts stand. OpenAPI **0.18.0**.
+
+    v0.22: blank New skill. One impl PR covering runtime + desktop +
+    iOS. Spec rides this PR. **No second PR. No new HTTP routes.**
+    OpenAPI stays **0.18.0** (document optional `body` on SkillCreate).
+    Skills header trailing 12px `Add` (Routines / Plugins family).
+    Empty `No skills yet.` still shows Add. 320px `New skill` sheet
+    (Edit skill family): Name 14px; body textarea 12px/1.45 mono,
+    min-height 200px — **source, not rendered preview**. Primary `Add`
+    36px / iOS 44pt, disabled until name AND body. × / Cancel discards.
+    HTTP: `POST /v1/agents/{id}/skills` stays one route with two
+    bodies. `{ name, body }` (body present, non-empty) writes
+    SNORLAX_DATA_DIR/skills/<slug>/SKILL.md via slugify_skill_name;
+    **201** Skill `{ id, name }` (listed shape, not SkillBody); no
+    computer capture. Body is the same shape as PATCH: full SKILL.md
+    source (frontmatter plus recipe) or recipe-only. Empty name or
+    empty body → 422. `{ name }` with body omitted is still
+    record-to-skill (take_capture + write_taught_skill). Empty name
+    or no pending capture → 422 as today. kind=channel → 409.
+    Missing agent → 404. GET list stays `{ id, name }`. GET/PATCH/
+    DELETE `/skills/{sid}` unchanged. `/` typeahead load path
+    unchanged. Out: marketplace, `@skill`, Slack/GitHub builder.
+    Isolation, report-back, widgets, markdown, MCP, computer
+    preview/takeover/record, routines Add/Remove, seed DELETE 204,
+    Mac oMLX, no Mac folder picker, workspaceTree.ts stand.
+    OpenAPI **0.18.0**.
+
+    v0.23: Slack/GitHub inbound listeners. One impl PR covering runtime
+    + desktop + iOS. Spec rides this PR. **No second PR. No new HTTP
+    routes.** OpenAPI stays **0.18.0**. POST `/v1/agents/{id}/routines`
+    stays one route, cron XOR trigger. Cron `{ name, skill, schedule }`
+    unchanged. Webhook `{ name, skill, trigger: { type: webhook } }`
+    unchanged (201 includes webhookUrl; Copy stays). Slack
+    `{ name, skill, trigger: { type: slack, channel } }` → **201**
+    Routine `kind=slack` `label="Slack {channel}"` (no webhookUrl).
+    GitHub `{ type: github, repo }` (`owner/name`, no wildcards) →
+    `kind=github` `label="GitHub {repo}"`. Unconnected / missing plugin,
+    empty channel/repo, or wildcards → **422**. GET omits slack/github
+    rows unless that plugin is `status=connected`. Pause skips. Fire
+    is the connected Slack/GitHub MCP into `fire_routine_now` (Slack =
+    messages in that stored channel; GitHub = pr-opened / pr-pushed /
+    pr-merged). No extra client routes. Add-routine sheet segments
+    Slack/GitHub only when connected (one 12px row; omit, do not disable).
+    Out: marketplace, VNC, event picker, extra channel types.
+    Isolation, report-back, widgets, markdown, MCP, computer
+    preview/takeover/record, seed DELETE 204, Mac oMLX, no Mac folder
+    picker, workspaceTree.ts stand. OpenAPI **0.18.0**.
+
+    v0.24: curated plugin catalog (not a store). One impl PR covering
+    runtime + desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. New route only: GET /v1/plugins/catalog
+    (Bearer, runtime-global). 200 JSON array, not wrapped.
+    `{ id, name, transport, command?, args?, url? }` — same fields
+    PluginCreate needs so clients POST /v1/plugins with that body as-is.
+    Omit nulls. Curated in runtime code. Exactly two entries when
+    neither is installed, Slack then GitHub (id `slack` / `github`).
+    Bake a real stdio (or url) transport each that POST /v1/plugins
+    already accepts. npx stdio is fine. Not a remote registry, not
+    mcp.json, no search. Omit a catalog row when GET /v1/plugins
+    already has a connected or needsAuth plugin whose id or name
+    matches that kind (same needle as plugin_kind_connected). If both
+    installed → 200 []. Empty catalog is 200 [] (do not 404). No POST
+    /catalog. No uninstall-from-catalog. DELETE /v1/plugins/{id}
+    unchanged. POST /v1/plugins unchanged. GET /v1/plugins still
+    `{ id, name, status }` only. Settings Catalog is 12px muted
+    `Catalog` below custom rows, 44px Slack/GitHub Add; hide the
+    header when []. Out: public store, search, VNC, extra channel
+    types, paid plugins, Connect CTA in the catalog besides trailing
+    Add. Isolation, report-back, widgets, markdown, MCP, computer
+    preview/takeover/record, seed DELETE 204, Mac oMLX, no Mac folder
+    picker, workspaceTree.ts stand. OpenAPI **0.18.0**.
+
+    v0.25: chat attachments. One impl PR covering runtime + desktop +
+    iOS. Spec rides this PR. **No second PR.** OpenAPI stays **0.18.0**.
+    POST /v1/agents/{id}/attachments (Bearer, multipart field `file`)
+    → 201 `{ id, kind, name, url, size }`. `{id}` is the same
+    conversation as /messages (kind=agent 1:1 or kind=channel). Missing
+    404. kind is `image` for image/* (not video), else `file`. url is
+    Bearer GET /v1/attachments/{id} (same host). Over 10MB → 422
+    `Max 10MB.`. video/* → 422 `Video isn’t supported yet.`. Empty
+    file 422. No /v1/chats/ resource. Message POST adds optional
+    `attachmentIds[]`. Empty content is ok if that list is non-empty.
+    Unknown or foreign ids → 422 (do not 404 the send). GET messages
+    include `attachments: [{ id, kind, name, url, size }]` on user-right
+    rows only; assistant rows are `[]`. Runtime includes them in that
+    turn (image bytes / file text). Existing MessageCreate
+    `images: [{ mime, data }]` and GET /v1/images/{id} stay (legacy
+    images persist off-model). Out: video, public/unauthed URLs, a
+    second upload route. Isolation, report-back, widgets, markdown, MCP,
+    computer preview/takeover/record, seed DELETE 204, Mac oMLX, no Mac
+    folder picker, workspaceTree.ts (never reintroduce computerPane.ts)
+    stand. OpenAPI **0.18.0**.
+
+    v0.26: agent-sent attachments. One impl PR covering runtime +
+    desktop + iOS. Spec rides this PR. **No second PR.** OpenAPI stays
+    **0.18.0**. No new client HTTP routes. No /v1/chats/ resource.
+    GET messages: any kind=message row (user-right or agent LEFT) may
+    include `attachments: [{ id, kind, name, url, size }]`. kind=tool,
+    widget, and connect stay `[]`. Composer and POST
+    `/v1/agents/{id}/attachments` plus MessageCreate.attachmentIds stay
+    user-only. After a turn, if the agent used write_file or a computer
+    screenshot, the runtime copies those files onto that assistant
+    kind=message (same attachment table + Bearer GET
+    `/v1/attachments/{id}`). Screenshot → kind=image. write_file →
+    kind=file, or kind=image if the written path is image/*. Skip
+    video/* and over 10MB. Bind onto the kind=message, never the tool
+    trace. Isolation: attachments ride the message. Out: video, VNC,
+    public store, extra channel types, agent drag-drop, public/unauthed
+    URLs, a second upload route, agent-sent video. Never reintroduce
+    computerPane.ts. OpenAPI **0.18.0**.
+
+    v0.27: video attachments. One impl PR covering runtime + desktop +
+    iOS. Spec rides this PR. **No second PR.** OpenAPI stays **0.18.0**.
+    No new HTTP routes. No /v1/chats/ resource. Lift the v0.25 video/*
+    422 (`Video isn’t supported yet.`). Same POST
+    `/v1/agents/{id}/attachments` multipart field `file` → 201
+    `{ id, kind, name, url, size }`. Attachment.kind is `image` |
+    `file` | `video`. image/* (not video) → image, max 10MB
+    (`Max 10MB.`). video/* or .mp4/.mov/.m4v/.webm/.avi/.mkv → video,
+    max 50MB (`Max 50MB.`). else → file, max 10MB (`Max 10MB.`). Empty
+    still 422. GET `/v1/attachments/{id}` Bearer unchanged. MessageCreate
+    attachmentIds may include video ids. Empty content is ok if the list
+    is non-empty. GET attachments on any kind=message (user and agent).
+    kind=tool / widget / connect stay []. Runtime does not send video
+    bytes to the model (no transcription, no in-model watch;
+    apply_to_user_content skips kind=video bytes; a short user attached
+    {name} stub is fine). Agent write_file of a video
+    under 50MB may bind as kind=video on the assistant kind=message
+    (same store + Bearer GET). Isolation unchanged. Out: VNC, public
+    store, extra channel types, transcription / watch-video tool,
+    public/unauthed URLs, a second upload route. Never reintroduce
+    computerPane.ts. OpenAPI **0.18.0**.
+
+    v0.28: watch-video tool. One impl PR. Spec rides this PR. **No second
+    PR.** OpenAPI stays **0.18.0**. No new client HTTP routes. No
+    /v1/chats/ resource. Desktop + iOS idle (existing kind=tool traces
+    already render). Built-in `watch_video` `{ attachmentId }` joins the
+    existing auto-run tools list (same as write_file / shell / web_fetch).
+    Lookup is this conversation only (1:1 agent id or channel id). Unknown
+    or foreign id → tool result `Error: unknown attachment id` (do not 422
+    the user POST). kind != video → `Error: not a video`. Success is plain
+    text (filename + short description, cap ~8k), never JSON, never raw or
+    base64 video bytes. done_summary: `Watched {name}` / `watch_video
+    failed`. v0.27 stands: apply_to_user_content still skips kind=video
+    bytes (short user attached {name} stub; may include attachmentId).
+    Do not auto-call on every video. Description is local: ffprobe
+    duration/size plus a few ffmpeg frames captioned by the same local
+    OpenAI-compat backend when vision is available; if frames/caption fail,
+    name + duration/size is still success. No live camera, no client
+    transcode, no second player, no VNC, no public store, no extra channel
+    types. Never reintroduce computerPane.ts. OpenAPI **0.18.0**.
+
+    v0.29: IME Enter + create agent/channel tools. One impl PR. Spec
+    rides this PR. **No second PR.** OpenAPI stays **0.18.0**. No new
+    HTTP routes. No /v1/chats/ resource. Never reintroduce
+    computerPane.ts. Composer Enter does not send while IME is composing
+    (desktop isComposing / keyCode 229; iOS markedTextRange). After
+    composition commits, Enter sends as today. Shift+Enter newline
+    unchanged. Send button unchanged. Built-in auto-run create_agent
+    `{ name, title?, description? }` and create_channel
+    `{ name, memberIds? }` wrap existing POST /v1/agents (kind=channel
+    on that same POST; empty memberIds still snapshots the roster). Do
+    not invent a second create API. Tool line / done_summary:
+    `Created {name}` / `create_agent failed` / `create_channel failed`.
+    Same 12px muted kind=tool family as Watched {name} / Read. Empty
+    name or unknown memberIds → tool Error (user message POST stays
+    200). Unknown memberIds on HTTP create stay 422. Isolation:
+    creating B does not paint B's 1:1 into A's chat. Seed SKILL.md
+    (v0.9 load): 项目 → create_channel, 员工 → create_agent. No new
+    Settings chrome. Out: extra channel types, VNC, store,
+    deleting/renaming via chat, Mac folder picker, a confirm widget.
+    OpenAPI **0.18.0**.
+
+    v0.31: Copy / Regenerate on assistant messages. One impl PR covering
+    runtime + desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. No new path. No /v1/chats/. Document the
+    regenerate boolean on the existing POST /v1/agents/{id}/messages
+    body. Clients never speak MCP or the model. Copy on completed LEFT
+    kind=message only (1:1 and channel): after attachments + markdown,
+    6px gap, 12px muted action row, 12px / 12pt text button Copy.
+    Click copies message.content (markdown source, not rendered HTML);
+    label is Copied for 1.5s (same pattern as webhook Copy). Not on
+    kind=tool / kind=widget / kind=connect / kind=approve. Not on user-right.
+    Isolation: B's messages never appear in A's 1:1. Existing fenced-code
+    Copy in MarkdownBody stays. Regenerate is desktop + iOS, 1:1 only
+    (channel has Copy, no Regenerate): 12px muted Regenerate to the
+    right of Copy (12px gap) only on the latest completed LEFT
+    kind=message in that 1:1. Hide while a stream is in flight
+    (Thinking wave / SSE open). Hide on older assistant messages.
+    Click does not paint a new user-right bubble. Reuse the last user
+    turn (content + attachmentIds + mentions). POST body
+    `{ "regenerate": true }` (empty/omitted content). Same SSE as send
+    (message.delta, message.done, tool.*, Thinking wave). Truncate the
+    last assistant turn — that kind=message plus trailing kind=tool
+    lines of that turn — then stream a replacement. GET afterwards must
+    not return the discarded text. 422 if there is no completed
+    user→assistant turn to replay, or if regenerate is combined with
+    non-empty content / attachmentIds / widgetReply / connectReply.
+    409 if a stream is already open for that 1:1, or if the target is a
+    channel. Composer, paperclip, clipboard paste, IME Enter, `/`
+    typeahead unchanged. Out: thumbs, edit-user-message, composer mic,
+    mermaid/math, voice, routine confirm, VNC,
+    marketplace/store. Never reintroduce computerPane.ts.
+    OpenAPI **0.18.0**.
+
+    v0.32: shell Approve. One impl PR covering runtime + desktop + iOS.
+    Spec rides this PR. **No second PR.** OpenAPI stays **0.18.0**. Do
+    not bump. No new path. No /approve route. No /v1/chats/. Mutating
+    shell no longer auto-runs: persist LEFT kind=approve (widget chrome
+    family, NOT kind=widget) with body `{ command }` plus approveStatus
+    pending. SSE: persist, then message.done with the full Message, then
+    the stream ends (same shape as v0.8 widgets). No approve.* event.
+    Answer is POST `{ approveReply: { id, approved: true } }` or
+    `{ id, dismissed: true }` on that transcript — not a user-right
+    bubble and not a new user Message. Dismissed is Deny (including the
+    card ×). After Approve: run that command, then the existing 12px
+    muted kind=tool line (`Ran {cmd}`). After Deny: patch the SAME card
+    to Denied (12px muted Denied); do not run; do not wake the agent.
+    Read-only shells auto-run with no card: ls, cat, pwd, git status,
+    git log, git diff (those exact commands, including simple flags/paths
+    that stay read-only). Any chain, pipe, redirection, && / ; / |, or
+    anything else is mutating and MUST gate. Content send 409 while a
+    card is pending (one pending approve per transcript). Same 409 if
+    the model emits a second approve while one is pending. Other tools
+    stay auto-run. Widgets / connect cards unchanged. Isolation matches
+    widgets. Channel: approve only in a thread (replyTo set), never the
+    timeline. Dedicated kind=approve renderer on desktop and iOS. No
+    Settings chrome. No new composer UI. Never reintroduce
+    computerPane.ts. OpenAPI **0.18.0**.
+
+    v0.33: agent-created routines + user-right bubble wrap. One impl PR
+    covering runtime + desktop + iOS. Spec rides this PR. **No second
+    PR.** OpenAPI stays **0.18.0**. No new HTTP routes. No /v1/chats/.
+    Built-in tools wrap existing POST/PATCH/DELETE /v1/agents/{id}/routines:
+    create_routine `{ name, skill, schedule? }` or `{ name, skill,
+    trigger: { type: webhook } | { type: slack, channel } | { type:
+    github, repo } }`; pause_routine `{ id, enabled }`; delete_routine
+    `{ id }`. Slack/GitHub still 422 unless that plugin is connected.
+    Both schedule and trigger → tool error (user send stays 200).
+    create_routine and delete_routine do not persist immediately: the
+    runtime ends the turn on a LEFT kind=widget confirm (reuse v0.8
+    widgets, NOT a new kind, NOT kind=approve). Create prompt is
+    `Save "{name}" for {when}?` (cron scheduleLabel; webhook `as a
+    webhook`; Slack `Slack #eng`; GitHub `GitHub owner/repo`; fallback
+    `Save "{name}"?`). No helpText. Options: primary Save, default Don't.
+    × is existing dismiss (muted Dismissed) and means Don't. After Save:
+    check, then 12px `Scheduled {name}`. Don't / ×: no persist, no
+    Scheduled line. Delete prompt `Remove "{name}"?`. Options: danger
+    Remove, default Keep. × = Keep. After Remove: check, then 12px
+    `Removed {name}`. Keep / ×: no delete, no tool line. pause_routine
+    auto-runs: `Paused {name}` / `Resumed {name}`. One pending widget
+    per transcript. Isolation: routines are agent-only; kind=channel is
+    409 as today. B never creates routines into A's 1:1. Seed SKILL.md
+    routines (定时 / routine / 提醒 / 每天 / cron → create_routine;
+    暂停 → pause_routine; 删除这个 routine → delete_routine) plus
+    TOOLS_PREAMBLE. Identity-pane Add / pause / Remove unchanged.
+    User-right bubbles (plain text / HttpsText) wrap unbroken strings
+    (URLs, tokens) with overflow-wrap: anywhere inside the bubble; never
+    overflow the transcript column. LEFT kind=message markdown body
+    wraps the same way; fenced-code horizontal scroll stays. Composer,
+    attachments, Copy/Regenerate, approve cards, widgets unchanged.
+    Clients never speak MCP or the model. No Mac folder picker. No
+    Settings chrome. Never reintroduce computerPane.ts.
+    OpenAPI **0.18.0**.
+
+    v0.35: agent bootstrap. One impl PR. Spec rides this PR. **No
+    second PR.** OpenAPI stays **0.18.0**. No new HTTP routes. No
+    /v1/chats/. Copy the two seed SKILL.md files (teammates 项目/员工,
+    routines 定时/提醒) into each kind=agent workspace at
+    workspaces/agents/{id}/. Missing-file only, never overwrite. Same
+    two copies on POST /v1/agents (UI New) and on create_agent.
+    Startup backfill: any existing agent whose workspace lacks them
+    gets them. Channels get none. GET /skills just lists them.
+    create_agent, create_channel, and create_routine stay in the tool
+    list whenever tools are on — not skill-gated. Isolation: A's
+    copies are A's workspace; B never sees them as workspace files.
+    Desktop/iOS idle. Never reintroduce computerPane.ts. Leave stale
+    PRs #23 and #24 untouched. OpenAPI **0.18.0**.
+
+    v0.36: durable agent memory. One impl PR. Spec rides this PR. **No
+    second PR.** OpenAPI stays **0.18.0**. No new HTTP routes. No
+    /v1/chats/. Runtime-owned per-agent facts under
+    ~/.snorlax-bot/memory/{agentId} (markdown MEMORY.md in that directory;
+    not the sandbox workspace;
+    not the transcript SQLite; not RAM-only; not a vector store). Each
+    fact is one self-contained sentence. Cap 32, then `Error: Memory is full`.
+    Every turn the runtime appends that speaker's current list
+    into the system prompt (1:1 and channel). Built-in auto-run tools
+    always in the preamble (no widget, no approve): remember { fact }
+    appends; forget { fact } drops by exact recorded text (casefold
+    fallback). Duplicate remember is a no-op (still Remembered). Empty
+    fact → Error: missing fact. Unknown forget → Error:. Tool line is
+    Remembered / Forgot — never paint the fact. Not kind=widget. No
+    chat-scan. No Settings/UI memory pane. Isolation: agent A never sees
+    agent B's facts; channels have no store — a channel turn writes that
+    speaker's per-agent file (not a 409). DELETE agent drops the file.
+    Optional seed SKILL.md `memory` maps 记住 → remember and 忘掉 →
+    forget (missing-file only, never overwrite; same bootstrap copy as
+    v0.35). Desktop/iOS idle except the existing kind=tool line. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.37: memory pane on the agent identity overlay. One impl PR. Spec
+    rides this PR. **No second PR.** OpenAPI stays **0.18.0**. Reuse the
+    v0.36 per-agent `memory/{agentId}` file (load_facts / forget_fact).
+    No second store. No vector index. No transcript scan. HTTP (this
+    resource only): `GET /v1/agents/{id}/memory` → `{ facts: string[] }`
+    (empty is `[]`). `DELETE /v1/agents/{id}/memory` `{ fact }` wraps
+    exact forget (casefold fallback) → **204**. Unknown fact is **404**
+    `Error: no matching fact`. Empty fact is **422** `Error: missing
+    fact`. kind=channel is **409**. Missing agent is 404. No POST / Add /
+    Edit. Chrome is the agent identity pane only (desktop 320px overlay
+    / iOS sheet), below Skills: 12px muted `Memory` (no trailing Add),
+    44px / 44pt wrapping 14px / 14pt fact rows, trailing 12px / 12pt
+    muted Remove. Confirm is `Remove {fact}?` then danger Remove (same
+    family as Skills Remove). Empty still shows the header +
+    `No memories yet.` Channel pane unchanged. Isolation: A's pane lists
+    only A's facts. remember / forget tools, tool-line Remembered /
+    Forgot (never paint the fact), injection, cap 32, and per-agent
+    files stay as v0.36. No Settings memory page. No new chat bubble
+    kind. Clients never speak MCP or the model. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.39: user-shared memory. One impl PR. Spec rides this PR. **No
+    second PR.** OpenAPI stays **0.18.0**. No new HTTP. No /v1/memory.
+    Desktop/iOS idle. remember / forget gain optional scope: user |
+    agent (omit/default agent = today's speaker file). User facts live
+    at {SNORLAX_DATA_DIR}/memory/user/MEMORY.md (same format, cap 32,
+    separate from each agent's 32). A full user file is exactly
+    `Error: Shared memory is full.` (not the agent Memory is full
+    string). Forget without scope user never touches memory/user/.
+    Id user is reserved for the human.
+    Each turn injects user facts first, then that speaker's agent
+    facts, under the existing ### Memory heading. Every agent (1:1 and
+    channel) gets the user list. B never loads A's agent file.
+    GET/DELETE /v1/agents/{id}/memory stay agent-only (do not list
+    user facts on the pane). Agent DELETE never rmtree memory/user/.
+    Tool line stays Remembered / Forgot — never paint the fact, never
+    paint the scope word. Auto-run. No widget. No approve. No vector
+    store. No transcript scan. No channel-level store. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and #24
+    untouched. OpenAPI **0.18.0**.
+
+    v0.40: Settings shared-memory list. One impl PR. Spec rides this
+    PR. **No second PR.** OpenAPI stays **0.18.0**. HTTP (this
+    resource only): `GET /v1/memory` → `{ facts: string[] }` from the
+    v0.39 `{SNORLAX_DATA_DIR}/memory/user/MEMORY.md` (empty / missing
+    file is `[]`, not 404). `DELETE /v1/memory` `{ fact }` wraps
+    exact forget (casefold fallback) against that user file → **204**.
+    Unknown fact is **404** `Error: no matching fact`. Empty fact is
+    **422** `Error: missing fact`. No POST. Creating user facts stays
+    remember `{ fact, scope: "user" }`. GET/DELETE
+    `/v1/agents/{id}/memory` stay agent-only (do not list user facts
+    on the pane). Settings only (desktop Settings + iOS Settings):
+    12px / 12pt muted `Memory` (no Add), 44px / 44pt wrapping
+    14px / 14pt / 1.2 fact rows (max 2 lines + ellipsis), trailing
+    12px / 12pt muted Remove. Confirm is `Remove this memory?` then
+    danger Remove / Cancel. Empty still shows the header +
+    `No memories yet.` Agent pane stays that agent's 32 only.
+    Channel pane unchanged. If Settings is open, refetch GET
+    `/v1/memory` after ANY Remembered / Forgot tool line. That GET
+    is user-only, so an agent-scope write is a no-op list (do not
+    special-case user scope only). Agent-pane refetch stays
+    agent-only. Tool line stays Remembered / Forgot (never the fact,
+    never the scope word). Isolation: Settings never
+    shows agent facts; an agent's pane never shows user facts.
+    Clients never speak MCP or the model. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.41: desktop local voice dictation. One impl PR. Spec rides
+    this PR. **No second PR.** OpenAPI stays **0.18.0**. New route
+    only: `POST /v1/transcribe` (Bearer, multipart field `audio`)
+    → 200 `{ text }`. Runtime shells to local whisper.cpp
+    (`SNORLAX_WHISPER_BIN` + `SNORLAX_WHISPER_MODEL`, or
+    `~/.snorlax-bot/whisper/`). Never a cloud STT. Empty audio
+    422. Over 25MB 422 `Max 25MB.` Missing local binary/model 503
+    `Speech recognition isn't available.` Failed run 422
+    `Couldn't transcribe.` No speech 422 `No speech detected.`
+    Desktop composer mic (idle / recording / processing) inserts
+    the text at the caret as editable plain text. Focus stays in
+    the composer. Send is unchanged (no auto-send). a11y:
+    `aria-label` Dictate / Stop dictation / Transcribing,
+    `aria-pressed` while recording, `aria-busy` while processing;
+    native button is keyboard operable. iOS idle. No TTS. Clients
+    never speak MCP or the model. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.44: local TTS Speak on LEFT messages. One impl PR. Spec
+    rides this PR. **No second PR.** OpenAPI stays **0.18.0**. New
+    route only: `POST /v1/speak` (Bearer, JSON `{ "text" }`) →
+    `audio/wav` bytes. Runtime shells to local piper
+    (`SNORLAX_TTS_BIN` + `SNORLAX_TTS_MODEL`, or
+    `~/.snorlax-bot/tts/`). Never a cloud TTS. Empty / whitespace
+    text 422 `Empty text.` Over 8000 characters 422
+    `Max 8000 characters.` Missing local binary/model or a failed
+    run 503 (`Speech isn't available.` / `Couldn't speak.`).
+    Desktop + iOS: muted 12px Speak on completed agent LEFT
+    `kind=message` only (same row as Copy / Regenerate). Idle
+    label Speak; while playing Stop speaking with pressed state.
+    Tap Speak fetches/plays that message's spoken text (markdown
+    stripped reasonably). Tap Stop (or Speak again while playing)
+    stops. Starting Speak on another message stops the previous.
+    Never autoplay on SSE / message.done / history load. a11y
+    Speak / Stop speaking; keyboard operable on desktop. Not
+    per-agent. Do not persist synthesized audio as attachments.
+    Clients never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.45: mermaid diagrams in assistant markdown. One impl PR
+    covering desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP routes.
+    Runtime idle. Clients render fenced `mermaid` on completed
+    LEFT `kind=message` only (1:1 and channel; same v0.11 markdown
+    path). Invalid / failed parse falls back to existing fence
+    chrome (language + Copy + mono body). Streaming defers diagram
+    render until the message completes. Speak treats mermaid fences
+    like other fences (source, not narrated). Desktop uses the
+    official mermaid library; iOS uses WKWebView + bundled mermaid
+    (no cloud render). Not on tool / widget / connect / approve /
+    thinking / user-right. Math / KaTeX / raw HTML stay out.
+    Clients never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.46: math in assistant markdown. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP routes.
+    Runtime idle. Clients render TeX-style math on completed
+    LEFT `kind=message` only (1:1 and channel; same v0.11
+    markdown path). Inline `\( ... \)` and block `$$ ... $$`
+    on their own lines. Do not enable single-`$...$`. Valid
+    math uses KaTeX (desktop KaTeX; iOS WKWebView + bundled
+    KaTeX). Invalid / failed parse falls back to readable
+    monospace source. Streaming defers render until delimiters
+    are closed / the message completes. Speak treats math like
+    other markup (plain source). Mermaid (v0.45) stays
+    unchanged. Not on tool / widget / connect / approve /
+    thinking / user-right. Raw HTML stays out. Clients never
+    speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.47: stick-to-bottom while streaming. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP routes.
+    Runtime idle. If the user is within ~64px of the bottom,
+    follow the stream as tokens arrive. Scroll up freezes —
+    never yank mid-stream. Send and Regenerates snap to bottom
+    and re-arm stick. New assistant bubble while stuck: a 12px
+    muted Jump to latest chip at the bottom of the chat column;
+    tap/click snaps and re-arms. Dismiss when they scroll to
+    bottom themselves. Composer focus stays after Send. Out:
+    VNC, extra channels, store, coding-agent, new surfaces,
+    raw HTML, math/mermaid changes. Clients never speak MCP or
+    the model. Mac oMLX at `http://127.0.0.1:8000/v1` untouched.
+    Never reintroduce computerPane.ts. Leave stale PRs #23 and
+    #24 untouched. OpenAPI **0.18.0**.
+
+    v0.48: short multi-bubbles on completed LEFT kind=message.
+    One impl PR covering desktop + iOS. Spec rides this PR.
+    **No second PR.** OpenAPI stays **0.18.0**. Do not bump.
+    No new HTTP routes. Runtime idle. Completed LEFT
+    `kind=message` splits on blank lines into short
+    multi-bubbles (Grok Bot feel). Mid-stream stays one
+    growing bubble until the message completes, then split
+    once. Copy / Speak / Regenerates only on the last bubble
+    of that turn. Tool / widget / approve / connect unchanged.
+    User-right unchanged. Message.content stays a string —
+    clients split for display only. Keep v0.47 stick-to-bottom
+    intact. Out: VNC, extra channels, store, coding-agent, new
+    surfaces. Clients never speak MCP or the model. Mac oMLX
+    at `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.49: optimistic user-RIGHT bubble on Send. One impl PR
+    covering desktop + iOS. Spec rides this PR. **No second
+    PR.** OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. On Send: immediately show an
+    optimistic user-RIGHT bubble with the outgoing text and
+    pending attachment chips (Grok Bot feel). Attachments
+    upload first, then optimistic Send. Block a second Send
+    until the round-trip settles. On success: reconcile to
+    the server id (no duplicate bubbles). On 4xx/5xx: remove
+    the optimistic bubble, restore text + chips, and show a
+    muted 12px Couldn't send. hint (same family as other
+    composer hints). Regenerates unchanged. Keep v0.47
+    stick-to-bottom and v0.48 multi-bubbles intact. Out: VNC,
+    extra channels, store, coding-agent, new surfaces. Clients
+    never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.50: Stop generating mid-stream. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes (no POST /cancel). Runtime idle. While an
+    assistant LEFT turn is streaming, clients offer a 12px /
+    12pt muted Stop at the bottom of the chat column (above
+    Jump to latest if both show). Click/tap is a **client
+    abort** of the in-flight stream (AbortController / SSE
+    disconnect) — stop appending tokens; the partial LEFT
+    stays as completed (v0.48 multi-bubble split applies).
+    Hide Stop when idle. Composer stays focused. Keep v0.47
+    stick-to-bottom, v0.48 multi-bubbles, and v0.49
+    optimistic Send intact. Out: VNC, extra channels, store,
+    coding-agent, new surfaces. Clients never speak MCP or
+    the model. Mac oMLX at `http://127.0.0.1:8000/v1`
+    untouched. Never reintroduce computerPane.ts. Leave stale
+    PRs #23 and #24 untouched. OpenAPI **0.18.0**.
+
+    v0.51: waiting ··· until first token. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. After Send, clients show a LEFT
+    12px / 12pt muted pulsing ··· (not a tool line, not a
+    bubble) until the first assistant token. First token
+    swaps to the growing LEFT bubble. Stop / error / empty
+    reply dismisses the dots. Works with v0.49 optimistic
+    user-RIGHT and v0.50 Stop. Keep v0.47 stick-to-bottom,
+    v0.48 multi-bubbles, v0.49 optimistic Send, v0.50 Stop
+    intact. Out: VNC, extra channels, store, coding-agent,
+    new surfaces. Clients never speak MCP or the model.
+    Mac oMLX at `http://127.0.0.1:8000/v1` untouched. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and
+    #24 untouched. OpenAPI **0.18.0**.
+
+    v0.52: streaming caret on the growing LEFT bubble. One
+    impl PR covering desktop + iOS. Spec rides this PR.
+    **No second PR.** OpenAPI stays **0.18.0**. Do not bump.
+    No new HTTP routes. Runtime idle. After the first
+    assistant token and until the turn completes (or Stop):
+    a 12px / 12pt muted blinking caret at the end of the
+    mid-stream LEFT growing bubble text. On complete / Stop:
+    caret gone immediately. Waiting ··· remains
+    pre-first-token only; never show both ··· and caret at
+    once. Reduce Motion: static muted caret, no blink. Not
+    on tool / widget / approve / connect / user-right.
+    Mid-stream is still one bubble (split happens after
+    complete per v0.48). Keep v0.47 stick-to-bottom, v0.48
+    multi-bubbles, v0.49 optimistic Send, v0.50 Stop, v0.51
+    waiting ··· intact. Out: VNC, extra channels, store,
+    coding-agent, new surfaces. Clients never speak MCP or
+    the model. Mac oMLX at `http://127.0.0.1:8000/v1`
+    untouched. Never reintroduce computerPane.ts. Leave stale
+    PRs #23 and #24 untouched. OpenAPI **0.18.0**.
+
+    v0.53: Esc = Stop while generating. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes (no POST /cancel). Runtime idle. While an
+    assistant LEFT turn is in flight, Esc aborts the client
+    stream — same as tapping Stop (partial LEFT stays;
+    v0.48 multi-bubble split applies; caret / waiting ···
+    dismiss). Do not steal Esc when IME is composing, or
+    when a pending widget / approve / connect card is up
+    (those keep their own Esc/dismiss). Desktop: window Esc.
+    iOS: UIKeyCommand Escape when a hardware keyboard is
+    attached; on-screen Stop unchanged. No new chrome
+    control. Keep v0.47 stick-to-bottom, v0.48 multi-bubbles,
+    v0.49 optimistic Send, v0.50 Stop, v0.51 waiting ···,
+    v0.52 streaming caret intact. Out: VNC, extra channels,
+    store, coding-agent, server cancel, new surfaces.
+    Clients never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.54: same-turn multi-bubble gap. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. Consecutive LEFT bubbles from the
+    same completed turn (blank-line split) use a 6px / 6pt
+    vertical gap. Between different turns, and after tool /
+    widget / approve / connect, keep the existing 12px /
+    12pt gap. Mid-stream (one growing bubble) unchanged.
+    User-right unchanged. Keep v0.47 stick-to-bottom, v0.48
+    multi-bubbles, v0.49 optimistic Send, v0.50 Stop, v0.51
+    waiting ···, v0.52 streaming caret, v0.53 Esc=Stop
+    intact. Out: VNC, extra channels, store, coding-agent,
+    new surfaces. Clients never speak MCP or the model.
+    Mac oMLX at `http://127.0.0.1:8000/v1` untouched. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and
+    #24 untouched. OpenAPI **0.18.0**.
+
+    v0.55: Send muted while generating. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. While an assistant turn is in
+    flight (from Send until complete / Stop / error /
+    empty): Send control is muted and disabled; Enter does
+    not send. Composer text stays editable (draft the next
+    message). Stop button + Esc unchanged; IME composing
+    still skips Esc=Stop. On complete / Stop / error /
+    empty: Send re-enables immediately. Pending widget /
+    approve / connect unchanged. Keep v0.47 stick-to-bottom,
+    v0.48 multi-bubbles, v0.49 optimistic Send, v0.50 Stop,
+    v0.51 waiting ···, v0.52 streaming caret, v0.53
+    Esc=Stop, v0.54 same-turn 6px gap intact. Out: VNC,
+    extra channels, store, coding-agent, new surfaces.
+    Clients never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.56: compact tool traces. One impl PR covering desktop
+    + iOS. Spec rides this PR. **No second PR.** OpenAPI
+    stays **0.18.0**. Do not bump. No new HTTP routes.
+    Runtime idle. Within one assistant turn, 2+ consecutive
+    kind=tool lines collapse client-side into one 12px /
+    12pt muted `N tools` line with a small chevron. Default
+    collapsed. Tap/click expands to the existing per-tool
+    lines; tap again collapses. Single tool unchanged.
+    Live: first tool paints normally; on the 2nd, swap to
+    collapsed `N tools` and bump N as more tools arrive.
+    kind=widget / approve / connect never fold into the
+    tool stack. Stick-to-bottom / Jump chip / multi-bubble
+    gap unchanged. Keep v0.47–v0.55 intact. Out: VNC, extra
+    channels, store, coding-agent, new surfaces. Clients
+    never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.57: mid-stream plaintext. One impl PR covering desktop
+    + iOS. Spec rides this PR. **No second PR.** OpenAPI
+    stays **0.18.0**. Do not bump. No new HTTP routes.
+    Runtime idle. While a LEFT kind=message is mid-stream
+    (growing bubble + caret): paint plain text only — no
+    live markdown, mermaid, or math. On complete or Stop
+    (partial stays completed): render markdown once (bold /
+    lists / code / links + mermaid + math), then apply the
+    existing blank-line multi-bubble split. Copy / Speak /
+    Regenerates still only on the last bubble after complete.
+    ··· waiting, caret, stick-to-bottom, compact tools
+    unchanged. Keep v0.47–v0.56 intact. Out: VNC, extra
+    channels, store, coding-agent, new surfaces. Clients
+    never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.58: Reduce Motion static ···. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. Waiting ··· LEFT placeholder:
+    when the OS Reduce Motion / accessibility setting is
+    on, paint static muted `···` (no pulse). When Reduce
+    Motion is off: keep the existing pulse. Streaming caret
+    already static under Reduce Motion (v0.52) — no change
+    there. Appear/dismiss rules for ··· unchanged (Send →
+    first token / Stop / error / empty). Keep v0.47–v0.57
+    intact. Out: VNC, extra channels, store, coding-agent,
+    new surfaces. Clients never speak MCP or the model.
+    Mac oMLX at `http://127.0.0.1:8000/v1` untouched. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and
+    #24 untouched. OpenAPI **0.18.0**.
+
+    v0.59: focus composer after Stop. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. When Stop or Esc aborts an
+    in-flight assistant turn: return focus to the composer
+    immediately (desktop window; on iOS only when a hardware
+    keyboard is attached — do not force the software
+    keyboard up). On natural complete / error / empty: leave
+    focus alone (do not steal). Send re-enable timing
+    unchanged (v0.55). Esc=Stop from v0.53 stays intact.
+    Keep v0.47–v0.58 intact. Out: VNC, extra channels,
+    store, coding-agent, new surfaces. Clients never speak
+    MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.60: Esc = Jump when frozen. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. When the Jump to latest chip is
+    visible AND no assistant turn is in flight: Esc
+    activates Jump (scroll to bottom, re-arm stick-to-bottom,
+    dismiss chip) — same as clicking the chip. While
+    generating: Esc still Stop (v0.53). Skip Esc when IME
+    is composing, or a pending widget / approve / connect
+    card is up (same skips as v0.53). Desktop window Esc;
+    iOS hardware Escape only. Focus-after-Stop (v0.59) stays
+    intact when Esc stops an in-flight turn. Keep v0.47–v0.59
+    intact. Out: VNC, extra channels, store, coding-agent,
+    new surfaces. Clients never speak MCP or the model.
+    Mac oMLX at `http://127.0.0.1:8000/v1` untouched. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and
+    #24 untouched. OpenAPI **0.18.0**.
+
+    v0.61: Copied feedback. One impl PR covering desktop +
+    iOS. Spec rides this PR. **No second PR.** OpenAPI stays
+    **0.18.0**. Do not bump. No new HTTP routes. Runtime idle.
+    On Copy of a completed LEFT kind=message (controls on the
+    last bubble of the turn): show muted 12px / 12pt Copied
+    beside the Copy control for 1.2s, then dismiss. Copy
+    control stays in place and clickable (do not replace the
+    Copy label). No toast overlay, no chat layout jump.
+    Speak / Regenerate unchanged. Keep v0.47–v0.60 intact.
+    Out: VNC, extra channels, store, coding-agent, new
+    surfaces. Clients never speak MCP or the model. Mac oMLX
+    at `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.62: focus composer after Jump. One impl PR covering
+    desktop + iOS. Spec rides this PR. **No second PR.**
+    OpenAPI stays **0.18.0**. Do not bump. No new HTTP
+    routes. Runtime idle. When Jump to latest runs (chip
+    click or Esc=Jump): after scroll-to-bottom + re-arm
+    stick + dismiss chip, return focus to the composer
+    (desktop always; on iOS only when a hardware keyboard
+    is attached — do not force the software keyboard up).
+    Same focus rules as v0.59 (Stop/Esc abort). Natural
+    complete still leaves focus alone. Esc=Jump when frozen
+    (v0.60) and Esc=Stop while generating (v0.53) stay
+    intact. Keep v0.47–v0.61 intact. Out: VNC, extra
+    channels, store, coding-agent, new surfaces. Clients
+    never speak MCP or the model. Mac oMLX at
+    `http://127.0.0.1:8000/v1` untouched. Never reintroduce
+    computerPane.ts. Leave stale PRs #23 and #24 untouched.
+    OpenAPI **0.18.0**.
+
+    v0.63: Jump chip fade. One impl PR covering desktop +
+    iOS. Spec rides this PR. **No second PR.** OpenAPI stays
+    **0.18.0**. Do not bump. No new HTTP routes. Runtime idle.
+    Jump to latest chip: appear and dismiss with a 120ms
+    opacity fade. Reduce Motion on: instant show/hide (no
+    fade). Click / Esc=Jump behavior unchanged (scroll,
+    re-arm, dismiss, focus composer). Keep v0.47–v0.62
+    intact. Out: VNC, extra channels, store, coding-agent,
+    new surfaces. Clients never speak MCP or the model. Mac
+    oMLX at `http://127.0.0.1:8000/v1` untouched. Never
+    reintroduce computerPane.ts. Leave stale PRs #23 and #24
+    untouched. OpenAPI **0.18.0**.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  contact:
+    name: Chinghau Chu
+
+servers:
+  - url: http://127.0.0.1:8787
+    description: First boot (no token file yet, localhost only)
+  - url: http://0.0.0.0:8787
+    description: After a token exists (LAN)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      summary: Extra process ping (not the locked client ping)
+      security: []
+      operationId: processHealth
+      responses:
+        "200":
+          description: Process is up
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+
+  /v1/health:
+    get:
+      summary: Unauthenticated ping
+      security: []
+      operationId: health
+      responses:
+        "200":
+          description: Runtime is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /v1/agents:
+    get:
+      summary: List agents
+      operationId: listAgents
+      responses:
+        "200":
+          description: JSON array of Agent (not wrapped)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create an agent or a channel
+      description: |
+        Default kind=agent. Pass `kind=channel` with `name` and `memberIds`
+        to create an extra channel (listed on GET /v1/agents). Missing
+        name, unknown member ids, and channel ids in the list 422.
+        Omitted memberIds snapshot every current agent.
+      operationId: createAgent
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Get one agent
+      operationId: getAgent
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      summary: Patch profile fields
+      description: |
+        kind=agent including seed `snorlax-bot`: `{ name, title,
+        description, avatar }`. Avatar is string|null (data URL or
+        existing image id). No new upload route. Id is not editable.
+        User-created kind=channel: `{ name, memberIds, sharedProject }`
+        returns 200. Seeded channel (`snorlax-bot-group`) identity PATCH
+        returns 409 `{ error }`. Seed may PATCH `{ sharedProject }` only.
+      operationId: patchAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentPatch"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Delete an agent
+      description: |
+        kind=agent including seed `snorlax-bot` returns 204 and is gone
+        from GET /v1/agents. No auto-reseed; an empty agent roster is OK.
+        kind=channel including seed `snorlax-bot-group` returns 204 and is
+        gone from GET /v1/agents. No auto-reseed. User-created agent and
+        channel DELETE is 204. DELETE of an agent or channel (including
+        seed) drops that workspace dir.
+      operationId: deleteAgent
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: List transcript messages
+      description: |
+        Oldest-first. `before` is a message id cursor for older pages.
+        For kind=agent (including seed `snorlax-bot`), the list is only
+        `senderId=user` and that agent. Peer/involve/DM/hop messages are
+        never in a 1:1. For kind=channel (`snorlax-bot-group`) the default
+        list is the **timeline**: handoff roots (and other unreplied-to
+        roots).         Thread replies are omitted. Question cards (`kind=widget`)
+        and shell Approve cards (`kind=approve`) never appear on the
+        timeline — only in a thread (`?threadId=`).
+        Connect cards (`kind=connect`) follow the same thread-only rule.
+        Pass `threadId` (or `replyTo`)
+        to load that thread (root + flat replies).
+      operationId: listMessages
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+        - name: before
+          in: query
+          schema:
+            type: string
+        - name: threadId
+          in: query
+          schema:
+            type: string
+          description: Channel thread id (the handoff root). Returns that thread.
+        - name: replyTo
+          in: query
+          schema:
+            type: string
+          description: Alias of threadId.
+      responses:
+        "200":
+          description: JSON array of Message (not wrapped)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Message"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Send a user message and stream agent replies
+      description: |
+        SSE. Legacy MessageCreate `images: [{ mime, data }]` are stored
+        and returned at GET /v1/images/{id}; they are never forwarded to
+        the model. v0.25 `attachmentIds` are included in that turn
+        (image kinds as image input; file kinds as filename + text
+        extract when text/*, else a short “user attached {name}” note).
+        v0.27 video attachments persist on the message; apply_to_user_content
+        skips kind=video bytes (no transcription in the user turn; a
+        short user attached {name} stub is fine). v0.28 watch-video is
+        opt-in via the built-in watch_video tool (attachmentId); the
+        runtime does not auto-call it and never puts video bytes in the
+        tool result or the user turn.
+        The runtime owns the tool loop (clients never send a tools payload).
+        A question card ends that agent turn: no more tokens or tools after
+        `kind=widget` until the user answers or dismisses. Tools still
+        auto-run except mutating shell (v0.32 `kind=approve`); widgets are
+        not approval cards.
+
+        For a 1:1 agent, hop 0 is that agent. Mentioned peers and hops
+        reply in a handoff thread on seed `snorlax-bot-group` when present
+        (ignore body `channelId`). Else if the 1:1 POST body has `channelId`
+        and it is an existing kind=channel row, log there. Else skip the
+        log (no handoff, no jump chip; still run B and A's report-back).
+        Unknown/stale `channelId` after seed delete: skip log, do not 422,
+        do not recreate seed. Not in either 1:1. A still
+        answers in the 1:1. When the peer posts a material reply (or is
+        hop/cap dropped), A is woken with a report-back pack and posts
+        another assistant turn in that 1:1 (not a hop). Multiple
+        `message.done` events on the same stream; the POST stays open
+        until every mentioned peer has finished or been dropped and A
+        has reported for each. Optional `replyTo` on the body posts into
+        an existing channel thread. @mention inside an extra channel
+        stays in that channel's thread.
+
+        v0.31 regenerate: `{ "regenerate": true }` (empty/omitted
+        content) replays the last user turn in a 1:1 without a new
+        user-right bubble. Truncate the last assistant turn (that
+        kind=message plus trailing kind=tool lines of that turn) then
+        stream a replacement on the same SSE (message.delta,
+        message.done, tool.*, Thinking wave). GET afterwards must not
+        return the discarded text. 422 if there is no completed
+        user→assistant turn, or if regenerate is combined with
+        non-empty content / attachmentIds / widgetReply / connectReply /
+        approveReply.
+        409 if a stream is already open for that 1:1, or if the target
+        is a channel. Desktop + iOS show Copy on completed LEFT
+        kind=message (1:1 and channel); Regenerate only on the latest
+        completed LEFT kind=message in a 1:1 (hidden while a stream is
+        in flight).
+
+        422 only for an unknown mention chip id (and `@everyone` chip
+        outside the group). Typed `@foo` with no chip is plain text.
+        Agent-authored unknown `@Name` is ignored. `@everyone` is group-only.
+
+        - event `message.delta` data `{ id, role: "assistant", delta, senderId, senderName, senderAvatar }`
+        - event `message.done` data full Message (not wrapped)
+        - event `tool.start` data ToolTrace `{ id, name, summary, senderId, senderName }`
+        - event `tool.done` data ToolTrace `{ id, name, summary, ok, senderId, senderName }`
+        - event `error` data `{ error }` (string)
+
+        Multiple `message.done` events may appear on one stream when more
+        than one agent speaks in this transcript, and after each persisted
+        tool line (`kind=tool`) or question card (`kind=widget`). Tool activity is stored as Message
+        `kind=tool` with short content (`Read src/a.ts`, `Ran ls`,
+        `Fetched …`), same senderId as the speaking agent, in that
+        transcript only (1:1 if A tools; channel thread if B tools).
+        Report-back into A's 1:1 is a normal assistant `kind=message` as A
+        and does not copy B's tool lines or B's widgets or B's approve
+        cards. A turn that ran tools always
+        finishes with a normal assistant `kind=message` (streamed and
+        persisted) unless the model asked a question card —         then the POST
+        SSE ends on that `kind=widget` `message.done` (no `widget.*` event).
+        A mutating shell command is the same persist-then-`message.done`
+        shape with `kind=approve` (no `approve.*` event). Body is
+        `{ command }` plus `approveStatus: pending`. Answer with
+        `{ approveReply: { id, approved: true } }` or `{ dismissed: true }`
+        on that transcript; that is not a user Message. After Approve the
+        runtime runs the command and persists the existing 12px muted
+        `kind=tool` line (`Ran {cmd}`), then continues this POST as hop-0.
+        Deny patches that same card to `approveStatus=denied` (12px muted
+        `Denied`), does not run, and does not wake the agent. Read-only
+        shell (ls, cat, pwd, git status, git log, git diff, including
+        simple flags/paths) auto-runs with no card. Any chain, pipe,
+        redirection, && / ; / |, or anything else MUST gate. A Connect card for an unauthenticated MCP plugin is the same
+        persist-then-`message.done` shape with `kind=connect` (no
+        `connect.*` event on emit). Answer with `{ widgetReply: { id, values?, dismissed? } }` on that
+        transcript; that is not a user Message. Connect is
+        `{ connectReply: { id } }` or `{ dismissed: true }` — also not a
+        user Message. Dismiss does not wake the
+        agent and does not return a URL. `{ id }` while the plugin still
+        needs auth stays pending, emits `event: connect.url` data
+        `{ url, pluginId }` then ends this POST; the client opens the OS
+        browser. When OAuth completes (runtime GET callback or POST
+        `{ code, state }`), the same Message is PATCHed to
+        connectStatus=connected and the agent turn continues (tools
+        auto-run except mutating shell). If the plugin is already connected, `{ id }` PATCHes
+        connected and continues this POST as hop-0. A pick continues this
+        POST as hop-0 with the values. A
+        normal content send while a card is pending is 409 unless
+        dismissOnMoveOn (then auto-dismiss, no wake for the widget, then
+        the new user message). Connect pending has no dismiss-on-move-on:
+        content is 409 until connect or dismiss. Approve pending has no
+        dismiss-on-move-on: content is 409 until Approve or Deny. One
+        pending widget per transcript (409 if
+        the model emits a second). One pending connect card per transcript.
+        One pending approve card per transcript (409 if the model emits a
+        second).
+        Unknown id or already closed is 422.
+        Empty model text or an inference error after tools still
+        produce that follow-up; do not end on only a `kind=tool` line or
+        `event:error` with no saved assistant message. Live `tool.start` /
+        `tool.done` traces stay additive. Clients that do not understand
+        `tool.*` skip those events and may still render `kind=tool` rows from GET.
+        MCP tools reuse the same traces (`Used server__tool` / `Ran …`).
+        Unknown events must still be ignorable. Widget rows follow
+        senderId of the speaking agent (LEFT). GET 1:1 is still only user
+        + that agent.
+      operationId: postMessage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageCreate"
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/routines:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: List routines assigned to this agent
+      description: |
+        JSON array of Routine (not wrapped). A routine is cron XOR
+        trigger. `kind` is `cron` | `webhook` | `slack` | `github`.
+        Cron rows have `schedule` (5-field, Asia/Taipei) and optional
+        `scheduleLabel` (`Weekdays 9:00`). Webhook rows have
+        `webhookUrl` (full URL with secret token in the path; Copy on
+        the identity pane; clients must not paint it). Slack/GitHub
+        rows are omitted unless GET /v1/plugins shows that plugin
+        status=connected; when present they may have `label`
+        (e.g. `Slack #eng`). Null fields are
+        omitted (`webhookUrl` is absent on cron rows). Missing agent
+        is 404. kind=channel is 409 (routines are agent-only). Used by
+        the agent info pane (list + enable/pause + Copy for webhook
+        URL). v0.17: trailing 12px `Add` opens a 320px Add routine
+        sheet (name + 44px SKILL.md rows + segmented Schedule/Webhook;
+        v0.23 adds Slack/GitHub segments only when that plugin is
+        connected). Every row has muted 12px `Remove` (`Remove {name}?`).
+        Pause stays. No edit-in-place. Humanized trigger
+        line (`Webhook` / `Weekdays 9:00` / `Slack #eng` /
+        `GitHub owner/name`) is a client concern. Webhook
+        rows show 12px muted Copy left of Remove, then the pause switch
+        (`Copied` for 1.5s); do not paint webhookUrl. Slack/GitHub rows
+        have no Copy. Do not emit Connect cards from
+        the pane.
+      operationId: listRoutines
+      responses:
+        "200":
+          description: JSON array of Routine
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Routine"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create a routine for this agent
+      description: |
+        Body is cron XOR trigger. Cron:
+        `{ name, skill, schedule }` (5-field or named hour, Asia/Taipei).
+        Webhook: `{ name, skill, trigger: { type: webhook } }` — 201
+        with `webhookUrl` (token in the path). POST of an event routine
+        without a trigger is 422. POST with both schedule and trigger is
+        422. Slack: `{ name, skill, trigger: { type: slack, channel } }`
+        → 201 `kind=slack` `label="Slack {channel}"` (no webhookUrl).
+        GitHub: `{ type: github, repo }` (`owner/name`, no wildcards) →
+        201 `kind=github` `label="GitHub {repo}"`. Unconnected plugin,
+        empty channel/repo, or wildcards → 422. Webhook works with zero
+        plugins. 422 missing name/skill, unknown skill, bad cron, or
+        channel id. Missing agent is 404. Pause stays PATCH `{ enabled }`.
+        DELETE is a separate operation.
+      operationId: createRoutine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoutineCreate"
+      responses:
+        "201":
+          description: Created routine
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Routine"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/routines/{routineId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: routineId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      summary: Enable or pause a routine
+      description: |
+        `{ enabled: false }` pauses. `{ enabled: true }` resumes. This
+        thin. No name/skill/schedule patch this slice.
+        Unknown routine is 404. kind=channel is 409.
+      operationId: patchRoutine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoutinePatch"
+      responses:
+        "200":
+          description: Updated routine
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Routine"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove a routine
+      description: |
+        `DELETE /v1/agents/{id}/routines/{routineId}` → 204, gone from
+        GET. Unknown routine is 404. kind=channel is 409. Missing agent
+        is 404. Pause stays a PATCH; this is Remove, not pause.
+      operationId: deleteRoutine
+      responses:
+        "204":
+          description: Deleted; no body
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/hooks/{token}:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Secret token minted into webhookUrl. Not the routine id.
+    post:
+      summary: Fire a webhook routine
+      description: |
+        POST the minted webhookUrl. Does not use SNORLAX_TOKEN. The
+        secret is the path token, not a query string and not a header.
+        Unknown token, a non-webhook routine, or a paused webhook is
+        404 and does not run. Success is 204, then the runtime runs
+        that agent's SKILL.md into that agent's 1:1 as LEFT kind=message
+        senderId=A with routineName. No catch-up. Isolation stands:
+        never paint B in A's 1:1.
+      operationId: fireWebhook
+      security: []
+      responses:
+        "204":
+          description: Fired; no body
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/skills:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: List discovered skills for this agent
+      description: |
+        Thin discovery. Runtime reads SKILL.md from
+        SNORLAX_DATA_DIR/skills/<slug>/SKILL.md (and may also see a
+        workspace SKILL.md). Returns `{ id, name }` per file (`id` is
+        the directory slug or frontmatter name). Empty list is 200
+        `[]`. Not a marketplace catalog. kind=channel is 409. Clients
+        never read the host disk. v0.17 Add-routine picker reuses this
+        list (`id` is the POST skill). v0.18 GET/PATCH/DELETE of one
+        skill is `/skills/{sid}`; this list stays `{ id, name }` (no
+        body). v0.22 blank New is POST `{ name, body }` (same list
+        shape); body omitted still teach-a-task.
+      operationId: listSkills
+      responses:
+        "200":
+          description: JSON array of Skill `{ id, name }` (not wrapped)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Skill"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Create a skill (blank New or recorded demonstration)
+      description: |
+        One route, two bodies. Discriminate on `body` omitted vs present.
+        Do not treat omitted body as blank create. No second POST path.
+
+        `{ name, body }` (body present, non-empty) is blank New skill.
+        Writes SNORLAX_DATA_DIR/skills/<slug>/SKILL.md via
+        slugify_skill_name. **201** Skill `{ id, name }` (listed shape,
+        not SkillBody). No computer capture required. `body` is the
+        same shape as PATCH: full SKILL.md source (frontmatter plus
+        recipe) or recipe-only. Empty name or empty body → **422**.
+
+        `{ name }` with body omitted is still record-to-skill. Writes
+        SKILL.md from the capture stopped with DELETE `/computer/record`
+        (same v0.9 load path). 201 Skill `{ id, name }`. Discard is skip
+        this POST — no SKILL.md. Empty name or no pending capture
+        (still recording, never recorded, or discarded by next record /
+        session end) is 422 (`no pending capture` / name).
+
+        kind=channel is 409. Missing agent is 404. Edit is GET/PATCH
+        `/skills/{sid}`. No marketplace.
+      operationId: createSkill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillCreate"
+      responses:
+        "201":
+          description: Written skill `{ id, name }`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Skill"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/skills/{sid}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: sid
+        in: path
+        required: true
+        schema:
+          type: string
+        description: |
+          Skill id (directory slug under skills/<sid>/SKILL.md, or
+          frontmatter name). Unknown is 404.
+    get:
+      summary: Get a skill's SKILL.md source
+      description: |
+        `{ id, name, body }`. `body` is the full SKILL.md **source**
+        (YAML frontmatter plus recipe), not a rendered preview.
+        kind=channel is 409. Missing agent is 404. Unknown sid is 404.
+        List stays GET `/skills` `{ id, name }` (no `body` field).
+      operationId: getSkill
+      responses:
+        "200":
+          description: Skill with SKILL.md source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillBody"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    patch:
+      summary: Edit a skill name and SKILL.md source
+      description: |
+        `{ name, body }` → **200** `{ id, name, body }`. Writes that
+        SKILL.md in place. Keep the slug / skill `id` unless a name
+        change truly requires a new slug — prefer keep `id` stable.
+        Empty name or body is **422**. kind=channel is 409. Missing
+        agent is 404. Unknown sid is 404. Blank New is POST `/skills
+        { name, body }` (body present). `{ name }` omitted body stays
+        teach-a-task.
+      operationId: patchSkill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkillPatch"
+      responses:
+        "200":
+          description: Updated skill with SKILL.md source
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillBody"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Remove a skill
+      description: |
+        `DELETE /v1/agents/{id}/skills/{sid}` → **204**, gone from GET.
+        Unknown sid is 404. kind=channel is 409. Missing agent is 404.
+        Confirm chrome is `Remove {name}?`. Does not cascade-delete
+        routines that still name the skill; those stay until a later
+        422 on use.
+      operationId: deleteSkill
+      responses:
+        "204":
+          description: Deleted; no body
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/memory:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: List this agent's curated facts
+      description: |
+        `{ facts: string[] }` from the same v0.36
+        `~/.snorlax-bot/memory/{agentId}/MEMORY.md` that remember /
+        forget already use. Cap 32. Empty list is 200 `{ facts: [] }`.
+        Agent-only: does not include user-shared facts from
+        `memory/user/` (those are `GET /v1/memory`). kind=channel is
+        **409**. Missing agent is 404. Isolation: A never lists B.
+        No Add / POST. Creating facts stays the remember tool.
+        Chrome is the agent identity pane only.
+      operationId: getMemory
+      responses:
+        "200":
+          description: AgentMemory `{ facts }`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMemory"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Forget one fact (exact, then casefold)
+      description: |
+        `DELETE /v1/agents/{id}/memory` `{ fact }` wraps
+        `forget_fact` against that agent's MEMORY.md → **204**, gone
+        from GET. Exact recorded text first; casefold fallback like
+        v0.36 forget. Unknown fact is **404** `Error: no matching
+        fact`. Empty / missing fact is **422** `Error: missing fact`.
+        kind=channel is **409**. Missing agent is 404. Confirm chrome
+        is `Remove {fact}?`. Does not paint a chat bubble.
+      operationId: deleteMemory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemoryForget"
+      responses:
+        "204":
+          description: Forgot; no body
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/memory:
+    get:
+      summary: List user-shared facts
+      description: |
+        `{ facts: string[] }` from the v0.39
+        `{SNORLAX_DATA_DIR}/memory/user/MEMORY.md` that remember /
+        forget with `scope: user` already use. Cap 32. Empty list
+        and a missing file are 200 `{ facts: [] }` (not 404).
+        User-shared only: never includes an agent's MEMORY.md.
+        No POST. Creating facts stays remember `{ fact, scope:
+        "user" }`. Chrome is Settings only (desktop Settings +
+        iOS Settings). Agent pane stays GET
+        `/v1/agents/{id}/memory`.
+      operationId: getUserMemory
+      responses:
+        "200":
+          description: AgentMemory `{ facts }`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMemory"
+        "401":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Forget one user-shared fact (exact, then casefold)
+      description: |
+        `DELETE /v1/memory` `{ fact }` wraps `forget_fact` against
+        `memory/user/MEMORY.md` → **204**, gone from GET. Exact
+        recorded text first; casefold fallback like v0.36 forget.
+        Unknown fact is **404** `Error: no matching fact`. Empty /
+        missing fact is **422** `Error: missing fact`. Does not
+        touch `memory/{agentId}/`. Confirm chrome is
+        `Remove this memory?`. Does not paint a chat bubble.
+      operationId: deleteUserMemory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemoryForget"
+      responses:
+        "204":
+          description: Forgot; no body
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/transcribe:
+    post:
+      summary: Local speech-to-text
+      description: |
+        Desktop dictation. Bearer multipart field `audio`.
+        Runtime shells to local whisper.cpp (`SNORLAX_WHISPER_BIN`
+        + `SNORLAX_WHISPER_MODEL`, or `~/.snorlax-bot/whisper/`).
+        Returns `{ text }` — never sends audio to a cloud STT.
+        Empty audio 422 `Empty audio.` Over 25MB 422 `Max 25MB.`
+        Missing local binary/model 503 `Speech recognition isn't
+        available.` Failed run 422 `Couldn't transcribe.` No
+        speech 422 `No speech detected.` Clients insert the text
+        into the composer; they do not auto-send. iOS idle this
+        slice. Clients never speak MCP or the model.
+      operationId: transcribeAudio
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Transcript `{ text }`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transcript"
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /v1/speak:
+    post:
+      summary: Local text-to-speech
+      description: |
+        Speak a completed agent LEFT `kind=message`. Bearer JSON
+        `{ "text" }`. Runtime shells to local piper
+        (`SNORLAX_TTS_BIN` + `SNORLAX_TTS_MODEL`, or
+        `~/.snorlax-bot/tts/`). Returns `audio/wav` bytes — never
+        sends text to a cloud TTS. Empty / whitespace 422
+        `Empty text.` Over 8000 characters 422
+        `Max 8000 characters.` Missing local binary/model 503
+        `Speech isn't available.` Failed run 503
+        `Couldn't speak.` Clients play only when the user taps
+        Speak. Never autoplay. Do not persist the audio as a chat
+        attachment. Clients never speak MCP or the model.
+      operationId: speakText
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpeakRequest"
+      responses:
+        "200":
+          description: Synthesized WAV from local piper
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/workspace:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: List the conversation workspace
+      description: |
+        Runtime read of the existing sandbox (same roots as workspace_for).
+        Clients never call tools or the model. Path default `.`. Empty
+        workspace is `{ entries: [] }` and does not create the dir.
+        `root` is sandbox-relative (`workspaces/agents/{id}` or
+        `workspaces/channels/{id}`), never a Mac folder path.
+        1:1 → that agent's workspace. Channel + sharedProject true →
+        channel sandbox. Channel + sharedProject false → first member
+        agent's workspace. Isolation: a 1:1 listing never includes
+        another 1:1's files or a channel sandbox.
+      operationId: listWorkspace
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+            default: "."
+          description: Directory relative to the workspace root.
+      responses:
+        "200":
+          description: Directory listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceListing"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/workspace/file:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Read a text file from the conversation workspace
+      description: |
+        UTF-8 text only. Size cap matches read_file (256k); larger text
+        sets `truncated: true`. Binary (NUL in the first 4k) is 422
+        `{ error: "binary / too large" }` — not a hex dump. Path escape
+        is 422. Missing file is 404. Path default `.`.
+      operationId: getWorkspaceFile
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+            default: "."
+          description: File path relative to the workspace root.
+      responses:
+        "200":
+          description: File contents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceFile"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Per-agent computer preview
+      description: |
+        Runtime-owned 1280x800 sandbox display. kind=channel is 409.
+        Unknown agent is 404. `{ hasSandbox, width: 1280, height: 800,
+        imageUrl }`. `imageUrl` is present only when hasSandbox is true:
+        GET `/v1/agents/{id}/computer/screenshot` (Bearer, image/png).
+        No sandbox: hasSandbox false, omit imageUrl, no frame on clients
+        (`No computer yet.`). Idle desktop still returns a 1280x800 shot
+        (always on). When hasSandbox, GET may include `driving`: `user`
+        (takeover session), `agent` (agent last drove the sandbox), or
+        `idle`. Omitted when hasSandbox is false. When hasSandbox, GET
+        may include `recording` (boolean): true after POST
+        `/computer/record`, false otherwise (idle, session without
+        Record, or after DELETE `/computer/record`). Omitted when
+        hasSandbox is false. Takeover is POST
+        `/v1/agents/{id}/computer/session` (201 `{ sessionId }`) then
+        pointer/key while the session exists. Workspace file-tree GETs
+        are unchanged.
+      operationId: getComputer
+      responses:
+        "200":
+          description: Computer preview descriptor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComputerPreview"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/screenshot:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      summary: Bearer PNG screenshot of the agent sandbox display
+      description: |
+        image/png of the live 1280x800 framebuffer. Same SNORLAX_TOKEN
+        as other GETs. kind=channel is 409. Unknown agent is 404. No
+        sandbox is 404. Idle still returns a desktop shot. Not a
+        decorative static asset. Takeover input is POST session then
+        pointer/key, not this GET.
+      operationId: getComputerScreenshot
+      responses:
+        "200":
+          description: PNG screenshot
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/session:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Open a desktop takeover session
+      description: |
+        201 `{ sessionId }`. User is driving; agent is paused and must
+        not run tools that drive the sandbox (409). kind=channel is 409.
+        Unknown agent is 404. No sandbox is 404. Idempotent if a session
+        is already open (same sessionId). Desktop only this slice; iOS
+        does not POST this route.
+      operationId: openComputerSession
+      responses:
+        "201":
+          description: Takeover session is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComputerSession"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: End the takeover session (Done)
+      description: |
+        204. Returns to display-only; the next screenshot is the last
+        frame. kind=channel is 409. Unknown agent is 404. Idempotent
+        if no session is open. `DELETE .../computer/session/{sessionId}`
+        also 204 for that session; unknown sessionId is 404.
+      operationId: closeComputerSession
+      responses:
+        "204":
+          description: Session closed
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/session/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      summary: End a takeover session by id (Done)
+      description: |
+        204. Same as DELETE `/computer/session` for this sessionId.
+        Unknown sessionId is 404. kind=channel is 409. Unknown agent
+        is 404.
+      operationId: closeComputerSessionById
+      responses:
+        "204":
+          description: Session closed
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/pointer:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Pointer event in sandbox coordinates
+      description: |
+        Body `{ x, y, type }` with x/y in 1280x800. `type` is `move`,
+        `down`, `up`, or `click`. 200. Requires an open session (409
+        without one). kind=channel is 409. Unknown agent is 404. No
+        sandbox is 404.
+      operationId: postComputerPointer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PointerEvent"
+      responses:
+        "200":
+          description: Pointer applied
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/key:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Key event in the sandbox
+      description: |
+        Body `{ key, type, text? }`. `type` is `down`, `up`, or `type`.
+        When `type` is `type`, `text` is preferred if present else `key`.
+        200. Requires an open session (409 without one). kind=channel is
+        409. Unknown agent is 404. No sandbox is 404.
+      operationId: postComputerKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeyEvent"
+      responses:
+        "200":
+          description: Key applied
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/computer/record:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Start capture inside a takeover session
+      description: |
+        Record only inside a takeover session. 201 `{ recording: true }`.
+        409 without session (`no computer session`) / already recording
+        (`already recording`). kind=channel is 409. Missing agent is
+        404. Desktop only this slice; iOS does not POST this route.
+        Capture records pointer/key (and screenshot context) until
+        DELETE this path. A new POST while a stopped capture is pending
+        discards that pending capture.
+      operationId: startComputerRecord
+      responses:
+        "201":
+          description: Capture is running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComputerRecording"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      summary: Stop capture (no SKILL.md yet)
+      description: |
+        204. Does NOT write SKILL.md. Capture stays pending until POST
+        `/v1/agents/{id}/skills` (save) or discard (skip that POST;
+        next record or session end discards). kind=channel is 409.
+        Missing agent is 404. No session is 409. Idempotent if not
+        recording while a session exists.
+      operationId: stopComputerRecord
+      responses:
+        "204":
+          description: Capture stopped; no file yet
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+
+  /v1/plugins:
+    get:
+      summary: List runtime-owned MCP plugins
+      description: |
+        JSON array of Plugin (not wrapped): `{ id, name, status }` where
+        status is `connected` or `needsAuth`. Catalog may be empty.
+        Runtime-global (not per-agent). Clients never speak MCP; this is
+        Settings chrome only, not the agent pane. Hand-edited mcp.json
+        under SNORLAX_DATA_DIR still loads stdio and LAN servers. Add
+        custom is POST this path. DELETE /v1/plugins/{id} uninstalls
+        (disconnect + drop from catalog). No separate disconnect
+        endpoint. No store / search / public marketplace. Curated
+        Slack/GitHub list is GET /v1/plugins/catalog.
+      operationId: listPlugins
+      responses:
+        "200":
+          description: JSON array of Plugin
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Plugin"
+        "401":
+          $ref: "#/components/responses/Error"
+    post:
+      summary: Add a custom MCP plugin
+      description: |
+        Body `{ name, transport: "stdio" | "url", command?, args?: string[],
+        url? }`. Returns 201 `{ id, name, status: connected|needsAuth }`.
+        stdio: command required (args optional). 422 if name or command
+        missing. url: url required; allow https and http (LAN). 422 if
+        missing/invalid. Persists into mcp.json under SNORLAX_DATA_DIR.
+        Does not auto-open a kind=connect card. Clients never speak MCP.
+        Catalog Add is this same POST (no extra sheet / no POST
+        /catalog). No store / search / public marketplace.
+      operationId: createPlugin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PluginCreate"
+      responses:
+        "201":
+          description: Created plugin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plugin"
+        "401":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/plugins/catalog:
+    get:
+      summary: List curated MCP plugins
+      description: |
+        JSON array of PluginCatalogEntry (not wrapped):
+        `{ id, name, transport, command?, args?, url? }`. Same transport
+        fields as PluginCreate so clients POST /v1/plugins with that
+        body as-is (name + transport + command/args or url). Omit nulls.
+        Curated in runtime code — not mcp.json, not a remote registry,
+        no search. Exactly two entries when neither is installed, in
+        this order: Slack (`id: slack`, `name: Slack`) then GitHub
+        (`id: github`, `name: GitHub`). Each bakes a real stdio or url
+        transport that POST /v1/plugins already accepts (npx stdio is
+        fine). Omit a row when GET /v1/plugins already has a connected
+        or needsAuth plugin whose id or name matches that kind (same
+        needle as plugin_kind_connected: `slack` / `github` in id+name).
+        If both are installed → 200 `[]`. Empty catalog is 200 `[]`
+        (clients hide the Catalog header). Do not 404. No POST /catalog.
+        No uninstall-from-catalog. Bearer as other /v1 routes.
+        Runtime-global. Not a public store.
+      operationId: listPluginCatalog
+      responses:
+        "200":
+          description: JSON array of PluginCatalogEntry
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PluginCatalogEntry"
+        "401":
+          $ref: "#/components/responses/Error"
+
+  /v1/plugins/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      summary: Uninstall a plugin
+      description: |
+        Disconnects the live session and drops the plugin row and
+        credentials from the runtime MCP catalog. 204. Unknown id is 404.
+        Does not auto-open a connect card. No separate disconnect
+        endpoint. Clients never speak MCP.
+      operationId: deletePlugin
+      responses:
+        "204":
+          description: Uninstalled
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /v1/plugins/{id}/auth:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Start plugin browser auth
+      description: |
+        Returns `{ authorizationUrl }` for the OS browser (desktop system
+        browser; iOS ASWebAuthenticationSession). The OAuth callback hits
+        the runtime. Unknown id is 404. After the browser finishes,
+        GET /v1/plugins shows `connected` and tools auto-run (no approval
+        widgets). A pending kind=connect card for this plugin is PATCHed
+        to connected and that agent turn continues. Connect-card Connect
+        tap is POST connectReply, which emits `connect.url` when the
+        plugin still needs auth.
+      operationId: startPluginAuth
+      responses:
+        "200":
+          description: Browser URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PluginAuth"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /v1/agents/{id}/attachments:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      summary: Upload a chat attachment
+      description: |
+        Bearer. Multipart field `file`. `{id}` is the same conversation
+        as POST /v1/agents/{id}/messages (kind=agent 1:1 or kind=channel).
+        Missing conversation 404. No /v1/chats/ resource. 201
+        `{ id, kind, name, url, size }`. kind is `image` for image/*
+        (not video); `video` for video/* or a video extension
+        (.mp4/.mov/.m4v/.webm/.avi/.mkv); else `file`. url is GET
+        /v1/attachments/{id} on this host (Bearer). image/file over
+        10MB → 422 `Max 10MB.`. video over 50MB → 422 `Max 50MB.`.
+        Empty file 422. User composer bind via
+        MessageCreate.attachmentIds on the next send (video ids
+        allowed). Runtime may also bind write_file / screenshot /
+        sandbox video onto the assistant kind=message. Video bytes are
+        not sent to the model. No agent upload route.
+      operationId: postAttachment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Created attachment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attachment"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /v1/attachments/{id}:
+    get:
+      summary: Fetch attachment bytes
+      description: |
+        Bearer. Supports Attachment.url / Message.attachments[].url.
+        Content-Type is the stored mime. 404 unknown. No unauthenticated
+        fetch. Not /v1/chats/.
+      operationId: getAttachment
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Attachment bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /v1/images/{id}:
+    get:
+      summary: Fetch persisted image bytes
+      description: Supports Message.images[].url. Never sent to the model.
+      operationId: getImage
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: SNORLAX_TOKEN, or the value of ~/.snorlax-bot/token on the Spark.
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    Error:
+      description: "`{ error }` as a string"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorBody"
+
+  schemas:
+    Health:
+      type: object
+      required: [ok, name, version]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        name:
+          type: string
+          const: Snorlax-Bot
+        version:
+          type: string
+
+    Agent:
+      type: object
+      required: [id, name, title, description, avatar, kind, memberIds, sharedProject, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          description: |
+            Seed 1:1 is `snorlax-bot`. Seeded channel is `snorlax-bot-group`.
+            Never reuse `snorlax-bot` as the channel transcript.
+        name:
+          type: string
+          description: Display name. Seed 1:1 is Snorlax. Seeded channel is Snorlax-Bot.
+        title:
+          type: string
+        description:
+          type: string
+        avatar:
+          type: [string, "null"]
+          description: |
+            Data URL, existing image id, or null. Empty/null shows initials
+            from name.
+        kind:
+          type: string
+          enum: [agent, channel]
+          description: |
+            Clients show a muted "Channel" subtitle from kind=channel.
+            Do not guess from id. Seed agent is kind=agent.
+        memberIds:
+          type: array
+          items:
+            type: string
+          description: Agent ids in a channel. Empty for kind=agent. Channel members come from memberIds.
+        sharedProject:
+          type: boolean
+          description: |
+            Channel shared-project toggle, default false. When true, channel
+            / handoff turns use workspaces/channels/{id}/. When false, the
+            speaking agent's workspace. Ignored (always false) on kind=agent.
+            Not a picker for a folder on the host Mac.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AgentCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          default: New agent
+          minLength: 1
+          maxLength: 80
+        title:
+          type: string
+          default: ""
+          maxLength: 80
+        description:
+          type: string
+          default: ""
+          maxLength: 8000
+        avatar:
+          type: [string, "null"]
+        kind:
+          type: string
+          enum: [agent, channel]
+          default: agent
+          description: |
+            `channel` creates an extra channel listed on GET /v1/agents.
+        memberIds:
+          type: array
+          items:
+            type: string
+          description: |
+            Channel members when kind=channel. Empty/omitted snapshots
+            every current agent. Unknown ids and channel ids 422.
+            Ignored for kind=agent.
+
+    AgentPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        title:
+          type: string
+          maxLength: 80
+        description:
+          type: string
+          maxLength: 8000
+        avatar:
+          type: [string, "null"]
+          description: |
+            Data URL, existing image id, or null. Empty/null shows initials
+            from name. PATCH only; no new upload route.
+        memberIds:
+          type: array
+          items:
+            type: string
+          description: |
+            User-created channel members. Agent ids only. Seed channel
+            identity PATCH is 409. Unknown ids and channel ids 422.
+        sharedProject:
+          type: boolean
+          description: |
+            Channel shared-project toggle. Seed channel may PATCH this
+            field only. kind=agent returns 422.
+
+    ImageOut:
+      type: object
+      required: [id, mime, url]
+      properties:
+        id:
+          type: string
+        mime:
+          type: string
+        url:
+          type: string
+
+    ImageIn:
+      type: object
+      required: [mime, data]
+      properties:
+        mime:
+          type: string
+        data:
+          type: string
+          description: Base64 image bytes. Persisted; never sent to the model.
+
+    Attachment:
+      type: object
+      required: [id, kind, name, url, size]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [image, file, video]
+          description: |
+            image for image/* (not video); video for video/* or a video
+            extension; else file.
+        name:
+          type: string
+        url:
+          type: string
+          description: Bearer GET /v1/attachments/{id} on this host.
+        size:
+          type: integer
+          minimum: 0
+          description: Byte length.
+
+    Mention:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: Agent id, or `everyone` for @everyone.
+        name:
+          type: string
+
+    HandoffRef:
+      type: object
+      required: [channelId, threadId]
+      properties:
+        channelId:
+          type: string
+        threadId:
+          type: string
+
+    Message:
+      type: object
+      required:
+        [
+          id,
+          agentId,
+          role,
+          content,
+          images,
+          attachments,
+          createdAt,
+          senderId,
+          senderName,
+          senderAvatar,
+          hop,
+          mentions,
+        ]
+      properties:
+        id:
+          type: string
+        agentId:
+          type: string
+          description: |
+            Transcript owner. `snorlax-bot` is the Snorlax 1:1. `snorlax-bot-group`
+            is the seeded channel. 1:1 lists are only user + that agent.
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          description: |
+            Plain string. Runtime stores user and model text as-is.
+            Do not add contentType, mime, html, or blocks[]. Do not rewrite
+            assistant text to HTML or split one Message into many. SSE
+            message.delta is text chunks of this same string. User
+            messages stay plain text as stored. v0.11 clients render
+            assistant LEFT kind=message as markdown. v0.45 clients
+            render fenced mermaid as diagrams on completed LEFT
+            kind=message (invalid mermaid stays fence chrome).
+            v0.46 clients render TeX math (inline \( \) and
+            block $$) on completed LEFT kind=message (invalid
+            math stays monospace source).
+            v0.48 clients display completed LEFT kind=message
+            as short multi-bubbles split on blank lines
+            (mid-stream stays one bubble; Copy / Speak /
+            Regenerates only on the last bubble). Runtime still
+            does not split.
+            widget, connect, tool, approve, and routineName stay. No MCP mix-in.
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageOut"
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
+          description: |
+            kind=message rows (user-right or agent LEFT). kind=tool,
+            widget, connect, and approve are []. Same shape as v0.25.
+            Not a list-endpoint wrapper.
+        createdAt:
+          type: string
+          format: date-time
+        senderId:
+          type: string
+          description: "`user` or an agent id. Layout uses senderId === user → right; else left."
+        senderName:
+          type: string
+        senderAvatar:
+          type: [string, "null"]
+        hop:
+          type: integer
+          minimum: 0
+          description: User→current agent is 0. Mentions increment. Max depth 3.
+        mentions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Mention"
+        kind:
+          type: string
+          enum: [message, handoff, tool, widget, connect, approve]
+          description: |
+            Channel handoff root is `handoff` (LEFT card authored as A).
+            Tool activity is `tool` (LEFT 12px muted status, short content
+            like `Read src/a.ts` / `Ran ls` / `Fetched …`, same senderId as
+            the agent). Question card is `widget` (LEFT card under the
+            speaking agent's 20px avatar + 13px name; not a user-right
+            bubble and not a token stream). Connect card is `connect`
+            (same LEFT chrome family as widgets, NOT kind=widget).
+            Shell Approve card is `approve` (same LEFT chrome family,
+            dedicated kind — NOT a widget fork, NOT kind=widget). Default
+            `message`. Do not drop kind=message|handoff|tool.
+        replyTo:
+          type: [string, "null"]
+          description: Channel thread id. Null on timeline roots and on 1:1s.
+        handoff:
+          $ref: "#/components/schemas/HandoffRef"
+          description: |
+            Set on the originating **user** message when the user caused a
+            handoff (an @chip in a 1:1). Absent/null if hop/cap dropped
+            the mention, or if an agent DM created the thread without a
+            user @chip. Not a fake speaker.
+        userAsk:
+          type: [string, "null"]
+          description: Handoff root. The ask B should answer.
+        brief:
+          type: [string, "null"]
+          description: |
+            Handoff root. Last 8 user+A messages of the originating 1:1,
+            cap 2k characters, oldest dropped.
+        replyCount:
+          type: integer
+          minimum: 0
+          description: Count of thread replies under a timeline root.
+        widget:
+          $ref: "#/components/schemas/Widget"
+          description: |
+            Set on kind=widget. Card fields only. Status and picked values
+            are widgetStatus / widgetValues on this Message so GET can
+            re-render the same card. Absent on other kinds. Never a
+            user-right bubble.
+        connect:
+          $ref: "#/components/schemas/ConnectCard"
+          description: |
+            Set on kind=connect. Card fields only. Status lives on
+            connectStatus on this Message so GET can re-render the same
+            card. Absent on other kinds. Never a user-right bubble.
+        connectStatus:
+          type: string
+          enum: [pending, connected, dismissed]
+          description: |
+            Set on kind=connect. pending until auth finishes or dismiss;
+            connected after the OAuth callback PATCHes this row; dismissed
+            after `{ dismissed: true }`.
+        approve:
+          $ref: "#/components/schemas/ApproveCard"
+          description: |
+            Set on kind=approve. Card fields only (`{ command }`). Status
+            lives on approveStatus on this Message so GET can re-render
+            the same card. Absent on other kinds. Never a user-right
+            bubble. No cwd on the card.
+        approveStatus:
+          type: string
+          enum: [pending, approved, denied]
+          description: |
+            Set on kind=approve. pending until an approveReply; approved
+            after `{ approved: true }` (then the command runs and a
+            kind=tool `Ran {cmd}` line is persisted); denied after
+            `{ dismissed: true }` (Deny, including the card ×).
+        widgetStatus:
+          type: string
+          enum: [pending, resolved, dismissed]
+          description: |
+            Set on kind=widget. pending until a widgetReply; resolved after
+            a pick; dismissed after decline or dismissOnMoveOn.
+        widgetValues:
+          type: array
+          items:
+            type: string
+          description: |
+            Chosen option values (or custom text) after a pick. Empty while
+            pending or dismissed.
+        routineName:
+          type: [string, "null"]
+          description: |
+            Set when this assistant Message is a routine result
+            (cron or webhook). 12px kicker under the sender name.
+            12px muted kicker under the sender name. Absent on ordinary
+            turns. Not a channel post.
+
+    WidgetOption:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+          description: Picked value. Defaults to label.
+        description:
+          type: string
+        style:
+          type: string
+          enum: [default, primary, danger]
+          default: default
+
+    Widget:
+      type: object
+      required: [prompt, options]
+      properties:
+        prompt:
+          type: string
+          description: Natural-language question. Not a menu instruction.
+        helpText:
+          type: [string, "null"]
+        options:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/WidgetOption"
+        allowCustom:
+          type: boolean
+          default: false
+        multiSelect:
+          type: boolean
+          default: false
+        dismissOnMoveOn:
+          type: boolean
+          default: false
+          description: |
+            If true, a normal content send auto-dismisses this card (no
+            agent wake for the widget) and proceeds. If false, that send
+            is 409 while the card is pending.
+
+    WidgetReply:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          description: Message id of the pending kind=widget row.
+        values:
+          type: array
+          items:
+            type: string
+          description: |
+            Option values (default label) or custom text if allowCustom.
+            multiSelect is several values; otherwise more than one is 422.
+            Not persisted as a user Message.
+        dismissed:
+          type: boolean
+          default: false
+          description: |
+            Decline the pending card. Updates that same Message to
+            widgetStatus=dismissed. Does not create a user Message and
+            does not wake the agent.
+
+    ConnectCard:
+      type: object
+      required: [prompt, pluginId]
+      properties:
+        prompt:
+          type: string
+          description: |
+            Natural prompt on the card, e.g. `Connect Slack to read your
+            channels.`
+        pluginId:
+          type: string
+          description: Plugin id from GET /v1/plugins.
+        helpText:
+          type: [string, "null"]
+          description: Optional 12px muted help, e.g. `Opens your browser to sign in.`
+
+    ConnectReply:
+      type: object
+      properties:
+        id:
+          type: string
+          description: |
+            Message id of the pending kind=connect row. Required unless
+            dismissed is true (then the latest pending card in this
+            transcript is used).
+        dismissed:
+          type: boolean
+          default: false
+          description: |
+            Decline the pending card. Updates that same Message to
+            connectStatus=dismissed. Does not create a user Message and
+            does not wake the agent. `{ dismissed: true }` is enough;
+            `{ id }` after the browser finishes sets connected and wakes
+            the agent so tools auto-run.
+
+    ApproveCard:
+      type: object
+      required: [command]
+      properties:
+        command:
+          type: string
+          description: |
+            The shell command to Approve or Deny. Shown as 12px/12pt
+            / 1.45 mono, max 2 lines + ellipsis. Desktop hover
+            (title/tooltip) shows the full command; iOS long-press
+            copies it. No cwd on the card.
+
+    ApproveReply:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          description: Message id of the pending kind=approve row.
+        approved:
+          type: boolean
+          default: false
+          description: |
+            Approve the pending command. Updates that same Message to
+            approveStatus=approved, runs the command, then persists the
+            existing kind=tool line (`Ran {cmd}`) and continues this POST
+            as hop-0. Does not create a user Message.
+        dismissed:
+          type: boolean
+          default: false
+          description: |
+            Deny the pending card (including the trailing ×). Updates
+            that same Message to approveStatus=denied (12px muted
+            Denied). Does not run the command, does not create a user
+            Message, and does not wake the agent.
+
+    MessageCreate:
+      type: object
+      properties:
+        content:
+          type: string
+          minLength: 0
+          maxLength: 32000
+          description: |
+            User text. Required unless widgetReply, connectReply,
+            approveReply, a
+            non-empty attachmentIds list (image-only / file-only /
+            video-only send), or regenerate is true.
+            Empty is allowed for those posts. A
+            normal send while a question is pending is 409 unless
+            dismissOnMoveOn. A send while a connect card is pending is
+            409 until connect or dismiss. A send while an approve card
+            is pending is 409 until Approve or Deny.
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageIn"
+        attachmentIds:
+          type: array
+          items:
+            type: string
+          description: |
+            Ids from POST /v1/agents/{id}/attachments on this same
+            conversation. Unknown or foreign ids 422 (do not 404 the
+            send). Empty content is ok if this list is non-empty
+            (image / file / video ids). Runtime includes image and
+            file kinds in that turn. kind=video is persisted and GET
+            on the message but is not sent to the model. POST
+            attachmentIds stay user-only. Runtime-produced write_file /
+            screenshot / video files bind onto the assistant
+            kind=message, not this field.
+        mentions:
+          type: array
+          items:
+            type: string
+          description: |
+            Agent ids from typeahead chips. Unresolved `@text` is omitted
+            and is not a mention. Unknown chip ids 422. Runtime also
+            parses exact `@DisplayName`. Peer deliveries from a 1:1 land
+            in the seeded channel as a handoff thread when that channel
+            exists (body `channelId` ignored). After the seed is gone,
+            log on body `channelId` if it is an existing kind=channel row,
+            else no log. Unknown/stale ids skip the log (do not 422),
+            never in another agent's 1:1.
+        replyTo:
+          type: [string, "null"]
+          description: Channel thread id when posting a reply in a thread.
+        channelId:
+          type: [string, "null"]
+          description: |
+            Optional. Used only as the A2A log fallback after seed
+            `snorlax-bot-group` is gone. Ignored while the seed exists.
+            After the seed is gone, 1:1 @involves log here if the id is
+            an existing kind=channel row. Unknown, stale, or agent ids:
+            skip the log (do not 422, do not recreate seed).
+        widgetReply:
+          $ref: "#/components/schemas/WidgetReply"
+          description: |
+            Answer the pending question card. `{ id, values }` resolves
+            that same Message. `{ id, dismissed: true }` declines it and
+            does not wake the agent. Not a user Message. Not a user-right
+            bubble.
+        connectReply:
+          $ref: "#/components/schemas/ConnectReply"
+          description: |
+            Answer the pending connect card. `{ id }` marks that same
+            Message connected and wakes the agent. `{ dismissed: true }`
+            declines it and does not wake the agent. Not a user Message.
+            Not a user-right bubble.
+        approveReply:
+          $ref: "#/components/schemas/ApproveReply"
+          description: |
+            Answer the pending shell Approve card. `{ id, approved: true }`
+            runs that command. `{ id, dismissed: true }` is Deny and does
+            not wake the agent. Not a user Message. Not a user-right
+            bubble.
+        regenerate:
+          type: boolean
+          default: false
+          description: |
+            v0.31. Replay the last user turn in this 1:1. Empty/omitted
+            content. Does not create a user Message or a user-right
+            bubble. Reuses that turn's content + attachmentIds +
+            mentions. Truncates the last assistant turn (that
+            kind=message plus trailing kind=tool lines of that turn)
+            then streams a replacement (same SSE as send). 422 if there
+            is no completed user→assistant turn, or if combined with
+            non-empty content / attachmentIds / widgetReply /
+            connectReply / approveReply. 409 if a stream is already open for that 1:1,
+            or if the target is a channel. Channel has Copy, no
+            Regenerate.
+
+    MessageDelta:
+      type: object
+      required: [id, role, delta]
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          const: assistant
+        delta:
+          type: string
+          description: |
+            Text chunk of the assistant Message.content string. Concatenate
+            in order to rebuild content. Not HTML, not a block, not a
+            second Message.
+        senderId:
+          type: string
+        senderName:
+          type: string
+        senderAvatar:
+          type: [string, "null"]
+
+    ToolTrace:
+      type: object
+      required: [id, name, summary]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        summary:
+          type: string
+          description: Muted client line such as "Searching…" or "Wrote app.py".
+        ok:
+          type: [boolean, "null"]
+        senderId:
+          type: string
+        senderName:
+          type: string
+
+    WorkspaceEntry:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [file, dir]
+        size:
+          type: integer
+          minimum: 0
+          description: Byte size for files. Omitted for directories.
+
+    WorkspaceListing:
+      type: object
+      required: [root, path, entries]
+      properties:
+        root:
+          type: string
+          description: |
+            Sandbox-relative root (`workspaces/agents/{id}` or
+            `workspaces/channels/{id}`). Never a host Mac path.
+        path:
+          type: string
+          description: Requested path relative to root. Default `.`.
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceEntry"
+
+    WorkspaceFile:
+      type: object
+      required: [path, content]
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+        truncated:
+          type: boolean
+          description: True when the file was larger than the 256k cap.
+
+    ComputerPreview:
+      type: object
+      required: [hasSandbox, width, height]
+      properties:
+        hasSandbox:
+          type: boolean
+          description: |
+            False when this agent has no sandbox. Clients show 12px
+            muted `No computer yet.` and no frame. True means the
+            desktop is on (including idle) and imageUrl is a Bearer PNG.
+        width:
+          type: integer
+          const: 1280
+          description: Sandbox display width. Always 1280.
+        height:
+          type: integer
+          const: 800
+          description: Sandbox display height. Always 800.
+        imageUrl:
+          type: string
+          description: |
+            Present only when hasSandbox is true. Path to the Bearer PNG
+            (`/v1/agents/{id}/computer/screenshot`). Same SNORLAX_TOKEN
+            as other GETs. Omitted when hasSandbox is false.
+        driving:
+          type: string
+          enum: [user, agent, idle]
+          description: |
+            Present when hasSandbox is true. `user` while a takeover
+            session exists; `agent` after the agent drove the sandbox
+            (`computer_click` / `computer_key`); `idle` otherwise.
+            Omitted when hasSandbox is false.
+        recording:
+          type: boolean
+          description: |
+            Present when hasSandbox is true. true while POST
+            `/computer/record` is capturing; false otherwise (idle,
+            session without Record, or after DELETE `/computer/record`).
+            Omitted when hasSandbox is false.
+
+    ComputerSession:
+      type: object
+      required: [sessionId]
+      properties:
+        sessionId:
+          type: string
+          description: Opaque takeover session id. Same id if POST while already open.
+
+    ComputerRecording:
+      type: object
+      required: [recording]
+      properties:
+        recording:
+          type: boolean
+          description: true after POST /computer/record.
+
+    PointerEvent:
+      type: object
+      required: [x, y, type]
+      properties:
+        x:
+          type: integer
+          description: Sandbox x in 0..1279 (1280x800).
+        y:
+          type: integer
+          description: Sandbox y in 0..799 (1280x800).
+        type:
+          type: string
+          enum: [move, down, up, click]
+
+    KeyEvent:
+      type: object
+      required: [key, type]
+      properties:
+        key:
+          type: string
+          description: Key name (`a`, `Enter`, `Backspace`, …).
+        type:
+          type: string
+          enum: [down, up, type]
+        text:
+          type: string
+          description: |
+            Optional string to type. When type is `type`, preferred over
+            `key` if present.
+
+    Routine:
+      type: object
+      required: [id, name, skill, enabled, kind]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        skill:
+          type: string
+          description: SKILL.md slug this routine fires.
+        kind:
+          type: string
+          enum: [cron, webhook, slack, github]
+          description: cron XOR webhook / slack / github.
+        schedule:
+          type: string
+          description: >
+            Cron only. 5-field cron in Asia/Taipei. Present only for
+            kind=cron. Omitted otherwise.
+        enabled:
+          type: boolean
+          description: false is paused. Resume is enabled true.
+        scheduleLabel:
+          type: string
+          description: >
+            Cron display (`Weekdays 9:00`). Present only for kind=cron.
+        webhookUrl:
+          type: string
+          description: >
+            Present only for kind=webhook. Full POST URL with the secret
+            token in the path (`/v1/hooks/{token}`), not query. Copy
+            this from the identity pane. Clients must not paint it as
+            the muted line.
+        label:
+          type: string
+          description: >
+            Optional Slack/GitHub display (e.g. `Slack #eng`,
+            `GitHub owner/repo`). Omitted for cron and webhook.
+
+    RoutineTrigger:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: >
+            webhook, slack, or github. webhook always works (zero
+            plugins). slack/github require GET /v1/plugins
+            status=connected else 422. inbound Slack/GitHub delivery
+            is the connected MCP plugin (no extra HTTP route).
+        channel:
+          type: string
+          maxLength: 80
+          description: >
+            Slack channel (e.g. `#eng`). Required when type=slack.
+            Empty is 422.
+        repo:
+          type: string
+          maxLength: 80
+          description: >
+            GitHub `owner/name`. Required when type=github. One repo,
+            no wildcards. Empty/wildcard is 422.
+        label:
+          type: string
+          maxLength: 80
+          description: >
+            Ignored on POST. GET Routine.label is `Slack {channel}` /
+            `GitHub {repo}`.
+
+    RoutineCreate:
+      type: object
+      required: [name, skill]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        skill:
+          type: string
+          minLength: 1
+          maxLength: 80
+        schedule:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: >
+            Cron XOR trigger. 5-field cron or a named hour (weekdays at
+            9am). Asia/Taipei.
+        trigger:
+          $ref: "#/components/schemas/RoutineTrigger"
+
+    RoutinePatch:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: true = enable/resume. false = pause.
+
+    SkillInfo:
+      type: object
+      required: [name, description, source, path]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        source:
+          type: string
+          enum: [workspace, skillsDir]
+        path:
+          type: string
+          description: Path relative to the workspace or skills dir.
+
+    Skill:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: |
+            Directory slug under SNORLAX_DATA_DIR/skills/<id>/SKILL.md
+            (v0.9 load path).
+        name:
+          type: string
+          description: Frontmatter name (the POST body name).
+
+    SkillCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: |
+            Display name for the saved SKILL.md (frontmatter name).
+            With `body` omitted, writes SNORLAX_DATA_DIR/skills/<slug>/SKILL.md
+            from the stopped capture. Discard is omit this POST.
+        body:
+          type: string
+          description: |
+            When present and non-empty, write SKILL.md from this source
+            (blank New skill; no capture required). Same shape as PATCH
+            body: full SKILL.md source (frontmatter plus recipe) or
+            recipe-only. Empty is 422. When omitted, teach-a-task from
+            the pending capture (unchanged).
+
+    SkillBody:
+      type: object
+      required: [id, name, body]
+      properties:
+        id:
+          type: string
+          description: |
+            Directory slug under SNORLAX_DATA_DIR/skills/<id>/SKILL.md
+            (v0.9 load path). PATCH does not rename the slug.
+        name:
+          type: string
+          description: Frontmatter name.
+        body:
+          type: string
+          description: |
+            Full SKILL.md **source** including YAML frontmatter and
+            recipe (not rendered HTML). Empty on PATCH is 422.
+
+    SkillPatch:
+      type: object
+      required: [name, body]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        body:
+          type: string
+          minLength: 1
+          description: |
+            Full SKILL.md source (YAML frontmatter plus recipe). Empty is 422.
+
+    AgentMemory:
+      type: object
+      required: [facts]
+      properties:
+        facts:
+          type: array
+          items:
+            type: string
+          description: |
+            Curated sentences from MEMORY.md (cap 32). Same list
+            remember / forget persist. Empty is `[]`.
+            GET /v1/memory is the user-shared file; GET
+            /v1/agents/{id}/memory is that agent's file.
+
+    MemoryForget:
+      type: object
+      required: [fact]
+      properties:
+        fact:
+          type: string
+          description: |
+            Exact recorded text (casefold fallback). Empty is 422.
+
+    Transcript:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: |
+            Plain recognized speech from local whisper.cpp.
+            Empty is 422 `No speech detected.` Never a cloud STT.
+
+    SpeakRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: |
+            Plain text to synthesize with local piper.
+            Empty / whitespace is 422 `Empty text.`
+            Over 8000 characters is 422 `Max 8000 characters.`
+            Never a cloud TTS.
+
+    Plugin:
+      type: object
+      required: [id, name, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [connected, needsAuth]
+          description: |
+            `connected` when the runtime has a live MCP session.
+            `needsAuth` otherwise (including disabled / not signed in).
+
+    PluginCreate:
+      type: object
+      required: [name, transport]
+      description: |
+        `transport` is `stdio` or `url`. stdio requires `command` (args
+        optional). url requires `url` (http or https). Missing fields 422.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        transport:
+          type: string
+          enum: [stdio, url]
+        command:
+          type: string
+          minLength: 1
+        args:
+          type: array
+          items:
+            type: string
+        url:
+          type: string
+          description: LAN MCP URL (http or https).
+
+    PluginCatalogEntry:
+      type: object
+      required: [id, name, transport]
+      description: |
+        Curated catalog row. Same transport fields as PluginCreate.
+        Null command/args/url are omitted. Not a Plugin (no status).
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        transport:
+          type: string
+          enum: [stdio, url]
+        command:
+          type: string
+          minLength: 1
+        args:
+          type: array
+          items:
+            type: string
+        url:
+          type: string
+          description: LAN MCP URL (http or https).
+
+    PluginAuth:
+      type: object
+      required: [authorizationUrl]
+      properties:
+        authorizationUrl:
+          type: string
+          description: |
+            URL for the OS browser. OAuth callback hits the runtime.
+            Clients never speak MCP.
+
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

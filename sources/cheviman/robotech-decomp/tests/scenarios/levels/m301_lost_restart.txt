@@ -1,0 +1,35 @@
+# Special Delivery (m301) lost, and started again: New Game, the code that unlocks every mission
+# (WEWILLWIN), Story Mode, R to chapter 2, right to its picture, the Veritech, and A through the briefing
+# and the opening scene. From f1967, where the play starts, nothing is pressed. One of the two Sea Sergeants
+# it has to see to the outpost is destroyed, and that fails the level (its "Game Lose SS Destroyed":
+# objective 1 with the result 0; what destroys it was not looked at). The failure screen, Mission Failed,
+# comes up 180 frames later with the game paused. A takes the choice it has, RESTART MISSION: the game loads
+# the same level again (GameMain, from Level's flag 2), A every 45 frames goes through its loading and its
+# opening scene, and X, the gun, shows the second play.
+# The reference is the port's own, not the original's: one frame in 60, the same in two runs of the build its
+# .frames names. A match says that those frames did not change, and nothing of the state or the sound.
+code    f480 WEWILLWIN
+script  f360:a,f1380:a,f1500:rt:4,f1620:right:4,f1680:a,f1770:a,f1920:a,f1965:a,f8760:a,f8910:a,f8955:a,f9000:a,f9045:a,f9090:a,f9135:a,f9180:a,f9225:a,f9270:a,f9315:a,f9420:x:30,f9510:x:30,f9600:x:30
+frames  9720
+dump    60
+movies  no
+# The level; nothing pressed ends it or fires before it is lost; then its objective 1 has a result (+24),
+# which stays 0, failed (+28), and it is never completed.
+expect  f1680-f1690 LevelCurrent becomes 8
+expect  f1967-f8759 PlayerShotsFired stays
+expect  f1967-f8300 MissionEnding stays
+expect  f8301-f8400 MissionEnding becomes 1
+expect  f8301-f8400 Objectives+24 becomes 1
+expect  f1967-f8759 Objectives+28 stays
+expect  f1967-f8759 MissionCompleted stays
+# MissionEnding is set by a mission won too: the failure screen is what says it was lost.
+expect  f1967-f8480 MissionEndScreenUp stays
+expect  f8481-f8560 MissionEndScreenUp becomes 1
+expect  f8481-f8560 GamePaused becomes 1
+# The same level, let go of and loaded again, and played.
+expect  f8760-f8800 MissionEndScreenUp becomes 0
+expect  f8760-f8800 GamePaused becomes 0
+expect  f8760-f9419 LevelInPlay becomes 0
+expect  f8760-f9419 LevelInPlay becomes 0x200000
+expect  f8760-f9719 LevelCurrent stays
+expect  f9420-f9719 PlayerShotsFired rises 1

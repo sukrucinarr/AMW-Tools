@@ -1,0 +1,1515 @@
+diff --git a/hw/xbox/nv2a/pgraph/gl/renderer.c b/hw/xbox/nv2a/pgraph/gl/renderer.c
+index e9e2109..04f81d5 100644
+--- a/hw/xbox/nv2a/pgraph/gl/renderer.c
++++ b/hw/xbox/nv2a/pgraph/gl/renderer.c
+@@ -23,6 +23,7 @@
+ #include "hw/xbox/nv2a/pgraph/pgraph.h"
+ #include "debug.h"
+ #include "renderer.h"
++#include "ui/xemu-reference.h"
+ 
+ GloContext *g_nv2a_context_render;
+ GloContext *g_nv2a_context_display;
+@@ -99,10 +100,44 @@ static void pgraph_gl_finalize(NV2AState *d)
+     pg->gl_renderer_state = NULL;
+ }
+ 
++/* A reference run's frame (xemu-reference.c): the colour surface the game just drew, or else the one
++ * the display shows, read back whole. */
++static void reference_dump(NV2AState *d, uint32_t frame)
++{
++    PGRAPHGLState *r = d->pgraph.gl_renderer_state;
++    SurfaceBinding *surface = r->color_binding;
++    GLint width = 0, height = 0;
++    uint8_t *pixels;
++
++    if (surface == NULL || !surface->color) {
++        VGADisplayParams params;
++        d->vga.get_params(&d->vga, &params);
++        surface = pgraph_gl_surface_get_within(d, d->pcrtc.start + params.line_offset);
++    }
++    if (surface == NULL || !surface->color) {
++        return;
++    }
++    glBindTexture(GL_TEXTURE_2D, surface->gl_buffer);
++    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
++    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
++    if (width <= 0 || height <= 0) {
++        return;
++    }
++    pixels = g_malloc((size_t)width * height * 4);
++    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++    xemu_reference_dump(frame, width, height, pixels, false);
++    g_free(pixels);
++}
++
+ static void pgraph_gl_flip_stall(NV2AState *d)
+ {
++    uint32_t frame;
++
+     NV2A_GL_DFRAME_TERMINATOR();
+     glFinish();
++    if (xemu_reference_flip(&frame)) {
++        reference_dump(d, frame);
++    }
+ }
+ 
+ static void pgraph_gl_flush(NV2AState *d)
+diff --git a/hw/xbox/xid.c b/hw/xbox/xid.c
+index 396d811..25acfba 100644
+--- a/hw/xbox/xid.c
++++ b/hw/xbox/xid.c
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "xid.h"
++#include "ui/xemu-reference.h"
+ 
+ /*
+  * http://xbox-linux.cvs.sourceforge.net/viewvc/xbox-linux/kernel-2.6/drivers/usb/input/xpad.c
+@@ -101,6 +102,7 @@ void update_input(USBXIDGamepadState *s)
+     s->in_state.sThumbLY = state->axis[CONTROLLER_AXIS_LSTICK_Y];
+     s->in_state.sThumbRX = state->axis[CONTROLLER_AXIS_RSTICK_X];
+     s->in_state.sThumbRY = state->axis[CONTROLLER_AXIS_RSTICK_Y];
++    xemu_reference_report(s->device_index, s->in_state.wButtons, s->in_state.bAnalogButtons[GAMEPAD_A]);
+ }
+ 
+ void usb_xid_handle_reset(USBDevice *dev)
+diff --git a/scripts/symlink-install-tree.py b/scripts/symlink-install-tree.py
+index b725638..cf9ad6f 100644
+--- a/scripts/symlink-install-tree.py
++++ b/scripts/symlink-install-tree.py
+@@ -14,23 +14,39 @@ def destdir_join(d1: str, d2: str) -> str:
+     # c:\destdir + c:\prefix must produce c:\destdir\prefix
+     return str(PurePath(d1, *PurePath(d2).parts[1:]))
+ 
+-introspect = os.environ.get('MESONINTROSPECT')
+-out = subprocess.run([*shlex.split(introspect), '--installed'],
+-                     stdout=subprocess.PIPE, check=True).stdout
+-for source, dest in json.loads(out).items():
+-    bundle_dest = destdir_join('qemu-bundle', dest)
+-    path = os.path.dirname(bundle_dest)
+-    try:
+-        os.makedirs(path, exist_ok=True)
+-    except BaseException as e:
+-        print(f'error making directory {path}', file=sys.stderr)
+-        raise e
+-    try:
+-        os.symlink(source, bundle_dest)
+-    except BaseException as e:
+-        if not isinstance(e, OSError) or e.errno != errno.EEXIST:
+-            if os.name == 'nt':
+-                print('Please enable Developer Mode to support soft link '
+-                      'without Administrator permission')
++def main():
++    introspect = os.environ.get('MESONINTROSPECT')
++    out = subprocess.run([*shlex.split(introspect), '--installed'],
++                         stdout=subprocess.PIPE, check=True).stdout
++    for source, dest in json.loads(out).items():
++        bundle_dest = destdir_join('qemu-bundle', dest)
++        path = os.path.dirname(bundle_dest)
++        try:
++            os.makedirs(path, exist_ok=True)
++        except BaseException as e:
++            print(f'error making directory {path}', file=sys.stderr)
++            raise e
++        try:
++            os.symlink(source, bundle_dest)
++        except OSError as e:
++            if e.errno == errno.EEXIST:
++                continue
++            if os.name == 'nt' and os.path.exists(source):
++                # no symbolic links without Developer Mode: a copy does for running from the build tree
++                import shutil
++                if os.path.isdir(source):
++                    shutil.copytree(source, bundle_dest, dirs_exist_ok=True)
++                else:
++                    shutil.copyfile(source, bundle_dest)
++                continue
+             print(f'error making symbolic link {dest}', file=sys.stderr)
+             raise e
++
++
++try:
++    main()
++except Exception as e:
++    # the bundle only serves running from the build tree: a Windows without Developer Mode goes on
++    print(f'qemu-bundle not made: {e!r}', file=sys.stderr)
++    if os.name != 'nt':
++        raise
+diff --git a/target/i386/helper.h b/target/i386/helper.h
+index dde92f2..fa569e0 100644
+--- a/target/i386/helper.h
++++ b/target/i386/helper.h
+@@ -71,6 +71,9 @@ DEF_HELPER_1(rechecking_single_step, void, env)
+ DEF_HELPER_1(cpuid, void, env)
+ DEF_HELPER_FLAGS_1(rdpid, TCG_CALL_NO_WG, tl, env)
+ DEF_HELPER_1(rdtsc, void, env)
++#ifdef XBOX
++DEF_HELPER_1(xemu_reference_hook, void, env)
++#endif
+ DEF_HELPER_FLAGS_1(rdpmc, TCG_CALL_NO_WG, noreturn, env)
+ 
+ #ifndef CONFIG_USER_ONLY
+diff --git a/target/i386/tcg/misc_helper.c b/target/i386/tcg/misc_helper.c
+index 2b5f092..267f08c 100644
+--- a/target/i386/tcg/misc_helper.c
++++ b/target/i386/tcg/misc_helper.c
+@@ -23,6 +23,13 @@
+ #include "exec/helper-proto.h"
+ #include "exec/cputlb.h"
+ #include "helper-tcg.h"
++#ifdef XBOX
++#include "accel/tcg/cpu-ldst.h"
++#include "exec/target_page.h"
++#include "system/address-spaces.h"
++#include "system/memory.h"
++#include "ui/xemu-reference.h"
++#endif
+ 
+ /*
+  * NOTE: the translator must set DisasContext.cc_op to CC_OP_EFLAGS
+@@ -75,6 +82,113 @@ void helper_rdtsc(CPUX86State *env)
+     env->regs[R_EDX] = (uint32_t)(val >> 32);
+ }
+ 
++#ifdef XBOX
++/*
++ * A word of the game's memory read without the game's knowing (ui/xemu-reference.h): the page tables are
++ * walked as a debugger does, so there is no page fault and nothing is marked as read; and only RAM is
++ * read, since a device's register can change when it is.
++ */
++static bool reference_read(void *opaque, uint32_t address, uint32_t *value)
++{
++    CPUState *cpu = opaque;
++    uint8_t bytes[4];
++
++    if (address > UINT32_MAX - 3) {
++        return false;
++    }
++    for (int i = 0; i < 4; i += 3) {
++        hwaddr page = cpu_get_phys_page_debug(cpu, (vaddr)(address + i) & TARGET_PAGE_MASK);
++
++        if (page == (hwaddr)-1 || page >= XEMU_REFERENCE_RAM) {
++            return false;
++        }
++    }
++    if (cpu_memory_rw_debug(cpu, address, bytes, sizeof(bytes), false)) {
++        return false;
++    }
++    *value = ldl_le_p(bytes);
++    return true;
++}
++
++/* Where the console's RAM is in this process: NULL unless all of it is there, from physical address 0. */
++static const uint8_t *reference_ram(void)
++{
++    static const uint8_t *ram;
++    static bool looked;
++
++    if (!looked) {
++        MemoryRegionSection found = memory_region_find(get_system_memory(), 0, XEMU_REFERENCE_RAM);
++
++        looked = true;
++        /* (the region stays referred to: it is there for as long as xemu is) */
++        if (found.mr && memory_region_is_ram(found.mr) && !found.offset_within_address_space &&
++            int128_get64(found.size) == XEMU_REFERENCE_RAM) {
++            ram = (const uint8_t *)memory_region_get_ram_ptr(found.mr) + found.offset_within_region;
++        }
++    }
++    return ram;
++}
++
++/*
++ * A reference run's hook at the instruction about to run (ui/xemu-reference.c): a present counted, or
++ * the game's function answered as the port answers it and returned from, its stdcall arguments popped.
++ */
++void helper_xemu_reference_hook(CPUX86State *env)
++{
++    uintptr_t ra = GETPC();
++    uint32_t esp = env->regs[R_ESP];
++    uint32_t out, pop;
++    uint64_t value;
++    uint8_t state[XEMU_REFERENCE_PAD_STATE];
++    XemuReferenceGuest guest = {
++        .read = reference_read, .opaque = env_cpu(env),
++        .cr0 = env->cr[0], .cr3 = env->cr[3], .cr4 = env->cr[4],
++    };
++
++    switch (xemu_reference_hook_at(env->eip)) {
++    case XEMU_REFERENCE_HOOK_SWAP:
++        guest.ram = xemu_reference_records_memory() ? reference_ram() : NULL;
++        xemu_reference_swap(&guest);
++        return;
++    case XEMU_REFERENCE_HOOK_COUNTER:
++        value = xemu_reference_counter();
++        out = cpu_ldl_data_ra(env, esp + 4, ra);
++        if (out) {
++            cpu_stq_data_ra(env, out, value, ra);
++        }
++        env->regs[R_EAX] = 1;
++        pop = 4;
++        break;
++    case XEMU_REFERENCE_HOOK_TICKS:
++        env->regs[R_EAX] = xemu_reference_ticks();
++        pop = 0;
++        break;
++    case XEMU_REFERENCE_HOOK_DATE:
++        value = xemu_reference_date();
++        out = cpu_ldl_data_ra(env, esp + 4, ra);
++        if (out) {
++            cpu_stq_data_ra(env, out, value, ra);
++        }
++        pop = 4;
++        break;
++    case XEMU_REFERENCE_HOOK_PAD:
++        xemu_reference_pad_state(state);
++        out = cpu_ldl_data_ra(env, esp + 8, ra);
++        for (int i = 0; out && i < XEMU_REFERENCE_PAD_STATE; i++) {
++            cpu_stb_data_ra(env, out + i, state[i], ra);
++        }
++        env->regs[R_EAX] = 0;               /* ERROR_SUCCESS */
++        pop = 8;
++        break;
++    default:
++        return;
++    }
++    env->eip = cpu_ldl_data_ra(env, esp, ra);
++    env->regs[R_ESP] = esp + 4 + pop;
++    cpu_loop_exit(env_cpu(env));
++}
++#endif
++
+ G_NORETURN void helper_rdpmc(CPUX86State *env)
+ {
+     if (((env->cr[4] & CR4_PCE_MASK) == 0 ) &&
+diff --git a/target/i386/tcg/translate.c b/target/i386/tcg/translate.c
+index c753caf..99f3cfe 100644
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -35,6 +35,10 @@
+ 
+ #include "exec/log.h"
+ 
++#ifdef XBOX
++#include "ui/xemu-reference.h"
++#endif
++
+ static int g_use_hard_fpu;
+ 
+ #if defined(XBOX) && defined(__x86_64__)
+@@ -4328,6 +4332,22 @@ static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
+     }
+ #endif
+ 
++#ifdef XBOX
++    /*
++     * A reference run's hook at this instruction (ui/xemu-reference.c), called before it runs. One that
++     * could reach into the next page is never hooked: its translation can be undone and made again in
++     * the next block, and the hook's code with it.
++     */
++    if (xemu_reference_hook_at(dc->base.pc_next) &&
++        (dc->base.pc_next & ~TARGET_PAGE_MASK) <= TARGET_PAGE_SIZE - 16) {
++        gen_update_cc_op(dc);
++        gen_update_eip_cur(dc);
++        gen_helper_xemu_reference_hook(tcg_env);
++        orig_cc_op_dirty = dc->cc_op_dirty;
++        orig_pc_save = dc->pc_save;
++    }
++#endif
++
+     switch (sigsetjmp(dc->jmpbuf, 0)) {
+     case 0:
+         disas_insn(dc, cpu);
+diff --git a/ui/meson.build b/ui/meson.build
+index ea46bf0..aa3caf2 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -22,6 +22,8 @@ subdir('thirdparty')
+ xemu_ss = ss.source_set()
+ xemu_ss.add(files(
+   'xemu-input.c',
++  'xemu-reference.c',
++  'xemu-reference-script.c',
+   'xemu-monitor.c',
+   'xemu-net.c',
+   'xemu-settings.cc',
+diff --git a/ui/xemu-input.c b/ui/xemu-input.c
+index 4fbc863..2428ce2 100644
+--- a/ui/xemu-input.c
++++ b/ui/xemu-input.c
+@@ -29,6 +29,7 @@
+ #include "qemu/config-file.h"
+ 
+ #include "xemu-input.h"
++#include "xemu-reference.h"
+ #include "xemu-notifications.h"
+ #include "xemu-settings.h"
+ #include <stdio.h>
+@@ -517,6 +518,8 @@ void xemu_input_update_controller(ControllerState *state)
+     } else if (state->type == INPUT_DEVICE_SDL_GAMEPAD) {
+         xemu_input_update_sdl_controller_state(state);
+     }
++    /* a reference run's pad script, over what the controller holds (xemu-reference.c) */
++    xemu_reference_pad(&state->buttons, state->axis);
+ 
+     state->last_input_updated_ts = qemu_clock_get_us(QEMU_CLOCK_REALTIME);
+ }
+@@ -733,6 +736,7 @@ void xemu_input_bind(int index, ControllerState *state, int save)
+ 
+         bound_controllers[index] = state;
+         bound_controllers[index]->bound = index;
++        xemu_reference_bound(index, state->name);
+ 
+         char *tmp;
+ 
+@@ -959,7 +963,8 @@ void xemu_input_set_test_mode(int enabled)
+ 
+ int xemu_input_get_test_mode(void)
+ {
+-    return test_mode;
++    /* a reference run's pad goes to the game whatever the HUD has in focus (a notification) */
++    return xemu_reference_active() ? 0 : test_mode;
+ }
+ 
+ void xemu_input_reset_input_mapping(ControllerState *state)
+diff --git a/ui/xemu-reference-script.c b/ui/xemu-reference-script.c
+new file mode 100644
+index 0000000..615731e
+--- /dev/null
++++ b/ui/xemu-reference-script.c
+@@ -0,0 +1,234 @@
++/*
++ * A reference run's pad script: its reader, and what it holds on the game's pad at a frame
++ *
++ * Copyright (c) 2026 Sebastian Toyos
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the
++ * GNU General Public License as published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * The port reads the same scripts in its src/input_bridge.c (robotech-decomp), and the two have to make the
++ * same of each of them, or a run of one would be set against another's. What this one plays, it plays as
++ * the port does, odd as it may be: a number too big is the biggest there is, a percentage may have spaces
++ * before it, and a step held for no frames holds nothing. What it does not play, it refuses.
++ */
++#ifdef XEMU_REFERENCE_SCRIPT_ALONE
++#include <stdlib.h>
++#include <string.h>
++#include <stdio.h>
++#else
++#include "qemu/osdep.h"
++#endif
++
++#include "xemu-reference-script.h"
++
++#define PORTS 4
++
++/* A run of digits, with 'text' moved past them, the most a frame's number can be when it is more (as the
++ * port's strtoul, whose long is 32 bits); false when there is none. */
++static bool read_number(const char **text, uint32_t *value)
++{
++    uint64_t number = 0;
++
++    if (**text < '0' || **text > '9') {
++        return false;
++    }
++    for (; **text >= '0' && **text <= '9'; ++*text) {
++        number = number * 10 + (uint64_t)(**text - '0');
++        if (number > UINT32_MAX) {
++            number = UINT32_MAX;
++        }
++    }
++    *value = (uint32_t)number;
++    return true;
++}
++
++/* A whole percentage of an axis, -100 to 100, after any spaces and a sign (as the port's strtol). */
++static bool read_percent(const char *text, size_t length, int *value)
++{
++    const char *end = text + length;
++    bool negative = false;
++    long number = 0;
++
++    while (text < end && (*text == ' ' || (*text >= '\t' && *text <= '\r'))) {
++        text++;
++    }
++    if (text < end && (*text == '-' || *text == '+')) {
++        negative = *text++ == '-';
++    }
++    if (text == end) {
++        return false;
++    }
++    for (; text < end; text++) {
++        if (*text < '0' || *text > '9') {
++            return false;
++        }
++        number = number > 1000 ? number : number * 10 + (*text - '0');
++    }
++    if (number > 100) {
++        return false;
++    }
++    *value = negative ? -(int)number : (int)number;
++    return true;
++}
++
++static bool is_word(const char *text, size_t length, const char *word)
++{
++    return strlen(word) == length && !memcmp(text, word, length);
++}
++
++/* A control of a step: false when it is none. */
++static bool read_control(XemuReferenceStep *step, const char *text, size_t length)
++{
++    static const struct { const char *name; uint16_t button; int analog; } buttons[] = {
++        { "up", 0x0001, -1 }, { "down", 0x0002, -1 }, { "left", 0x0004, -1 }, { "right", 0x0008, -1 },
++        { "start", 0x0010, -1 }, { "back", 0x0020, -1 },
++        { "lthumb", 0x0040, -1 }, { "rthumb", 0x0080, -1 },
++        { "a", 0, 0 }, { "b", 0, 1 }, { "x", 0, 2 }, { "y", 0, 3 },
++        { "black", 0, 4 }, { "white", 0, 5 }, { "lt", 0, 6 }, { "rt", 0, 7 },
++    };
++    static const char axes[4][4] = { "lx=", "ly=", "rx=", "ry=" };
++    int percent;
++
++    for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
++        if (is_word(text, length, buttons[i].name)) {
++            step->buttons |= buttons[i].button;
++            if (buttons[i].analog >= 0) {
++                step->analog[buttons[i].analog] = 0xFF;
++            }
++            return true;
++        }
++    }
++    for (int i = 0; i < 4; i++) {
++        if (length >= 3 && !memcmp(text, axes[i], 3)) {
++            if (!read_percent(text + 3, length - 3, &percent)) {
++                return false;
++            }
++            step->axis[i] = (int16_t)(percent * (percent < 0 ? 32768 : 32767) / 100);
++            step->moved |= 1u << i;
++            return true;
++        }
++    }
++    return false;
++}
++
++/* Why an entry of 'length' characters, at least one, is not a step, or NULL with the step read. */
++static const char *read_step(XemuReferenceStep *step, const char *text, size_t length)
++{
++    const char *end = text + length, *controls, *hold;
++    bool frames = *text == 'f';
++    int port = 0;
++
++    memset(step, 0, sizeof(*step));
++    text += frames;
++    if (!read_number(&text, &step->at) || text >= end || *text != ':') {
++        return "not a step";
++    }
++    controls = text + 1;
++    step->hold = 9;
++    hold = memchr(controls, ':', (size_t)(end - controls));
++    if (hold) {
++        text = hold + 1;
++        if (!read_number(&text, &step->hold) || text != end) {
++            return "not a step";
++        }
++        end = hold;
++    }
++    /* (whether the rest is a step is told before whose pad or time it is of) */
++    if (end - controls >= 3 && controls[0] == 'p' && controls[1] >= '0' && controls[1] < '0' + PORTS &&
++        controls[2] == '.') {
++        port = controls[1] - '0';
++        controls += 3;
++    }
++    for (;;) {
++        const char *plus = memchr(controls, '+', (size_t)(end - controls));
++        const char *stop = plus ? plus : end;
++
++        if (!read_control(step, controls, (size_t)(stop - controls))) {
++            return "not a step";
++        }
++        if (!plus) {
++            break;
++        }
++        controls = plus + 1;
++    }
++    if (!frames) {
++        return "timed in milliseconds, and only frames are played";
++    }
++    return port ? "of another pad, and only the first one's are played" : NULL;
++}
++
++bool xemu_reference_script_read(XemuReferenceScript *script, const char *text, char *error,
++                                size_t error_size)
++{
++    script->count = 0;
++    while (text && *text) {
++        size_t length = strcspn(text, ",");
++
++        if (length) {
++            XemuReferenceStep step;
++            const char *why = script->count == XEMU_REFERENCE_SCRIPT_MAX
++                              ? "more steps than there is room for" : read_step(&step, text, length);
++            if (why) {
++                snprintf(error, error_size, "pad script: %s: %.*s", why, (int)(length < 79 ? length : 79),
++                         text);
++                return false;
++            }
++            script->steps[script->count++] = step;
++        }
++        text += length;
++        text += *text == ',';
++    }
++    return true;
++}
++
++static void put16(uint8_t *at, uint16_t value)
++{
++    at[0] = (uint8_t)value;
++    at[1] = (uint8_t)(value >> 8);
++}
++
++void xemu_reference_script_hold(const XemuReferenceScript *script, uint32_t frame,
++                                uint8_t gamepad[XEMU_REFERENCE_GAMEPAD])
++{
++    uint16_t buttons = 0;
++    int16_t axis[4] = { 0 };
++
++    memset(gamepad, 0, XEMU_REFERENCE_GAMEPAD);
++    for (int i = 0; i < script->count; i++) {
++        const XemuReferenceStep *step = &script->steps[i];
++
++        if (frame < step->at || frame - step->at >= step->hold) {
++            continue;
++        }
++        buttons |= step->buttons;
++        for (int k = 0; k < 8; k++) {
++            if (step->analog[k]) {
++                gamepad[2 + k] = step->analog[k];
++            }
++        }
++        for (int k = 0; k < 4; k++) {
++            if (step->moved >> k & 1) {
++                axis[k] = step->axis[k];
++            }
++        }
++    }
++    put16(gamepad, buttons);
++    for (int k = 0; k < 4; k++) {
++        put16(gamepad + 10 + 2 * k, (uint16_t)axis[k]);
++    }
++}
++
++void xemu_reference_script_state(const XemuReferenceScript *script, uint32_t frame, XemuReferenceTold *told,
++                                 uint8_t state[4 + XEMU_REFERENCE_GAMEPAD])
++{
++    uint8_t *gamepad = state + 4;
++
++    xemu_reference_script_hold(script, frame, gamepad);
++    if (memcmp(told->gamepad, gamepad, XEMU_REFERENCE_GAMEPAD)) {
++        memcpy(told->gamepad, gamepad, XEMU_REFERENCE_GAMEPAD);
++        told->packet++;
++    }
++    put16(state, (uint16_t)told->packet);
++    put16(state + 2, (uint16_t)(told->packet >> 16));
++}
+diff --git a/ui/xemu-reference-script.h b/ui/xemu-reference-script.h
+new file mode 100644
+index 0000000..c64926d
+--- /dev/null
++++ b/ui/xemu-reference-script.h
+@@ -0,0 +1,79 @@
++/*
++ * A reference run's pad script: its reader, and what it holds on the game's pad at a frame
++ *
++ * Copyright (c) 2026 Sebastian Toyos
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the
++ * GNU General Public License as published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * Nothing here needs the rest of xemu, so that it can also be built by itself and its answers set against
++ * the port's reader's (robotech-decomp, tools/reference/xemu/check_scripts.py).
++ */
++#ifndef XEMU_REFERENCE_SCRIPT_H
++#define XEMU_REFERENCE_SCRIPT_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * The scripts this xemu plays, as it tells them (xemu -reference_format), for whoever runs it to ask before
++ * it does. A change of what is read, or of what it does, is another number.
++ *   1  (no number was told) the buttons but the sticks' own, of one pad; the rest was passed over in silence
++ *   2  the first pad's buttons, its sticks and the sticks' buttons; anything else ends xemu
++ */
++#define XEMU_REFERENCE_SCRIPT_FORMAT "xemu-reference format: pad script 2"
++
++#define XEMU_REFERENCE_SCRIPT_MAX 512
++#define XEMU_REFERENCE_GAMEPAD    18    /* an XINPUT_GAMEPAD: wButtons, bAnalogButtons[8], the sticks */
++
++/* A step: what it holds, from which frame and for how many. */
++typedef struct {
++    uint32_t at, hold;
++    uint16_t buttons;           /* XINPUT_GAMEPAD's wButtons and bAnalogButtons */
++    uint8_t analog[8];
++    int16_t axis[4];            /* sThumbLX, sThumbLY, sThumbRX, sThumbRY */
++    uint32_t moved;             /* a bit for each axis it moves */
++} XemuReferenceStep;
++
++typedef struct {
++    XemuReferenceStep steps[XEMU_REFERENCE_SCRIPT_MAX];
++    int count;
++} XemuReferenceScript;
++
++/*
++ * Reads a script: f<frame>:[p0.]<control>[+<control>...][:<hold frames>],... (9 frames held when it does
++ * not say). A control is a button (a b x y black white lt rt up down left right start back lthumb rthumb),
++ * or a stick's axis and how far it goes in percent, -100 to 100 (lx=-100, ly=100, rx=, ry=). An empty
++ * entry, between two commas, is passed over, as the port does. False when a step is anything else, for a
++ * pad other than the first or timed in milliseconds, or when there are too many of them: why is in 'error'.
++ */
++bool xemu_reference_script_read(XemuReferenceScript *script, const char *text, char *error,
++                                size_t error_size);
++
++/* What the script holds on the pad at a frame: an XINPUT_GAMEPAD in the console's byte order. The last
++ * step written wins an axis that two of them move. */
++void xemu_reference_script_hold(const XemuReferenceScript *script, uint32_t frame,
++                                uint8_t gamepad[XEMU_REFERENCE_GAMEPAD]);
++
++/* What was last told of the pad: its packet number moves only when the rest does, as the console's. */
++typedef struct {
++    uint32_t packet;
++    uint8_t gamepad[XEMU_REFERENCE_GAMEPAD];
++} XemuReferenceTold;
++
++/* An XINPUT_STATE of the pad at a frame: the packet number, then the XINPUT_GAMEPAD. 'told' starts as
++ * zeros. */
++void xemu_reference_script_state(const XemuReferenceScript *script, uint32_t frame, XemuReferenceTold *told,
++                                 uint8_t state[4 + XEMU_REFERENCE_GAMEPAD]);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/ui/xemu-reference.c b/ui/xemu-reference.c
+new file mode 100644
+index 0000000..749bb1e
+--- /dev/null
++++ b/ui/xemu-reference.c
+@@ -0,0 +1,676 @@
++/*
++ * xemu as a reference for a game's port: a pad script by frame, the frames dumped, an exit frame, and the
++ * game's clocks and pad answered as the port answers them
++ *
++ * Copyright (c) 2026 Sebastian Toyos
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the
++ * GNU General Public License as published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * Robotech: Battlecry's port (robotech-decomp) runs its scenarios with a pad script by the frames the
++ * game presents and dumps every K-th frame; this does the same on xemu, so the original's frames are
++ * the reference, as MAME's are for an arcade game's:
++ *
++ *   XEMU_REFERENCE_DIR      where the frames go (fNNNNN.bmp); the run is a reference's when it is set
++ *   XEMU_REFERENCE_SCRIPT   the pad script, as the port's ROBOTECH_PAD_SCRIPT, of the first pad and by
++ *                           frames (xemu-reference-script.h has what it can say). One that cannot be
++ *                           played whole ends xemu before it starts, with exit code 2, and so do hooks
++ *                           and words to watch that cannot be read; what is wrong is told
++ *   XEMU_REFERENCE_DUMP     every how many frames one is dumped (0: none)
++ *   XEMU_REFERENCE_EXIT     the frame the run ends at
++ *   XEMU_REFERENCE_HOOKS    the game's functions answered as the port answers them, name=address,...:
++ *                             swap     its present (D3DDevice_Swap): a frame, counted when it is called
++ *                             counter  QueryPerformanceCounter(pCount): the frames times a sixtieth of a
++ *                                      second at the console's 733,333,333 Hz, never less, and each read
++ *                                      a tenth of a frame on
++ *                             ticks    GetTickCount(): the frames' milliseconds
++ *                             date     GetSystemTimeAsFileTime(pTime): XEMU_REFERENCE_EPOCH (Unix
++ *                                      seconds) plus the frames
++ *                             pad      XInputGetState(hDevice, pState): the pad script, its packet number
++ *                                      moving only when the state does. Whatever the handle is: there is
++ *                                      one pad
++ *   XEMU_REFERENCE_WATCH    words of the game's memory, as the port's ROBOTECH_WATCH and logged as it logs
++ *                           them, with its frames, as the swap hook counts each: <address>[><offset>...],...
++ *                           in hexadecimal (1E6834; 1EA638>A4 is the word 0xA4 past where the one at 1EA638
++ *                           points). Each is logged at the first frame, and then at each one where it is
++ *                           another. A word that is not there, by its own address or by a pointer's on the
++ *                           way, is "none": it is read without the game's knowing, with no fault of its
++ *                           pages, and only from the console's RAM
++ *
++ *   XEMU_REFERENCE_MEMORY   a file for the console's RAM as the game calls its present, before that does
++ *                           anything, for the game's state to be read from it afterwards:
++ *                             "XRMEM001"
++ *                             'T', the present (from 0), whether the time could be read (1) and the time:
++ *                                 at each of them, up to the exit frame
++ *                             'M', the present, CR0, CR3, CR4 and how many pages, and for each its
++ *                                 number and its 4096 bytes: the physical pages that are not as they were
++ *                                 at the last 'M' (all 0 before the first). After that present's 'T'
++ *                             'E', how many presents, and the CRC-32 of every byte before that CRC
++ *                           each number a u32, little-endian. A run that does not reach its exit frame
++ *                           leaves one with no 'E'. The game does not know: RAM is only copied
++ *   XEMU_REFERENCE_MEMORY_TIME   the address of the game's time (in hexadecimal). There is an 'M' where it
++ *                           is not what it was at the present before: at the first one of each time
++ *   XEMU_REFERENCE_MEMORY_EVERY  only one in so many of those (1 by default: all of them)
++ *
++ * What the pad is told, when it is another, is logged too ("frame N: pad"): the packet number, and the
++ * XINPUT_GAMEPAD as it is written in the game's memory.
++ *
++ * A frame dumped is a flip of the GPU (NV097_FLIP_STALL), counted from the flips there were at the game's
++ * first present (the swap hook; the console's start flips some 30 times before it): the n-th flip from
++ * there shows what the n-th present drew, as the port's n-th frame does, while the CPU runs a frame or
++ * two ahead of the GPU. The frame the pad script and the clocks go by is the presents the game
++ * has made, counted at the call (the swap hook) as the port counts them; without the hook, the flips. On
++ * the console the game's engine times itself with the console's time, which goes on while it loads; the
++ * port's scenarios run on a clock tied to the frames instead, and with the hooks the reference runs on
++ * that same clock: the same pad script lands on the same frames, and what the game times comes out the
++ * same in both. Each hook answers the call where it starts (target/i386/tcg/misc_helper.c).
++ */
++#include "qemu/osdep.h"
++#include "qemu/atomic.h"
++#include "qemu/bswap.h"
++#include <zlib.h>
++#include "system/runstate.h"
++#include "ui/xemu-input.h"
++#include "ui/xemu-reference.h"
++#include "ui/xemu-reference-script.h"
++
++#define HOOKS_MAX         8
++#define COUNTER_HZ        733333333ull                  /* the console's rdtsc, QueryPerformanceFrequency */
++#define FRAME_TICKS       (COUNTER_HZ / 60u)
++#define READ_TICKS        (FRAME_TICKS / 10u)
++#define FILETIME_EPOCH    11644473600ull                /* seconds from 1601 to 1970 */
++#define FILETIME_HZ       10000000ull                   /* 100 ns units */
++#define WATCH_MAX         16
++#define WATCH_STEPS       4
++#define MEMORY_PAGE       4096u
++#define MEMORY_PAGES      (XEMU_REFERENCE_RAM / MEMORY_PAGE)
++
++static const char *dump_dir;
++static uint32_t dump_every, exit_frame;
++static uint64_t epoch;
++static XemuReferenceScript script;
++static char *load_error;        /* what of the run's settings cannot be read */
++static struct {
++    uint32_t at[WATCH_STEPS];   /* the address, and each offset after it */
++    int steps;
++    bool there;                 /* whether it could be read the last time */
++    uint32_t last;
++} watched[WATCH_MAX];
++static int watch_count;
++static FILE *memory_file;       /* where the RAM is recorded, until its end or an error */
++static uint32_t memory_time_at, memory_every = 1, memory_crc, memory_times;
++static uint8_t *memory_before;  /* the RAM as it was recorded the last time */
++static struct { uint32_t address; int hook; } hooks[HOOKS_MAX];
++static int hook_count;
++static bool counting_swaps;     /* a swap hook: the frames are the presents */
++static uint32_t flips, swaps;
++static int64_t first_present = -1;  /* the flips there were at the game's first present */
++static uint64_t counter;        /* the counter's last value read */
++static FILE *log_file;          /* XEMU_REFERENCE_DIR/reference.log: a program with a window has no stderr */
++static uint32_t reads;
++
++static void say(const char *format, ...) G_GNUC_PRINTF(1, 2);
++static void say(const char *format, ...)
++{
++    va_list args;
++
++    if (!log_file) {
++        return;
++    }
++    va_start(args, format);
++    vfprintf(log_file, format, args);
++    va_end(args);
++    fflush(log_file);
++}
++
++/* The first thing of the run's settings that cannot be read is what it ends for. */
++static void fail(const char *format, ...) G_GNUC_PRINTF(1, 2);
++static void fail(const char *format, ...)
++{
++    va_list args;
++
++    if (!load_error) {
++        va_start(args, format);
++        load_error = g_strdup_vprintf(format, args);
++        va_end(args);
++        say("error: %s\n", load_error);
++    }
++}
++
++static void load_hooks(const char *spec)
++{
++    static const struct { const char *name; int hook; } names[] = {
++        { "swap", XEMU_REFERENCE_HOOK_SWAP }, { "counter", XEMU_REFERENCE_HOOK_COUNTER },
++        { "ticks", XEMU_REFERENCE_HOOK_TICKS }, { "date", XEMU_REFERENCE_HOOK_DATE },
++        { "pad", XEMU_REFERENCE_HOOK_PAD },
++    };
++    char *buf = g_strdup(spec), *entry, *save = NULL;
++
++    for (entry = strtok_r(buf, ",", &save); entry; entry = strtok_r(NULL, ",", &save)) {
++        char *equal = strchr(entry, '='), *rest = NULL;
++        unsigned long address = 0;
++        int hook = XEMU_REFERENCE_HOOK_NONE;
++
++        if (equal) {
++            *equal = 0;
++            address = g_ascii_isxdigit(equal[1]) ? strtoul(equal + 1, &rest, 16) : 0;
++            for (size_t k = 0; k < G_N_ELEMENTS(names); k++) {
++                if (!strcmp(entry, names[k].name)) {
++                    hook = names[k].hook;
++                }
++            }
++        }
++        if (hook == XEMU_REFERENCE_HOOK_NONE || !address || *rest || hook_count == HOOKS_MAX) {
++            fail("hooks: %s: %s", hook_count == HOOKS_MAX ? "more than there is room for" : "not a hook", entry);
++            break;
++        }
++        hooks[hook_count].address = address;
++        hooks[hook_count].hook = hook;
++        counting_swaps |= hook == XEMU_REFERENCE_HOOK_SWAP;
++        say("%s at 0x%08X\n", entry, hooks[hook_count].address);
++        hook_count++;
++    }
++    g_free(buf);
++}
++
++/* A word to watch, as the port reads its own: an address and the offsets after it. 'text' goes on to what
++ * follows it; false when it is not one. */
++static bool load_word(int i, const char **text)
++{
++    char *rest;
++
++    for (watched[i].steps = 0; watched[i].steps < WATCH_STEPS; ++*text) {
++        if (!g_ascii_isxdigit(**text)) {
++            return false;
++        }
++        watched[i].at[watched[i].steps++] = strtoul(*text, &rest, 16);
++        *text = rest;
++        if (*rest != '>') {
++            return true;
++        }
++    }
++    return false;
++}
++
++static void load_watch(const char *spec)
++{
++    for (;; spec++) {
++        const char *from = spec;
++
++        if (watch_count == WATCH_MAX || !load_word(watch_count, &spec) || (*spec && *spec != ',')) {
++            fail("watch: %s: %.60s", watch_count == WATCH_MAX ? "more words than there is room for" :
++                 "not a word to watch", from);
++            return;
++        }
++        watch_count++;
++        if (!*spec) {
++            return;
++        }
++    }
++}
++
++/* A whole number of a setting, over 0; 0 and an error when it is not one. */
++static uint32_t load_number(const char *name, const char *text, int base)
++{
++    char *rest = NULL;
++    unsigned long value = text && g_ascii_isxdigit(*text) ? strtoul(text, &rest, base) : 0;
++
++    if (!value || *rest || value > UINT32_MAX) {
++        fail("%s: not a number it can have: %.40s", name, text ? text : "nothing");
++        return 0;
++    }
++    return (uint32_t)value;
++}
++
++static void memory_put(const void *data, size_t size)
++{
++    if (memory_file && fwrite(data, 1, size, memory_file) != size) {
++        say("error: the memory cannot be written\n");
++        fclose(memory_file);
++        memory_file = NULL;
++    }
++    /* (zlib takes its sizes as unsigned int) */
++    memory_crc = crc32(memory_crc, data, (uInt)size);
++}
++
++static void memory_put32(uint32_t value)
++{
++    uint8_t bytes[4];
++
++    stl_le_p(bytes, value);
++    memory_put(bytes, sizeof(bytes));
++}
++
++static void load_memory(const char *path)
++{
++    memory_time_at = load_number("the memory's time", getenv("XEMU_REFERENCE_MEMORY_TIME"), 16);
++    if (getenv("XEMU_REFERENCE_MEMORY_EVERY")) {
++        memory_every = load_number("every how many times", getenv("XEMU_REFERENCE_MEMORY_EVERY"), 10);
++    }
++    if (!counting_swaps || !exit_frame) {
++        fail("memory: it needs the swap hook and an exit frame");
++    }
++    if (load_error) {
++        return;
++    }
++    memory_file = fopen(path, "wb");
++    if (!memory_file) {
++        fail("memory: %s: cannot be written", path);
++        return;
++    }
++    setvbuf(memory_file, NULL, _IOFBF, 4 << 20);
++    memory_before = g_malloc0(XEMU_REFERENCE_RAM);
++    memory_crc = crc32(0, NULL, 0);
++    memory_put("XRMEM001", 8);
++}
++
++static gpointer load(gpointer unused)
++{
++    const char *spec;
++
++    dump_dir = getenv("XEMU_REFERENCE_DIR");
++    if (!dump_dir || !*dump_dir) {
++        dump_dir = NULL;
++        return NULL;
++    }
++    {
++        char *path = g_strdup_printf("%s/reference.log", dump_dir);
++        log_file = fopen(path, "w");
++        g_free(path);
++    }
++    dump_every = getenv("XEMU_REFERENCE_DUMP") ? strtoul(getenv("XEMU_REFERENCE_DUMP"), NULL, 10) : 0;
++    exit_frame = getenv("XEMU_REFERENCE_EXIT") ? strtoul(getenv("XEMU_REFERENCE_EXIT"), NULL, 10) : 0;
++    epoch = getenv("XEMU_REFERENCE_EPOCH") ? strtoull(getenv("XEMU_REFERENCE_EPOCH"), NULL, 10) : 0;
++    say("%s\n", XEMU_REFERENCE_SCRIPT_FORMAT);
++    spec = getenv("XEMU_REFERENCE_SCRIPT");
++    {
++        char error[256];
++        if (!xemu_reference_script_read(&script, spec, error, sizeof(error))) {
++            fail("%s", error);
++        }
++    }
++    spec = getenv("XEMU_REFERENCE_HOOKS");
++    if (spec && *spec) {
++        load_hooks(spec);
++    }
++    spec = getenv("XEMU_REFERENCE_WATCH");
++    if (spec && *spec) {
++        load_watch(spec);
++        if (!counting_swaps) {
++            fail("watch: there is no swap hook, and the words are read at each");
++        }
++    }
++    spec = getenv("XEMU_REFERENCE_MEMORY");
++    if (spec && *spec) {
++        load_memory(spec);
++    }
++    say("frames to %s, every %u, exit at %u, %d script step(s), %d hook(s), %d word(s) watched\n", dump_dir,
++        dump_every, exit_frame, script.count, hook_count, watch_count);
++    return NULL;
++}
++
++bool xemu_reference_active(void)
++{
++    static GOnce once = G_ONCE_INIT;
++
++    g_once(&once, load, NULL);
++    return dump_dir != NULL;
++}
++
++int xemu_reference_start(int argc, char **argv)
++{
++    if (argc == 2 && !strcmp(argv[1], "-reference_format")) {
++        printf("%s\n", XEMU_REFERENCE_SCRIPT_FORMAT);
++        fflush(stdout);
++        return 0;
++    }
++    if (xemu_reference_active() && load_error) {
++        fprintf(stderr, "xemu-reference: %s\n", load_error);
++        fflush(stderr);
++        return 2;
++    }
++    return -1;
++}
++
++/* The frame the game is at: the presents it has made, or the flips without a swap hook. */
++static uint32_t frame_now(void)
++{
++    return counting_swaps ? qatomic_read(&swaps) : qatomic_read(&flips);
++}
++
++bool xemu_reference_flip(uint32_t *frame)
++{
++    uint32_t now;
++    int64_t first;
++
++    if (!xemu_reference_active()) {
++        return false;
++    }
++    now = qatomic_fetch_inc(&flips);
++    if (counting_swaps) {
++        /* the flips before the game's first present are the console starting: the port has none */
++        first = qatomic_read(&first_present);
++        if (first < 0 || now < first) {
++            return false;
++        }
++        now -= first;
++    }
++    /* the first frame is frame 0, as the port counts */
++    if (exit_frame && now >= exit_frame) {
++        say("frame %u flipped, %u presented: leaving; the pad read %u times\n", now, qatomic_read(&swaps),
++            reads);
++        qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_UI);
++    }
++    if (!dump_every || now % dump_every) {
++        return false;
++    }
++    say("frame %u dumped, %u presented\n", now, qatomic_read(&swaps));
++    *frame = now;
++    return true;
++}
++
++void xemu_reference_dump(uint32_t frame, unsigned width, unsigned height, const uint8_t *rgba,
++                         bool bottom_up)
++{
++    unsigned row_bytes = (width * 3 + 3) & ~3u;
++    uint32_t size = 54 + row_bytes * height;
++    uint8_t header[54] = { 'B', 'M' };
++    uint8_t *row = g_malloc0(row_bytes);
++    char *path = g_strdup_printf("%s/f%05u.bmp", dump_dir, frame);
++    FILE *f = fopen(path, "wb");
++
++    if (!f) {
++        say("%s: cannot write\n", path);
++        g_free(path);
++        g_free(row);
++        return;
++    }
++    stl_le_p(header + 2, size);
++    stl_le_p(header + 10, 54);
++    stl_le_p(header + 14, 40);
++    stl_le_p(header + 18, width);
++    stl_le_p(header + 22, height);
++    stw_le_p(header + 26, 1);
++    stw_le_p(header + 28, 24);
++    stl_le_p(header + 34, row_bytes * height);
++    fwrite(header, 1, sizeof(header), f);
++    /* a BMP's rows go from the bottom up */
++    for (unsigned y = 0; y < height; y++) {
++        unsigned source = bottom_up ? y : height - 1 - y;
++        const uint8_t *pixel = rgba + (size_t)source * width * 4;
++        for (unsigned x = 0; x < width; x++) {
++            row[x * 3 + 0] = pixel[x * 4 + 2];
++            row[x * 3 + 1] = pixel[x * 4 + 1];
++            row[x * 3 + 2] = pixel[x * 4 + 0];
++        }
++        fwrite(row, 1, row_bytes, f);
++    }
++    fclose(f);
++    g_free(path);
++    g_free(row);
++}
++
++void xemu_reference_report(int port, uint16_t buttons, uint8_t a)
++{
++    static uint32_t reports, last = 0xFFFFFFFF;
++    uint32_t now = ((uint32_t)port << 24) | ((uint32_t)buttons << 8) | a;
++
++    if (!xemu_reference_active()) {
++        return;
++    }
++    reports++;
++    if (now != last) {
++        say("frame %u: report %u on port %d: buttons 0x%04X, A 0x%02X\n", frame_now(), reports, port,
++            buttons, a);
++        last = now;
++    }
++}
++
++void xemu_reference_bound(int port, const char *name)
++{
++    if (xemu_reference_active()) {
++        say("frame %u: port %d %s %s\n", frame_now(), port + 1, name ? "bound to" : "unbound",
++            name ? name : "");
++    }
++}
++
++void xemu_reference_pad(uint16_t *buttons, int16_t *axis)
++{
++    /* XINPUT_GAMEPAD's wButtons and bAnalogButtons[8], as the emulated controller has them */
++    static const uint16_t digital[8] = {
++        CONTROLLER_BUTTON_DPAD_UP, CONTROLLER_BUTTON_DPAD_DOWN, CONTROLLER_BUTTON_DPAD_LEFT,
++        CONTROLLER_BUTTON_DPAD_RIGHT, CONTROLLER_BUTTON_START, CONTROLLER_BUTTON_BACK,
++        CONTROLLER_BUTTON_LSTICK, CONTROLLER_BUTTON_RSTICK,
++    };
++    static const uint16_t analog[6] = {
++        CONTROLLER_BUTTON_A, CONTROLLER_BUTTON_B, CONTROLLER_BUTTON_X, CONTROLLER_BUTTON_Y,
++        CONTROLLER_BUTTON_BLACK, CONTROLLER_BUTTON_WHITE,
++    };
++    static const int axes[4] = {
++        CONTROLLER_AXIS_LSTICK_X, CONTROLLER_AXIS_LSTICK_Y, CONTROLLER_AXIS_RSTICK_X, CONTROLLER_AXIS_RSTICK_Y,
++    };
++    uint8_t pad[XEMU_REFERENCE_GAMEPAD];
++    uint32_t now;
++
++    /* with the pad hook the script goes to the game's XInputGetState instead */
++    if (!xemu_reference_active() || !script.count || xemu_reference_hooked(XEMU_REFERENCE_HOOK_PAD)) {
++        return;
++    }
++    now = frame_now();
++    if (reads++ == 0) {
++        say("frame %u: the pad read for the first time\n", now);
++    }
++    xemu_reference_script_hold(&script, now, pad);
++    for (int i = 0; i < 8; i++) {
++        if (lduw_le_p(pad) >> i & 1) {
++            *buttons |= digital[i];
++        }
++    }
++    for (int i = 0; i < 6; i++) {
++        if (pad[2 + i]) {
++            *buttons |= analog[i];
++        }
++    }
++    if (pad[8]) {
++        axis[CONTROLLER_AXIS_LTRIG] = 32767;
++    }
++    if (pad[9]) {
++        axis[CONTROLLER_AXIS_RTRIG] = 32767;
++    }
++    for (int i = 0; i < 4; i++) {
++        if (lduw_le_p(pad + 10 + 2 * i)) {
++            axis[axes[i]] = (int16_t)lduw_le_p(pad + 10 + 2 * i);
++        }
++    }
++}
++
++int xemu_reference_hook_at(uint32_t address)
++{
++    if (!xemu_reference_active()) {
++        return XEMU_REFERENCE_HOOK_NONE;
++    }
++    for (int i = 0; i < hook_count; i++) {
++        if (hooks[i].address == address) {
++            return hooks[i].hook;
++        }
++    }
++    return XEMU_REFERENCE_HOOK_NONE;
++}
++
++bool xemu_reference_hooked(int hook)
++{
++    for (int i = 0; i < hook_count; i++) {
++        if (hooks[i].hook == hook) {
++            return true;
++        }
++    }
++    return false;
++}
++
++/* A watched word: false when it is none. */
++static bool watch_read(int i, XemuReferenceRead read, void *opaque, uint32_t *value)
++{
++    uint32_t address = watched[i].at[0];
++
++    for (int k = 1; k < watched[i].steps; k++) {
++        /* (the port takes none past 64 MB, where its memory ends; the console's goes on, and 'read' tells
++         * whether there is any) */
++        if (!read(opaque, address, &address) || address < 0x10000u ||
++            watched[i].at[k] > UINT32_MAX - address) {
++            return false;
++        }
++        address += watched[i].at[k];
++    }
++    return read(opaque, address, value);
++}
++
++static void watch_all(uint32_t frame, bool first, XemuReferenceRead read, void *opaque)
++{
++    for (int i = 0; i < watch_count; i++) {
++        uint32_t value = 0;
++        bool there = watch_read(i, read, opaque, &value);
++        GString *path;
++
++        if (!first && there == watched[i].there && (!there || value == watched[i].last)) {
++            continue;
++        }
++        watched[i].there = there;
++        watched[i].last = value;
++        path = g_string_new(NULL);
++        g_string_printf(path, "0x%08X", watched[i].at[0]);
++        for (int k = 1; k < watched[i].steps; k++) {
++            g_string_append_printf(path, ">%X", watched[i].at[k]);
++        }
++        if (there) {
++            say("[WATCH] frame %u %s = 0x%08X\n", frame, path->str, value);
++        } else {
++            say("[WATCH] frame %u %s = none\n", frame, path->str);
++        }
++        g_string_free(path, true);
++    }
++}
++
++bool xemu_reference_records_memory(void)
++{
++    return memory_file != NULL;
++}
++
++/* The pages of RAM that are not as they were recorded the last time. */
++static void memory_pages(uint32_t present, const XemuReferenceGuest *guest)
++{
++    static uint16_t changed[MEMORY_PAGES];
++    uint32_t count = 0;
++
++    for (uint32_t page = 0; page < MEMORY_PAGES; page++) {
++        size_t at = (size_t)page * MEMORY_PAGE;
++
++        if (memcmp(memory_before + at, guest->ram + at, MEMORY_PAGE)) {
++            /* copied first and written from the copy: what is written and what the next one is set against
++             * are the same bytes, whatever a device does to the page meanwhile */
++            memcpy(memory_before + at, guest->ram + at, MEMORY_PAGE);
++            changed[count++] = (uint16_t)page;
++        }
++    }
++    memory_put("M", 1);
++    memory_put32(present);
++    memory_put32(guest->cr0);
++    memory_put32(guest->cr3);
++    memory_put32(guest->cr4);
++    memory_put32(count);
++    for (uint32_t i = 0; i < count; i++) {
++        memory_put32(changed[i]);
++        memory_put(memory_before + (size_t)changed[i] * MEMORY_PAGE, MEMORY_PAGE);
++    }
++}
++
++static void memory_record(uint32_t present, const XemuReferenceGuest *guest)
++{
++    static uint32_t last;
++    static bool had_last;
++    uint32_t time = 0, crc;
++    bool known;
++
++    if (!memory_file) {
++        return;
++    }
++    if (present >= exit_frame) {
++        memory_put("E", 1);
++        memory_put32(present);
++        crc = memory_crc;
++        memory_put32(crc);
++        if (memory_file && fclose(memory_file)) {
++            say("error: the memory cannot be written\n");
++        }
++        memory_file = NULL;
++        say("memory: %u presents, %u times\n", present, memory_times);
++        return;
++    }
++    if (!guest->ram) {
++        say("error: the console's RAM is not where it should be\n");
++        fclose(memory_file);
++        memory_file = NULL;
++        return;
++    }
++    known = guest->read(guest->opaque, memory_time_at, &time);
++    memory_put("T", 1);
++    memory_put32(present);
++    memory_put32(known);
++    memory_put32(time);
++    if (known && (!had_last || time != last) && memory_times++ % memory_every == 0) {
++        memory_pages(present, guest);
++    }
++    if (known) {
++        had_last = true;
++        last = time;
++    }
++}
++
++void xemu_reference_swap(const XemuReferenceGuest *guest)
++{
++    uint32_t before = qatomic_fetch_inc(&swaps);
++
++    if (before == 0) {
++        qatomic_set(&first_present, qatomic_read(&flips));
++        say("the game's first present at flip %u\n", qatomic_read(&flips));
++    }
++    watch_all(before + 1, before == 0, guest->read, guest->opaque);
++    memory_record(before, guest);
++}
++
++uint64_t xemu_reference_counter(void)
++{
++    uint64_t frames = (uint64_t)frame_now() * FRAME_TICKS;
++
++    counter = counter + READ_TICKS > frames ? counter + READ_TICKS : frames;
++    return counter;
++}
++
++uint32_t xemu_reference_ticks(void)
++{
++    return (uint32_t)((uint64_t)frame_now() * 1000u / 60u);
++}
++
++uint64_t xemu_reference_date(void)
++{
++    return (epoch + FILETIME_EPOCH) * FILETIME_HZ + (uint64_t)frame_now() * (FILETIME_HZ / 60u);
++}
++
++void xemu_reference_pad_state(uint8_t state[XEMU_REFERENCE_PAD_STATE])
++{
++    static XemuReferenceTold told;
++    uint32_t now = frame_now(), packet = told.packet;
++
++    if (reads++ == 0) {
++        say("frame %u: the pad read for the first time\n", now);
++    }
++    xemu_reference_script_state(&script, now, &told, state);
++    if (told.packet != packet) {
++        char hex[2 * XEMU_REFERENCE_GAMEPAD + 1];
++
++        for (int i = 0; i < XEMU_REFERENCE_GAMEPAD; i++) {
++            snprintf(hex + 2 * i, 3, "%02x", state[4 + i]);
++        }
++        say("frame %u: pad %u %s\n", now, told.packet, hex);
++    }
++}
+diff --git a/ui/xemu-reference.h b/ui/xemu-reference.h
+new file mode 100644
+index 0000000..0147d7e
+--- /dev/null
++++ b/ui/xemu-reference.h
+@@ -0,0 +1,100 @@
++/*
++ * xemu as a reference for a game's port: a pad script by frame, the frames dumped, an exit frame, and the
++ * game's clocks and pad answered as the port answers them
++ *
++ * Copyright (c) 2026 Sebastian Toyos
++ *
++ * This program is free software; you can redistribute it and/or modify it under the terms of the
++ * GNU General Public License as published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ */
++#ifndef XEMU_REFERENCE_H
++#define XEMU_REFERENCE_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* The game's functions a reference run answers as the port does (XEMU_REFERENCE_HOOKS). */
++enum {
++    XEMU_REFERENCE_HOOK_NONE,
++    XEMU_REFERENCE_HOOK_SWAP,       /* its present: a frame, counted; the function then runs */
++    XEMU_REFERENCE_HOOK_COUNTER,    /* QueryPerformanceCounter(pCount), stdcall */
++    XEMU_REFERENCE_HOOK_TICKS,      /* GetTickCount() */
++    XEMU_REFERENCE_HOOK_DATE,       /* GetSystemTimeAsFileTime(pTime), stdcall */
++    XEMU_REFERENCE_HOOK_PAD,        /* XInputGetState(hDevice, pState), stdcall */
++};
++
++/* The console's RAM: what is at a physical address from here on is a device's. */
++#define XEMU_REFERENCE_RAM 0x04000000u
++
++/* An XINPUT_STATE: the packet number, then XINPUT_GAMEPAD (wButtons, bAnalogButtons[8], the sticks). */
++#define XEMU_REFERENCE_PAD_STATE 22
++
++/* Called first of all, before the settings, the window and the machine: the status xemu ends with at once,
++ * or -1 to go on. "-reference_format", on its own, tells which pad scripts this xemu plays; and a reference's
++ * run whose settings cannot be read ends with 2, saying why (in reference.log too). */
++int xemu_reference_start(int argc, char **argv);
++
++/* Whether a run is a reference's (XEMU_REFERENCE_DIR set). */
++bool xemu_reference_active(void);
++
++/* At the guest's flip (NV097_FLIP_STALL): counts it, as the n-th frame the game presents; true when
++ * that frame is to be dumped, its number in *frame. */
++bool xemu_reference_flip(uint32_t *frame);
++
++/* Writes a frame, RGBA rows from the top or from the bottom, as XEMU_REFERENCE_DIR/fNNNNN.bmp. */
++void xemu_reference_dump(uint32_t frame, unsigned width, unsigned height, const uint8_t *rgba,
++                         bool bottom_up);
++
++/* A report the emulated pad on 'port' hands the game over USB (its digital buttons, its A): counted, and
++ * logged when it changes. */
++void xemu_reference_report(int port, uint16_t buttons, uint8_t a);
++
++/* A controller bound to a port, or unbound (name NULL): logged. */
++void xemu_reference_bound(int port, const char *name);
++
++/* The pad script's buttons and axes for the frame the game is at, over what the controller holds; nothing
++ * with a pad hook. */
++void xemu_reference_pad(uint16_t *buttons, int16_t *axis);
++
++/* The hook at a guest address (XEMU_REFERENCE_HOOK_*), NONE when there is none or the run is not a
++ * reference's: the translator asks it of each instruction. */
++int xemu_reference_hook_at(uint32_t address);
++
++/* Whether the run has a hook of that kind. */
++bool xemu_reference_hooked(int hook);
++
++/* Reads a 32-bit word of the game's memory without the game's knowing: false when it cannot. It raises no
++ * page fault and reads nothing but RAM. */
++typedef bool (*XemuReferenceRead)(void *opaque, uint32_t address, uint32_t *value);
++
++/* The game as it is stopped at a hook: how its words are read; and the console's RAM, whole
++ * (XEMU_REFERENCE_RAM bytes, or NULL where it is not), with what its virtual addresses go by. */
++typedef struct {
++    XemuReferenceRead read;
++    void *opaque;
++    const uint8_t *ram;
++    uint32_t cr0, cr3, cr4;
++} XemuReferenceGuest;
++
++/* Whether the console's RAM is recorded (XEMU_REFERENCE_MEMORY): its place is asked for only then. */
++bool xemu_reference_records_memory(void);
++
++/* What the hooks answer: a present counted, with the words watched and the memory recorded as the game
++ * is there; the counter, the milliseconds and the date (100 ns units since 1601) of the frames
++ * presented; the pad script's state for the frame. */
++void xemu_reference_swap(const XemuReferenceGuest *guest);
++uint64_t xemu_reference_counter(void);
++uint32_t xemu_reference_ticks(void);
++uint64_t xemu_reference_date(void);
++void xemu_reference_pad_state(uint8_t state[XEMU_REFERENCE_PAD_STATE]);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/ui/xemu.c b/ui/xemu.c
+index 47bb0a9..372af81 100644
+--- a/ui/xemu.c
++++ b/ui/xemu.c
+@@ -55,6 +55,7 @@
+ #include "hw/xbox/nv2a/nv2a.h"
+ #include "hw/xbox/nv2a/debug_gl.h"
+ #include "ui/xemu-notifications.h"
++#include "ui/xemu-reference.h"
+ 
+ #include <stb_image.h>
+ #include <locale.h>
+@@ -1334,6 +1335,14 @@ static void init_sdl_app_metadata(void)
+ int main(int argc, char **argv)
+ {
+     QemuThread thread;
++    /* before the standard output is taken from whoever runs it, and before any settings are read */
++    int reference_status = xemu_reference_start(argc, argv);
++
++    if (reference_status >= 0) {
++        /* at once: nothing of xemu has started yet, and what it runs as it ends can expect that it has */
++        fflush(NULL);
++        _exit(reference_status);
++    }
+ 
+     setlocale(LC_NUMERIC, "C");
+ 

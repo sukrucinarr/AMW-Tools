@@ -1,0 +1,20 @@
+# Into the versus arena Factory (v1802): New Game, the code that opens every arena (MULTIMAYHEM), down to
+# Versus Mode, which takes the second pad, down, left to its picture, each player's Veritech, and A with
+# both pads through the match's options and the briefing; its play starts at frame 2342, and then X three
+# times on each pad, in turn, the gun.
+# It loads the level and starts its play, and no more: the match is not played. The reference is the port's
+# own, from its own runs, not the original's: a match says that nothing changed. It cannot be set against
+# the original's yet: tools/xemu_reference.py takes no second pad.
+code    f480 MULTIMAYHEM
+script  f360:a,f1410:down:4,f1470:a,f1590:down:4,f1620:left:4,f1680:a,f1830:a,f2010:p1.a,f2160:a,f2220:p1.a,f2280:a,f2340:p1.a,f2402:x:30,f2447:p1.x:30,f2492:x:30,f2537:p1.x:30,f2582:x:30,f2627:p1.x:30
+frames  2760
+dump    60
+movies  no
+# The level chosen, by its number in the game's Levels.
+expect  f1680-f1690 LevelCurrent becomes 69
+# Two players, and each one's gun with the X of their own pad, and not before it.
+expect  f1680-f2342 PlayerCount becomes 2
+expect  f2342-f2401 PlayerShotsFired stays
+expect  f2402-f2759 PlayerShotsFired rises 1
+expect  f2342-f2446 PlayerShotsFired[1] stays
+expect  f2447-f2759 PlayerShotsFired[1] rises 1

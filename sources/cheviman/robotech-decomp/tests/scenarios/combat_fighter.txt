@@ -1,0 +1,29 @@
+# The first mission (m101) fought: the Fighter's gun and heavy missiles, the change to the Guardian, and its
+# light missiles and gun, with an enemy killed by the player's missiles in each mode. As mission1 up to the
+# mission, which starts at f1262 (the A at f1260 skips the end of its opening scene); no A after that, which
+# would only boost. X is the gun, B held locks on targets and fires as it is let go, white takes the next
+# target and the d-pad's up asks for the Guardian.
+script  f360:a,f540:a,f720:a,f900:a,f1080:a,f1260:a,f1400:white:6,f1430:x:300,f1800:b:40,f1920:b:40,f2040:b:40,f2160:white:6,f2190:x:300,f2560:up:6,f2700:b:40,f2820:b:40,f2940:x:200
+frames  3300
+dump    120
+movies  no
+# Nothing of the player's goes up by itself: here the wingmen shoot too, and kill (an enemy less in
+# AIEnemyTeamCount says nothing of who did it).
+expect  f1270-f1425 PlayerShotsFired stays
+expect  f1270-f1800 PlayerMissilesFired stays
+expect  f1270-f1800 Stats>A4 stays
+# The gun, 40 shots in the 300 frames.
+expect  f1430-f1735 PlayerShotsFired rises 30
+# The Fighter's heavy missiles, the only ones its B makes (the serial of the last one made), and what they hit.
+expect  f1270-f1835 PlayerRDFHeavyMissileType+38 stays
+expect  f1836-f2100 PlayerRDFHeavyMissileType+38 rises 3
+expect  f1270-f2730 PlayerRDFLightMissileType+38 stays
+expect  f1836-f2150 PlayerMissilesHit rises 3
+# Stats>A4 is the tally of the FighterPods (type 3) that the first player's entity gave the last blow.
+expect  f1836-f2550 Stats>A4 rises 1
+# The Guardian: the light missiles, which only its B makes, and no more heavy ones.
+expect  f2560-f3290 PlayerRDFHeavyMissileType+38 stays
+expect  f2736-f2880 PlayerRDFLightMissileType+38 rises 2
+expect  f2736-f3000 Stats>A4 rises 1
+expect  f2940-f3145 PlayerShotsFired rises 15
+records yes

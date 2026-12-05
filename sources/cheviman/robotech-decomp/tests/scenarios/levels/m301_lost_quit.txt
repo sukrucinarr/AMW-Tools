@@ -1,0 +1,32 @@
+# Special Delivery (m301) lost, and left: New Game, the code that unlocks every mission (WEWILLWIN), Story
+# Mode, R to chapter 2, right to its picture, the Veritech, and A through the briefing and the opening
+# scene. From f1967, where the play starts, nothing is pressed. One of the two Sea Sergeants it has to see
+# to the outpost is destroyed, and that fails the level (its "Game Lose SS Destroyed": objective 1 with the
+# result 0; what destroys it was not looked at). The failure screen, Mission Failed, comes up 180 frames
+# later with the game paused. The d-pad's right takes its other choice, QUIT, and A confirms it: the game
+# goes back to its menu (GameMain, from Level's flag 0x100000).
+# The reference is the port's own, not the original's: one frame in 60, the same in two runs of the build its
+# .frames names. A match says that those frames did not change, and nothing of the state or the sound.
+code    f480 WEWILLWIN
+script  f360:a,f1380:a,f1500:rt:4,f1620:right:4,f1680:a,f1770:a,f1920:a,f1965:a,f8700:right:4,f8760:a
+frames  9360
+dump    60
+movies  no
+# The level; nothing pressed ends it or fires before it is lost; then its objective 1 has a result (+24),
+# which stays 0, failed (+28), and it is never completed.
+expect  f1680-f1690 LevelCurrent becomes 8
+expect  f1967-f8759 PlayerShotsFired stays
+expect  f1967-f8300 MissionEnding stays
+expect  f8301-f8400 MissionEnding becomes 1
+expect  f8301-f8400 Objectives+24 becomes 1
+expect  f1967-f8759 Objectives+28 stays
+expect  f1967-f8759 MissionCompleted stays
+# MissionEnding is set by a mission won too: the failure screen is what says it was lost.
+expect  f1967-f8480 MissionEndScreenUp stays
+expect  f8481-f8560 MissionEndScreenUp becomes 1
+expect  f8481-f8560 GamePaused becomes 1
+# The level is let go of, and no other one is loaded.
+expect  f8760-f8800 MissionEndScreenUp becomes 0
+expect  f8760-f8800 GamePaused becomes 0
+expect  f8760-f9299 LevelInPlay becomes 0
+expect  f9300-f9359 LevelInPlay stays

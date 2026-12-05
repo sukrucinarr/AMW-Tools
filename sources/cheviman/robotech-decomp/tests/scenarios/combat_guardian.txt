@@ -1,0 +1,34 @@
+# The second part of Ambush Hills (m202) fought from the air: the Guardian's light missiles and its gun, each
+# with enemies killed by it, the change to the Battloid, and the Battloid's two guns. Its way in is the
+# menu's chapter 2, its first mission and X for the second part; it starts at f1967 (the A at f1965 skips its
+# opening). A building hides the target, to the left: the Guardian turns and goes up over it (the stick down).
+# X is the gun. B held locks on targets and fires the missiles as it is let go in the Guardian; in the
+# Battloid it is a second gun, against missiles. The d-pad's left asks for the Battloid.
+code    f480 WEWILLWIN
+script  f360:a,f1380:a,f1500:rt:4,f1620:x:4,f1680:a,f1770:a,f1920:a,f1965:a,f2000:lx=-100:45,f2060:ly=-100:180,f2300:white:6,f2340:b:40,f2460:b:40,f2580:x:300,f2920:white:6,f2950:b:40,f3080:left:6,f3200:white:6,f3230:x:200,f3500:b:60
+frames  3700
+dump    120
+movies  no
+# Nothing of the player's goes up by itself, and neither of the two modes has heavy missiles.
+expect  f1970-f2580 PlayerShotsFired stays
+expect  f1970-f2375 PlayerRDFLightMissileType+38 stays
+expect  f1970-f3690 PlayerRDFHeavyMissileType+38 stays
+expect  f1970-f2600 Stats>E0 stays
+expect  f1970-f2790 Stats>140 stays
+# The Guardian's light missiles, which only its B makes. Stats>E0 is the tally of the ZenWarriorScavengers
+# (type 8) that the first player's entity gave the last blow: one is theirs, since the gun had hit nobody.
+expect  f2376-f2515 PlayerRDFLightMissileType+38 rises 4
+expect  f2505-f2640 PlayerMissilesHit rises 6
+expect  f1970-f2685 PlayerShotsHit stays
+expect  f2625-f2645 Stats>E0 rises 1
+# Its gun: another Scavenger and a ZenWarriorLite (type 16, Stats>140), with no missile's hit meanwhile.
+expect  f2580-f2885 PlayerShotsFired rises 25
+expect  f2646-f2940 PlayerMissilesHit stays
+expect  f2690-f2810 PlayerShotsHit rises 3
+expect  f2705-f2720 Stats>E0 rises 1
+expect  f2795-f2810 Stats>140 rises 1
+# The Battloid: its gun, and then B, which fires its other gun and no missile.
+expect  f3080-f3690 PlayerRDFLightMissileType+38 stays
+expect  f3230-f3435 PlayerShotsFired rises 15
+expect  f3500-f3570 PlayerShotsFired rises 5
+records yes

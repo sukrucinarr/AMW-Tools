@@ -1,0 +1,18 @@
+# Into the versus arena Train Depot (v1302): New Game, down to Versus Mode, which takes the second pad, each
+# player's Veritech, and A with both pads through the match's options and the briefing; its play starts at
+# frame 1412, and then X three times on each pad, in turn, the gun.
+# It loads the level and starts its play, and no more: the match is not played. The reference is the port's
+# own, from its own runs, not the original's: a match says that nothing changed. It cannot be set against
+# the original's yet: tools/xemu_reference.py takes no second pad.
+script  f360:a,f540:down:4,f600:a,f750:a,f900:a,f1080:p1.a,f1230:a,f1290:p1.a,f1350:a,f1410:p1.a,f1472:x:30,f1517:p1.x:30,f1562:x:30,f1607:p1.x:30,f1652:x:30,f1697:p1.x:30
+frames  1860
+dump    60
+movies  no
+# The level chosen, by its number in the game's Levels.
+expect  f750-f760 LevelCurrent becomes 59
+# Two players, and each one's gun with the X of their own pad, and not before it.
+expect  f750-f1412 PlayerCount becomes 2
+expect  f1412-f1471 PlayerShotsFired stays
+expect  f1472-f1859 PlayerShotsFired rises 1
+expect  f1412-f1516 PlayerShotsFired[1] stays
+expect  f1517-f1859 PlayerShotsFired[1] rises 1

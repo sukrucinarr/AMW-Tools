@@ -1,0 +1,30 @@
+# Rebel Revenge (m701) fought on foot: the Battloid's gun, first at nothing and then at the enemies that come
+# to it, two of them killed, and the sniper's view, a shot from it and the way back. As rebel_revenge up to
+# the mission, which starts at f2342; no A after the last that skips its opening, which would only boost.
+# X is the gun, white takes the next target, and Y goes into the sniper's view and out; there X is held to
+# charge and let go to fire.
+code    f600 WEWILLWIN
+script  f360:a,f1500:a,f1620:rt:4,f1680:rt:4,f1800:a,f1980:a,f2160:a,f2340:a,f2520:a,f2700:a,f2900:white:6,f2930:x:300,f3300:ly=100:400,f3720:white:6,f3750:x:400,f4200:x:300,f4540:white:6,f4570:x:300,f4900:white:6,f4930:x:300,f5260:white:6,f5290:x:300,f5720:y:6,f5840:x:40,f5960:y:6
+frames  6200
+dump    120
+movies  no
+# Nothing of the player's goes up by itself, and the Battloid has no missiles.
+expect  f2350-f2925 PlayerShotsFired stays
+expect  f2350-f6190 PlayerMissilesFired stays
+expect  f2350-f4560 Stats>B0 stays
+expect  f2350-f4920 Stats>140 stays
+# The gun with nobody in front of it: some 80 shots, and not one hits.
+expect  f2930-f4275 PlayerShotsFired rises 60
+expect  f2350-f4560 PlayerShotsHit stays
+# The same gun with an enemy in its sight. Stats>B0 is the tally of the PodStandardWarriors (type 4) that the
+# first player's entity gave the last blow, and Stats>140 the one of the ZenWarriorLites (type 16).
+expect  f4570-f4720 PlayerShotsHit rises 8
+expect  f4570-f4720 Stats>B0 rises 1
+expect  f4930-f5060 PlayerShotsHit rises 5
+expect  f4930-f5060 Stats>140 rises 1
+# The sniper's view has a model of its own, there only while it lasts, and one shot for each time X is let go.
+expect  f2350-f5715 FirstPlayerSniperModels stays
+expect  f5720-f5835 FirstPlayerSniperModels leaves 0
+expect  f5840-f5950 PlayerShotsFired rises 1
+expect  f5960-f6190 FirstPlayerSniperModels becomes 0
+records yes

@@ -1,0 +1,14 @@
+# The fix of the save's profile name (src/port_fixes.c, ROBOTECH_FIX_SAVE_NAME): Load Game with a hard
+# disk that holds two saves whose record runs over the buffer the game copies the name to
+# (tests/scenarios/save_name_disk/, written by tools/make_test_saves.py). With the fix both are listed
+# as "Damaged Game" and A on one answers "Unable to load Profile"; without it (--fixes off) the game
+# copies the names over its stack, as the original does, and stops with a fault when the list is made
+# (frame 420 is its last).
+script  f360:down,f420:a,f660:a,f780:down,f840:a
+frames  960
+dump    60
+movies  no
+saves   compare
+fixes   on
+disk    save_name_disk
+records yes

@@ -1,0 +1,5998 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c0d10;
+  --bg-sidebar: #111216;
+  --bg-elevated: #18191e;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --text: #ececef;
+  --text-muted: #8b8d94;
+  --border: rgba(255, 255, 255, 0.08);
+  --accent: #6d8bff;
+  --tok-keyword: #9aa8e8;
+  --tok-string: #8fbf9a;
+  --tok-comment: #8b8d94;
+  --tok-number: #c4a574;
+  --bubble: #1c1d22;
+  --danger: #ff6b6b;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f4f6;
+  --bg-sidebar: #ececee;
+  --bg-elevated: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --text: #1b1c20;
+  --text-muted: #6b6d75;
+  --tok-keyword: #3d4f99;
+  --tok-string: #2f6b45;
+  --tok-comment: #6b6d75;
+  --tok-number: #8a5a22;
+  --border: rgba(0, 0, 0, 0.08);
+  --bubble: #ffffff;
+  --shadow: 0 18px 50px rgba(20, 20, 30, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "Segoe UI", sans-serif;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 256px 1fr 320px;
+  height: 100%;
+  min-width: 960px;
+  background: var(--bg);
+  position: relative;
+  overflow: hidden;
+}
+
+.app.computer-collapsed {
+  grid-template-columns: 256px 1fr;
+  min-width: 720px;
+}
+
+.app.computer-collapsed .computer {
+  display: none;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  min-width: 256px;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.sidebar-head,
+.chat-head {
+  height: 52px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  gap: 8px;
+}
+
+.sidebar-head {
+  justify-content: space-between;
+}
+
+.wordmark {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.icon-btn:hover:not(:disabled),
+.account:hover,
+.row:hover,
+.chat-who:hover {
+  background: var(--bg-hover);
+}
+
+.icon-btn.dictation {
+  position: relative;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.icon-btn.dictation.recording {
+  color: var(--danger);
+}
+
+.icon-btn.dictation.processing {
+  opacity: 0.55;
+}
+
+.dictation-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.icon-btn.tiny {
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.computer-seam {
+  width: 20px;
+  height: 28px;
+  margin-left: auto;
+  margin-right: -12px;
+  flex: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.icon-btn.computer-seam:hover:not(:disabled) {
+  color: var(--text);
+  background: transparent;
+}
+
+.computer-head .computer-seam {
+  margin-left: 0;
+  margin-right: 4px;
+}
+
+/* v0.88: compact All / Unread. Unselected stays muted. No animation. */
+.roster-filter {
+  display: flex;
+  gap: 4px;
+  margin: 8px 8px 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.roster-filter button {
+  flex: 1;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.roster-filter button[aria-pressed="true"] {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+/* v1.01: muted Mark all as read under All / Unread. Hidden when nothing is unread. No animation. */
+.roster-mark-all {
+  margin: 4px 8px 0;
+}
+
+.roster-mark-all button {
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: left;
+}
+
+.roster-mark-all button:hover {
+  color: var(--text);
+}
+
+.roster {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  flex: 1;
+}
+
+.roster-empty {
+  padding: 12px 8px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.roster li + li {
+  margin-top: 2px;
+}
+
+.row {
+  position: relative;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+
+.row-hit {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.row.pinned .row-hit {
+  padding-right: 26px;
+}
+
+.row:hover .row-hit,
+.row:focus-within .row-hit,
+.row.renaming .row-hit {
+  padding-right: 78px;
+}
+
+/* v0.89: hover control. Idle rows keep today's layout; the glyph stays on a pin. */
+.row-pin {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.row:hover .row-pin {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row:focus-within .row-pin {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row-pin.pinned {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--text-muted);
+}
+
+.pin-glyph {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+/* v0.95: hover Rename. Idle rows keep the pin's layout. No motion. */
+.row-rename {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 34px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.row:hover .row-rename {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row:focus-within .row-rename {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row.renaming .row-rename {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rename-glyph {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+/* v1.02: hover Mute. A muted row also keeps a glyph in the row. No motion. */
+.row-mute {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 60px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.row:hover .row-mute,
+.row:focus-within .row-mute {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row.renaming .row-mute {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mute-glyph {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.row-muted-mark {
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+  display: block;
+}
+
+.row-muted-mark .mute-glyph {
+  display: block;
+}
+
+.row-name-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  outline: none;
+  box-shadow: inset 0 -1px 0 var(--text-muted);
+}
+
+.roster-group {
+  padding: 6px 8px 2px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* v0.97: a later section header sits a step below the rows above it. */
+.roster li + li.roster-group {
+  margin-top: 8px;
+}
+
+/* v0.96: archived chats sit under a muted toggle. No animation. */
+.roster-archive {
+  flex: 0 1 auto;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.roster-archive-toggle {
+  width: 100%;
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.roster-archive-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 8px;
+  overflow: auto;
+}
+
+.roster-archive-list li + li {
+  margin-top: 2px;
+}
+
+.row-unarchive {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.row:hover .row-unarchive {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.row:focus-within .row-unarchive {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.archive-glyph {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.row.selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* v1.19: keyboard focus in the chat list. */
+.row:focus-within {
+  outline: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -1px;
+}
+
+.row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.row-copy {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* v0.80: one muted line of the latest user-visible message.
+   v0.83: the relative time sits on that same row. */
+.row-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* v0.91: muted-accent Draft: prefix. The draft text stays muted. */
+.row-draft-prefix {
+  color: color-mix(in srgb, var(--accent) 70%, var(--text-muted));
+}
+
+.row-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* v0.93: muted ··· in the relative-time slot while a reply is in flight.
+   The spans reuse .waiting-dots, so Reduce Motion already freezes them. */
+.row-generating {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* v0.93: muted Typing… preview. Draft: stays the accent prefix. */
+.row-typing {
+  color: var(--text-muted);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+
+.avatar {
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elevated));
+  color: var(--text);
+  font-weight: 600;
+  flex: none;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat {
+  display: grid;
+  grid-template-rows: 52px 1fr auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  position: relative;
+}
+
+/* v0.75: muted drop target over the open chat column. */
+.chat-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px dashed var(--text-muted);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text-muted);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.chat-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.chat-who.muted {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.transcript-col {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* v0.71: find bar sits above the loaded transcript. */
+.find-bar-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 20px 0;
+  flex: none;
+}
+
+.find-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: min(420px, 100%);
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.find-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  outline: none;
+}
+
+.find-count {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.find-nav {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.find-nav:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+mark.find-hit {
+  background: rgba(109, 139, 255, 0.35);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0;
+}
+
+mark.find-hit.active {
+  background: rgba(109, 139, 255, 0.72);
+}
+
+/* v0.73: keyboard shortcuts already wired in chat. */
+.shortcuts-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  justify-content: center;
+  padding-top: 72px;
+}
+
+.shortcuts-overlay {
+  width: min(420px, calc(100% - 32px));
+  max-height: min(480px, calc(100% - 120px));
+  overflow: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 14px 14px 8px;
+}
+
+.shortcuts-overlay:focus {
+  outline: none;
+}
+
+.shortcuts-overlay h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.shortcuts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 28px;
+  border-top: 1px solid var(--border);
+}
+
+.shortcuts-action {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.shortcuts-keys {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* v0.72: quick chat switcher over the loaded roster. */
+.switch-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  justify-content: center;
+  padding-top: 72px;
+}
+
+.switch-overlay {
+  width: min(360px, calc(100% - 32px));
+  max-height: min(420px, calc(100% - 120px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.switch-overlay input {
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  padding: 0 12px;
+  font-size: 13px;
+  outline: none;
+  color: var(--text);
+}
+
+.switch-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+}
+
+.switch-option {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.switch-option:hover:not(.active) {
+  background: var(--bg-hover);
+}
+
+.switch-option.active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.switch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.switch-kind {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.switch-empty {
+  padding: 12px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+[data-find-active-row="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.transcript {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 16px 20px 24px;
+}
+
+.transcript-chips {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.stop-generating {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.jump-latest {
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  /* v0.63: 120ms; keep in lockstep with JUMP_CHIP_FADE_MS */
+  transition: opacity 120ms ease;
+}
+
+.jump-latest[data-shown="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* v0.63: Reduce Motion on → instant show/hide (no fade). */
+@media (prefers-reduced-motion: reduce) {
+  .jump-latest {
+    transition: none;
+  }
+}
+
+.stop-generating:hover,
+.jump-latest:hover {
+  color: var(--text);
+  background: var(--bg-elevated);
+}
+
+.transcript-inner {
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.load-earlier {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 8px 0 4px;
+}
+
+.load-earlier-btn {
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.load-earlier-btn:disabled {
+  cursor: default;
+}
+
+.load-earlier-error {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.transcript-line {
+  margin: 24px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.transcript-line.error,
+.error {
+  color: var(--danger);
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+/* v0.85: the v0.67 day line pins while this day's section is on screen.
+   The section is the sticky containing block, so the next day pushes
+   it off. Opaque fill matches the chat so rows scroll under the line.
+   The zero-height anchor keeps the in-flow reading place (v0.74);
+   the sticky line itself is not a reading anchor. No animation. */
+.day-group {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.day-reading-anchor {
+  display: block;
+  flex: none;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.day-separator {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  align-self: stretch;
+  margin: 0;
+  padding: 12px 0 4px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* v0.76: New messages. Static rule; Reduce Motion has nothing to shorten. */
+.new-messages {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.new-messages::before,
+.new-messages::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  max-width: 85%;
+  width: fit-content;
+}
+
+.turn.left {
+  align-self: flex-start;
+  width: 100%;
+}
+
+.turn.right {
+  align-self: flex-end;
+  min-width: 0;
+  max-width: 85%;
+}
+
+.turn.new-sender {
+  margin-top: 16px;
+}
+
+.turn.same-sender {
+  margin-top: 4px;
+}
+
+/* v0.54: LEFT different turns / after tool-widget-approve-connect stay 12px. */
+.turn.left.new-sender {
+  margin-top: 12px;
+}
+
+.turn.left.same-sender {
+  margin-top: 12px;
+}
+
+.turn:first-child {
+  margin-top: 0;
+}
+
+.turn.left:first-child {
+  margin-top: 0;
+}
+
+.sender-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px 2px;
+}
+
+.sender-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sender-name {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.routine-kicker {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bubble {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--bubble);
+  border-radius: 14px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+}
+
+/* v0.65: out of flow so hover/focus does not shift the bubble, the
+   caret, or Copy / Regenerate. 120ms; keep in lockstep with
+   BUBBLE_TIME_FADE_MS. */
+.bubble-time {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 2px);
+  left: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.bubble.user > .bubble-time {
+  left: auto;
+  right: 0;
+}
+
+.bubble:hover > .bubble-time {
+  opacity: 1;
+}
+
+.bubble:focus-visible > .bubble-time {
+  opacity: 1;
+}
+
+/* v0.65: Reduce Motion on → instant show (no fade). */
+@media (prefers-reduced-motion: reduce) {
+  .bubble-time {
+    transition: none;
+  }
+}
+
+.bubble.user {
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  border-color: transparent;
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* v1.25: brief outline on the sent message a keyboard jump landed on.
+   Inset so the bubble, the sticky day line, and collapsed neighbors
+   do not shift. Reduce Motion keeps the outline and skips the fade. */
+@keyframes user-jump-highlight {
+  0% {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  70% {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+
+.bubble.user[data-user-jump-highlight="true"] {
+  animation: user-jump-highlight 1.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble.user[data-user-jump-highlight="true"] {
+    animation: none;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+}
+
+.bubble.agent {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bubble.agent.wide {
+  width: 100%;
+}
+
+.assistant-bubbles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* v0.81: completed LEFT bubbles taller than about 14 lines. 160ms
+   max-height; keep in lockstep with LONG_MESSAGE_EXPAND_MS. */
+.long-message {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  transition: max-height 160ms ease;
+}
+
+.long-message-body {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.long-message-toggle {
+  display: block;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+
+.long-message-toggle:hover {
+  color: var(--accent);
+}
+
+/* v2.16: the user bubble already gaps its children, so the shared
+   toggle does not add a second 6px margin. */
+.bubble.user .long-message-toggle {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .long-message {
+    transition: none;
+  }
+}
+
+.bubble pre {
+  margin: 0;
+  white-space: pre-wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.assistant-md {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.assistant-md p,
+.assistant-md ul,
+.assistant-md ol,
+.assistant-md blockquote,
+.assistant-md h1,
+.assistant-md h2,
+.assistant-md h3,
+.assistant-md h4,
+.assistant-md h5,
+.assistant-md h6 {
+  margin: 0 0 8px;
+}
+
+.assistant-md p:last-child,
+.assistant-md ul:last-child,
+.assistant-md ol:last-child,
+.assistant-md h1:last-child,
+.assistant-md h2:last-child,
+.assistant-md h3:last-child {
+  margin-bottom: 0;
+}
+
+.assistant-md h1 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.assistant-md h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.assistant-md h3,
+.assistant-md h4,
+.assistant-md h5,
+.assistant-md h6 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* v1.36: ordered lists keep the start number on the ol element.
+   Nested lists indent and use their own marker. */
+.assistant-md ul {
+  list-style: disc outside;
+  padding-left: 1.2em;
+}
+
+.assistant-md ol {
+  list-style: decimal outside;
+  padding-left: 1.2em;
+}
+
+/* v1.51: CommonMark loose lists wrap each item's paragraph in p.
+   That paragraph keeps the 8px paragraph gap, including between
+   items. The last item's last paragraph does not add a trailing
+   gap. A tight list has no p, so its items stay compact. A nested
+   list has its own p tags, so it keeps its own looseness. */
+.assistant-md li > p:last-child {
+  margin-bottom: 8px;
+}
+
+.assistant-md li:last-child > p:last-child {
+  margin-bottom: 0;
+}
+
+.assistant-md ul ul,
+.assistant-md ol ul {
+  list-style-type: circle;
+}
+
+.assistant-md ul ul ul,
+.assistant-md ol ul ul,
+.assistant-md ul ol ul,
+.assistant-md ol ol ul {
+  list-style-type: square;
+}
+
+.assistant-md blockquote {
+  margin-left: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* v1.32: completed LEFT blockquotes. Muted left rule and indent.
+   Nested quotes each add another rule. No animation. */
+.assistant-md blockquote.md-quote {
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 8px;
+  margin-left: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* v2.35: Copy sits at the top-right of a finished quote. Hidden
+   until hover or focus so the first line stays clear. Copied stays
+   visible for the confirmation window. 12px muted. No fade. */
+.assistant-md blockquote.md-quote {
+  position: relative;
+}
+
+.md-quote-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.assistant-md blockquote.md-quote:hover > .md-quote-copy,
+.assistant-md blockquote.md-quote:focus-within > .md-quote-copy,
+.md-quote-copy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-quote-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.35: Reduce Motion on → the Copy label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-quote-copy,
+  .assistant-md blockquote.md-quote > .md-quote-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.36: Save sits beside Copy at the top-right of a finished quote.
+   Both stay hidden until hover or focus. Copied or Saved keeps the
+   pair visible. 12px muted. No fade. */
+.md-quote-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.assistant-md blockquote.md-quote:hover > .md-quote-actions,
+.assistant-md blockquote.md-quote:focus-within > .md-quote-actions,
+.md-quote-actions:has(.is-copied),
+.md-quote-actions:has(.is-saved) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-quote-actions .md-quote-copy,
+.md-quote-actions .md-quote-save {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-quote-save {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-quote-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.36: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-quote-actions,
+  .md-quote-save,
+  .assistant-md blockquote.md-quote > .md-quote-actions {
+    transition: none;
+    animation: none;
+  }
+}
+
+.assistant-md .md-task-list {
+  align-self: stretch;
+  max-width: 100%;
+  min-width: 0;
+  list-style: none;
+  margin: 0 0 8px;
+  padding-left: 0;
+}
+
+.assistant-md .md-task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+
+.assistant-md .md-task-item:last-child {
+  margin-bottom: 0;
+}
+
+/* v1.51: a loose task list uses paragraph spacing (8px), the same
+   gap as a paragraph. A tight task list stays at the 4px compact gap.
+   Nested task lists carry their own data-loose. */
+.assistant-md .md-task-list[data-loose="true"] .md-task-item {
+  margin-bottom: 8px;
+}
+
+.assistant-md .md-task-list[data-loose="true"] .md-task-item:last-child {
+  margin-bottom: 0;
+}
+
+/* v1.63: a loose task item's nested list is not wrapped in p,
+   because each item is rendered on its own. The column gap is
+   the paragraph spacing a loose CommonMark list would get from
+   that p. A tight task body stays block layout, so the nested
+   list stays flush. */
+.assistant-md .md-task-list[data-loose="true"] .md-task-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assistant-md .md-task-list[data-loose="true"] .md-task-body p {
+  margin: 0;
+}
+
+.assistant-md .md-task-item.is-checked {
+  color: var(--text-muted);
+}
+
+/* v1.59: ordered task items keep the list marker. The glyph is
+   not a control. A checked row is muted. No animation. */
+.assistant-md li.md-inline-task.is-checked {
+  color: var(--text-muted);
+}
+
+.assistant-md li.md-inline-task .md-task-glyph {
+  margin-right: 0.35em;
+}
+
+.assistant-md li.md-inline-task,
+.assistant-md li.md-inline-task .md-task-glyph {
+  transition: none;
+  animation: none;
+}
+
+.assistant-md .md-task-glyph {
+  flex: none;
+  line-height: 1.4;
+  user-select: none;
+  pointer-events: none;
+}
+
+.assistant-md .md-task-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.assistant-md .md-task-body p {
+  margin: 0;
+}
+
+.assistant-md blockquote.md-quote,
+.assistant-md .md-task-list,
+.assistant-md .md-task-item,
+.assistant-md .md-task-glyph {
+  transition: none;
+  animation: none;
+}
+
+/* v1.32: Reduce Motion on → quotes and task glyphs stay static. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant-md blockquote.md-quote,
+  .assistant-md .md-task-list,
+  .assistant-md .md-task-item,
+  .assistant-md .md-task-glyph,
+  .assistant-md li.md-inline-task,
+  .assistant-md li.md-inline-task .md-task-glyph {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.33: GFM strikethrough. The tildes are not shown. */
+.assistant-md del.md-strike {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  transition: none;
+  animation: none;
+}
+
+/* v1.33: thematic break. Thin muted rule, full bubble width.
+   The flex column's align-items would otherwise shrink an hr away. */
+.assistant-md hr {
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: 0;
+  margin: 0 0 8px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--border);
+  transition: none;
+  animation: none;
+}
+
+.assistant-md hr:last-child {
+  margin-bottom: 0;
+}
+
+/* v1.33: Reduce Motion on → rules and strikes stay static. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant-md hr,
+  .assistant-md del.md-strike {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.38: GFM footnote marker. Small superscript, same accent as links.
+   No animation. */
+.assistant-md button.md-fn-ref {
+  appearance: none;
+  border: 0;
+  background: none;
+  margin: 0;
+  padding: 0 1px;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.75em;
+  line-height: 1;
+  vertical-align: super;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.assistant-md button.md-fn-ref sup {
+  font-size: 1em;
+  line-height: 0;
+}
+
+.assistant-md button.md-fn-ref:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* v1.38: muted numbered Footnotes list at the end of the message. */
+.assistant-md .md-footnotes {
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  transition: none;
+  animation: none;
+}
+
+.assistant-md .md-fn-title {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.assistant-md ol.md-fn-list {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.assistant-md li.md-fn-item {
+  margin: 0 0 4px;
+  scroll-margin: 12px;
+}
+
+.assistant-md li.md-fn-item:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.assistant-md .md-fn-body {
+  display: inline;
+}
+
+.assistant-md .md-fn-body p {
+  display: inline;
+  margin: 0;
+}
+
+.assistant-md button.md-fn-back {
+  appearance: none;
+  border: 0;
+  background: none;
+  margin: 0 0 0 4px;
+  padding: 0 2px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: baseline;
+  transition: none;
+  animation: none;
+}
+
+.assistant-md button.md-fn-back:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* v1.38: Reduce Motion on → markers and the list stay static. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant-md .md-footnotes,
+  .assistant-md button.md-fn-ref,
+  .assistant-md button.md-fn-back,
+  .assistant-md li.md-fn-item {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.41: Copy and Save sit at the top-right of a finished Footnotes
+   list. Both stay hidden until hover or focus. Copied or Saved keeps
+   the pair visible. 12px muted. No fade. The title does not grow. */
+.md-fn-frame {
+  position: relative;
+}
+
+.md-fn-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-fn-frame:hover > .md-fn-actions,
+.md-fn-frame:focus-within > .md-fn-actions,
+.md-fn-actions:has(.is-copied),
+.md-fn-actions:has(.is-saved) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-fn-copy,
+.md-fn-save {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-fn-copy:focus-visible,
+.md-fn-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.41: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fn-actions,
+  .md-fn-copy,
+  .md-fn-save,
+  .md-fn-frame > .md-fn-actions {
+    transition: none;
+    animation: none;
+  }
+}
+
+.assistant-md a.md-link {
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.bubble.user a.md-link {
+  color: var(--accent);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.assistant-md a.md-link:hover {
+  text-decoration: underline;
+}
+
+/* v1.42: inline images fit the bubble, keep their aspect ratio.
+   The placeholder is muted. A failed load is muted link-like text.
+   No animation, so Reduce Motion changes nothing. */
+.assistant-md .md-image-btn {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.assistant-md .md-image {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.assistant-md .md-inline-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.assistant-md .md-inline-image[data-state="loading"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.assistant-md .md-image-pending {
+  display: inline-block;
+  width: 8em;
+  height: 4.5em;
+  max-width: 100%;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+  vertical-align: middle;
+}
+
+.assistant-md .md-image-fallback {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.bubble.user a.md-link:hover {
+  text-decoration: underline;
+}
+
+/* v1.35: destination of a hovered or focused message link.
+   Pinned to the bottom-left of the chat column, browser status-bar
+   style. 12px muted pill. No fade, so Reduce Motion changes nothing.
+   The string is already middle-truncated; overflow only guards a
+   narrow column. Pointer events stay off so Jump / Stop still click. */
+.link-status {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 4;
+  max-width: min(440px, calc(50% - 36px));
+  margin: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: none;
+  animation: none;
+}
+
+/* v2.25: Copy link sits just after the destination. Out of flow so
+   showing it does not reflow the line. Hidden until hover or focus.
+   12px muted. No fade, so Reduce Motion changes nothing. */
+.md-link-wrap {
+  position: relative;
+  display: inline;
+}
+
+.md-link-copy {
+  display: none;
+  position: absolute;
+  left: 100%;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 0 4px;
+  padding: 0 2px;
+  border: 0;
+  background: var(--bubble);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-link-wrap:hover > .md-link-copy,
+.md-link-wrap:focus-within > .md-link-copy {
+  display: inline;
+}
+
+.md-link-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.25: Reduce Motion on → Copy link stays an instant label swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-link-wrap,
+  .md-link-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+.assistant-md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 13px;
+  padding: 0 4px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 4px;
+}
+
+.assistant-md kbd.md-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 0.85em;
+  padding: 0.05em 0.35em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  line-height: 1.2;
+  animation: none;
+  transition: none;
+}
+
+.assistant-md sub.md-sub,
+.assistant-md sup.md-sup {
+  font-size: 0.75em;
+  line-height: 0;
+  animation: none;
+  transition: none;
+}
+
+.md-fence {
+  width: 100%;
+  position: relative;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.md-fence:last-child {
+  margin-bottom: 0;
+}
+
+.md-fence-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 0;
+}
+
+.md-fence-lang {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.md-fence-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.md-fence-body {
+  margin: 0;
+  padding: 8px 10px 10px;
+  overflow-x: auto;
+  white-space: pre;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* v1.29: soft wrap for this fence only. Default rule above stays scroll. */
+.md-fence-body.md-fence-body-wrap,
+.md-fence-body.md-fence-body-wrap code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.md-fence-body code {
+  color: inherit;
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* v1.37: muted token colors. Plain text keeps the fence's inherited color. */
+.md-fence-body .md-tok-keyword {
+  color: var(--tok-keyword);
+}
+
+.md-fence-body .md-tok-string {
+  color: var(--tok-string);
+}
+
+.md-fence-body .md-tok-comment {
+  color: var(--tok-comment);
+}
+
+.md-fence-body .md-tok-number {
+  color: var(--tok-number);
+}
+
+.md-fence-body .md-tok {
+  transition: none;
+  animation: none;
+}
+
+.md-mermaid-body {
+  margin: 0;
+  padding: 8px 10px 10px;
+  overflow-x: auto;
+}
+
+.md-mermaid-body svg {
+  display: block;
+  max-width: none;
+}
+
+.md-math-block {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.4em 0;
+}
+
+.md-math-block .katex-display {
+  margin: 0;
+}
+
+.md-math-inline {
+  display: inline;
+}
+
+.md-math-inline .katex,
+.md-math-block .katex {
+  color: var(--text);
+}
+
+.md-math-fallback {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+pre.md-math-fallback.md-math-block {
+  margin: 0.4em 0;
+  padding: 0;
+  background: none;
+  border: none;
+  white-space: pre;
+}
+
+/* v2.23: Copy sits above a display-math block. The label swap is instant. */
+.md-math-copy {
+  margin: 0.4em 0;
+}
+
+.md-math-copy .md-math-block,
+.md-math-copy pre.md-math-fallback.md-math-block {
+  margin: 0;
+}
+
+.md-math-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0 2px;
+}
+
+.md-math-bar .md-copy {
+  transition: none;
+  animation: none;
+}
+
+/* v2.29: Save sits beside Copy. The label swap is instant. */
+.md-math-save {
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-math-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.23: Reduce Motion on → the Copy label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-math-bar,
+  .md-math-bar .md-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.29: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-math-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.27: Copy sits just after an inline formula. Out of flow so
+   showing it does not reflow the line. Hidden until hover or focus.
+   12px muted. No fade, so Reduce Motion changes nothing. */
+.md-math-inline-wrap {
+  position: relative;
+  display: inline;
+}
+
+.md-math-inline-copy {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 0 4px;
+  padding: 0 2px;
+  border: 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+  animation: none;
+}
+
+.md-math-inline-wrap:hover > .md-math-inline-copy,
+.md-math-inline-wrap:focus-within > .md-math-inline-copy {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-math-inline-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.27: Reduce Motion on → the Copy label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-math-inline-wrap,
+  .md-math-inline-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.28: Copy sits just after an inline code span. Out of flow so
+   showing it does not reflow the line. Hidden until hover or focus.
+   12px muted. The label is not part of a text selection. No fade. */
+.md-code-inline-wrap {
+  position: relative;
+  display: inline;
+}
+
+.md-code-inline-copy {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 0 4px;
+  padding: 0 2px;
+  border: 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-code-inline-wrap:hover > .md-code-inline-copy,
+.md-code-inline-wrap:focus-within > .md-code-inline-copy {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-code-inline-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.28: Reduce Motion on → the Copy label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-code-inline-wrap,
+  .md-code-inline-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+.md-copy {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-copy:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.md-fence-wrap {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-fence-wrap:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.21: Save sits beside Copy. The label does not swap. */
+.md-fence-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-fence-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.19: long code shows the first 14 lines. The swap is instant. */
+.md-fence-more {
+  display: block;
+  margin: 0;
+  padding: 0 10px 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: none;
+  animation: none;
+}
+
+.md-fence-more:hover {
+  color: var(--accent);
+}
+
+.md-fence-more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v0.66: Reduce Motion on → no animation (the confirmation is a label swap). */
+@media (prefers-reduced-motion: reduce) {
+  .md-copy {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.29: Reduce Motion on → the wrap toggle is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fence-wrap,
+  .md-fence-body.md-fence-body-wrap {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.19: Reduce Motion on → Show more is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fence-more {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.21: Reduce Motion on → Save still has no animation. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fence-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.22: Lines sits beside Wrap. The gutter is not part of the code. */
+.md-fence-lines {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-fence-lines:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.md-fence-body.md-fence-body-lines:not(.md-fence-body-wrap) {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.md-fence-body.md-fence-body-lines:not(.md-fence-body-wrap) code {
+  display: flex;
+  align-items: flex-start;
+  width: max-content;
+  min-width: 100%;
+  white-space: normal;
+}
+
+.md-fence-gutter-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  box-sizing: content-box;
+  padding: 0 12px 0 10px;
+  text-align: right;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.md-fence-gutter-col .md-fence-gutter,
+.md-fence-code-col .md-fence-line-text {
+  display: block;
+  line-height: 1.45;
+  min-height: 1.45em;
+  white-space: pre;
+}
+
+.md-fence-code-col {
+  flex: none;
+  padding-right: 10px;
+  min-width: 0;
+}
+
+.md-fence-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 1.45em;
+}
+
+.md-fence-line .md-fence-gutter {
+  flex: none;
+  box-sizing: content-box;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.md-fence-line .md-fence-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre;
+  line-height: 1.45;
+}
+
+.md-fence-body.md-fence-body-wrap.md-fence-body-lines code {
+  white-space: normal;
+}
+
+.md-fence-body.md-fence-body-wrap .md-fence-line .md-fence-line-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* v2.22: Reduce Motion on → the lines toggle is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fence-lines,
+  .md-fence-gutter,
+  .md-fence-gutter-col {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.37: token colors do not fade in, including when Reduce Motion is off. */
+@media (prefers-reduced-motion: reduce) {
+  .md-fence-body .md-tok {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.31: a wide table scrolls inside the bubble. Cells stay one line. */
+.md-table {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.md-table:last-child {
+  margin-bottom: 0;
+}
+
+.md-table-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px 0;
+}
+
+/* v2.24: Cells sits beside Copy. The label swap is instant. */
+.md-table-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.md-table-actions .md-copy {
+  margin-left: 0;
+}
+
+/* v2.26: Save sits beside Copy and Cells. The label swap is instant. */
+.md-table-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.md-table-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.md-table-scroll {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.md-table-scroll table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+}
+
+.md-table th,
+.md-table td {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  vertical-align: top;
+  text-align: left;
+  font-weight: inherit;
+}
+
+.md-table th {
+  font-weight: 600;
+}
+
+.md-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table th.md-table-center,
+.md-table td.md-table-center {
+  text-align: center;
+}
+
+.md-table th.md-table-right,
+.md-table td.md-table-right {
+  text-align: right;
+}
+
+.md-table,
+.md-table-scroll,
+.md-table-actions,
+.md-table .md-copy,
+.md-table-save {
+  transition: none;
+  animation: none;
+}
+
+/* v1.31 / v2.24 / v2.26: Reduce Motion on → Copy, Cells, and Save stay instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-table,
+  .md-table-scroll,
+  .md-table-actions,
+  .md-table .md-copy,
+  .md-table-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.33: a long table shows the header and the first 8 body rows. The swap is instant. */
+.md-table-more {
+  display: block;
+  margin: 0;
+  padding: 0 10px 8px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: none;
+  animation: none;
+}
+
+.md-table-more:hover {
+  color: var(--accent);
+}
+
+.md-table-more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.33: Reduce Motion on → Show more is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-table-more {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.34: a long list shows the first 8 items. The swap is instant.
+   The wrapper only exists while Show more is on screen, and it takes
+   the margin the ul or ol used to have. */
+.assistant-md .md-list-block {
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 8px;
+}
+
+.assistant-md .md-list-block:last-child {
+  margin-bottom: 0;
+}
+
+.assistant-md .md-list-block > ul,
+.assistant-md .md-list-block > ol {
+  margin: 0;
+}
+
+.md-list-more {
+  display: block;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: none;
+  animation: none;
+}
+
+.md-list-more:hover {
+  color: var(--accent);
+}
+
+.md-list-more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.34: Reduce Motion on → Show more is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-list-more {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.37: Copy and Save sit at the top-right of a finished list.
+   Both stay hidden until hover or focus. Copied or Saved keeps the
+   pair visible. 12px muted. No fade. A short list does not grow. */
+.md-list-frame {
+  position: relative;
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.assistant-md .md-list-frame:last-child > ul,
+.assistant-md .md-list-frame:last-child > ol,
+.assistant-md .md-list-frame:last-child > .md-list-block {
+  margin-bottom: 0;
+}
+
+.md-list-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-list-frame:hover > .md-list-actions,
+.md-list-frame:focus-within > .md-list-actions,
+.md-list-actions:has(.is-copied),
+.md-list-actions:has(.is-saved) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-list-copy {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-list-save {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-list-copy:focus-visible,
+.md-list-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.37: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-list-actions,
+  .md-list-save,
+  .md-list-frame > .md-list-actions {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.38: Copy and Save sit at the top-right of a finished heading
+   section. Both stay hidden until hover or focus. Copied or Saved
+   keeps the pair visible. 12px muted. No fade. The heading does not
+   grow a header. */
+.md-section-frame {
+  position: relative;
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.md-section-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-section-frame:hover > .md-section-actions,
+.md-section-frame:focus-within > .md-section-actions,
+.md-section-actions:has(.is-copied),
+.md-section-actions:has(.is-saved) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-section-copy,
+.md-section-save {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-section-copy:focus-visible,
+.md-section-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.38: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-section-actions,
+  .md-section-copy,
+  .md-section-save,
+  .md-section-frame > .md-section-actions {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.43: a long heading section shows the heading and Show more. The swap is instant. */
+.md-section-more {
+  display: block;
+  margin: 2px 0 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: none;
+  animation: none;
+}
+
+.md-section-more:hover {
+  color: var(--accent);
+}
+
+.md-section-more:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.43: Reduce Motion on → Show more is still an instant swap. */
+@media (prefers-reduced-motion: reduce) {
+  .md-section-more {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.44: Contents sits above the first bubble. Rows are the headings.
+   A jump opens a clamped bubble without the Show more animation. */
+.reply-contents {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 0 12px;
+  transition: none;
+  animation: none;
+}
+
+.reply-contents-label {
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+
+.reply-contents-jump {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.3;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  transition: none;
+  animation: none;
+}
+
+.reply-contents-jump:hover {
+  color: var(--accent);
+}
+
+.reply-contents-jump:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.reply-contents-anchor {
+  display: block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.long-message[data-contents-open="true"] {
+  transition: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-contents,
+  .reply-contents-jump,
+  .long-message[data-contents-open="true"] {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.39: Copy and Save sit at the top-right of a finished task list.
+   Both stay hidden until hover or focus. Copied or Saved keeps the
+   pair visible. 12px muted. No fade. A short task list does not grow. */
+.md-task-frame {
+  position: relative;
+  align-self: stretch;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.assistant-md .md-task-frame:last-child > ul,
+.assistant-md .md-task-frame:last-child > .md-list-block {
+  margin-bottom: 0;
+}
+
+.md-task-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-task-frame:hover > .md-task-actions,
+.md-task-frame:focus-within > .md-task-actions,
+.md-task-actions:has(.is-copied),
+.md-task-actions:has(.is-saved) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.md-task-copy,
+.md-task-save {
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.md-task-copy:focus-visible,
+.md-task-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.39: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .md-task-actions,
+  .md-task-copy,
+  .md-task-save,
+  .md-task-frame > .md-task-actions {
+    transition: none;
+    animation: none;
+  }
+}
+
+.mention {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.mention-chip {
+  /* Overlay chips must keep the same metrics as the transparent textarea
+     or the caret and wrap points drift. No padding, no font-weight bump. */
+  display: inline;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.bubble-image {
+  display: block;
+  max-width: 220px;
+  max-height: 160px;
+  border-radius: 8px;
+  margin-bottom: 6px;
+  object-fit: cover;
+}
+
+.bubble-video-wrap {
+  position: relative;
+  width: 220px;
+  height: 160px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+
+.bubble-video {
+  display: block;
+  width: 220px;
+  height: 160px;
+  max-width: 220px;
+  max-height: 160px;
+  object-fit: cover;
+  background: var(--bg-elevated);
+}
+
+.bubble-video-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.bubble-video-play svg {
+  width: 24px;
+  height: 24px;
+}
+
+.message-atts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.message-atts .bubble-image,
+.message-atts .bubble-video,
+.message-atts .bubble-video-wrap,
+.message-atts .file-chip {
+  margin-bottom: 0;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  max-width: 240px;
+  padding: 0 10px;
+  margin: 0 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn.left .widget-card {
+  align-self: flex-start;
+}
+
+.widget-card {
+  position: relative;
+  min-width: 240px;
+  max-width: 320px;
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.widget-prompt {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  padding-right: 22px;
+}
+
+.widget-help {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.widget-dismissed-label {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.widget-dismiss {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.widget-dismiss:hover {
+  background: var(--bg-hover);
+}
+
+.widget-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.widget-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.widget-option:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.widget-option.style-primary {
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  border-color: transparent;
+}
+
+.widget-option.style-danger {
+  color: var(--danger);
+}
+
+.widget-option.muted {
+  opacity: 0.5;
+}
+
+.widget-option:disabled {
+  cursor: default;
+}
+
+.widget-option.multi {
+  cursor: pointer;
+}
+
+.widget-option-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.widget-option-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.widget-option-desc {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.widget-check {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.widget-picked-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.widget-custom {
+  display: block;
+  width: 100%;
+  height: 36px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.widget-done {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.widget-done:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.turn.left .connect-card {
+  align-self: flex-start;
+}
+
+.connect-card {
+  position: relative;
+  min-width: 240px;
+  max-width: 320px;
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.connect-prompt {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  padding-right: 22px;
+}
+
+.connect-help {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.connect-status {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.connect-dismiss {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.connect-dismiss:hover {
+  background: var(--bg-hover);
+}
+
+.connect-primary {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.connect-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.turn.left .approve-card {
+  align-self: flex-start;
+}
+
+.approve-card {
+  position: relative;
+  min-width: 240px;
+  max-width: 320px;
+  border-radius: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--bubble);
+}
+
+.approve-command {
+  margin: 0;
+  padding: 0 22px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.approve-denied-label {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.approve-dismiss {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.approve-dismiss:hover {
+  background: var(--bg-hover);
+}
+
+.approve-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.approve-approve {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.approve-approve:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.approve-deny {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.waiting {
+  margin: 2px 2px 4px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  align-self: flex-start;
+}
+
+.waiting-dots span {
+  display: inline-block;
+  color: var(--text-muted);
+  animation: waiting-dot 1.2s ease-in-out infinite;
+}
+
+/* v0.58: Reduce Motion off keeps the pulse above. */
+
+.waiting-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.waiting-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes waiting-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* v0.58: Reduce Motion on → static muted ··· (no pulse). */
+@media (prefers-reduced-motion: reduce) {
+  .waiting-dots span {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+.assistant-plain {
+  margin: 0;
+  padding: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.streaming-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -1px;
+  background: var(--text-muted);
+  animation: streaming-caret-blink 1s step-end infinite;
+}
+
+@keyframes streaming-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-caret {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+.composer {
+  padding: 10px 16px 16px;
+  max-width: 712px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.composer.drop-target {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  border-radius: 16px;
+}
+
+.pending-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.pending-thumb {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  flex: 0 0 auto;
+}
+
+/* v2.10: the pending image thumb opens the existing lightbox.
+   The × stays the remove control. No extra motion. */
+.pending-thumb .pending-preview {
+  display: block;
+  width: 56px;
+  height: 56px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
+.pending-thumb .pending-preview:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pending-thumb img,
+.pending-video video {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.pending-video {
+  background: var(--bg-elevated);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.pending-video video {
+  border: 0;
+  border-radius: 0;
+}
+
+.pending-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  pointer-events: none;
+}
+
+.pending-play svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pending-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  max-width: 100%;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.pending-file-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pending-file-size {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.pending-x {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  flex: 0 0 auto;
+}
+
+.pending-thumb .pending-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+}
+
+.attach-error {
+  font-size: 12px;
+  color: var(--danger);
+  margin: 0 0 8px;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 6px;
+}
+
+.composer-bar textarea {
+  flex: 1;
+  resize: none;
+  border: 0;
+  background: transparent;
+  outline: none;
+  min-height: 22px;
+  max-height: 160px;
+  padding: 6px 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  caret-color: var(--text);
+  overflow-y: hidden;
+  /* v0.84: height follows the text. Instant, including Reduce Motion. */
+  transition: none;
+}
+
+/* Scroll inside the cap without a bar that would narrow the field
+   and pull the caret off the highlight. */
+.composer-field.is-scrolling textarea {
+  scrollbar-width: none;
+}
+
+.composer-field.is-scrolling textarea::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-bar textarea {
+    transition: none;
+  }
+}
+
+.composer-field {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+
+.composer-highlight {
+  position: absolute;
+  inset: 0;
+  padding: 6px 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  color: var(--text);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.composer-field textarea {
+  position: relative;
+  width: 100%;
+  color: transparent;
+  background: transparent;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.composer-field textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.typeahead {
+  width: 240px;
+  max-height: 220px;
+  overflow: auto;
+  list-style: none;
+  margin: 0 0 8px 40px;
+  padding: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.typeahead button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.typeahead button.on,
+.typeahead button:hover {
+  background: var(--bg-hover);
+}
+
+.typeahead.skills {
+  border-radius: 8px;
+}
+
+.typeahead.skills button {
+  height: 36px;
+  font-size: 14px;
+  padding: 0 8px;
+  gap: 0;
+}
+
+.error.under {
+  margin: 8px 0 0 40px;
+}
+
+.composer-hint {
+  margin: 8px 0 0 40px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.queued-follow-ups {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.queued-follow-up {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.queued-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  padding: 0;
+}
+
+.queued-remove {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.send {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #111;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.send:disabled {
+  opacity: 0.35;
+}
+
+.profile {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 320px;
+  background: var(--bg-elevated);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  z-index: 4;
+  overflow: auto;
+  min-height: 0;
+}
+
+.profile header,
+.modal header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 0;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.profile h2,
+.modal h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.info-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px 14px 18px;
+}
+
+.info-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.info-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.info-computer {
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+
+.info-computer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.info-computer-open {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.info-computer-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.info-computer-frame {
+  width: 288px;
+  height: 180px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: #000;
+  cursor: pointer;
+  pointer-events: auto;
+  flex-shrink: 0;
+  padding: 0;
+  display: block;
+}
+
+.info-computer-frame img,
+.info-computer-slot {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+.info-computer-slot {
+  background: #000;
+}
+
+.computer-takeover {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.computer-takeover-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.computer-takeover-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.computer-takeover-status {
+  font-size: 12px;
+  color: var(--text-muted);
+  flex: 1;
+  min-width: 0;
+}
+
+.computer-takeover-saved {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.computer-takeover-record {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.computer-takeover-record.recording {
+  color: var(--danger);
+}
+
+.computer-takeover-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: record-pulse 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .computer-takeover-dot {
+    animation: none;
+  }
+}
+
+@keyframes record-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.computer-takeover-done {
+  height: 36px;
+  padding: 0 14px;
+}
+
+.modal-backdrop.computer-skill-sheet {
+  z-index: 21;
+}
+
+.computer-skill-name {
+  font-size: 14px;
+}
+
+.computer-skill-save {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 14px;
+}
+
+.computer-takeover-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--bg);
+}
+
+.computer-takeover-frame {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: #000;
+  cursor: default;
+}
+
+.computer-takeover-frame img,
+.computer-takeover-slot {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+.info-members {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 12px;
+}
+
+.info-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.info-member-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.info-member-copy strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.info-member-copy span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.info-routines {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 12px;
+}
+
+.info-routines-header {
+  margin: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.info-routines-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 8px;
+}
+
+.info-routine-add {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.info-routine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+}
+
+.info-routine-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.info-routine-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.info-routine.paused .info-routine-name {
+  opacity: 0.5;
+}
+
+.info-routine-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.info-routine-empty {
+  margin: 0 14px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.info-skills {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 12px;
+}
+
+.info-skills-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 8px;
+}
+
+.info-skills-header {
+  margin: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.info-skill-add {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.info-skill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+}
+
+.info-skill-name {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.info-skill-edit {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.info-skill-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.info-skill-empty {
+  margin: 0 14px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.info-memory {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0 12px;
+}
+
+.info-memory-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 8px;
+}
+
+.info-memory-header {
+  margin: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.info-memory-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+}
+
+.info-memory-fact {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.info-memory-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.info-memory-empty {
+  margin: 0 14px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.modal.skill-edit-sheet {
+  width: 320px;
+}
+
+.modal.skill-add-sheet {
+  width: 320px;
+}
+
+.skill-edit-name {
+  font-size: 14px;
+}
+
+.skill-add-name {
+  font-size: 14px;
+}
+
+.skill-edit-body {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.skill-add-body {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.skill-edit-save {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+.skill-add-save {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+.info-routine-hook-copy {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.info-routine-hook-copy:hover {
+  color: var(--accent);
+}
+
+.message-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+.message-copy {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.message-copied {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.message-action {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.message-action:hover {
+  color: var(--accent);
+}
+
+.message-action.is-speaking,
+.message-action[aria-pressed="true"] {
+  color: var(--text);
+}
+
+/* v2.30: Save sits beside Copy on a finished assistant reply. The label swap is instant. */
+.message-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.message-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* v2.30: Reduce Motion on → the Save label swap stays instant. */
+@media (prefers-reduced-motion: reduce) {
+  .message-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.40: Copy links and Save as links.md. Hidden until the turn is
+   hovered or focused. Stay up while either label reads Copied or
+   Saved. The swap is instant. */
+.turn.left .message-links {
+  display: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: none;
+  animation: none;
+}
+
+.turn.left:hover .message-links,
+.turn.left:focus-within .message-links,
+.turn.left .message-links.is-copied,
+.turn.left .message-links.is-saved {
+  display: flex;
+  max-height: 48px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+.message-links-copy,
+.message-links-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.message-links-copy:focus-visible,
+.message-links-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-links,
+  .message-links-copy,
+  .message-links-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v0.86: user-RIGHT Copy. Same muted 12px control as LEFT. Hidden
+   until the turn is hovered or keyboard-focused. 120ms; keep in
+   lockstep with BUBBLE_TIME_FADE_MS. Stays up while Copied is showing. */
+.turn.right .user-copy {
+  align-self: flex-end;
+  margin-top: 0;
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, max-height 120ms ease, margin-top 120ms ease;
+}
+
+.turn.right:hover .user-copy,
+.turn.right:focus-within .user-copy,
+.turn.right .user-copy.is-copied,
+.turn.right .user-copy.is-saved {
+  margin-top: 6px;
+  max-height: 48px;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+}
+
+/* v2.31: Save on the user hover row. Muted 12px. No motion. */
+.user-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.user-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn.right .user-copy {
+    transition: none;
+  }
+
+  .user-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.32: Save in the chat header. Muted 12px. No motion. */
+.transcript-save {
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+  animation: none;
+}
+
+.transcript-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transcript-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v2.42: Save the loaded conversation from the chat header. Muted 12px. No motion. */
+.conversation-save {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: none;
+  animation: none;
+}
+
+.conversation-save:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-save {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v0.94: only message text is selectable for Quote. Chips and the stamp stay out. */
+[data-quote="message"] {
+  user-select: text;
+}
+
+/* v0.94: Quote sits near the selection. Muted 12px. No motion. */
+.quote-selection {
+  position: fixed;
+  z-index: 25;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  transition: none;
+  animation: none;
+}
+
+.quote-selection:hover {
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-selection {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* v1.27: a sent quote jumps to the message it replies to. No motion. */
+.quote-jump {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  opacity: 0.82;
+  transition: none;
+  animation: none;
+}
+
+.quote-jump:hover {
+  opacity: 1;
+}
+
+.user-quote-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.bubble.user[data-quote-jump-highlight="true"],
+.bubble.agent[data-quote-jump-highlight="true"] {
+  animation: user-jump-highlight 1.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-jump {
+    transition: none;
+    animation: none;
+  }
+
+  .bubble.user[data-quote-jump-highlight="true"],
+  .bubble.agent[data-quote-jump-highlight="true"] {
+    animation: none;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+}
+
+.info-routine-remove {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.info-routine-switch {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.info-routine-switch input {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  position: relative;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+.info-routine-switch input:checked {
+  background: var(--accent);
+}
+
+.info-routine-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.info-routine-switch input:checked::after {
+  left: 18px;
+}
+
+.section-label {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.profile-form,
+.settings {
+  display: grid;
+  gap: 12px;
+  padding: 16px 14px 18px;
+}
+
+.settings-memory {
+  display: grid;
+  gap: 0;
+}
+
+.settings-memory-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-memory-header {
+  margin: 4px 0 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-memory-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.settings-memory-fact {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.settings-memory-remove {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.settings-memory-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-plugins {
+  display: grid;
+  gap: 0;
+}
+
+.settings-plugins-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-plugins-header {
+  margin: 4px 0 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.plugin-add {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.plugin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+}
+
+.plugin-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-status {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.plugin-connect {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.plugin-remove {
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.plugins-empty {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-catalog {
+  display: grid;
+  gap: 0;
+}
+
+.settings-catalog-header {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+}
+
+.catalog-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-add {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.modal-backdrop.plugin-sheet {
+  z-index: 7;
+}
+
+.modal.plugin-add-sheet {
+  width: 320px;
+}
+
+.modal.plugin-add-sheet .profile-form {
+  padding: 0 14px 16px;
+}
+
+.plugin-add-name {
+  font-size: 14px;
+}
+
+.plugin-add-primary {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+.modal.routine-add-sheet {
+  width: 320px;
+}
+
+.routine-add-name {
+  font-size: 14px;
+}
+
+.routine-skill-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.routine-skill-row {
+  height: 44px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.routine-skill-row:last-child {
+  border-bottom: 0;
+}
+
+.routine-skill-row.on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+}
+
+.routine-skill-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.routine-add-cron {
+  font-size: 14px;
+}
+
+.routine-add-channel {
+  font-size: 14px;
+}
+
+.routine-add-repo {
+  font-size: 14px;
+}
+
+.routine-add-sheet .routine-add-segmented {
+  flex-wrap: nowrap;
+  font-size: 12px;
+}
+
+.routine-add-sheet .routine-add-segmented button {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 4px 6px;
+}
+
+.routine-add-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.routine-add-primary {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  outline: none;
+  color: inherit;
+  font: inherit;
+}
+
+select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+input,
+textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  outline: none;
+}
+
+input:focus,
+textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.password-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.password-row input {
+  flex: 1;
+}
+
+.text-btn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 6px 4px;
+}
+
+.primary {
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #111;
+  padding: 9px 12px;
+  font-weight: 600;
+}
+
+.avatar-edit {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 6;
+}
+
+.modal {
+  width: min(400px, calc(100% - 32px));
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+.modal.confirm {
+  padding: 18px;
+}
+
+.modal.confirm p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm-actions button {
+  border: 1px solid var(--border);
+  background: transparent;
+  border-radius: 8px;
+  padding: 7px 12px;
+}
+
+.danger,
+.danger-fill {
+  color: var(--danger);
+}
+
+.danger-fill {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  border-color: transparent;
+}
+
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.segmented {
+  display: flex;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.segmented button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.segmented button.on {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-elevated));
+}
+
+.swatches {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+}
+
+.swatch.on {
+  border-color: var(--text);
+}
+
+.swatch-custom {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.menu {
+  position: fixed;
+  z-index: 8;
+  min-width: 140px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+
+.menu button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.menu button:hover {
+  background: var(--bg-hover);
+}
+
+.create-wrap {
+  position: relative;
+}
+
+.create-menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  width: 160px;
+  min-width: 160px;
+}
+
+.modal.channel-create {
+  width: 320px;
+}
+
+.member-pick {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.member-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.member-pick-row input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.unread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+  margin-left: auto;
+}
+
+.jump-line {
+  margin: 4px 2px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  align-self: flex-end;
+  text-align: right;
+  cursor: pointer;
+}
+
+/* v0.79: image lightbox. 120ms opacity; instant under Reduce Motion. */
+.bubble-image-btn {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
+.bubble-image-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.image-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 24px 24px;
+  background: rgba(0, 0, 0, 0.72);
+  opacity: 0;
+  pointer-events: none;
+  /* Keep in lockstep with IMAGE_LIGHTBOX_FADE_MS */
+  transition: opacity 120ms ease;
+}
+
+.image-lightbox-backdrop[data-shown="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.image-lightbox {
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-lightbox:focus {
+  outline: none;
+}
+
+.image-lightbox-frame {
+  display: flex;
+  max-width: 100%;
+  max-height: 100%;
+  touch-action: none;
+}
+
+.image-lightbox-frame[data-pannable="true"] {
+  cursor: grab;
+}
+
+.image-lightbox-frame[data-panning="true"] {
+  cursor: grabbing;
+}
+
+.image-lightbox-image {
+  display: block;
+  max-width: min(960px, 100%);
+  max-height: calc(100vh - 96px);
+  object-fit: contain;
+  border-radius: 8px;
+  transform-origin: center center;
+}
+
+.image-lightbox-image[data-zoom-animate="true"] {
+  transition: transform 120ms ease;
+}
+
+.image-lightbox-actions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-lightbox-zoom {
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.image-lightbox-zoom:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.image-lightbox-copy,
+.image-lightbox-save {
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.image-lightbox-close {
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.image-lightbox-zoom:hover:not(:disabled),
+.image-lightbox-copy:hover,
+.image-lightbox-save:hover,
+.image-lightbox-close:hover,
+.image-lightbox-step:hover:not([aria-disabled="true"]) {
+  color: var(--text);
+}
+
+.image-lightbox-step {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.image-lightbox-step[data-edge="previous"] {
+  left: 12px;
+}
+
+.image-lightbox-step[data-edge="next"] {
+  right: 12px;
+}
+
+.image-lightbox-step[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.image-lightbox-count {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-lightbox-backdrop {
+    transition: none;
+  }
+
+  .image-lightbox-image {
+    transition: none;
+  }
+}
+
+/* v0.78: failed Send stays in the transcript. Opacity is instant
+   (no fade) so Reduce Motion does not animate the bubble or the line. */
+.bubble.user[data-failed] {
+  opacity: 0.55;
+}
+
+.failed-send {
+  margin: 4px 2px 0;
+  padding: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  align-self: flex-end;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.failed-send button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.failed-send button.failed-send-retry {
+  color: var(--accent);
+}
+
+.failed-send button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble.user[data-failed],
+  .failed-send,
+  .failed-send button {
+    transition: none;
+  }
+}
+
+.jump-line:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.jump-name {
+  color: var(--accent);
+}
+
+.tool-trace {
+  margin: 2px 2px 4px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  align-self: flex-start;
+}
+
+/* v0.56: collapsed 2+ consecutive kind=tool lines. */
+.tool-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.tool-stack-chevron {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.tool-stack-chevron.open {
+  transform: rotate(90deg);
+}
+
+.shared-project {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 16px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.shared-project input {
+  margin-top: 3px;
+}
+
+.shared-project-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.handoff-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 85%;
+  width: fit-content;
+  align-self: flex-start;
+  margin-top: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bubble);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.handoff-row:first-child {
+  margin-top: 0;
+}
+
+.handoff-row:hover {
+  background: var(--bg-hover);
+}
+
+.handoff-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.handoff-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.handoff-from,
+.handoff-replies {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.handoff-ask,
+.handoff-card-ask {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  margin: 0;
+  font-family: inherit;
+}
+
+.handoff-card {
+  max-width: 100%;
+  background: var(--bubble);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 8px 11px;
+}
+
+.handoff-card-ask {
+  white-space: pre-wrap;
+  overflow: visible;
+  text-overflow: unset;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.handoff-context {
+  margin-top: 6px;
+}
+
+.handoff-context summary {
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.handoff-context pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.computer {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  min-width: 320px;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border);
+}
+
+.computer-head {
+  height: 52px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.computer-root,
+.computer-empty,
+.computer-preview-path,
+.computer-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.computer-root {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.computer-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+.computer-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  padding: 8px 12px 12px;
+}
+
+.computer-empty {
+  margin: 8px 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.computer-error {
+  color: var(--danger);
+  margin: 8px 4px;
+}
+
+.computer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.computer-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  border-radius: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.computer-row:hover,
+.computer-row.on {
+  background: var(--bg-hover);
+}
+
+.computer-twist {
+  width: 12px;
+  flex: none;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.computer-preview-path {
+  margin: 0 0 8px;
+}
+
+.computer-preview pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* v1.24: transcript text scale. 1 is the authored size. Message
+   bubbles, code, and tool traces share it. Padding, images, max
+   widths, and chrome outside .transcript stay in px. */
+.transcript {
+  --transcript-scale: 1;
+}
+
+.transcript .bubble pre,
+.transcript .assistant-md,
+.transcript .handoff-card-ask {
+  font-size: calc(14px * var(--transcript-scale));
+}
+
+.transcript .assistant-md h1 {
+  font-size: calc(16px * var(--transcript-scale));
+}
+
+.transcript .assistant-md h2,
+.transcript .assistant-md h3,
+.transcript .assistant-md h4,
+.transcript .assistant-md h5,
+.transcript .assistant-md h6 {
+  font-size: calc(14px * var(--transcript-scale));
+}
+
+.transcript .assistant-md code,
+.transcript .md-math-fallback,
+.transcript .bubble pre.md-math-fallback {
+  font-size: calc(13px * var(--transcript-scale));
+}
+
+.transcript .md-fence-lang,
+.transcript .md-fence-body,
+.transcript .bubble pre.md-fence-body,
+.transcript .md-fence-body code,
+.transcript .tool-trace,
+.transcript .tool-stack,
+.transcript .handoff-context pre {
+  font-size: calc(12px * var(--transcript-scale));
+}
+
+.transcript .tool-stack-chevron {
+  font-size: calc(10px * var(--transcript-scale));
+}
+
+.transcript .streaming-caret {
+  height: calc(12px * var(--transcript-scale));
+}
