@@ -1,0 +1,223 @@
+"""Unit tests for rule builders and protobuf conversion.
+
+Tests rule configuration, validation, and protobuf message generation.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+
+def test_shield_to_proto_and_characteristics(mock_protobuf_modules):
+    """Test shield rule converts to protobuf with mode and characteristics."""
+    from arcjet._rules import Mode, shield
+
+    r = shield(mode=Mode.LIVE, characteristics=("uid", "ip"))
+    pb = r.to_proto()
+    assert pb.shield is not None
+    assert pb.shield.mode == mock_protobuf_modules["pb2"].MODE_LIVE
+    assert pb.shield.characteristics == ["uid", "ip"]
+
+
+def test_detect_bot_allows_categories_and_names(mock_protobuf_modules):
+    """Test detect_bot rule accepts both categories and string names."""
+    from arcjet._rules import BotCategory, Mode, detect_bot
+
+    r = detect_bot(mode=Mode.LIVE, allow=(BotCategory.GOOGLE, "OPENAI_CRAWLER_SEARCH"))
+    pb = r.to_proto()
+    assert pb.bot_v2.allow == [BotCategory.GOOGLE.value, "OPENAI_CRAWLER_SEARCH"]
+
+
+def test_rate_limit_builders_validation_and_proto(mock_protobuf_modules):
+    """Test rate limit rules validate parameters and convert to protobuf."""
+    from arcjet._rules import Mode, fixed_window, sliding_window, token_bucket
+
+    tb = token_bucket(mode=Mode.DRY_RUN, refill_rate=10, interval=60, capacity=20)
+    pb = tb.to_proto()
+    assert (
+        pb.rate_limit.algorithm
+        == mock_protobuf_modules["pb2"].RATE_LIMIT_ALGORITHM_TOKEN_BUCKET
+    )
+    assert pb.rate_limit.interval == 60
+
+    fw = fixed_window(mode=Mode.LIVE, max=100, window=60)
+    pb2 = fw.to_proto()
+    assert pb2.rate_limit.max == 100
+
+    sw = sliding_window(mode=Mode.LIVE, max=77, interval=30)
+    pb3 = sw.to_proto()
+    assert pb3.rate_limit.interval == 30
+
+    with pytest.raises(ValueError):
+        token_bucket(mode=Mode.LIVE, refill_rate=0, interval=1, capacity=1)
+
+    with pytest.raises(ValueError):
+        fixed_window(mode=Mode.LIVE, max=0, window=1)
+
+    with pytest.raises(ValueError):
+        sliding_window(mode=Mode.LIVE, max=1, interval=0)
+
+
+def test_validate_email_coercion_and_proto(mock_protobuf_modules):
+    """Test validate_email rule coerces string/enum types and converts to protobuf."""
+    from arcjet._rules import EmailType, Mode, validate_email
+
+    r = validate_email(mode=Mode.LIVE, deny=(EmailType.DISPOSABLE, "INVALID"))
+    pb = r.to_proto()
+    assert mock_protobuf_modules["pb2"].EMAIL_TYPE_DISPOSABLE in pb.email.deny
+    assert mock_protobuf_modules["pb2"].EMAIL_TYPE_INVALID in pb.email.deny
+    assert pb.email.allow == []
+
+    r = validate_email(mode=Mode.LIVE, allow=(EmailType.NO_MX_RECORDS, "FREE"))
+    pb = r.to_proto()
+    assert mock_protobuf_modules["pb2"].EMAIL_TYPE_NO_MX_RECORDS in pb.email.allow
+    assert mock_protobuf_modules["pb2"].EMAIL_TYPE_FREE in pb.email.allow
+    assert pb.email.deny == []
+
+
+def test_rule_spec_get_characteristics_with_non_tuple():
+    """Test get_characteristics with non-tuple characteristics."""
+    from arcjet._rules import RuleSpec
+    from arcjet.proto.decide.v1alpha1 import decide_pb2
+
+    # Create a mock RuleSpec subclass with non-tuple characteristics
+    class TestRule(RuleSpec):
+        def __init__(self):
+            self.characteristics = ["user_id", "session_id"]  # List instead of tuple
+
+        def to_proto(self) -> decide_pb2.Rule:
+            return decide_pb2.Rule()
+
+    rule = TestRule()
+    chars = rule.get_characteristics()
+
+    # Should convert to tuple
+    assert isinstance(chars, tuple)
+    assert chars == ("user_id", "session_id")
+
+
+def test_rule_spec_get_characteristics_with_invalid_items():
+    """Test get_characteristics filters out invalid items."""
+    from arcjet._rules import RuleSpec
+    from arcjet.proto.decide.v1alpha1 import decide_pb2
+
+    class TestRule(RuleSpec):
+        def __init__(self):
+            self.characteristics = ("valid", 123, "", None, "another_valid")
+
+        def to_proto(self) -> decide_pb2.Rule:
+            return decide_pb2.Rule()
+
+    rule = TestRule()
+    chars = rule.get_characteristics()
+
+    # Should only include valid strings
+    assert chars == ("valid", "another_valid")
+
+
+def test_rule_spec_get_characteristics_conversion_fails():
+    """Test get_characteristics when conversion to tuple fails."""
+    from arcjet._rules import RuleSpec
+    from arcjet.proto.decide.v1alpha1 import decide_pb2
+
+    class NonIterableCharacteristics:
+        def __iter__(self):
+            raise TypeError("Not iterable")
+
+    class TestRule(RuleSpec):
+        def __init__(self):
+            self.characteristics = NonIterableCharacteristics()
+
+        def to_proto(self) -> decide_pb2.Rule:
+            return decide_pb2.Rule()
+
+    rule = TestRule()
+    chars = rule.get_characteristics()
+
+    # Should return empty tuple on exception
+    assert chars == ()
+
+
+def test_apply_global_characteristics_to_rate_limit_rules():
+    """Global characteristics are applied to rate-limit rules without their own."""
+    from arcjet._client import _apply_global_characteristics
+    from arcjet._rules import (
+        Mode,
+        fixed_window,
+        shield,
+        sliding_window,
+        token_bucket,
+    )
+
+    tb = token_bucket(mode=Mode.LIVE, refill_rate=1, interval=1, capacity=1)
+    fw = fixed_window(mode=Mode.LIVE, max=10, window=60)
+    sw = sliding_window(mode=Mode.LIVE, max=10, interval=60)
+    sh = shield(mode=Mode.LIVE)
+
+    rules = (tb, fw, sw, sh)
+    result = _apply_global_characteristics(rules, ("userId",))
+
+    # Rate-limit rules get global characteristics
+    assert result[0].get_characteristics() == ("userId",)
+    assert result[1].get_characteristics() == ("userId",)
+    assert result[2].get_characteristics() == ("userId",)
+    # Shield is not a rate-limit rule, unchanged
+    assert result[3].get_characteristics() == ()
+
+
+def test_apply_global_characteristics_does_not_override_per_rule():
+    """Per-rule characteristics take precedence over global characteristics."""
+    from arcjet._client import _apply_global_characteristics
+    from arcjet._rules import Mode, token_bucket
+
+    tb = token_bucket(
+        mode=Mode.LIVE,
+        refill_rate=1,
+        interval=1,
+        capacity=1,
+        characteristics=("ip.src",),
+    )
+    result = _apply_global_characteristics((tb,), ("userId",))
+
+    # Should keep the per-rule characteristics
+    assert result[0].get_characteristics() == ("ip.src",)
+
+
+def test_apply_global_characteristics_noop_when_empty():
+    """Empty global characteristics returns rules unchanged."""
+    from arcjet._client import _apply_global_characteristics
+    from arcjet._rules import Mode, token_bucket
+
+    tb = token_bucket(mode=Mode.LIVE, refill_rate=1, interval=1, capacity=1)
+    result = _apply_global_characteristics((tb,), ())
+
+    assert result[0].get_characteristics() == ()
+
+
+def test_detect_prompt_injection_to_proto(mock_protobuf_modules):
+    """Test detect_prompt_injection rule converts to protobuf with mode."""
+    from arcjet._rules import Mode, detect_prompt_injection
+
+    r = detect_prompt_injection(mode=Mode.LIVE)
+    pb = r.to_proto()
+    assert pb.prompt_injection_detection is not None
+    assert pb.prompt_injection_detection.mode == mock_protobuf_modules["pb2"].MODE_LIVE
+
+
+def test_detect_prompt_injection_dry_run(mock_protobuf_modules):
+    """Test detect_prompt_injection accepts DRY_RUN mode."""
+    from arcjet._rules import Mode, detect_prompt_injection
+
+    r = detect_prompt_injection(mode=Mode.DRY_RUN)
+    pb = r.to_proto()
+    assert (
+        pb.prompt_injection_detection.mode == mock_protobuf_modules["pb2"].MODE_DRY_RUN
+    )
+
+
+def test_detect_prompt_injection_rejects_threshold(mock_protobuf_modules):
+    """Threshold is removed; the server ignored it."""
+    from arcjet._rules import Mode, detect_prompt_injection
+
+    with pytest.raises(TypeError, match="threshold"):
+        detect_prompt_injection(mode=Mode.LIVE, threshold=0.8)  # type: ignore[call-arg]

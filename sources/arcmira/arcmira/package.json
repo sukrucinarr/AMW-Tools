@@ -1,0 +1,294 @@
+{
+  "name": "arcmira",
+  "version": "0.6.3",
+  "description": "YouTube transcript search and monitoring for your AI: exact quotes, full transcripts and speakers.",
+  "license": "Apache-2.0",
+  "author": "Arcmira",
+  "homepage": "https://arcmira.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arcmira/arcmira.git"
+  },
+  "bugs": {
+    "url": "https://github.com/arcmira/arcmira/issues"
+  },
+  "keywords": [
+    "arcmira",
+    "sdk",
+    "cli",
+    "ai",
+    "podcast monitoring",
+    "transcript",
+    "youtube monitoring",
+    "mcp",
+    "youtube-transcript-search",
+    "youtube-transcript-api",
+    "transcript-search",
+    "youtube-transcript",
+    "typescript-sdk",
+    "pi-package"
+  ],
+  "bin": {
+    "arcmira": "./dist/cli/main.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "reference.md",
+    "README.md",
+    "LICENSE",
+    "llms.txt",
+    "GUIDE.md"
+  ],
+  "scripts": {
+    "build": "npm run build:cjs && npm run build:esm && npm run build:cli",
+    "build:cjs": "tsc --project ./tsconfig.cjs.json",
+    "build:esm": "tsc --project ./tsconfig.esm.json && node scripts/rename-to-esm-files.js dist/esm",
+    "build:cli": "tsc --project ./tsconfig.cli.json",
+    "test": "npm run build && node --test \"tests/*.test.mjs\"",
+    "prepack": "npm run build",
+    "sync-skill": "node scripts/sync-skill.mjs",
+    "generate": "bash scripts/generate.sh",
+    "test:types": "tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext --moduleResolution nodenext tests/transcription-types.ts",
+    "test:generation": "python3 -m unittest discover -s tests -p test_generation.py"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "commonjs",
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.mjs",
+  "types": "./dist/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.mts",
+        "default": "./dist/esm/index.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      },
+      "default": "./dist/cjs/index.js"
+    },
+    "./channels": {
+      "import": {
+        "types": "./dist/esm/api/resources/channels/exports.d.mts",
+        "default": "./dist/esm/api/resources/channels/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/channels/exports.d.ts",
+        "default": "./dist/cjs/api/resources/channels/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/channels/exports.js"
+    },
+    "./entities": {
+      "import": {
+        "types": "./dist/esm/api/resources/entities/exports.d.mts",
+        "default": "./dist/esm/api/resources/entities/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/entities/exports.d.ts",
+        "default": "./dist/cjs/api/resources/entities/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/entities/exports.js"
+    },
+    "./feedback": {
+      "import": {
+        "types": "./dist/esm/api/resources/feedback/exports.d.mts",
+        "default": "./dist/esm/api/resources/feedback/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/feedback/exports.d.ts",
+        "default": "./dist/cjs/api/resources/feedback/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/feedback/exports.js"
+    },
+    "./health": {
+      "import": {
+        "types": "./dist/esm/api/resources/health/exports.d.mts",
+        "default": "./dist/esm/api/resources/health/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/health/exports.d.ts",
+        "default": "./dist/cjs/api/resources/health/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/health/exports.js"
+    },
+    "./integrations": {
+      "import": {
+        "types": "./dist/esm/api/resources/integrations/exports.d.mts",
+        "default": "./dist/esm/api/resources/integrations/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/integrations/exports.d.ts",
+        "default": "./dist/cjs/api/resources/integrations/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/integrations/exports.js"
+    },
+    "./me": {
+      "import": {
+        "types": "./dist/esm/api/resources/me/exports.d.mts",
+        "default": "./dist/esm/api/resources/me/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/me/exports.d.ts",
+        "default": "./dist/cjs/api/resources/me/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/me/exports.js"
+    },
+    "./mentions": {
+      "import": {
+        "types": "./dist/esm/api/resources/mentions/exports.d.mts",
+        "default": "./dist/esm/api/resources/mentions/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/mentions/exports.d.ts",
+        "default": "./dist/cjs/api/resources/mentions/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/mentions/exports.js"
+    },
+    "./monitors": {
+      "import": {
+        "types": "./dist/esm/api/resources/monitors/exports.d.mts",
+        "default": "./dist/esm/api/resources/monitors/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/monitors/exports.d.ts",
+        "default": "./dist/cjs/api/resources/monitors/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/monitors/exports.js"
+    },
+    "./recommendations": {
+      "import": {
+        "types": "./dist/esm/api/resources/recommendations/exports.d.mts",
+        "default": "./dist/esm/api/resources/recommendations/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/recommendations/exports.d.ts",
+        "default": "./dist/cjs/api/resources/recommendations/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/recommendations/exports.js"
+    },
+    "./trackers": {
+      "import": {
+        "types": "./dist/esm/api/resources/trackers/exports.d.mts",
+        "default": "./dist/esm/api/resources/trackers/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/trackers/exports.d.ts",
+        "default": "./dist/cjs/api/resources/trackers/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/trackers/exports.js"
+    },
+    "./transcripts": {
+      "import": {
+        "types": "./dist/esm/api/resources/transcripts/exports.d.mts",
+        "default": "./dist/esm/api/resources/transcripts/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/transcripts/exports.d.ts",
+        "default": "./dist/cjs/api/resources/transcripts/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/transcripts/exports.js"
+    },
+    "./channels/sponsors": {
+      "import": {
+        "types": "./dist/esm/api/resources/channels/resources/sponsors/exports.d.mts",
+        "default": "./dist/esm/api/resources/channels/resources/sponsors/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/channels/resources/sponsors/exports.d.ts",
+        "default": "./dist/cjs/api/resources/channels/resources/sponsors/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/channels/resources/sponsors/exports.js"
+    },
+    "./channels/videos": {
+      "import": {
+        "types": "./dist/esm/api/resources/channels/resources/videos/exports.d.mts",
+        "default": "./dist/esm/api/resources/channels/resources/videos/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/channels/resources/videos/exports.d.ts",
+        "default": "./dist/cjs/api/resources/channels/resources/videos/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/channels/resources/videos/exports.js"
+    },
+    "./integrations/slack": {
+      "import": {
+        "types": "./dist/esm/api/resources/integrations/resources/slack/exports.d.mts",
+        "default": "./dist/esm/api/resources/integrations/resources/slack/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/integrations/resources/slack/exports.d.ts",
+        "default": "./dist/cjs/api/resources/integrations/resources/slack/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/integrations/resources/slack/exports.js"
+    },
+    "./monitors/alerts": {
+      "import": {
+        "types": "./dist/esm/api/resources/monitors/resources/alerts/exports.d.mts",
+        "default": "./dist/esm/api/resources/monitors/resources/alerts/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/monitors/resources/alerts/exports.d.ts",
+        "default": "./dist/cjs/api/resources/monitors/resources/alerts/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/monitors/resources/alerts/exports.js"
+    },
+    "./monitors/entities": {
+      "import": {
+        "types": "./dist/esm/api/resources/monitors/resources/entities/exports.d.mts",
+        "default": "./dist/esm/api/resources/monitors/resources/entities/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/monitors/resources/entities/exports.d.ts",
+        "default": "./dist/cjs/api/resources/monitors/resources/entities/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/monitors/resources/entities/exports.js"
+    },
+    "./monitors/trackers": {
+      "import": {
+        "types": "./dist/esm/api/resources/monitors/resources/trackers/exports.d.mts",
+        "default": "./dist/esm/api/resources/monitors/resources/trackers/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/monitors/resources/trackers/exports.d.ts",
+        "default": "./dist/cjs/api/resources/monitors/resources/trackers/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/monitors/resources/trackers/exports.js"
+    },
+    "./trackers/alerts": {
+      "import": {
+        "types": "./dist/esm/api/resources/trackers/resources/alerts/exports.d.mts",
+        "default": "./dist/esm/api/resources/trackers/resources/alerts/exports.mjs"
+      },
+      "require": {
+        "types": "./dist/cjs/api/resources/trackers/resources/alerts/exports.d.ts",
+        "default": "./dist/cjs/api/resources/trackers/resources/alerts/exports.js"
+      },
+      "default": "./dist/cjs/api/resources/trackers/resources/alerts/exports.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "browser": {
+    "fs": false,
+    "os": false,
+    "path": false,
+    "stream": false,
+    "crypto": false
+  },
+  "sideEffects": false,
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}

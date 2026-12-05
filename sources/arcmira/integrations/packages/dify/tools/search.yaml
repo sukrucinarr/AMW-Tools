@@ -1,0 +1,155 @@
+{
+  "identity": {
+    "author": "arcmira",
+    "name": "search",
+    "label": {
+      "en_US": "YouTube transcript search"
+    }
+  },
+  "description": {
+    "human": {
+      "en_US": "Search indexed YouTube and podcast transcripts for timestamped passages. Resolve names first; use by for labeled speakers and about for mentions. Preserve source links, coverage notes and transcript source. Premium restrictions are not empty results. No caption fallback."
+    },
+    "llm": "Search indexed YouTube and podcast transcripts for timestamped passages. Resolve names first; use by for labeled speakers and about for mentions. Preserve source links, coverage notes and transcript source. Premium restrictions are not empty results. No caption fallback."
+  },
+  "parameters": [
+    {
+      "name": "q",
+      "type": "string",
+      "required": true,
+      "label": {
+        "en_US": "Query"
+      },
+      "human_description": {
+        "en_US": "One topic or phrase. Do not concatenate unrelated names; make one call per topic."
+      },
+      "llm_description": "One topic or phrase. Do not concatenate unrelated names; make one call per topic.",
+      "form": "llm"
+    },
+    {
+      "name": "channel_ids",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "Channel ids"
+      },
+      "human_description": {
+        "en_US": "Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+      },
+      "llm_description": "Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+      "form": "llm"
+    },
+    {
+      "name": "entity_ids",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "Entity ids"
+      },
+      "human_description": {
+        "en_US": "Comma-separated entity ids (ent_{n}), at most 8. A person id filters to that person's appearances; a channel id widens channel_ids. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+      },
+      "llm_description": "Comma-separated entity ids (ent_{n}), at most 8. A person id filters to that person's appearances; a channel id widens channel_ids. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+      "form": "llm"
+    },
+    {
+      "name": "about",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "About"
+      },
+      "human_description": {
+        "en_US": "Comma-separated entity ids (ent_{n}), at most 8. Only passages about these entities: excerpt pins, exact-name mentions and ad verdicts. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+      },
+      "llm_description": "Comma-separated entity ids (ent_{n}), at most 8. Only passages about these entities: excerpt pins, exact-name mentions and ad verdicts. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+      "form": "llm"
+    },
+    {
+      "name": "by",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "By"
+      },
+      "human_description": {
+        "en_US": "Comma-separated person ids (ent_{n}), at most 8. Only passages where one of these people speaks the query words. A passage can include other speakers' lines; each line with a known speaker starts with that speaker's name. A non-person id is refused with invalid_query naming its type. Speaker labels cover a minority of shows; an empty result carries a note saying whether the person is labeled anywhere. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+      },
+      "llm_description": "Comma-separated person ids (ent_{n}), at most 8. Only passages where one of these people speaks the query words. A passage can include other speakers' lines; each line with a known speaker starts with that speaker's name. A non-person id is refused with invalid_query naming its type. Speaker labels cover a minority of shows; an empty result carries a note saying whether the person is labeled anywhere. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+      "form": "llm"
+    },
+    {
+      "name": "kind",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "Kind"
+      },
+      "human_description": {
+        "en_US": "Comma-separated passage classes: sponsored, organic, mention. Combine with about to read what was said about a brand in ad reads or in organic talk."
+      },
+      "llm_description": "Comma-separated passage classes: sponsored, organic, mention. Combine with about to read what was said about a brand in ad reads or in organic talk.",
+      "form": "llm"
+    },
+    {
+      "name": "after",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "After"
+      },
+      "human_description": {
+        "en_US": "Only media published at or after this instant. An after later than your plan's freshness gate is refused with freshness_requires_paid rather than widened. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive."
+      },
+      "llm_description": "Only media published at or after this instant. An after later than your plan's freshness gate is refused with freshness_requires_paid rather than widened. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive.",
+      "form": "llm"
+    },
+    {
+      "name": "before",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "Before"
+      },
+      "human_description": {
+        "en_US": "Only media published before this instant, so before=2026-09-02 includes all of 2026-09-01. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive."
+      },
+      "llm_description": "Only media published before this instant, so before=2026-09-02 includes all of 2026-09-01. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive.",
+      "form": "llm"
+    },
+    {
+      "name": "source",
+      "type": "string",
+      "required": false,
+      "label": {
+        "en_US": "Source"
+      },
+      "human_description": {
+        "en_US": "Restrict to one transcript source class. arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid. Values: arcmira_premium, creator_captions, third_party_quick."
+      },
+      "llm_description": "Restrict to one transcript source class. arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid. Values: arcmira_premium, creator_captions, third_party_quick.",
+      "form": "llm"
+    },
+    {
+      "name": "limit",
+      "type": "number",
+      "required": false,
+      "label": {
+        "en_US": "Limit"
+      },
+      "human_description": {
+        "en_US": "Chunks to return, 1 to 20. Default 5."
+      },
+      "llm_description": "Chunks to return, 1 to 20. Default 5.",
+      "form": "llm",
+      "default": 5,
+      "min": 1,
+      "max": 20
+    }
+  ],
+  "extra": {
+    "python": {
+      "source": "tools/search.py"
+    }
+  }
+}

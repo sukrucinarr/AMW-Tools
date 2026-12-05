@@ -1,0 +1,3192 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Arcmira API",
+    "description": "Search YouTube transcripts for timestamped passages. Find mentions of people, organizations, products and topics; research channel sponsors and recommendations; retrieve creator captions or Premium transcripts with speaker identification; and monitor entities for new mentions. Official API guides: https://arcmira.com/docs. An explicit Premium read uses credits from the account's plan, then its on-demand budget.",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Arcmira",
+      "url": "https://arcmira.com"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.arcmira.com"
+    }
+  ],
+  "paths": {
+    "/v1/search": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "operationId": "search",
+        "summary": "Retrieve spoken transcript slices for one topic",
+        "description": "Search indexed YouTube and podcast transcripts for passages matching a word or phrase. Returns passage text, source metadata, publication dates, and timestamped watch links. Narrow to passages about an entity with `about`, or passages where a person speaks with `by`. Scope with `channel_ids` (or `channel`) and `entity_ids` (a person id filters to that person's appearances). Filter to sponsored, organic or mention passages with `kind`. Every filter takes ids, never names: resolve a name first with GET /v1/entities/resolve, or the call answers 400 id_required naming the parameter. Results carry names beside ids (filters.about, filters.by, chunk about and speakers_by). Use one topic per call. Search results include text on every plan within the plan's publication-date window. Explicitly requesting source=arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid. An after later than the plan's freshness gate is refused with freshness_requires_paid rather than widened. A window the gate cut carries freshness (delay_days, served_through), unlock, and a note that says where results on this plan stop. Uses 4 credits per chunk returned past the first 5. Every gate is a typed error whose error.unlock.url names the plan that lifts it; pass src=mcp-tool only from the Arcmira MCP server.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "description": "One topic or phrase. Do not concatenate unrelated names; make one call per topic."
+            },
+            "required": true,
+            "description": "One topic or phrase. Do not concatenate unrelated names; make one call per topic.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+            },
+            "required": false,
+            "description": "Comma-separated YouTube channel ids (UC...), at most 8. Pass every show in scope unless drilling into one. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+            "name": "channel_ids",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Alias of channel_ids for code-mode clients; the union of both is the scope."
+            },
+            "required": false,
+            "description": "Alias of channel_ids for code-mode clients; the union of both is the scope.",
+            "name": "channel",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated entity ids (ent_{n}), at most 8. A person id filters to that person's appearances; a channel id widens channel_ids. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+            },
+            "required": false,
+            "description": "Comma-separated entity ids (ent_{n}), at most 8. A person id filters to that person's appearances; a channel id widens channel_ids. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+            "name": "entity_ids",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated entity ids (ent_{n}), at most 8. Only passages about these entities: excerpt pins, exact-name mentions and ad verdicts. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+            },
+            "required": false,
+            "description": "Comma-separated entity ids (ent_{n}), at most 8. Only passages about these entities: excerpt pins, exact-name mentions and ad verdicts. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+            "name": "about",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated person ids (ent_{n}), at most 8. Only passages where one of these people speaks the query words. A passage can include other speakers' lines; each line with a known speaker starts with that speaker's name. A non-person id is refused with invalid_query naming its type. Speaker labels cover a minority of shows; an empty result carries a note saying whether the person is labeled anywhere. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve."
+            },
+            "required": false,
+            "description": "Comma-separated person ids (ent_{n}), at most 8. Only passages where one of these people speaks the query words. A passage can include other speakers' lines; each line with a known speaker starts with that speaker's name. A non-person id is refused with invalid_query naming its type. Speaker labels cover a minority of shows; an empty result carries a note saying whether the person is labeled anywhere. Ids only: a name answers 400 id_required. Resolve names first with GET /v1/entities/resolve.",
+            "name": "by",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Comma-separated passage classes: sponsored, organic, mention. Combine with about to read what was said about a brand in ad reads or in organic talk."
+            },
+            "required": false,
+            "description": "Comma-separated passage classes: sponsored, organic, mention. Combine with about to read what was said about a brand in ad reads or in organic talk.",
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Only media published at or after this instant. An after later than your plan's freshness gate is refused with freshness_requires_paid rather than widened. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive."
+            },
+            "required": false,
+            "description": "Only media published at or after this instant. An after later than your plan's freshness gate is refused with freshness_requires_paid rather than widened. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive.",
+            "name": "after",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Only media published before this instant, so before=2026-09-02 includes all of 2026-09-01. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive."
+            },
+            "required": false,
+            "description": "Only media published before this instant, so before=2026-09-02 includes all of 2026-09-01. An ISO 8601 date (2026-09-01) or datetime with offset (2026-09-01T00:00:00Z), read in UTC. The window is half-open: after is inclusive, before is exclusive.",
+            "name": "before",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "arcmira_premium",
+                "creator_captions",
+                "third_party_quick"
+              ],
+              "description": "Restrict to one transcript source class. arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid."
+            },
+            "required": false,
+            "description": "Restrict to one transcript source class. arcmira_premium on a plan without Premium transcripts is refused with filter_requires_paid.",
+            "name": "source",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 5,
+              "description": "Chunks to return, 1 to 20. Default 5."
+            },
+            "required": false,
+            "description": "Chunks to return, 1 to 20. Default 5.",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mcp-tool"
+              ],
+              "description": "The surface making this call. The Arcmira MCP server sends mcp-tool so every unlock link in a gate attributes to the directory install. Omit from your own client."
+            },
+            "required": false,
+            "description": "The surface making this call. The Arcmira MCP server sends mcp-tool so every unlock link in a gate attributes to the directory install. Omit from your own client.",
+            "name": "src",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationError"
+          },
+          "402": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "description": "search_unavailable. Search is unavailable right now. Retry-After carries the wait; nothing was charged.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/entities/resolve": {
+      "get": {
+        "tags": [
+          "Entities"
+        ],
+        "operationId": "resolve_entity",
+        "summary": "A name to one id, before any filter",
+        "description": "Call this before passing an id to about, by, entity_ids, channel_ids or channel; those filters refuse names with id_required. Pass context with the user's own words about the name (\"the startup bank\", \"on My First Million\"). The answer is one of three: best (the name means one entity: use it and name it), suggested (no entity is certain but one stands out, with reason and evidence: use it and tell the user you assumed it), or ask (several entities fit: show ask.options, or check every option id and answer per entity). For a show pass type=channel and use the youtube_channel_id; for a brand or a person use the id. Free; uses no credits.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "description": "A name, @handle, YouTube URL or channel id (UC...). One thing per call."
+            },
+            "required": true,
+            "description": "A name, @handle, YouTube URL or channel id (UC...). One thing per call.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "person",
+                "organization",
+                "product",
+                "topic",
+                "channel"
+              ],
+              "description": "Restrict candidates to one type. Pass channel for a show and read best.youtube_channel_id."
+            },
+            "required": false,
+            "description": "Restrict candidates to one type. Pass channel for a show and read best.youtube_channel_id.",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 15,
+              "default": 8,
+              "description": "Candidates to return, 1 to 15. Default 8."
+            },
+            "required": false,
+            "description": "Candidates to return, 1 to 15. Default 8.",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 300,
+              "description": "What the user said about the name, in their words (\"the startup bank\", \"Canada's prime minister\", \"on My First Million\"). Ranks candidates by their description and by the episodes they share with what the context names; a clear winner comes back as suggested with reason context."
+            },
+            "required": false,
+            "description": "What the user said about the name, in their words (\"the startup bank\", \"Canada's prime minister\", \"on My First Million\"). Ranks candidates by their description and by the episodes they share with what the context names; a clear winner comes back as suggested with reason context.",
+            "name": "context",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mcp-tool"
+              ],
+              "description": "The surface making this call. The Arcmira MCP server sends mcp-tool so every unlock link in a gate attributes to the directory install. Omit from your own client."
+            },
+            "required": false,
+            "description": "The surface making this call. The Arcmira MCP server sends mcp-tool so every unlock link in a gate attributes to the directory install. Omit from your own client.",
+            "name": "src",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityResolveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/v1/monitors": {
+      "get": {
+        "tags": [
+          "Monitors"
+        ],
+        "operationId": "list_monitors",
+        "summary": "List monitors",
+        "description": "All monitors for the account with tracker counts, alert counts for the current calendar month, and Slack display metadata. Single page, no pagination.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Monitors"
+        ],
+        "operationId": "create_monitor",
+        "summary": "Create monitor",
+        "description": "Creating with notify_webhook: true and a webhook_url enables HMAC-signed webhook delivery and returns the signing secret (monitor.webhook_secret) in this response. Store it securely. A retry with the original Idempotency-Key recovers the same secret for up to 24 hours while it remains the current secret or the valid previous secret. An expired or displaced secret returns 409 idempotency_result_expired without rotating again. Reads do not expose the secret. All subsequent reads expose only webhook_secret_set and webhook_secret_hint. Creating monitors and trackers is free. Each alert uses 25 credits once, however many channels and recipients deliver it: credits from your plan, then your on-demand budget. When the account is out of credits, alerts wait instead of sending.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "Idempotency-Key",
+            "in": "header",
+            "example": "8b2f6c3e-4d1a-4e7b-9c05-2f6a1b7d3e90",
+            "description": "One key per intent, 1 to 255 printable ASCII characters (0x21 to 0x7E); anything else is 400 invalid_idempotency_key. Keys are scoped to the account, credential and resource family. The same key and normalized method, path and body returns the committed response with Idempotency-Replayed: true. A changed intent within the same family returns 409 idempotency_conflict. Monitor and tracker families have independent namespaces. Secret recovery is limited as described by the operation."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "description": "Display name (1-100 characters). Required on create."
+                  },
+                  "notify_emails": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "maxItems": 20,
+                    "description": "Desired email recipients. External recipients must confirm before delivery. Free includes one additional recipient per monitor; paid plans allow up to 20 total. Default []."
+                  },
+                  "notify_frequency": {
+                    "type": "string",
+                    "enum": [
+                      "realtime",
+                      "hourly",
+                      "daily"
+                    ],
+                    "description": "Delivery cadence. Default realtime. Values: realtime (as analysis completes), hourly (hourly digest), daily (daily digest)."
+                  },
+                  "digest_day": {
+                    "type": "string",
+                    "description": "Digest day of week. Default \"monday\". Consulted only by weekly digests, which are dashboard-configured today; inert for API-set frequencies."
+                  },
+                  "digest_time": {
+                    "type": "string",
+                    "description": "Digest send hour as HH:MM (account timezone). Default \"09:00\". Applies to daily digests."
+                  },
+                  "notify_webhook": {
+                    "type": "boolean",
+                    "description": "Enable HMAC-signed webhook delivery (paid plans). When enabled together with webhook_url, the response returns the signing secret (monitor.webhook_secret), recoverable with the original Idempotency-Key during the valid recovery window. PATCHing true also re-enables an auto-disabled webhook and resets its failure counter."
+                  },
+                  "webhook_url": {
+                    "type": "string",
+                    "description": "Destination URL for webhook alert deliveries."
+                  },
+                  "notify_slack": {
+                    "type": "boolean",
+                    "description": "Enable Slack delivery. Requires a Slack integration connected in the dashboard."
+                  },
+                  "slack_integration_id": {
+                    "type": "string",
+                    "description": "Slack integration id from the dashboard OAuth flow."
+                  },
+                  "slack_channel_id": {
+                    "type": "string",
+                    "description": "Slack channel id to deliver to."
+                  },
+                  "team_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Retired. A monitor belongs to the account the key acts in. Absent or null is ignored; any other value answers 400 team_id_retired. Create only.",
+                    "deprecated": true
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Idempotency-Replayed": {
+                "$ref": "#/components/headers/Idempotency-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorMutationResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Monitor created. When this request enabled webhook signing, monitor.webhook_secret is present and recoverable by retrying with the original Idempotency-Key during its recovery window.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Idempotency-Replayed": {
+                "$ref": "#/components/headers/Idempotency-Replayed"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorMutationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Conflict. idempotency_conflict means the Idempotency-Key was finalized with a different request intent.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    },
+    "/v1/monitors/{id}/alerts": {
+      "get": {
+        "tags": [
+          "Monitors"
+        ],
+        "operationId": "list_monitor_alerts",
+        "summary": "List recent monitor alerts",
+        "description": "The newest limit alert deliveries for the monitor (default 25, at most 100), as a single page. has_more is true when older alerts exist past limit; this endpoint does not paginate, so next_cursor is always null and a larger limit reads further. entity_id (\"ent_{n}\") and mention_id (\"men_{n}\") are the ids GET /v1/entities/{id} and GET /v1/mentions use, and video_id is the YouTube video id that GET /v1/transcripts/{video_id} reads. Dispute a fired alert via POST /v1/feedback with type monitor_alert.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Monitor id."
+            },
+            "required": true,
+            "description": "Monitor id.",
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Alerts to return, newest first, 1 to 100. Default 25."
+            },
+            "required": false,
+            "description": "Alerts to return, newest first, 1 to 100. Default 25.",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "X-Arcmira-Version": {
+                "$ref": "#/components/headers/X-Arcmira-Version"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/PermissionError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "X-Request-Id": {
+        "description": "The request id, echoed from an X-Request-Id request header or minted as req_<uuid>. error.request_id carries the same value. Quote it when reporting a problem.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-Arcmira-Version": {
+        "description": "The API version that answered. Always v1.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "v1"
+          ]
+        }
+      },
+      "RateLimit-Limit": {
+        "description": "Requests allowed per 60-second window for this credential, as GET /v1/me rate_limit reports.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "RateLimit-Remaining": {
+        "description": "An estimate of the requests left in the current window. Limits are counted at each Cloudflare location, so it can read high; a 429 is the final word.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "RateLimit-Reset": {
+        "description": "Unix time in seconds when the current window ends.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Retry-After": {
+        "description": "Seconds to wait before retrying. error.retry_after_seconds carries the same value on an error.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Idempotency-Replayed": {
+        "description": "true when this is the stored response to an earlier request with the same Idempotency-Key; the request did not run again.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true"
+          ]
+        }
+      }
+    },
+    "schemas": {
+      "TranscriptSearchResponse": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The q parameter echoed back."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The limit applied."
+          },
+          "returned": {
+            "type": "integer",
+            "description": "Chunks returned."
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "channel_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Channel ids the search was scoped to, after entity_ids were expanded."
+              },
+              "entity_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Exact explicit entity_ids accepted for this search. Every id was resolved; an unknown id is refused."
+              },
+              "about": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedEntityRef"
+                },
+                "description": "The about ids, each with its name and type."
+              },
+              "by": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NamedEntityRef"
+                },
+                "description": "The by ids, each with its name and type."
+              },
+              "kind": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "sponsored",
+                    "organic",
+                    "mention"
+                  ]
+                },
+                "description": "The passage classes applied."
+              }
+            },
+            "required": [
+              "channel_ids",
+              "entity_ids",
+              "about",
+              "by",
+              "kind"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/PublicationWindow"
+          },
+          "chunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSearchChunk"
+            },
+            "description": "Ranked slices. Empty means no hit in the shows we index; say so, never search the open web."
+          },
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Newest published_at among the chunks. Null when there are none."
+          },
+          "search_index": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "catching_up",
+                  "unknown"
+                ],
+                "description": "Whether every indexed transcript is searchable. catching_up means older transcripts are still being added; note says so when the asked window reaches them."
+              },
+              "missing_before": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "While catching up, transcripts published before this date may be missing from search."
+              }
+            },
+            "required": [
+              "state",
+              "missing_before"
+            ],
+            "description": "Health of the search index behind these results. Catalog routes are unaffected by it."
+          },
+          "access": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "invalid_request_error",
+                  "authentication_error",
+                  "permission_error",
+                  "quota_exceeded",
+                  "rate_limit_error",
+                  "not_found",
+                  "conflict_error",
+                  "server_error"
+                ],
+                "description": "The error class. It fixes the HTTP status: invalid_request_error 400, authentication_error 401, quota_exceeded 402, permission_error 403, not_found 404, conflict_error 409, rate_limit_error 429, server_error 500. Switch on it for retry and gate handling."
+              },
+              "code": {
+                "type": "string",
+                "description": "The specific condition, stable and snake_case; doc_url anchors on it. x-arcmira-codes on this schema lists every code with its type, gate and meaning. The list is open: new codes may appear inside an existing type, so switch on type and gate first."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "no_credential",
+                  "invalid",
+                  "revoked"
+                ],
+                "description": "Only on invalid_api_key. no_credential: nothing was sent. invalid: a credential was sent and is unknown or malformed. revoked: the key exists and is no longer usable."
+              },
+              "message": {
+                "type": "string",
+                "description": "One plain line. Names the fix or the unlock."
+              },
+              "param": {
+                "type": "string",
+                "description": "The query or body parameter the gate refused, when one did."
+              },
+              "gate": {
+                "type": "string",
+                "enum": [
+                  "rows",
+                  "key",
+                  "plan",
+                  "freshness",
+                  "exposure_law",
+                  "rate",
+                  "pagination"
+                ],
+                "description": "Which boundary refused. Present on every gate error; switch on it without parsing the message."
+              },
+              "resource": {
+                "$ref": "#/components/schemas/ErrorResource"
+              },
+              "unlock": {
+                "type": "object",
+                "properties": {
+                  "tier": {
+                    "type": "string",
+                    "description": "The plan that lifts the gate."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim."
+                  },
+                  "offer": {
+                    "type": "null",
+                    "description": "Reserved for the agent-discount offer. Always null today."
+                  },
+                  "action": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the call does. send_signup_code sends a verification code to an address for an account key."
+                      },
+                      "method": {
+                        "type": "string",
+                        "description": "HTTP method to use."
+                      },
+                      "url": {
+                        "type": "string",
+                        "description": "Absolute endpoint carrying its ?src= attribution. Call it verbatim."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "method",
+                      "url"
+                    ],
+                    "description": "The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens."
+                  }
+                },
+                "required": [
+                  "tier",
+                  "url",
+                  "offer"
+                ],
+                "description": "How to lift the gate. Present when the gate has an unlock."
+              },
+              "retry_after_seconds": {
+                "type": "integer",
+                "description": "Present on rate gates. Mirrors the Retry-After header."
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "quote": {
+                    "$ref": "#/components/schemas/RefusedQuote"
+                  },
+                  "limit": {
+                    "$ref": "#/components/schemas/Limit"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page."
+                  }
+                },
+                "description": "Machine data the refusal carries for you to act on. Present only on the codes that name a field here."
+              },
+              "doc_url": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "message",
+              "doc_url",
+              "request_id"
+            ],
+            "description": "The gate that reduced this response. Present only when something was withheld; carries the same code, gate, and unlock an outright refusal would."
+          },
+          "freshness": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Freshness"
+              },
+              {
+                "description": "Present when your plan's freshness gate cut the window: where results on this plan stop. unlock names the plan that reads past it."
+              }
+            ]
+          },
+          "unlock": {
+            "type": "object",
+            "properties": {
+              "tier": {
+                "type": "string",
+                "description": "The plan that lifts the freshness gate."
+              },
+              "url": {
+                "type": "string",
+                "description": "Where to start that plan."
+              }
+            },
+            "required": [
+              "tier",
+              "url"
+            ],
+            "description": "Present with freshness when your plan's freshness gate cut the window; note says so."
+          },
+          "note": {
+            "type": "string",
+            "description": "One steering sentence for the agent reading this."
+          }
+        },
+        "required": [
+          "query",
+          "limit",
+          "returned",
+          "filters",
+          "window",
+          "chunks",
+          "as_of",
+          "search_index",
+          "note"
+        ],
+        "example": {
+          "query": "Ramp corporate cards",
+          "limit": 5,
+          "returned": 1,
+          "filters": {
+            "channel_ids": [
+              "UC-DRzaGnL_vtBUpCFH5M0tg"
+            ],
+            "entity_ids": [],
+            "about": [
+              {
+                "id": "ent_14",
+                "name": "Ramp",
+                "type": "organization"
+              }
+            ],
+            "by": [],
+            "kind": [
+              "sponsored"
+            ]
+          },
+          "window": {
+            "after": "2026-08-01T00:00:00Z",
+            "before": null
+          },
+          "chunks": [
+            {
+              "id": "UC-DRzaGnL_vtBUpCFH5M0tg/2026-08-04/dQw4w9WgXcQ.md#12",
+              "video_id": "dQw4w9WgXcQ",
+              "channel_id": "UC-DRzaGnL_vtBUpCFH5M0tg",
+              "channel_name": "TBPN",
+              "video_title": "TBPN | Tuesday, August 4",
+              "speakers": [
+                "John Coogan"
+              ],
+              "source": "creator_captions",
+              "source_label": "3rd Party (Video Creator)",
+              "published_at": "2026-08-04T17:00:00.000Z",
+              "text": "Ramp corporate cards have been on the show for a while now, and the pitch is still the same: spend less time on expenses.",
+              "start_seconds": 4787,
+              "watch_url": "/watch?v=dQw4w9WgXcQ&t=4787",
+              "cite_line": "[TBPN | Tuesday, August 4](/watch?v=dQw4w9WgXcQ&t=4787) · @1:19:47 · TBPN · Aug 4, 2026",
+              "score": 0.71,
+              "match": "phrase",
+              "about": [
+                {
+                  "id": "ent_14",
+                  "name": "Ramp",
+                  "type": "organization"
+                }
+              ],
+              "speakers_by": [
+                {
+                  "id": "ent_27",
+                  "name": "John Coogan",
+                  "type": "person"
+                }
+              ]
+            }
+          ],
+          "as_of": "2026-08-04T17:00:00.000Z",
+          "search_index": {
+            "state": "live",
+            "missing_before": null
+          },
+          "note": "Quote text as a spoken beat of a few sentences and cite watch_url with published_at. State the window from window.after when you passed one."
+        }
+      },
+      "NamedEntityRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Public entity id, ent_{n}."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The entity name. Null when the id no longer resolves."
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Entity type. Values: person (an individual), organization (a company or institution; legacy entities may read company or brand), product (a product or service), topic (a subject or theme), channel (a media source such as a YouTube channel), unknown (type was never classified)."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
+        ]
+      },
+      "PublicationWindow": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Inclusive start as an ISO instant. Null when the window has no start."
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exclusive end as an ISO instant. Null when the window has no end. Earlier than the before you sent when your plan's freshness gate cut the window."
+          }
+        },
+        "required": [
+          "after",
+          "before"
+        ],
+        "description": "The publication window the answer covers, [after, before) in UTC, normalized from after and before."
+      },
+      "TranscriptSearchChunk": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Search index chunk id. Opaque."
+          },
+          "video_id": {
+            "type": "string",
+            "description": "YouTube video id (11 characters)."
+          },
+          "channel_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YouTube channel id of the source channel."
+          },
+          "channel_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source channel name."
+          },
+          "channel_page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel's page on arcmira.com, absolute. Null when no channel is known."
+          },
+          "video_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Video title."
+          },
+          "speakers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Speaker names identified on this slice, when known."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transcript source class: arcmira_premium, creator_captions, or third_party_quick."
+          },
+          "source_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Human label for source."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Video publish timestamp. Cite it as the date of the quote."
+          },
+          "text": {
+            "type": "string",
+            "description": "The spoken slice. Search results include text on every plan within the permitted publication-date window."
+          },
+          "start_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Offset of the slice in the video, in seconds."
+          },
+          "watch_url": {
+            "type": "string",
+            "description": "Absolute watch URL on arcmira.com with the timestamp, e.g. https://arcmira.com/watch?v=...&t=4787."
+          },
+          "cite_line": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A ready citation line: title, clock, channel, date."
+          },
+          "score": {
+            "type": "number",
+            "description": "Retrieval score. Higher is a closer match. Not comparable across calls."
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "phrase",
+              "all_words",
+              "partial"
+            ],
+            "description": "How the passage holds q, ignoring case and punctuation: phrase holds every word of q in order, all_words holds each content word somewhere, partial holds only some. Passages holding the phrase or every word rank first. When no chunk is a phrase match, note says so."
+          },
+          "about": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedEntityRef"
+            },
+            "description": "Entities the passage is tagged about (excerpt pins, exact-name mentions, ad verdicts). Present on passages served from the spoken index."
+          },
+          "speakers_by": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedEntityRef"
+            },
+            "description": "The people speaking in the passage, as ids with names. Present on passages served from the spoken index."
+          }
+        },
+        "required": [
+          "id",
+          "video_id",
+          "channel_id",
+          "source",
+          "published_at",
+          "text",
+          "start_seconds",
+          "watch_url",
+          "score",
+          "match"
+        ]
+      },
+      "ErrorResource": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "media_rows"
+                ]
+              },
+              "beyond_row": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "beyond_row"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fresh_media"
+                ]
+              },
+              "window_days": {
+                "type": "integer"
+              },
+              "cutoff": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "window_days",
+              "cutoff"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sidebar_rows"
+                ]
+              },
+              "section": {
+                "type": "string",
+                "enum": [
+                  "topics",
+                  "entities"
+                ]
+              },
+              "beyond_row": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "section",
+              "beyond_row"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "counts"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "chart"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pagination"
+                ]
+              },
+              "param": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "offset",
+                  "cursor",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "param"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "premium_transcript"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "filter"
+                ]
+              },
+              "param": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "param"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "commercial"
+                ]
+              },
+              "what": {
+                "type": "string",
+                "enum": [
+                  "sponsors",
+                  "recommendations",
+                  "mention_details",
+                  "community_review",
+                  "paid_split"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "what"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "feature"
+                ]
+              },
+              "feature": {
+                "type": "string",
+                "enum": [
+                  "api",
+                  "export"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "feature"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "rows"
+                ]
+              },
+              "requested": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "remaining": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "requested",
+              "remaining"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "key"
+                ]
+              },
+              "scope": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "read",
+                  "monitors:write",
+                  "trackers:write",
+                  "recommendations:read",
+                  null
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "scope"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "requests"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ],
+        "description": "The value the boundary withheld, not the reason it refused. kind is a closed vocabulary and the fields beside it are fixed per kind; see https://arcmira.com/docs/errors#resource-kinds."
+      },
+      "RefusedQuote": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TranscriptQuote"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "charge": {
+                "type": "object",
+                "properties": {
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "rows",
+                      "credits"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number"
+                  },
+                  "from": {
+                    "type": "string",
+                    "enum": [
+                      "included",
+                      "on_demand",
+                      "mixed"
+                    ],
+                    "description": "Where the charge would come from at the current balance."
+                  }
+                },
+                "required": [
+                  "unit",
+                  "amount",
+                  "from"
+                ],
+                "description": "What the request would charge at the current balance. Absent when no current price could be read."
+              },
+              "max_on_demand_cents": {
+                "type": "integer",
+                "description": "The on-demand usage, in whole cents, this request needs beyond the plan's credits at the current balance."
+              }
+            }
+          }
+        ],
+        "description": "The refused price, on a priced refusal: quota_exceeded, spend_limit_exceeded and paid_plan_required."
+      },
+      "TranscriptQuote": {
+        "type": "object",
+        "properties": {
+          "quarters": {
+            "type": "integer",
+            "description": "Number of 15-minute blocks in the video, ceiling'd, minimum 1."
+          },
+          "rows": {
+            "type": "integer",
+            "description": "Credits the whole video uses, in rows: 300 credits per 15-minute block (75 rows; a row is 4 credits)."
+          }
+        },
+        "required": [
+          "quarters",
+          "rows"
+        ]
+      },
+      "Limit": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "plan_credits"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "credits"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "The plan credits a month. Carried by quota_exceeded when on-demand usage is off."
+              },
+              "used": {
+                "type": "number",
+                "description": "How much of amount is used this month, in credits."
+              },
+              "resets_at": {
+                "type": "string",
+                "description": "YYYY-MM-DD, the first day of next month (UTC), when used returns to 0."
+              }
+            },
+            "required": [
+              "kind",
+              "unit",
+              "amount",
+              "used",
+              "resets_at"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "on_demand_budget"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "credits"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "The on-demand budget a month, in credits ($0.002 a credit). Carried by quota_exceeded and spend_limit_exceeded when on-demand usage is on."
+              },
+              "used": {
+                "type": "number",
+                "description": "How much of amount is used this month, in credits."
+              },
+              "resets_at": {
+                "type": "string",
+                "description": "YYYY-MM-DD, the first day of next month (UTC), when used returns to 0."
+              }
+            },
+            "required": [
+              "kind",
+              "unit",
+              "amount",
+              "used",
+              "resets_at"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "member_on_demand"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "cents"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "The monthly on-demand limit an admin set for the person the key or token acts for, in US cents. Carried by member_limit."
+              },
+              "used": {
+                "type": "number",
+                "description": "How much of amount is used this month, in cents."
+              },
+              "resets_at": {
+                "type": "string",
+                "description": "YYYY-MM-DD, the first day of next month (UTC), when used returns to 0."
+              }
+            },
+            "required": [
+              "kind",
+              "unit",
+              "amount",
+              "used",
+              "resets_at"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "premium_hours"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "hours"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "description": "The Premium transcript hours Ultra plan credits cover a month. Carried by fair_use_cap."
+              },
+              "used": {
+                "type": "number",
+                "description": "How much of amount is used this month, in hours."
+              },
+              "resets_at": {
+                "type": "string",
+                "description": "YYYY-MM-DD, the first day of next month (UTC), when used returns to 0."
+              }
+            },
+            "required": [
+              "kind",
+              "unit",
+              "amount",
+              "used",
+              "resets_at"
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Freshness"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "freshness"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            ],
+            "description": "Where results stop on a plan that reads media after a delay."
+          }
+        ],
+        "description": "On quota_exceeded, spend_limit_exceeded, member_limit, fair_use_cap and freshness_requires_paid: the limit the refusal met. Absent when the server holds no figure for it."
+      },
+      "Freshness": {
+        "type": "object",
+        "properties": {
+          "delay_days": {
+            "type": "integer",
+            "description": "Days after publication before this plan reads a video."
+          },
+          "served_through": {
+            "type": "string",
+            "description": "YYYY-MM-DD (UTC). Results on this plan stop at this publish date; media published after it is not read."
+          }
+        },
+        "required": [
+          "delay_days",
+          "served_through"
+        ],
+        "description": "Where results stop on a plan that reads media after a delay."
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "invalid_request_error",
+                  "authentication_error",
+                  "permission_error",
+                  "quota_exceeded",
+                  "rate_limit_error",
+                  "not_found",
+                  "conflict_error",
+                  "server_error"
+                ],
+                "description": "The error class. It fixes the HTTP status: invalid_request_error 400, authentication_error 401, quota_exceeded 402, permission_error 403, not_found 404, conflict_error 409, rate_limit_error 429, server_error 500. Switch on it for retry and gate handling."
+              },
+              "code": {
+                "type": "string",
+                "description": "The specific condition, stable and snake_case; doc_url anchors on it. x-arcmira-codes on this schema lists every code with its type, gate and meaning. The list is open: new codes may appear inside an existing type, so switch on type and gate first."
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "no_credential",
+                  "invalid",
+                  "revoked"
+                ],
+                "description": "Only on invalid_api_key. no_credential: nothing was sent. invalid: a credential was sent and is unknown or malformed. revoked: the key exists and is no longer usable."
+              },
+              "message": {
+                "type": "string",
+                "description": "One plain line. Names the fix or the unlock."
+              },
+              "param": {
+                "type": "string",
+                "description": "The query or body parameter the gate refused, when one did."
+              },
+              "gate": {
+                "type": "string",
+                "enum": [
+                  "rows",
+                  "key",
+                  "plan",
+                  "freshness",
+                  "exposure_law",
+                  "rate",
+                  "pagination"
+                ],
+                "description": "Which boundary refused. Present on every gate error; switch on it without parsing the message."
+              },
+              "resource": {
+                "$ref": "#/components/schemas/ErrorResource"
+              },
+              "unlock": {
+                "type": "object",
+                "properties": {
+                  "tier": {
+                    "type": "string",
+                    "description": "The plan that lifts the gate."
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Absolute upgrade or sign-up URL carrying its ?src= attribution. Use it verbatim."
+                  },
+                  "offer": {
+                    "type": "null",
+                    "description": "Reserved for the agent-discount offer. Always null today."
+                  },
+                  "action": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "description": "What the call does. send_signup_code sends a verification code to an address for an account key."
+                      },
+                      "method": {
+                        "type": "string",
+                        "description": "HTTP method to use."
+                      },
+                      "url": {
+                        "type": "string",
+                        "description": "Absolute endpoint carrying its ?src= attribution. Call it verbatim."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "method",
+                      "url"
+                    ],
+                    "description": "The request that lifts the gate with no human, present when the caller can fix this itself. A key gate carries the signup send here; a plan or quota gate has no action and its url is a page a person opens."
+                  }
+                },
+                "required": [
+                  "tier",
+                  "url",
+                  "offer"
+                ],
+                "description": "How to lift the gate. Present when the gate has an unlock."
+              },
+              "retry_after_seconds": {
+                "type": "integer",
+                "description": "Present on rate gates. Mirrors the Retry-After header."
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "quote": {
+                    "$ref": "#/components/schemas/RefusedQuote"
+                  },
+                  "limit": {
+                    "$ref": "#/components/schemas/Limit"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "On terms_acceptance_required: the page where the person accepts the updated Terms of Service. On terms_updated: the Terms of Service page."
+                  }
+                },
+                "description": "Machine data the refusal carries for you to act on. Present only on the codes that name a field here."
+              },
+              "doc_url": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "message",
+              "doc_url",
+              "request_id"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "x-arcmira-codes": [
+          {
+            "code": "alert_not_found",
+            "type": "not_found",
+            "description": "A referenced alert does not exist or belongs to another account."
+          },
+          {
+            "code": "api_not_enabled",
+            "type": "permission_error",
+            "gate": "plan",
+            "description": "The plan does not include API access. unlock.url names the plan that does."
+          },
+          {
+            "code": "appearances_person_only",
+            "type": "invalid_request_error",
+            "description": "Appearance filtering applies to person entities only."
+          },
+          {
+            "code": "channel_not_found",
+            "type": "not_found",
+            "description": "No channel matches the id or slug."
+          },
+          {
+            "code": "email_verification_required",
+            "type": "permission_error",
+            "description": "Verify the account email before adding recipients."
+          },
+          {
+            "code": "entity_not_found",
+            "type": "not_found",
+            "description": "No entity matches the id, slug, or name."
+          },
+          {
+            "code": "fair_use_cap",
+            "type": "quota_exceeded",
+            "description": "A fair-use cap on the plan's credits is reached for this use this month, and the account has no granted or on-demand credits to use instead. Nothing was charged. details.limit carries the cap and what is used. An admin turns on on-demand usage or raises its budget, or the cap resets with the month."
+          },
+          {
+            "code": "feature_not_available",
+            "type": "permission_error",
+            "gate": "plan",
+            "description": "The plan does not include this feature. unlock.url names the plan that does."
+          },
+          {
+            "code": "feedback_not_found",
+            "type": "not_found",
+            "description": "No feedback submission with this id for this account."
+          },
+          {
+            "code": "filter_requires_paid",
+            "type": "permission_error",
+            "gate": "plan",
+            "description": "The parameter in param needs a paid plan; omit it for the free answer."
+          },
+          {
+            "code": "forbidden",
+            "type": "permission_error",
+            "description": "The caller may not perform this operation on this resource."
+          },
+          {
+            "code": "freshness_requires_paid",
+            "type": "permission_error",
+            "gate": "freshness",
+            "description": "The date window starts after results on this plan stop. details.limit carries delay_days and served_through; move the window to served_through or earlier, or open unlock.url for the plan that reads newer media."
+          },
+          {
+            "code": "id_required",
+            "type": "invalid_request_error",
+            "description": "A filter in param received a name where it takes an id (ent_{n} or UC...). Resolve the name first with GET /v1/entities/resolve and pass best.id or best.youtube_channel_id."
+          },
+          {
+            "code": "idempotency_conflict",
+            "type": "conflict_error",
+            "description": "The Idempotency-Key was sent before with a different request body. Send a new key for a new request."
+          },
+          {
+            "code": "idempotency_result_expired",
+            "type": "conflict_error",
+            "description": "The original one-time signing secret is no longer valid. Use a new request key for a new rotation."
+          },
+          {
+            "code": "insufficient_scope",
+            "type": "permission_error",
+            "gate": "key",
+            "description": "The key lacks the scope this route needs."
+          },
+          {
+            "code": "invalid_api_key",
+            "type": "authentication_error",
+            "gate": "key",
+            "description": "No usable credential. reason says whether none was sent, it is unknown, or it was revoked."
+          },
+          {
+            "code": "invalid_body",
+            "type": "invalid_request_error",
+            "description": "The JSON body failed validation; message names the field."
+          },
+          {
+            "code": "invalid_cursor",
+            "type": "invalid_request_error",
+            "description": "The continuation is invalid, expired, or belongs to another query. Restart without cursor."
+          },
+          {
+            "code": "invalid_email_recipients",
+            "type": "invalid_request_error",
+            "description": "Email recipients failed validation."
+          },
+          {
+            "code": "invalid_feedback_request",
+            "type": "invalid_request_error",
+            "description": "The feedback query or corrections do not fit the feedback type."
+          },
+          {
+            "code": "invalid_idempotency_key",
+            "type": "invalid_request_error",
+            "description": "Idempotency-Key must be 1 to 255 printable ASCII characters (0x21 to 0x7E). param is Idempotency-Key."
+          },
+          {
+            "code": "invalid_query",
+            "type": "invalid_request_error",
+            "description": "A query parameter failed validation; message names it."
+          },
+          {
+            "code": "invalid_slack_integration",
+            "type": "invalid_request_error",
+            "description": "Choose an active Slack integration owned by the account."
+          },
+          {
+            "code": "invalid_video_id",
+            "type": "invalid_request_error",
+            "description": "The video_id path segment is not an 11-character YouTube id."
+          },
+          {
+            "code": "job_requires_account",
+            "type": "authentication_error",
+            "gate": "key",
+            "description": "Transcription jobs belong to an account; sign up for a key."
+          },
+          {
+            "code": "member_limit",
+            "type": "quota_exceeded",
+            "gate": "rows",
+            "description": "The account's included credits are used up and the person the key or token acts for has reached their monthly on-demand limit in it. Nothing was charged, and there is no unlock. details.limit carries the limit and what is used, in US cents. An admin raises the limit on the Team page (https://arcmira.com/dashboard/members), or it resets with the month."
+          },
+          {
+            "code": "monitor_creation_unavailable",
+            "type": "server_error",
+            "description": "Monitor creation is temporarily unavailable. Retry the same request with the same key."
+          },
+          {
+            "code": "monitor_creation_unconfirmed",
+            "type": "server_error",
+            "description": "Monitor creation could not be confirmed. Retry the same request with the same key."
+          },
+          {
+            "code": "monitor_not_found",
+            "type": "not_found",
+            "description": "No monitor with this id on the account."
+          },
+          {
+            "code": "not_found",
+            "type": "not_found",
+            "description": "No route or resource at this path."
+          },
+          {
+            "code": "on_demand_paused",
+            "type": "quota_exceeded",
+            "gate": "rows",
+            "description": "The account's included credits are used up and its on-demand usage is paused, because a payment for an on-demand invoice was declined. Nothing was charged, and there is no unlock. On-demand resumes once the invoice is paid. An admin updates the card on the Billing & Invoices page (https://arcmira.com/dashboard/billing), which retries the payment."
+          },
+          {
+            "code": "owner_only",
+            "type": "permission_error",
+            "description": "Only an admin of the account may do this. Everyone in a team can create, edit, pause, delete and restore monitors."
+          },
+          {
+            "code": "owner_plan_required",
+            "type": "permission_error",
+            "description": "A team account follows its owner's plan, which does not include this. An admin can upgrade; a member's own plan does not apply."
+          },
+          {
+            "code": "pagination_gated",
+            "type": "permission_error",
+            "gate": "pagination",
+            "description": "Results past the free window need a paid plan."
+          },
+          {
+            "code": "paid_plan_required",
+            "type": "permission_error",
+            "description": "The operation needs a paid plan. unlock.url names the plan that does."
+          },
+          {
+            "code": "premium_transcript_requested",
+            "type": "permission_error",
+            "gate": "exposure_law",
+            "description": "Premium transcript text needs a plan with Premium transcripts."
+          },
+          {
+            "code": "quota_exceeded",
+            "type": "quota_exceeded",
+            "gate": "rows",
+            "description": "The read needs more credits than the plan, then the on-demand budget, have left. Nothing was charged. details.limit carries the plan credits or the on-demand budget the read met, with what is used and when it resets. unlock.url upgrades the plan or raises the budget."
+          },
+          {
+            "code": "rate_limited",
+            "type": "rate_limit_error",
+            "gate": "rate",
+            "description": "Too many requests in the window. Retry-After carries the wait."
+          },
+          {
+            "code": "recipient_upgrade_required",
+            "type": "permission_error",
+            "description": "The requested email recipient count exceeds the plan allowance."
+          },
+          {
+            "code": "recommendations_not_enabled",
+            "type": "permission_error",
+            "gate": "plan",
+            "description": "Commercial data needs a Pro+ plan."
+          },
+          {
+            "code": "resource_conflict",
+            "type": "conflict_error",
+            "description": "The operation conflicts with existing resource state."
+          },
+          {
+            "code": "scope_too_broad",
+            "type": "invalid_request_error",
+            "description": "The requested exact video scope exceeds the search filename cap; narrow by channel or date."
+          },
+          {
+            "code": "search_unavailable",
+            "type": "server_error",
+            "description": "Transcript search is unavailable (HTTP 503). Retry-After carries the wait."
+          },
+          {
+            "code": "server_error",
+            "type": "server_error",
+            "description": "Unexpected failure. Retry with backoff and quote request_id if it persists."
+          },
+          {
+            "code": "service_unavailable",
+            "type": "server_error",
+            "description": "The database was briefly overloaded or restarting (HTTP 503). Retry-After carries the wait; send the same request again."
+          },
+          {
+            "code": "signup_code_invalid",
+            "type": "invalid_request_error",
+            "description": "The signup code is wrong, expired, or spent; message names the attempts left."
+          },
+          {
+            "code": "signup_send_limited",
+            "type": "rate_limit_error",
+            "description": "Verification code sends hit a per-address, per-IP, or per-client cap. Retry-After carries the wait."
+          },
+          {
+            "code": "spend_limit_exceeded",
+            "type": "quota_exceeded",
+            "description": "The request would take on-demand usage past the account's on-demand budget this month. Nothing was charged. details.limit carries the budget and what is used. Raise the budget on the Spending page or wait for the month to reset; then read again, or send a POST /v1/transcriptions request again with a new Idempotency-Key."
+          },
+          {
+            "code": "team_id_retired",
+            "type": "invalid_request_error",
+            "description": "team_id is retired: a monitor belongs to the account the key acts in. Omit team_id or send null."
+          },
+          {
+            "code": "terms_acceptance_required",
+            "type": "permission_error",
+            "description": "The person the key or token acts for has not accepted the updated Terms of Service. details.url is the page where they accept; the key or token works again as soon as they do."
+          },
+          {
+            "code": "terms_updated",
+            "type": "permission_error",
+            "description": "The Terms of Service changed since the person the key or token acts for last accepted them. This call was not run. Continuing to use the API accepts the updated terms, so the same call succeeds when sent again. details.url is the terms page. Sent once per person."
+          },
+          {
+            "code": "tracker_create_retired",
+            "type": "invalid_request_error",
+            "description": "POST /v1/trackers is retired (HTTP 410): a tracker lives inside a monitor. Follow an entity id or an exact name with POST /v1/monitors/{id}/entities, which creates the tracker in that monitor."
+          },
+          {
+            "code": "tracker_delivery_retired",
+            "type": "invalid_request_error",
+            "description": "Trackers have no delivery of their own: a tracker alerts through its monitor. Omit notify_email, notify_webhook, notify_slack, webhook_url, slack_channel_id and slack_integration_id, or send the value that means the monitor's delivery (true for notify_email, false or null for the rest), and set delivery with PATCH /v1/monitors/{id}. param names the field."
+          },
+          {
+            "code": "tracker_not_found",
+            "type": "not_found",
+            "description": "No tracker with this id on the account."
+          },
+          {
+            "code": "transcript_fetching",
+            "type": "server_error",
+            "description": "The caption track is being fetched, or the transcript translated, now (HTTP 503). Retry-After carries the wait; nothing was charged."
+          },
+          {
+            "code": "transcript_requires_account",
+            "type": "authentication_error",
+            "gate": "key",
+            "description": "Full transcripts need an account key; unlock.action sends a signup code."
+          },
+          {
+            "code": "transcript_unavailable",
+            "type": "not_found",
+            "description": "The video has no transcript in the requested lane or language; languages lists what exists."
+          },
+          {
+            "code": "unknown_entity",
+            "type": "invalid_request_error",
+            "description": "An explicit entity_ids value does not resolve to a searchable entity."
+          },
+          {
+            "code": "webhook_not_configured",
+            "type": "conflict_error",
+            "description": "The monitor has no webhook to rotate a secret for. Set webhook_url first."
+          }
+        ]
+      },
+      "EntityResolveResponse": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The q parameter echoed back."
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The context parameter echoed back."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "single_fuzzy",
+              "ambiguous",
+              "fuzzy",
+              "none"
+            ],
+            "description": "exact: one entity is named q (or the handle, id or alias), and no better-known person carries the name. single_fuzzy: the only entity returned, not an exact name. ambiguous: several exact matches, or an exact match next to a better-known person sharing the name (Jordan the brand vs Michael Jordan). fuzzy: only loose matches. none: no match."
+          },
+          "best": {
+            "$ref": "#/components/schemas/ResolveCandidate"
+          },
+          "suggested": {
+            "$ref": "#/components/schemas/ResolveSuggestion"
+          },
+          "ask": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "One line to show the user: name, type, description, appearance count."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "type",
+                    "label"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "question",
+              "options"
+            ],
+            "description": "Set when best and suggested are both null and several entities fit: show the options to the user, or check every option id against the data and answer per entity."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolveCandidate"
+            },
+            "description": "Entities considered: exact names first, then initials, whole-word, spelling and substring matches, each by appearance count."
+          },
+          "note": {
+            "type": "string",
+            "description": "One steering sentence for the agent reading this."
+          }
+        },
+        "required": [
+          "query",
+          "context",
+          "confidence",
+          "best",
+          "suggested",
+          "ask",
+          "candidates",
+          "note"
+        ],
+        "example": {
+          "query": "Sam",
+          "context": null,
+          "confidence": "ambiguous",
+          "best": null,
+          "suggested": {
+            "id": "ent_124463",
+            "name": "Sam Altman",
+            "slug": "sam-altman",
+            "type": "person",
+            "appearance_count": 4399,
+            "youtube_channel_id": null,
+            "description": "CEO of OpenAI and former president of Y Combinator.",
+            "page": "https://arcmira.com/person/sam-altman",
+            "match": "word",
+            "reason": "dominant",
+            "evidence": "it has 4,399 appearances, 11x the next match (Sam Dunning, 397)",
+            "assumed": true
+          },
+          "ask": null,
+          "candidates": [
+            {
+              "id": "ent_123696",
+              "name": "Sam",
+              "slug": "sam",
+              "type": "person",
+              "appearance_count": 265,
+              "youtube_channel_id": null,
+              "description": "Common gender-neutral given name or nickname",
+              "page": "https://arcmira.com/person/sam",
+              "match": "exact"
+            }
+          ],
+          "note": "No row is certain. suggested is Sam Altman (person) because it has 4,399 appearances, 11x the next match (Sam Dunning, 397). Use it and tell the user you assumed it."
+        }
+      },
+      "ResolveCandidate": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Public entity id in the form \"ent_{n}\"."
+          },
+          "name": {
+            "type": "string",
+            "description": "Entity name."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL slug. Null when the entity has never been slugged."
+          },
+          "type": {
+            "type": "string",
+            "description": "Entity type. Values: person (an individual), organization (a company or institution; legacy entities may read company or brand), product (a product or service), topic (a subject or theme), channel (a media source such as a YouTube channel), unknown (type was never classified)."
+          },
+          "appearance_count": {
+            "type": "integer",
+            "default": 0,
+            "description": "Number of indexed appearances and mentions. Results are ordered by this, descending."
+          },
+          "youtube_channel_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YouTube channel id for channel entities. Null for every other type."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One catalog sentence that tells entities with the same name apart, for example \"Common gender-neutral given name or nickname\". Null when the catalog has none."
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The entity's page on arcmira.com, absolute. Link the name to it when you write the entity into an answer. Null for a type the site has no page for."
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "word",
+              "substring",
+              "acronym",
+              "spelling"
+            ],
+            "description": "How the entity's name relates to q: the whole name, a run of its words (Michael Jordan for Jordan), characters inside a word, the show's initials (My First Million for MFM), or a near spelling."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "type",
+          "youtube_channel_id",
+          "description",
+          "page",
+          "match"
+        ],
+        "description": "The one entity q means. Set on exact and single_fuzzy only. Name it in the answer."
+      },
+      "ResolveSuggestion": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ResolveCandidate"
+          },
+          {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "dominant",
+                  "only_word_match",
+                  "context",
+                  "acronym",
+                  "spelling"
+                ],
+                "description": "Why this entity stands out: dominant (10x the appearances of the next match), only_word_match, context (the context parameter points at it), acronym, spelling."
+              },
+              "evidence": {
+                "type": "string",
+                "description": "The numbers or words behind the reason, to repeat to the user."
+              },
+              "assumed": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ],
+                "description": "Always true: this is an assumption the answer must state."
+              }
+            },
+            "required": [
+              "reason",
+              "evidence",
+              "assumed"
+            ]
+          }
+        ],
+        "description": "Set when best is null but one entity stands out, with the reason and evidence. Use it and tell the user you assumed it."
+      },
+      "MonitorListResponse": {
+        "type": "object",
+        "properties": {
+          "monitors": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Monitor"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tracker_count": {
+                      "type": "integer",
+                      "description": "Number of trackers in the monitor."
+                    },
+                    "alerts_this_month": {
+                      "type": "integer",
+                      "description": "Alert deliveries written for this monitor since the start of the calendar month."
+                    },
+                    "slack_integration": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Slack integration id."
+                        },
+                        "team_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Slack workspace name."
+                        },
+                        "channel_name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Slack channel the integration posts to."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "team_name",
+                        "channel_name"
+                      ],
+                      "description": "Display metadata for the connected Slack integration. Null/absent when Slack is not configured."
+                    }
+                  },
+                  "required": [
+                    "tracker_count",
+                    "alerts_this_month"
+                  ]
+                }
+              ]
+            },
+            "description": "The monitors of the account the caller acts in, ordered by dashboard sort position, then name."
+          }
+        },
+        "required": [
+          "monitors"
+        ]
+      },
+      "Monitor": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Monitor id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Monitor name."
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "True when delivery is paused for all trackers in this monitor. New alerts are not queued, and queued email delivery checks the pause state again before sending. Use PATCH /v1/trackers/{id} with paused: true to pause one tracker."
+          },
+          "notify_emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Configured email recipients. External recipients must confirm before delivery. Free includes one additional recipient per monitor."
+          },
+          "email_recipients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "owner",
+                    "member",
+                    "external"
+                  ],
+                  "description": "owner: the address of the account the monitor belongs to. member: a teammate in that account. external: anyone else, who must confirm first."
+                },
+                "user_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The Arcmira user behind an owner or member address. Null for external recipients."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "pending",
+                    "unsubscribed",
+                    "suppressed",
+                    "removed",
+                    "owner_unverified",
+                    "plan_limited"
+                  ]
+                },
+                "invitation_status": {
+                  "type": "string",
+                  "enum": [
+                    "sent",
+                    "failed",
+                    "limited",
+                    "pending"
+                  ]
+                }
+              },
+              "required": [
+                "email",
+                "role",
+                "user_id",
+                "status"
+              ]
+            },
+            "description": "Every address the monitor reaches, with consent and invitation state. An account is not required to accept."
+          },
+          "notify_frequency": {
+            "type": "string",
+            "default": "realtime",
+            "description": "Delivery cadence. Values: realtime (deliver immediately), hourly (hourly digest), daily (daily digest)."
+          },
+          "digest_day": {
+            "type": "string",
+            "default": "monday",
+            "description": "Day of week for digest delivery."
+          },
+          "digest_time": {
+            "type": "string",
+            "default": "09:00",
+            "description": "Time of day (HH:MM) for digest delivery."
+          },
+          "notify_webhook": {
+            "type": "boolean",
+            "description": "True when webhook delivery is enabled."
+          },
+          "webhook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Webhook destination URL. Null when no webhook is configured."
+          },
+          "webhook_secret_set": {
+            "type": "boolean",
+            "description": "True when a webhook signing secret exists for this monitor. The secret itself is never returned on reads; enablement and rotation responses support recovery with the original Idempotency-Key during the valid recovery window."
+          },
+          "webhook_secret_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last 4 characters of the current signing secret, for identifying which secret you hold. Null until a secret exists."
+          },
+          "webhook_failures": {
+            "type": "integer",
+            "default": 0,
+            "description": "Consecutive webhook delivery failures recorded for this monitor. Reset by a secret rotation or PATCHing notify_webhook: true; 10 consecutive failures auto-disable a webhook."
+          },
+          "webhook_disabled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the webhook was auto-disabled after repeated failures. Null while delivery is enabled. Re-enable by PATCHing notify_webhook: true; rotation alone never re-enables."
+          },
+          "webhook_disabled_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the webhook was auto-disabled. Null while delivery is enabled."
+          },
+          "notify_slack": {
+            "type": "boolean",
+            "description": "True when Slack delivery is enabled."
+          },
+          "slack_integration_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slack integration used for delivery. Null when Slack is not configured."
+          },
+          "slack_channel_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slack channel to deliver to. Null when Slack is not configured."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the monitor was created."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When the monitor was last updated."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "account",
+              "member"
+            ],
+            "description": "account: the caller owns the account the monitor belongs to, or is an admin in it. member: the caller is a member of that team account, who may edit the monitor and its webhook but may not delete it."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "paused",
+          "notify_emails",
+          "notify_webhook",
+          "webhook_disabled_at",
+          "webhook_disabled_reason",
+          "notify_slack",
+          "slack_integration_id",
+          "slack_channel_id",
+          "created_at",
+          "updated_at",
+          "access"
+        ]
+      },
+      "MonitorMutationResponse": {
+        "type": "object",
+        "properties": {
+          "monitor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Monitor"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tracker_count": {
+                    "type": "integer",
+                    "description": "Number of trackers in the monitor. Always 0 in the create response."
+                  },
+                  "webhook_secret": {
+                    "type": "string",
+                    "description": "The webhook signing secret (\"whsec_...\"). Only present when this request NEWLY enabled webhook signing: a create with notify_webhook: true and a webhook_url, or a PATCH that turns the webhook on (or sets a URL) where no secret existed before. Store it securely. The same Idempotency-Key can recover it for up to 24 hours while it remains the current or valid previous secret. A displaced or expired secret returns idempotency_result_expired without rotating again."
+                  }
+                },
+                "required": [
+                  "tracker_count"
+                ]
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable confirmation."
+          }
+        },
+        "required": [
+          "monitor",
+          "message"
+        ]
+      },
+      "AlertListResponse": {
+        "type": "object",
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "description": "Newest alerts first."
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "True when older alerts exist past limit. The endpoint does not paginate: raise limit, up to 100, to read them."
+          },
+          "next_cursor": {
+            "type": "null",
+            "description": "Always null: this endpoint does not paginate."
+          }
+        },
+        "required": [
+          "alerts",
+          "has_more",
+          "next_cursor"
+        ]
+      },
+      "Alert": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Alert delivery id."
+          },
+          "tracker_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the tracker (tracked entity) that produced the alert."
+          },
+          "monitor_id": {
+            "type": "string",
+            "description": "Id of the monitor whose delivery sent the alert."
+          },
+          "entity_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public id (\"ent_{n}\") of the entity that triggered the alert, when recorded. Null on older alerts recorded before entity_id was stored. Resolve the entity through mention_id or the embedded tracker when this is null."
+          },
+          "mention_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public id (\"men_{n}\") of the mention or appearance that triggered the alert. Matches the id on /v1/mentions results. Null when not appearance-scoped."
+          },
+          "video_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YouTube video id (11 characters) of the video that triggered the alert. Null when not media-scoped."
+          },
+          "excerpt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the active mention excerpt used as mention evidence. Null when the alert was sent before evidence was recorded."
+          },
+          "evidence_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "excerpt",
+              null
+            ],
+            "description": "Which evidence layer was sent. Null on older alerts."
+          },
+          "channel": {
+            "type": "string",
+            "description": "Delivery channel. Values: email (sent by email), webhook (POSTed to the configured webhook URL), slack (sent to Slack)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Delivery status. Values: pending (queued for delivery), sent (delivered), failed (delivery failed; see error_message), skipped (delivery intentionally skipped)."
+          },
+          "final_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Terminal status after retries. Null while delivery is still in progress."
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Error details for failed deliveries. Null unless delivery failed."
+          },
+          "scheduled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When delivery was scheduled. Null when delivered immediately."
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the alert was actually sent. Null until delivery succeeds."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the alert was created."
+          },
+          "tracker": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Tracker id."
+              },
+              "entity_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Tracked entity name."
+              },
+              "entity_type": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Tracked entity type."
+              },
+              "display_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "User-facing display name for the tracker. Null when not customized."
+              }
+            },
+            "required": [
+              "id",
+              "entity_name",
+              "entity_type",
+              "display_name"
+            ],
+            "description": "The tracker the alert belongs to. Fields are null when the tracker was deleted."
+          },
+          "monitor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Monitor id."
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Monitor name."
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "The monitor the tracker belongs to. Null when that monitor was deleted."
+          }
+        },
+        "required": [
+          "id",
+          "tracker_id",
+          "monitor_id",
+          "entity_id",
+          "mention_id",
+          "video_id",
+          "excerpt_id",
+          "evidence_kind",
+          "channel",
+          "status",
+          "final_status",
+          "error_message",
+          "scheduled_at",
+          "sent_at",
+          "created_at",
+          "tracker",
+          "monitor"
+        ],
+        "description": "One delivery of an alert. Each alert uses 25 credits once, however many channels and recipients deliver it."
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Invalid request",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "AuthenticationError": {
+        "description": "Authentication error",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "QuotaExceeded": {
+        "description": "Quota exceeded",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PermissionError": {
+        "description": "Permission error",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Not found",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Rate limit exceeded. Retry-After carries the wait.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          },
+          "RateLimit-Limit": {
+            "$ref": "#/components/headers/RateLimit-Limit"
+          },
+          "RateLimit-Remaining": {
+            "$ref": "#/components/headers/RateLimit-Remaining"
+          },
+          "RateLimit-Reset": {
+            "$ref": "#/components/headers/RateLimit-Reset"
+          },
+          "Retry-After": {
+            "$ref": "#/components/headers/Retry-After"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Server error",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/X-Request-Id"
+          },
+          "X-Arcmira-Version": {
+            "$ref": "#/components/headers/X-Arcmira-Version"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "arc_sk_*"
+      }
+    }
+  }
+}

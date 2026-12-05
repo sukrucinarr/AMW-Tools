@@ -1,0 +1,96 @@
+# Lines in the shipped tree that chamnan's own redactor would alter, and why each is accepted.
+#
+# Written 2026-09-09, the first time the redactor was pointed at the tree it ships in. It knows
+# seventy-one credential shapes and had only ever been tested against fixtures. Every line here was
+# read before it was added; none is a real credential.
+#
+# Two kinds, and the second is a defect this file exists to keep visible rather than hide:
+#
+#   Documented examples — AWS's own published AKIA…EXAMPLE, a test card number, an xkcd
+#   password. Quoting these is what the documentation is for.
+#
+#   The redactor's own false positives — `"input_tokens": u.get("input_tokens", 0)` is destroyed
+#   because the word `token` sits beside a value, and so are `index_token_budget`, `ENV_FILE_KEY`
+#   and `_AUTHORED_SFC_EXTS`. Any user whose code contains `input_tokens` has that line mangled in
+#   their index. That is a real bug with a real cost, recorded here until it is fixed.
+#
+# One sha256 prefix of the stripped line, and the file it is in. A line that changes leaves the
+# baseline and the gate fails, which is the point: the accepted set may only shrink by hand.
+#
+01e9c2a6e8ab2783  bin/chamnan-map
+02f26a4581fc8488  CHANGELOG.md
+16bb3dee29e1b021  CHANGELOG.md
+17b87bc10c6140f0  bin/chamnan-map
+1e466d183534e33b  CHANGELOG.md
+2985c4071d404d37  lib/workspace.py
+2985c4071d404d37  site/lib/workspace.py
+3ad07b9ce63ce6d8  CHANGELOG.md
+3fec37fd60277269  hooks/chamnan_session_start.py
+4830bc98e24cb347  lib/workspace.py
+4830bc98e24cb347  site/lib/workspace.py
+4d474d76e44037dc  lib/catalogs.py
+4d474d76e44037dc  site/lib/catalogs.py
+75cbb20b30df647d  lib/profiles.py
+82813f511245f469  hooks/chamnan_scratch_watch.py
+8721b2476a8be9d9  lib/workspace.py
+8721b2476a8be9d9  site/lib/workspace.py
+8c40c762aa131662  bench/run_bench.py
+8ef34f57873b9334  lib/workspace.py
+8ef34f57873b9334  site/lib/workspace.py
+abb7f55cbcd3270b  README.md
+befad677f66d0342  hooks/chamnan_session_start.py
+bfddf4bc8ff2073a  README.md
+c2b18a2095a60aa5  bin/chamnan-map
+c4cbe79fba42d48f  lib/environments.py
+c4cbe79fba42d48f  lib/timeline.py
+c6662ccc1a4ceabc  bench/run_bench.py
+cb8de3d3bb99f3b1  hooks/chamnan_scratch_watch.py
+cf1d31c4b4ae3c3f  CHANGELOG.md
+d1236fcb063caf6e  SECURITY.md
+d4465519e33e7fcc  lib/deploy.py
+d4465519e33e7fcc  site/lib/deploy.py
+f434be58b7d890f7  lib/workspace.py
+f434be58b7d890f7  site/lib/workspace.py
+f8f109c3edda1bc8  CHANGELOG.md
+ff71df7beb2a48b3  lib/mapper.py
+ff71df7beb2a48b3  site/lib/mapper.py
+
+# Added 2026-09-10, every line read before it was added and none a real credential.
+# These arrived with the day's own work: comments that quote an example credential in order to
+# explain the rule that handles it, and the redactor's own long-standing false positives on
+# `index_token_budget` and `input_tokens`, which are budgets and counts rather than secrets and
+# are named in the header above as the second kind this file keeps visible.
+5fe75cfe6222b6df  SECURITY.md  shapes. A comment that reads *"the console password is Tr0ub4dor-2026"* is a sentence, and it
+bfd8114575f4cf0b  bench/run_bench.py  "input_tokens": u.get("input_tokens", 0),
+f24174518f7f6246  bench/run_bench.py  "output_tokens": u.get("output_tokens", 0),
+cdf4f8a84728b219  bin/chamnan-map  print(f"  Quick Index  {index_tokens:>8,.0f} tokens  ({share})")
+b41b2fabb8c0c553  bin/chamnan-map  print(f"  Full Detail  {detail_tokens:>8,.0f} tokens  (grep this, never read it whole)")
+5e573e79f31192f4  bin/chamnan-map  print(f"  directory: ~{rolled:,.0f} tokens injected per session instead of {index_tokens:,.0f}."
+9c95de21ec4accd1  hooks/chamnan_scratch_watch.py  # `sk-ant-api03-PLANTED...` reaches the filter as `api03` and a bare suffix, with the `sk-ant-`
+5ad3b55ff46139c7  hooks/chamnan_session_start.py  # attacker-controlled in a repository somebody else wrote. `AKIA…EXAMPLE.md`
+74f3ae6237cf7a68  lib/workspace.py  "index_token_budget": 100_000,
+147d7c181bbaf9e2  lib/workspace.py  "state_token_budget": 100_000,
+71d2f33cbc47d0bc  lib/workspace.py  A key with the wrong type is dropped rather than trusted. `{"index_token_budget": "three
+d4924db06f917287  lib/workspace.py  # CONTENT. `{"index_token_budget": true}` and `{"index_token_budget": 5000}` are both 28
+fdcf150896dbd943  lib/workspace.py  # Type as well as key. `{"index_token_budget": "three thousand"}` parses, survives the key
+
+# --- added 2026-09-24, the first full gate run since 2026-09-23 ---
+# Twelve new hits, all in files that arrived during 1.31 and none of them a leak: every one
+# is the redactor matching a NAME, or a fixture that exists to hold a secret. Judged one at a
+# time, because appending a hash silences a real leak exactly as well as a false positive.
+#
+# lib/canonical.py: a CONSTANT whose name ends in `_KEY`. The value is this package's own command name, and the
+# name-based assignment rule fires on the NAME, not on anything in the value.
+f81a19c2beb19f60  lib/canonical.py  _REQUIRES_KEY = "chamnan-" + "canonical"
+5532620749f5f817  lib/canonical.py  _INSTEAD_KEY = "chamnan-" + "instead"
+#
+# statistic/build_statistic.py: a JSON key ending in `_token`/`_tokens`, holding a count.
+4706cab772843057  statistic/build_statistic.py  "block_tokens": block_tok,
+af6f2db3a65e40b8  statistic/build_statistic.py  "chars_per_token": CHARS_PER_TOKEN,
+#
+# statistic/build_statistic.py: a comment quoting the `scheme://user:pass@host` shape the credentialed-URL rule was written
+# for — prose ABOUT the rule, matched by it.
+e427118b2ea9cca7  statistic/build_statistic.py  # `://` was written for the `scheme://user:pass@host` rule and matched both webhook URLs
+#
+# statistic/report/app.js: a constant named `RATE_KEYS`; the values are four rate names.
+5c7ae7915c11f716  statistic/report/app.js  const RATE_KEYS = ["t_new", "t_read", "t_write", "t_out"];

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": true,
+    "declarationDir": "dist",
+    "emitDeclarationOnly": true,
+    "erasableSyntaxOnly": true,
+    "exactOptionalPropertyTypes": true,
+    "forceConsistentCasingInFileNames": true,
+    "incremental": false,
+    "isolatedDeclarations": true,
+    "isolatedModules": true,
+    // `esnext.disposable` types `Symbol.dispose`, which the test client
+    // implements so `using` works. Types only: no emit change, no runtime
+    // floor change. Node.js 22.21 defines `Symbol.dispose` already — it is the
+    // `using` syntax that needs Node.js 24.
+    "lib": ["es2023", "esnext.disposable", "webworker"],
+    "module": "es2022",
+    "moduleDetection": "force",
+    "moduleResolution": "bundler",
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUncheckedIndexedAccess": true,
+    "noUncheckedSideEffectImports": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "outDir": "dist",
+    "resolveJsonModule": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": ".",
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "es2023",
+    "types": ["node"],
+    "verbatimModuleSyntax": true
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "node_modules/",
+    "test/",
+    "src/**/*.test.ts",
+    // Checked against Eve 0.x by tsconfig.vercel-eve-v0.json. The v0 modules
+    // that vercel-eve/v1 re-exports are still checked here, against Eve 1.x.
+    "src/vercel-eve/v0/**"
+  ]
+}

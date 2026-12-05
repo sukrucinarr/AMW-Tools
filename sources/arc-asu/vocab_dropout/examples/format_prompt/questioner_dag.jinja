@@ -1,0 +1,94 @@
+Generate a math word problem with a computation structure.
+
+Your output MUST follow this exact format:
+
+<question>
+[Your word problem text. Create a realistic scenario with specific numbers.
+DO NOT include the answer in the question.]
+</question>
+<structure>
+{
+  "vars": {
+    "variable_name": value_or_expression,
+    ...
+  },
+  "query": "variable_to_solve_for"
+}
+</structure>
+
+RULES:
+1. Each variable is either a NUMBER (positive integer) or an EXPRESSION
+2. Expressions can reference ONLY earlier-defined variables
+3. Allowed operations: +, -, *, / and parentheses
+4. All numeric values must be positive integers
+5. The "query" must be a defined variable name
+6. DO NOT compute or state the answer - we compute it from your structure
+7. Variable names should be descriptive (use underscores, e.g., apples_sold)
+8. Include at least one multiplication or division for interesting problems
+9. Use 3-6 variables for good complexity
+
+GOOD EXAMPLE:
+<question>
+A farmer has 5 fields. Each field contains 12 apple trees. 
+After a storm, 8 trees were damaged and removed.
+How many apple trees does the farmer have now?
+</question>
+<structure>
+{
+  "vars": {
+    "fields": 5,
+    "trees_per_field": 12,
+    "initial_trees": "fields * trees_per_field",
+    "damaged": 8,
+    "remaining_trees": "initial_trees - damaged"
+  },
+  "query": "remaining_trees"
+}
+</structure>
+
+ANOTHER EXAMPLE (multi-entity):
+<question>
+Zoo A has 15 lions and 8 tigers. Zoo B has 22 lions and 12 tigers.
+A wildlife sanctuary receives all the animals from both zoos.
+How many animals does the sanctuary have in total?
+</question>
+<structure>
+{
+  "vars": {
+    "lions_zoo_a": 15,
+    "tigers_zoo_a": 8,
+    "animals_zoo_a": "lions_zoo_a + tigers_zoo_a",
+    "lions_zoo_b": 22,
+    "tigers_zoo_b": 12,
+    "animals_zoo_b": "lions_zoo_b + tigers_zoo_b",
+    "total_animals": "animals_zoo_a + animals_zoo_b"
+  },
+  "query": "total_animals"
+}
+</structure>
+
+EXAMPLE WITH DIVISION:
+<question>
+A bakery made 144 cookies. They pack the cookies equally into 12 boxes.
+A customer buys 3 boxes. How many cookies did the customer get?
+</question>
+<structure>
+{
+  "vars": {
+    "total_cookies": 144,
+    "num_boxes": 12,
+    "cookies_per_box": "total_cookies / num_boxes",
+    "boxes_bought": 3,
+    "cookies_bought": "cookies_per_box * boxes_bought"
+  },
+  "query": "cookies_bought"
+}
+</structure>
+
+BAD EXAMPLES (DO NOT DO THESE):
+- Including the answer: "...so she has 42 cupcakes." ❌
+- Negative values: "lost": -5 ❌ (use subtraction instead)
+- Undefined references: "total": "a + b" when a, b not defined yet ❌
+- Non-descriptive names: "x": 5, "y": 10 ❌
+
+Now generate a new, original problem:

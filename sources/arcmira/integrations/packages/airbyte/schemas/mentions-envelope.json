@@ -1,0 +1,526 @@
+{
+  "type": "object",
+  "properties": {
+    "mentions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Public mention id in the form \"men_{n}\"."
+          },
+          "entity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Public entity id in the form \"ent_{n}\"."
+              },
+              "name": {
+                "type": "string",
+                "description": "Canonical entity name."
+              },
+              "type": {
+                "type": "string",
+                "description": "Entity type. Values: person (an individual), organization (a company or institution; legacy entities may read company or brand), product (a product or service), topic (a subject or theme), channel (a media source such as a YouTube channel), unknown (type was never classified)."
+              },
+              "slug": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "URL slug, the site's canonical id for every type but channel. Null when never slugged."
+              },
+              "page": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The entity's page on arcmira.com, absolute. Link the name to it when you write the entity into an answer. Null for a type the site has no page for."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "slug",
+              "page"
+            ]
+          },
+          "media": {
+            "type": "object",
+            "properties": {
+              "video_id": {
+                "type": "string",
+                "description": "YouTube video id (11 characters)."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Video title. Null when the video was indexed without metadata."
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Video URL. Null when unknown."
+              },
+              "published_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Video publish timestamp. Null when unknown."
+              },
+              "channel_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YouTube channel id of the source channel. Null when unknown."
+              },
+              "view_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Video view count at index time. Null when never fetched."
+              },
+              "source_channel": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Public entity id (\"ent_{n}\") of the source channel."
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Source channel name."
+                  },
+                  "url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Source channel URL. Null when unknown."
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "url"
+                ],
+                "description": "The channel entity that published the video. Null when the video has not been linked to a channel entity."
+              }
+            },
+            "required": [
+              "video_id",
+              "title",
+              "url",
+              "published_at",
+              "channel_id",
+              "view_count",
+              "source_channel"
+            ]
+          },
+          "start_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Start position in the video in integer seconds. 0 means \"full episode / no specific moment\". Null when the analyzer could not place it in time."
+          },
+          "end_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "End position in the video in integer seconds. 0 means \"full episode / no specific moment\". Null when the analyzer could not place it in time."
+          },
+          "is_appearance": {
+            "type": "boolean",
+            "description": "True when the person physically appears/speaks in the media (person entities only). Always false for organization, product, topic, and channel entities. Filtering with is_appearance=true on a non-person entity returns a 400 (appearances_person_only)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One sentence on why the entity comes up in this video, written to sit under the quoted line. Some mentions read in October 2026 hold the quoted transcript line instead. Null when not generated."
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Analyzer confidence between 0 and 1. Null for legacy mentions analyzed before confidence scoring."
+          },
+          "sentiment_score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Raw sentiment score between -1 and 1. Null when sentiment was not computed for this mention."
+          },
+          "sentiment": {
+            "type": "string",
+            "enum": [
+              "positive",
+              "neutral",
+              "negative"
+            ],
+            "description": "Derived sentiment label from sentiment_score. Values: positive (score above 0.2), negative (score below -0.2), neutral (score between -0.2 and 0.2 inclusive, or no score computed)."
+          },
+          "referenced_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL referenced in the mention. Null unless one was extracted."
+          },
+          "referenced_platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Platform referenced in the mention, e.g. \"twitter\". Null unless one was extracted."
+          },
+          "extracted_content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Verbatim content extracted for the mention. Null unless extraction ran."
+          },
+          "recommendations": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Public recommendation id in the form \"com_{n}\"."
+                    },
+                    "class": {
+                      "type": "string",
+                      "enum": [
+                        "sponsored",
+                        "organic",
+                        "mention"
+                      ],
+                      "description": "Commercial class. Values: sponsored (an ad-style promotion heard at that moment: a paid sponsor read, promo code, affiliate plug, thanks for supplied goods or venue, or a show promoting its own product as an ad), organic (an unpaid personal recommendation), mention (a neutral commercial mention)."
+                    },
+                    "verbatim_quote": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Verbatim quote from the transcript. Null when no quote was extracted."
+                    },
+                    "promo_code": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Promo code read out in the mention. Null unless one was detected."
+                    },
+                    "offer": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Offer text, e.g. \"20% off\". Null unless one was detected."
+                    },
+                    "confidence": {
+                      "type": "number",
+                      "description": "Classifier confidence between 0 and 1."
+                    },
+                    "start_seconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Start position in the video in integer seconds. 0 means \"full episode / no specific moment\". Null when the analyzer could not place it in time."
+                    },
+                    "end_seconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "End position in the video in integer seconds. 0 means \"full episode / no specific moment\". Null when the analyzer could not place it in time."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "class",
+                    "verbatim_quote",
+                    "promo_code",
+                    "offer",
+                    "confidence",
+                    "start_seconds",
+                    "end_seconds"
+                  ]
+                },
+                "description": "Commercial mentions (sponsored and organic) for the same entity in the same video."
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "description": "Only present when the request used details=full (requires a Pro+ plan)."
+          }
+        },
+        "required": [
+          "id",
+          "entity",
+          "media",
+          "start_seconds",
+          "end_seconds",
+          "is_appearance",
+          "description",
+          "confidence",
+          "sentiment_score",
+          "sentiment",
+          "referenced_url",
+          "referenced_platform",
+          "extracted_content"
+        ]
+      },
+      "description": "Newest first."
+    },
+    "has_more": {
+      "type": "boolean",
+      "description": "True when more results exist past this page."
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Opaque cursor for the next page. Null on the last page."
+    },
+    "entity": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Public entity id in the form \"ent_{n}\". Always the canonical entity id."
+            },
+            "canonical_id": {
+              "type": "string",
+              "description": "Public id of the canonical entity. Identical to id."
+            },
+            "name": {
+              "type": "string",
+              "description": "Canonical entity name."
+            },
+            "type": {
+              "type": "string",
+              "description": "Entity type. Values: person (an individual), organization (a company or institution; legacy entities may read company or brand), product (a product or service), topic (a subject or theme), channel (a media source such as a YouTube channel), unknown (type was never classified)."
+            },
+            "platform": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Source platform for channel entities, e.g. \"youtube\". Null unless the entity is platform-bound."
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Canonical external URL for the entity. Null when none is known."
+            },
+            "image_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Entity image URL. Null until an image has been resolved."
+            },
+            "image_checked_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Timestamp of the last image resolution attempt. Null until the image pipeline has visited this entity."
+            },
+            "appearance_count": {
+              "type": "integer",
+              "default": 0,
+              "description": "Number of indexed appearances and mentions of this entity. 0 when never counted."
+            },
+            "owner_entity_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Public id (\"ent_{n}\") of the owning entity, e.g. the organization behind a product. Null unless an ownership link exists."
+            },
+            "is_canonical": {
+              "type": "boolean",
+              "description": "True when the id you supplied is the canonical entity. False when your id was merged into this canonical record."
+            },
+            "merged_from_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Public id you supplied when it differs from the canonical entity, i.e. your id was merged into this record. Null unless a merge redirect happened."
+            },
+            "slug": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "URL slug, the site's canonical id for every type but channel. Null when never slugged."
+            },
+            "route": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Site-relative route of this entity's page on arcmira.com, e.g. \"/org/ramp\", \"/person/jane-doe\", \"/yt/@TBPNLive\". Null for a type the site has no page for."
+            },
+            "page": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The entity's page on arcmira.com, absolute. Link the name to it when you write the entity into an answer. Null for a type the site has no page for."
+            },
+            "appearances_page": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For a person, the list of their appearances on arcmira.com (their page opens on it). Null for every other type."
+            },
+            "mentions_page": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "For a person, the list of mentions of them on arcmira.com, page/mentions. Null for every other type: their page is the mentions list already."
+            }
+          },
+          "required": [
+            "id",
+            "canonical_id",
+            "name",
+            "type",
+            "platform",
+            "url",
+            "image_url",
+            "image_checked_at",
+            "owner_entity_id",
+            "is_canonical",
+            "merged_from_id",
+            "slug",
+            "route",
+            "page",
+            "appearances_page",
+            "mentions_page"
+          ]
+        },
+        {
+          "description": "The resolved entity the mentions belong to."
+        }
+      ]
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Inclusive start as an ISO instant. Null when the window has no start."
+        },
+        "before": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Exclusive end as an ISO instant. Null when the window has no end. Earlier than the before you sent when your plan's freshness gate cut the window."
+        }
+      },
+      "required": [
+        "after",
+        "before"
+      ],
+      "description": "The publication window the answer covers, [after, before) in UTC, normalized from after and before."
+    },
+    "note": {
+      "type": "string",
+      "description": "Present on a free preview page: where the list stops and the plan that lifts it. Say so rather than calling this every mention."
+    },
+    "unlock": {
+      "type": "object",
+      "properties": {
+        "tier": {
+          "type": "string",
+          "description": "The plan that lifts the preview."
+        },
+        "url": {
+          "type": "string",
+          "description": "Where to start that plan."
+        }
+      },
+      "required": [
+        "tier",
+        "url"
+      ],
+      "description": "Present with note on a free preview page."
+    },
+    "freshness": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "delay_days": {
+              "type": "integer",
+              "description": "Days after publication before this plan reads a video."
+            },
+            "served_through": {
+              "type": "string",
+              "description": "YYYY-MM-DD (UTC). Results on this plan stop at this publish date; media published after it is not read."
+            }
+          },
+          "required": [
+            "delay_days",
+            "served_through"
+          ],
+          "description": "Where results stop on a plan that reads media after a delay."
+        },
+        {
+          "description": "Present when your plan's freshness gate cut the window: where results on this plan stop. unlock names the plan that reads past it."
+        }
+      ]
+    }
+  },
+  "required": [
+    "mentions",
+    "has_more",
+    "next_cursor",
+    "entity",
+    "window"
+  ]
+}

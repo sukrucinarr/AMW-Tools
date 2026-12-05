@@ -1,0 +1,283 @@
+import { jsonSchema } from "ai";
+import type { InferToolInput, InferToolOutput, Tool } from "ai";
+
+import { resolveActorInputs, resolveCallPolicy } from "../../agents/actor-inputs.ts";
+import type { ActorResolver, InputsResolver } from "../../agents/actor-inputs.ts";
+import { shouldWarn } from "../../agents/capture.ts";
+import type { ArcjetAgentClient } from "../../agents/capture.ts";
+import type { ArcjetAgentContext } from "../../agents/context.ts";
+import { denialResult, unavailableResult } from "../../agents/denial.ts";
+import type { OnGuardError } from "../../agents/guard-action.ts";
+import { runGuarded } from "../../agents/guarded.ts";
+import { arcjetProtectedTool } from "../../agents/internal.ts";
+import { assertValidAction } from "../../agents/label.ts";
+import type { DecisionDeny, RuleWithInput, ArcjetMetadata } from "../../types.ts";
+
+// Re-exported because this is the module the type was declared in before it
+// became shared, and `guardTool`'s callers already import from here.
+export type { ArcjetDenialResult } from "../../agents/denial.ts";
+
+/**
+ * Policy for `guardTool()` — how to guard a tool's execution.
+ *
+ * Specifies the guard action name, optional rules to evaluate, metadata
+ * context, and optional denial handler. Rules can be static or computed
+ * from the tool's input.
+ *
+ * **Constraints:**
+ * - The tool must not declare its own `contextSchema` (that slot carries the `ArcjetAgentContext`).
+ * - The `action` is required and is the guard label and capture action.
+ * - `rules` may be omitted to submit none. The guard call still happens.
+ * - Metadata is merged on top of the context's and can depend on input.
+ */
+export interface GuardToolPolicy<T extends Tool> {
+  /** Guard label and capture action: `"resource.verb"`, past tense. */
+  action: string;
+  /**
+   * Rules to evaluate, static or computed from the tool's input. Omitting
+   * this, or returning `[]`, submits no rules — it does not skip the guard
+   * call, which still costs a round trip and returns a decision.
+   */
+  rules?: RuleWithInput[] | ((input: InferToolInput<T>) => RuleWithInput[]);
+  /**
+   * Trusted actor identity, or a resolver over parsed input and trusted
+   * context. Derive it from authenticated server-side context; never trust a
+   * model-produced tool input as the actor identity — a policy can be
+   * conditioned on the actor, so a model-controlled value could escape scope.
+   *
+   * @example
+   * ```ts
+   * // Static, from trusted context set up before the run.
+   * actor: trustedClient.id,
+   * // Or resolved from the agent context (not the model's tool input).
+   * actor: (input, ctx) => ctx?.userId ?? "anonymous",
+   * ```
+   */
+  actor?: ActorResolver<[InferToolInput<T>, ArcjetAgentContext | undefined]>;
+  /**
+   * Typed remote-policy inputs, or a resolver over the parsed tool input and
+   * trusted context. Build each value with {@link policyInput}.
+   *
+   * @example
+   * ```ts
+   * inputs: ({ recipient, body }) => ({
+   *   recipient: policyInput.server.string(recipient),
+   *   body: policyInput.local.string(body),
+   * }),
+   * ```
+   */
+  inputs?: InputsResolver<[InferToolInput<T>, ArcjetAgentContext | undefined]>;
+  /** Metadata merged over the context's (object, or per-call function of the tool input). */
+  metadata?: ArcjetMetadata | ((input: InferToolInput<T>) => ArcjetMetadata);
+  /** Explicit correlation ID; overrides the context's when set. */
+  correlationId?: string;
+  /**
+   * How to respond when guard evaluation is unavailable (the default is
+   * `"deny"`). With `"allow"`, the wrapped tool executes on any guard
+   * error or failed-open decision, and a warning is emitted. With `"deny"`,
+   * the tool does not execute and the model receives an `ArcjetDenialResult`.
+   */
+  onGuardError?: OnGuardError;
+  /**
+   * Reshape the denial payload the model sees for a real DENY decision.
+   * Unavailable guards take the `onUnavailable` path instead and return the
+   * fixed `{ reason: "ERROR", retryable: true, retryAfterSeconds: 5 }` result;
+   * this callback does not fire for outages.
+   */
+  onDeny?: (decision: DecisionDeny) => unknown;
+}
+
+/**
+ * Backoff hint returned to the model when the guard is unavailable.
+ *
+ * A rate-limit denial derives its hint from the denying rule's
+ * `resetAtUnixSeconds`. This path has nothing to derive from: the fail-open
+ * decision is synthesized locally with no rate-limit result, and several of the
+ * conditions that reach here receive no response at all. Five seconds paces a
+ * model's retry loop — long enough that a retry is not effectively immediate,
+ * short enough that the agent does not appear hung.
+ */
+const contextSchema = jsonSchema<ArcjetAgentContext | undefined>(
+  {
+    type: "object",
+    properties: {
+      correlationId: { type: "string" },
+      metadata: { type: "object" },
+    },
+    required: ["correlationId"],
+  },
+  {
+    validate(value) {
+      if (value === undefined) {
+        return { success: true, value: undefined };
+      }
+      if (typeof value !== "object" || value === null) {
+        return {
+          success: false,
+          error: new Error("@arcjet/guard: toolsContext entry is not an ArcjetAgentContext"),
+        };
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- object guard enables field access
+      const correlationId = (value as ArcjetAgentContext).correlationId;
+      if (typeof correlationId !== "string") {
+        return {
+          success: false,
+          error: new Error("@arcjet/guard: toolsContext entry is not an ArcjetAgentContext"),
+        };
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- object guard enables field access
+      const metadata = (value as ArcjetAgentContext).metadata;
+      // Accept undefined or any plain object (reject arrays and null)
+      if (
+        metadata !== undefined &&
+        (typeof metadata !== "object" || Array.isArray(metadata) || metadata === null)
+      ) {
+        return {
+          success: false,
+          error: new Error("@arcjet/guard: toolsContext entry is not an ArcjetAgentContext"),
+        };
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- schema validation narrows object to ArcjetAgentContext
+      return { success: true, value: value as ArcjetAgentContext };
+    },
+  },
+);
+
+// Emitted when a protected tool runs without an ArcjetAgentContext. A forgotten
+// `toolsContext` silently runs guard checks uncorrelated and the compiler
+// cannot catch it (the injected context type is optional), so the first
+// occurrence always warns — even with logging off. Later occurrences respect
+// `ARCJET_LOG_LEVEL`.
+let warnedMissingToolsContext = false;
+
+function warnMissingToolsContext(action: string): void {
+  if (warnedMissingToolsContext && !shouldWarn()) {
+    return;
+  }
+  warnedMissingToolsContext = true;
+  console.warn(
+    `@arcjet/guard: tool call "${action}" has no ArcjetAgentContext; ` +
+      "guard checks run uncorrelated. Pass toolsContext: aiToolsContext(ctx, tools).",
+  );
+}
+
+/**
+ * Wraps an AI SDK tool with guard-gated execution and event capture.
+ *
+ * Always runs `guard()` before the tool, submitting `policy.rules` or none; on
+ * DENY the tool never executes and the model receives an `ArcjetDenialResult`
+ * (or the result of `policy.onDeny`). On ALLOW — which is what submitting no
+ * rules returns — the tool runs and the outcome is captured.
+ *
+ * Guard API errors behavior depends on `policy.onGuardError` (defaults to `"deny"`):
+ * - `"deny"` (default): Tool does not execute; the model receives an `ArcjetDenialResult`
+ *   with `reason: "ERROR"`, `retryable: true`, and a fixed `retryAfterSeconds: 5` hint.
+ * - `"allow"`: Tool still runs, with a warning gated on `ARCJET_LOG_LEVEL`.
+ *
+ * The wrapper injects a `contextSchema` of `ArcjetAgentContext | undefined` to
+ * carry correlation and metadata, so a tool that declares its own
+ * `contextSchema` cannot be wrapped.
+ *
+ * @param client - Guard client from `launchArcjet()`
+ * @param tool - The tool to wrap; must have an `execute` function and no `contextSchema`
+ * @param policy - Execution policy: `action` (required), `rules`, `metadata`, `correlationId` override, `onGuardError`, `onDeny` hook
+ * @returns A tool with protected `execute`, injected `contextSchema`, and context type `ArcjetAgentContext | undefined`
+ *
+ * @example
+ * ```ts
+ * import { launchArcjet, tokenBucket } from "@arcjet/guard";
+ * import { tool, jsonSchema, generateText } from "ai";
+ * import { guardTool, createAgentContext, aiToolsContext } from "@arcjet/guard/vercel-ai/v7";
+ *
+ * const arcjetClient = launchArcjet({ key: process.env.ARCJET_KEY! });
+ *
+ * const sendEmailTool = tool({
+ *   description: "Send an email",
+ *   inputSchema: jsonSchema<{ to: string; subject: string }>({
+ *     type: "object",
+ *     properties: { to: { type: "string" }, subject: { type: "string" } },
+ *     required: ["to", "subject"],
+ *   }),
+ *   execute: async (input) => {
+ *     // Real email service call
+ *     return { success: true, messageId: "msg-123" };
+ *   },
+ * });
+ *
+ * const emailLimit = tokenBucket({
+ *   refillRate: 5,
+ *   intervalSeconds: 60,
+ *   maxTokens: 5,
+ * });
+ *
+ * const protectedEmail = guardTool(arcjetClient, sendEmailTool, {
+ *   action: "email.sent",
+ *   onGuardError: "deny", // default — blocks the call if Arcjet is unreachable
+ *   rules: () => [emailLimit({ key: userId, requested: 1 })],
+ * });
+ *
+ * const ctx = createAgentContext({ correlationId: "req-123" });
+ * const protectedTools = { sendEmail: protectedEmail };
+ * const result = await generateText({
+ *   model: languageModel, // Use a real language model, e.g., from @ai-sdk/openai
+ *   tools: protectedTools,
+ *   toolsContext: aiToolsContext(ctx, protectedTools),
+ *   prompt: "Send a confirmation email",
+ * });
+ * ```
+ */
+export function guardTool<T extends Tool>(
+  client: ArcjetAgentClient,
+  tool: T,
+  policy: GuardToolPolicy<T>,
+): Tool<InferToolInput<T>, InferToolOutput<T>, ArcjetAgentContext | undefined> {
+  assertValidAction(policy.action, "guardTool");
+  if (typeof tool.execute !== "function") {
+    // oxlint-disable-next-line unicorn/prefer-type-error -- Error preserves backward compatibility; changing to TypeError is an observable API change
+    throw new Error("@arcjet/guard: guardTool() requires a tool with an execute function");
+  }
+  if (tool.contextSchema !== undefined) {
+    throw new Error(
+      "@arcjet/guard: guardTool() cannot wrap a tool that declares its own contextSchema",
+    );
+  }
+  const originalExecute = tool.execute.bind(tool);
+
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- schema injection and denial result unification via cast
+  return {
+    ...tool,
+    [arcjetProtectedTool]: true,
+    contextSchema,
+    async execute(input: InferToolInput<T>, options: never) {
+      // `options.context` was validated by contextSchema above.
+      const opts = options as {
+        context?: ArcjetAgentContext;
+        [key: string]: unknown;
+      };
+      const ctx = opts.context;
+      if (ctx === undefined) {
+        warnMissingToolsContext(policy.action);
+      }
+      const correlationId = policy.correlationId ?? ctx?.correlationId;
+      const call = resolveCallPolicy(policy, input, policy.action);
+      const remote = await resolveActorInputs(policy, call.action, input, ctx);
+      const metadata = { ...ctx?.metadata, ...call.metadata };
+
+      const result = runGuarded(client, {
+        action: call.action,
+        rules: call.rules,
+        correlationId,
+        metadata,
+        degraded: call.degraded ?? remote.degraded,
+        ...remote.fields,
+        ...(policy.onGuardError !== undefined && { onGuardError: policy.onGuardError }),
+        onDeny: (decision) =>
+          policy.onDeny === undefined ? denialResult(decision) : policy.onDeny(decision),
+        onUnavailable: () => unavailableResult(),
+        // oxlint-disable-next-line typescript/no-unsafe-return -- tool output type inferred dynamically
+        execute: () => originalExecute(input, options),
+      });
+      return result as unknown;
+    },
+  } as unknown as Tool<InferToolInput<T>, InferToolOutput<T>, ArcjetAgentContext | undefined>;
+}

@@ -1,0 +1,198 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Backends\Common;
+
+use App\Libs\Container;
+use App\Libs\Options;
+use DateInterval;
+use JsonException;
+use Psr\Log\LoggerInterface as iLogger;
+use Throwable;
+
+trait CommonTrait
+{
+    /**
+     * Wrap closure into try catch response.
+     *
+     * @param Context $context Context to associate the call with.
+     * @param callable():Response $fn Closure
+     * @param string|null $action the action name to make error message more clear.
+     *
+     * @return Response Response object.
+     * @todo Expand the catch to include common http errors. json decode failing.
+     * @todo raise the log level to error instead of warning as it's currently doing, warning imply it's ok to ignore.
+     */
+    protected function tryResponse(Context $context, callable $fn, ?string $action = null): Response
+    {
+        try {
+            $response = $fn();
+
+            if (false === $response instanceof Response) {
+                return new Response(status: true, response: $response);
+            }
+
+            return $response;
+        } catch (Throwable $e) {
+            return new Response(
+                status: false,
+                error: new Error(
+                    ...lw(
+                        message: "{identity.client}: '{identity.backend}' {action} {exception.message}",
+                        context: [
+                            'action' => $action ?? '',
+                            'identity' => [
+                                'backend' => $context->backendName,
+                                'client' => $context->clientName,
+                            ],
+                            ...exception_log($e),
+                        ],
+                        e: $e,
+                    ),
+                    level: Levels::WARNING,
+                    previous: $e,
+                ),
+            );
+        }
+    }
+
+    /**
+     * Try to cache the result of a function.
+     *
+     * @param Context $context Context to associate the call with.
+     * @param string $key Cache key. The key will be prefixed with the backend name.
+     * @param callable():mixed $fn Function to cache.
+     * @param DateInterval $ttl Time to live.
+     * @param iLogger|null $logger Logger to use.
+     *
+     * @return mixed result of the closure.
+     */
+    protected function tryCache(
+        Context $context,
+        string $key,
+        callable $fn,
+        DateInterval $ttl,
+        ?iLogger $logger = null,
+    ): mixed {
+        $cacheKey = $cache = null;
+        try {
+            $cache = $context->cache->getInterface();
+            $cacheKey = $context->backendName . '_' . $key;
+            if (true === ag_exists($context->options, Options::PLEX_USER_PIN)) {
+                $cacheKey .= '_with_pin';
+            }
+
+            if (true === $cache->has($cacheKey)) {
+                $logger?->debug("{identity.client} Cache hit for key '{identity.backend}: {key}'.", [
+                    'key' => $key,
+                    'identity' => [
+                        'client' => $context->clientName,
+                        'backend' => $context->backendName,
+                    ],
+                ]);
+                return $cache->get($cacheKey);
+            }
+        } catch (\Psr\SimpleCache\InvalidArgumentException) {
+            $logger?->error("{identity.client} Failed to retrieve cached data for '{identity.backend}: {key}'.", [
+                'identity' => [
+                    'client' => $context->clientName,
+                    'backend' => $context->backendName,
+                ],
+                'key' => $key,
+            ]);
+        }
+
+        $data = $fn();
+
+        if (null === $cache || null === $cacheKey) {
+            return $data;
+        }
+
+        try {
+            $cache->set($cacheKey, $data, $ttl);
+        } catch (\Psr\SimpleCache\InvalidArgumentException) {
+            $logger?->error("{identity.client} Failed to cache data for key '{identity.backend}: {key}'.", [
+                'identity' => [
+                    'client' => $context->clientName,
+                    'backend' => $context->backendName,
+                ],
+                'key' => $key,
+            ]);
+        }
+
+        return $data;
+    }
+
+    /**
+     * Get Logger.
+     *
+     * @return iLogger Return the logger.
+     */
+    protected function getLogger(): iLogger
+    {
+        return Container::get(iLogger::class);
+    }
+
+    /**
+     * Extract a short backend-provided reason from an HTTP response body.
+     */
+    protected function getBackendResponseReason(?string $body, int $limit = 500): ?string
+    {
+        if ('' === ($body = trim((string) $body))) {
+            return null;
+        }
+
+        try {
+            $json = json_decode($body, true, flags: JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_IGNORE);
+
+            if (is_array($json)) {
+                $reason = ag($json, [
+                    'message',
+                    'Message',
+                    'error.message',
+                    'error',
+                    'Error',
+                    'errors.0.message',
+                    'errors.0.title',
+                ]);
+
+                if (is_scalar($reason) && '' !== trim((string) $reason)) {
+                    return trim((string) $reason);
+                }
+            }
+        } catch (JsonException) {
+        }
+
+        if (false !== ($xml = @simplexml_load_string($body))) {
+            $xmlData = json_decode(json_encode($xml, JSON_INVALID_UTF8_IGNORE), true);
+
+            if (is_array($xmlData)) {
+                $reason = ag($xmlData, [
+                    'error',
+                    'errors.error',
+                    'message',
+                    'Message',
+                ]);
+
+                if (is_array($reason)) {
+                    $reason = array_shift($reason);
+                }
+
+                if (is_scalar($reason) && '' !== trim((string) $reason)) {
+                    return trim((string) $reason);
+                }
+            }
+        }
+
+        if ('' === ($reason = trim(strip_tags($body)))) {
+            return null;
+        }
+
+        if (strlen($reason) > $limit) {
+            return substr($reason, 0, $limit) . '...';
+        }
+
+        return $reason;
+    }
+}

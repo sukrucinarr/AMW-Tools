@@ -1,0 +1,144 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [":dependencyDashboardApproval"],
+  "enabledManagers": ["github-actions", "npm"],
+  "minimumReleaseAge": "7 days",
+  "schedule": [],
+  "updateNotScheduled": false,
+  "semanticCommitScope": "",
+  "semanticCommitType": "deps",
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "dependencyDashboardCategory": "GitHub Actions updates"
+    },
+    {
+      "matchManagers": ["npm"],
+      "dependencyDashboardCategory": "JavaScript updates"
+    },
+    {
+      "matchDepTypes": ["devDependencies"],
+      "semanticCommitScope": "dev",
+      "semanticCommitType": "deps",
+      "automerge": true
+    },
+    {
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "automerge": true
+    },
+    {
+      "matchManagers": ["npm", "github-actions"],
+      "matchPackageNames": ["node", "actions/node-versions"],
+      "groupName": "node",
+      "allowedVersions": "<27"
+    },
+    {
+      "description": "Pin @types/node to the oldest supported Node.js line (22.x) so type checking reflects the minimum supported runtime rather than a newer one.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@types/node"],
+      "allowedVersions": "<23"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@bytecodealliance/jco"],
+      "allowedVersions": "<=1.5.0"
+    },
+    {
+      "description": "Never automerge eve. `@arcjet/guard/vercel-eve/v1` types against ToolDefinition, ApprovalContext, ApprovalResponseContext, ApprovalStatus, SessionContext, AgentDefinition.approval, and HookEventMap. A green typecheck is necessary but not sufficient: the namespace also depends on two `Symbol.for` brands `defineTool` stamps, on the definition-source key staying non-enumerable and configurable, on eve's hook loader accepting the session stream version 27 keys `arcjetHooks` registers, and on fact payload fields — runtime contracts the test/vercel-eve/v1 suite checks against the installed eve. Keep the range on 1.x; vercel-eve/v2 is added deliberately, not by a bump. Matched by dependency name so the eve-v0 alias keeps its own rule.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["eve"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge eve-v0, the npm alias of eve 0.x that `@arcjet/guard/vercel-eve/v0` is tested against. 0.x minors may break. Keep the alias below 0.84: eve 0.84 moved hooks to session stream version 27 facts and rejects the event keys v0's `arcjetHooks` registers, so v0's hooks support stops at 0.83.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["eve-v0"],
+      "automerge": false,
+      "allowedVersions": "<0.84"
+    },
+    {
+      "description": "Never automerge @mastra/core majors. `@arcjet/guard/mastra/v1` types against Processor, createTool, ToolHooks, and RequestContext reserved keys. A green typecheck is necessary but not sufficient. Keep the range on 1.x; mastra/v2 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@mastra/core"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge @anthropic-ai/claude-agent-sdk. It is pre-1.0 and tracks Claude Code patch-for-patch, so a minor release may break. `@arcjet/guard/claude-agent-sdk/v0` types against SdkMcpToolDefinition, Options.hooks, HookCallback, and HookJSONOutput. Keep the range below 1.0; claude-agent-sdk/v1 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@anthropic-ai/claude-agent-sdk"],
+      "automerge": false,
+      "allowedVersions": "<1"
+    },
+    {
+      "description": "Never automerge langchain, @langchain/langgraph, or @langchain/core majors. `@arcjet/guard/langgraph/v1` types against ToolNode, StructuredTool, and RunnableConfig. `@arcjet/guard/langchain/v1` types against createAgent, wrapToolCall, and ToolMessage.isInstance — wrapToolCall only sees runtime.configurable.thread_id as of langchain 1.2.34, and a bare wrapToolCall return is the messages-reducer crash. A green typecheck is necessary but not sufficient. Keep the range on 1.x; langchain/v2 and langgraph/v2 are added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["langchain", "@langchain/langgraph", "@langchain/core"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge genkit majors. `@arcjet/guard/genkit/v1` types against ToolAction, defineTool, ActionContext and the `generateMiddleware` tool hook. A green typecheck is necessary but not sufficient: the namespace also depends on `defineTool` registering the action on `registry.actionsById` (plus a `/tool.v2/<name>` twin over the same handler), and on `resolveToolRequest` treating a `ToolResponsePart` returned without calling `next()` as a completed tool result — runtime contracts a typecheck cannot see. Keep the range on 1.x; genkit/v2 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["genkit"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge @strands-agents/sdk majors. `@arcjet/guard/strands-agents/v1` types against tool({ callback }), FunctionTool / ZodTool `_callback`, Plugin / addHook, BeforeToolCallEvent.cancel, and HookOrder. A green typecheck is necessary but not sufficient: the namespace also depends on addHook keying the registry by constructor identity, on ZodTool.stream() delegating to `_functionTool._callback` (closed over at construction), and on BeforeToolsEvent.cancel skipping per-tool hooks — runtime contracts a typecheck cannot see. The floor is 1.1.0 because HookOrder + interrupt() shipped then. Keep the range on 1.x; strands-agents/v2 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@strands-agents/sdk"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge @openai/agents. It is pre-1.0, so a minor release may break. `@arcjet/guard/openai-agents/v0` types against FunctionTool, tool({ execute }), RunContext, and run() / Runner. A green typecheck is necessary but not sufficient. Keep the range below 1.0; openai-agents/v1 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@openai/agents"],
+      "automerge": false,
+      "allowedVersions": "<1"
+    },
+    {
+      "description": "Never automerge @google/adk majors. `@arcjet/guard/google-adk/v2` types against BasePlugin.beforeToolCallback, Runner({ plugins }), PluginManager first-win short-circuit, and the deny-dict skip shape (a returned Record skips runAsync; undefined executes; a throw is a plugin error). A green typecheck is necessary but not sufficient: the namespace also depends on PluginManager calling methods by name (missing callbacks throw) and on returning a value short-circuiting remaining plugins — runtime contracts a typecheck cannot see. Keep the range on 2.x; google-adk/v3 is added deliberately, not by a bump.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@google/adk"],
+      "automerge": false,
+      "allowedVersions": "<3"
+    },
+    {
+      "description": "Never automerge @tanstack/ai. `@arcjet/guard/tanstack-ai/v1` types against ChatMiddleware, onGuardToolCall, GuardToolCallDecision, chat({ context }), and chat({ threadId }). A green typecheck is necessary but not sufficient: the namespace also depends on onGuardToolCall running after every onBeforeToolCall and after the inputSchema check, with the final args — runtime contracts the test/tanstack-ai/v1 suite checks against the real chat(). Keep the range on 1.x; tanstack-ai/v2 is added deliberately, not by a bump. Matched by dependency name so the @tanstack/ai-v0 alias keeps its own rule.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["@tanstack/ai"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    },
+    {
+      "description": "Never automerge @tanstack/ai-v0, the npm alias of @tanstack/ai 0.x that `@arcjet/guard/tanstack-ai/v0` is tested against. 0.x minors may break. The namespace types against ChatMiddleware, onBeforeToolCall, BeforeToolCallDecision, and chat({ context }), and depends on onBeforeToolCall first-win composition and on execute throws being swallowed into { error } — runtime contracts a typecheck cannot see. Keep the alias below 1.0.",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["@tanstack/ai-v0"],
+      "automerge": false,
+      "allowedVersions": "<1"
+    },
+    {
+      "description": "Never automerge @anthropic-ai/sdk majors. `@arcjet/guard/claude-managed-agents/v0` types against client.beta.agents / sessions / environments, EventSendParams, agent.custom_tool_use, and user.custom_tool_result (including is_error). The floor is 0.86.0 — the first release with those namespaces. A green typecheck is necessary but not sufficient: default always_allow cloud tools cannot be gated, and EnvironmentWorker tools factory / betaTool({ run }) is a runtime contract. 1.0 changed the default API version and removed legacy completions but left the managed-agents-2026-04-01 session event types byte-identical, so the peer range was widened to <2 and claude-managed-agents/v1 re-exports v0 for SDK 1.x; CI runs the namespace at the 0.86.0 floor. Keep the range below 2.0; supporting 2.x (claude-managed-agents/v2) is decided deliberately, not by a bump. This rule is last in packageRules so it wins over the devDependencies and patch automerge rules above.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@anthropic-ai/sdk"],
+      "automerge": false,
+      "allowedVersions": "<2"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  },
+  "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}{{{changelogs}}}",
+  "prBodyColumns": ["Package", "Change"],
+  "ignorePresets": ["mergeConfidence:all-badges"],
+  "vulnerabilityAlerts": {
+    "enabled": false
+  }
+}

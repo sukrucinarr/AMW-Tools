@@ -1,0 +1,56 @@
+[project]
+name = "arcjet-sensitive-info-rampart"
+version = "1.7.0"
+description = "On-device Rampart NER model backend for Arcjet sensitive information detection."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Arcjet", email = "support@arcjet.com" }]
+license = "Apache-2.0 AND CC-BY-4.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = [
+  # Imports private modules (`arcjet._sensitive_info_backend`, `arcjet._analyze`,
+  # `arcjet._local`),
+  # so it is coupled to the core version — release the two in lockstep. The
+  # exact pin keeps this backend from ever resolving against a core whose
+  # private internals it may not match; bump both together every release.
+  "arcjet==1.7.0",
+  "numpy>=1.24",
+  # Pin 3.14 to 1.28 — the line we lock and test. 1.24.1/1.24.2 segfaulted
+  # on 3.14, and a `<2` ceiling would float later untested 1.x minors.
+  "onnxruntime>=1.17,<1.29; python_version < '3.14'",
+  "onnxruntime>=1.28,<1.29; python_version >= '3.14'",
+  "tokenizers>=0.20",
+]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Intended Audience :: Developers",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Security",
+  "Topic :: Software Development :: Libraries",
+]
+keywords = [
+  "arcjet",
+  "ner",
+  "onnx",
+  "pii",
+  "rampart",
+  "sensitive-data",
+]
+
+[project.urls]
+"homepage" = "https://arcjet.com"
+"source" = "https://github.com/arcjet/arcjet-py"
+"documentation" = "https://docs.arcjet.com"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+arcjet = { workspace = true }
+
+[tool.uv.build-backend]
+# Ship the bundled model artifacts (ONNX weights, tokenizer, vocab) in the wheel
+# and sdist alongside the Python modules.
+source-include = ["src/arcjet_sensitive_info_rampart/models/**"]
