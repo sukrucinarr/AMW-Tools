@@ -1,0 +1,77 @@
+{
+  "name": "dsh-token-wall",
+  "version": "0.2.1",
+  "private": false,
+  "type": "module",
+  "description": "Token usage dashboard for DeepSeek Harness: a block wall where each block is 10M tokens, spend breakdown by workspace / model / vendor, and a draggable floating pet showing current-session usage, live turn cost and context occupancy.",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "cordis",
+    "cordis-plugin",
+    "token-usage",
+    "dashboard",
+    "llm"
+  ],
+  "author": "The dsh-token-wall Authors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChinRinhan/dsh-token-wall.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ChinRinhan/dsh-token-wall/issues"
+  },
+  "homepage": "https://github.com/ChinRinhan/dsh-token-wall#readme",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "locale",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "npm run check && npm run test:unit && npm run test:client && npm run test:host",
+    "test:unit": "node --test test/fold.test.mjs && node --test test/blocks.test.mjs && node --test test/prefs.test.mjs && node --test test/models.test.mjs && node --test test/adapter.test.mjs && node --test test/store.retention.test.mjs && node --test test/turn-fold.test.mjs",
+    "test:client": "node test/client.smoke.mjs && node test/odometer.text.mjs && node test/sparkline.test.mjs && node test/blocks-cross.test.mjs && node test/distribution.test.mjs",
+    "test:host": "node test/host.routes.test.mjs && node --test test/host.today.filter.test.mjs && node --test test/host.session.test.mjs",
+    "test:data": "node test/cross-validate.mjs \"$DSH_HOME/sessions\" && node test/store.e2e.mjs \"$DSH_HOME/sessions\" && node tools/cross-validate-turns.mjs \"$DSH_HOME\"",
+    "visual": "node tools/visual-check.mjs",
+    "pet-tree": "node tools/pet-tree.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/fold.js && node --check lib/store.js && node --check lib/collect.js && node --check lib/adapter.js && node --check lib/blocks.js && node --check lib/models.js && node --check lib/prefs.js && node --check lib/turns.js && node --check tools/check-stray-backticks.mjs && node --check tools/check-boot-identity.mjs && node tools/check-stray-backticks.mjs index.js client.js tools/visual-check.mjs tools/pet-tree.mjs && node tools/check-boot-identity.mjs && node tools/check-pack-links.mjs",
+    "prepublishOnly": "npm test"
+  },
+  "meta": {
+    "title": "Token 用量",
+    "description": "按本机时区统计每次模型调用的 token 消耗，支持历史回填、任意区间汇总，以及每 10M 一格的方块墙。"
+  }
+}

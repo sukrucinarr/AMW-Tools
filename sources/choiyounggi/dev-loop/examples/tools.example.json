@@ -1,0 +1,51 @@
+{
+  "intake": {
+    "kind": "mcp",
+    "ref": "atlassian",
+    "how": "getJiraIssue(parent) + searchJiraIssuesUsingJql('parent=<KEY>'); extract key from URL last segment",
+    "when": "user names a parent issue key/URL — its children become the candidate tasks (else: free-text goal)"
+  },
+  "knowledge": {
+    "kind": "mcp",
+    "ref": "wiki-rag",
+    "how": "wiki_search -> wiki_get_document -> wiki_query_context",
+    "when": "domain terms, business policy, code/status values — verify before assuming"
+  },
+  "tacit": {
+    "kind": "mcp",
+    "ref": "rtb-lore",
+    "how": "lore_query, lore_list_danger_zones, lore_get_incident",
+    "when": "edge cases, past incidents, coupling/danger zones for the area being changed"
+  },
+  "_note_plan": "There is no 'plan' role in dev-loop — step 2 is fixed to the bundled wiki-plan skill (grounded in wiki/). Do not add a plan role here; it is ignored.",
+  "verify": {
+    "kind": "cli",
+    "ref": "pnpm test",
+    "how": "run the project's test/build/lint/typecheck/QA command; report failures verbatim",
+    "when": "step 5 — running tests. Execution only; do NOT use a tool that runs its own fix loop"
+  },
+  "explore": {
+    "kind": "cli",
+    "ref": "graphify",
+    "how": "graphify explain \"<Symbol>\" --graph <root>/graphify-out/graph.json | head -40; graphify path \"<A>\" \"<B>\" --graph <root>/graphify-out/graph.json",
+    "when": "step 1 before opening source, and orchestrate Phase 2 leads — only after scripts/graph-freshness.sh printed fresh; a hit is a lead to confirm by search"
+  },
+  "design": {
+    "kind": "mcp",
+    "ref": "rtb-figma",
+    "how": "get_spec_links -> inspect_node / get_dev_ready / get_design_tokens",
+    "when": "issue has a Figma link AND the change touches UI; skip for backend-only tasks"
+  },
+  "inspect": {
+    "kind": "mcp",
+    "ref": "rea",
+    "how": "investigate_feature prompt -> list_browser_targets -> capture_browser_scenario -> inspect_web_network_capture; analyze_web_bundle | analyze_javascript_application only under a licence row that allows static analysis of the shipped code; copy each result's confidence + limitations into the row's Unknown cell",
+    "when": "Phase A3 reference study, called only by the fresh-context study agent when the requester names an existing product as the reference; workers get inspect=default; the verify_reconstruction prompt stays unused — comparison is the oracle test. Set this entry ONLY when you registered the MCP yourself (claude mcp add --scope local rea -- npx -y rea-agents@<x.y.z> mcp, e.g. for a Ghidra engine env); unset, scripts/reference-study.sh starts the pinned rea-agents for the study session and nothing is registered"
+  },
+  "workspace": {
+    "roots": ["/Users/me/workspace"],
+    "depth": 2,
+    "exclude": ["node_modules", "graphify-out"]
+  },
+  "_note_workspace": "Not a capability role: the parent directories whose git repos /dev-loop:graph-setup onboards and hooks/graph-nudge.sh watches (issue #203). Read with resolve-tools.sh --role workspace."
+}

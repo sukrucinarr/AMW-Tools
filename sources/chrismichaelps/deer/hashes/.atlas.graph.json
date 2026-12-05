@@ -1,0 +1,102 @@
+{
+  "graph_version": "2.0",
+  "state_anchor": "BigInt(0x2)",
+  "description": "Directional dependency edges. When an upstream node changes, all downstream nodes are flagged DIRTY.",
+  "grammar_refs": {
+    "lang": "@root/hashes/grammar/cpp.hash.md"
+  },
+  "edges": [
+    {
+      "from": "types",
+      "to": "ops.archive",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "ops/archive.h includes types/archive.h, types/errors.h"
+    },
+    {
+      "from": "types",
+      "to": "ops.compress",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "ops/compress.h includes types/archive.h, types/config.h"
+    },
+    {
+      "from": "types",
+      "to": "layer",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "MEDIUM",
+      "reason": "layer.h is generic; service types extend Layer<Out, In...>"
+    },
+    {
+      "from": "types",
+      "to": "layers",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "All layer constructors include their respective service types"
+    },
+    {
+      "from": "ops.archive",
+      "to": "layers.storage",
+      "type": "SCHEMA_CONTRACT",
+      "impact": "HIGH",
+      "reason": "storage_layer.h delegates to ops::load, ops::save"
+    },
+    {
+      "from": "ops.compress",
+      "to": "layers.compress",
+      "type": "SCHEMA_CONTRACT",
+      "impact": "HIGH",
+      "reason": "compress_layer.h delegates to ops::compressArchiveWithLevel, ops::decompressArchive"
+    },
+    {
+      "from": "layers",
+      "to": "main",
+      "type": "SCHEMA_CONTRACT",
+      "impact": "HIGH",
+      "reason": "main.cpp calls make_*_layer().build() for all services"
+    },
+    {
+      "from": "layers.config",
+      "to": "layers.logger",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "make_logger_layer() requires ConfigService"
+    },
+    {
+      "from": "layers.config",
+      "to": "layers.storage",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "make_storage_layer() requires ConfigService"
+    },
+    {
+      "from": "layers.config",
+      "to": "layers.compress",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "make_compress_layer() requires ConfigService"
+    },
+    {
+      "from": "layers.logger",
+      "to": "layers.cli",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "MEDIUM",
+      "reason": "make_cli_layer() requires LoggerService"
+    },
+    {
+      "from": "layers.storage",
+      "to": "layers.cli",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "make_cli_layer() requires StorageService"
+    },
+    {
+      "from": "layers.compress",
+      "to": "layers.cli",
+      "type": "LAYER_DEPENDENCY",
+      "impact": "HIGH",
+      "reason": "make_cli_layer() requires CompressService"
+    }
+  ],
+  "dirty_propagation_rule": "When a node's fidelity_level changes to DIRTY, recursively mark all nodes reachable via outgoing edges as DIRTY"
+}

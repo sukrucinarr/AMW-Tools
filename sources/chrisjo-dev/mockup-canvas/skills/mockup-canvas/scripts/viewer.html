@@ -1,0 +1,2046 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Canvas</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%272%27 y=%272%27 width=%2718%27 height=%2722%27 rx=%274%27 fill=%27%23a4a7ae%27/%3E%3Crect x=%2712%27 y=%278%27 width=%2718%27 height=%2722%27 rx=%274%27 fill=%27%233358e0%27/%3E%3Cpath d=%27M16.5 15.5h9M16.5 20.5h6%27 stroke=%27%23fff%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden;
+      background: #1e1e1e; font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; }
+    body { user-select: none; touch-action: none; }
+
+    #stage { position: fixed; inset: 0; overflow: hidden; cursor: default; }
+    #canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+    #canvas.layer { will-change: transform; }
+
+    /* Groups */
+    .grp-bg {
+      position: absolute; border-radius: 14px; pointer-events: none;
+    }
+    .grp-hdr {
+      position: absolute; display: flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 700; cursor: pointer; padding: 2px 4px;
+      border-radius: 6px; pointer-events: auto; white-space: nowrap;
+    }
+    .grp-hdr:hover { background: rgba(255,255,255,0.05); }
+    .grp-arrow { font-size: 9px; opacity: 0.7; }
+
+    /* Sections (D-B31): the ideas this idea holds, one under the other */
+    .sec-hdr {
+      position: absolute; display: flex; align-items: baseline; gap: 24px; height: 96px;
+      border-bottom: 3px solid rgba(255,255,255,0.14); color: #fff; font-size: 56px; font-weight: 700;
+      white-space: nowrap; pointer-events: none;
+    }
+    .sec-hdr .m { color: rgba(255,255,255,0.45); font-size: 30px; font-weight: 400; }
+    .sec-hdr .p { margin-left: auto; color: rgba(255,255,255,0.35); font: 26px ui-monospace, monospace; }
+    .board.gone { display: none; }
+    .board.rej { opacity: 0.42; }
+    #outline {
+      position: fixed; left: 0; top: 0; bottom: 0; width: 196px; z-index: 20; overflow-y: auto;
+      background: #242424; border-right: 1px solid rgba(255,255,255,0.08); padding: 12px 8px 12px;
+      font-size: 12px; color: #cfcfcf; display: flex; flex-direction: column; gap: 1px;
+    }
+    #outline[hidden] { display: none; }
+    #outline .hd { display: flex; align-items: center; padding: 0 8px 8px; color: rgba(255,255,255,0.45); font-size: 11px; }
+    #outline .hd b { color: #fff; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #outline .n { margin-left: auto; padding-left: 8px; color: rgba(255,255,255,0.42); font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 400; flex: none; }
+    #outline .rj { color: rgba(255,255,255,0.3); font-size: 11px; font-weight: 400; margin-left: 4px; flex: none; }
+    #outline .row { display: flex; align-items: center; border-radius: 6px; }
+    #outline .row:hover { background: rgba(255,255,255,0.06); }
+    #outline .row.on { background: rgba(255,255,255,0.1); }
+    #outline button.s, #outline button.g {
+      flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; padding: 0 8px; border: 0; background: none;
+      color: #fff; font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px;
+    }
+    #outline button.g { height: 24px; padding-left: 20px; color: rgba(255,255,255,0.7); font-weight: 400; }
+    #outline button .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #outline button:focus-visible, #outline a:focus-visible { outline: none; box-shadow: 0 0 0 2px #7b9cff; }
+    #outline .act { display: none; width: 22px; height: 22px; margin-right: 3px; border: 0; border-radius: 5px; background: none;
+      color: rgba(255,255,255,0.75); cursor: pointer; align-items: center; justify-content: center; flex: none; }
+    #outline .row:hover .act, #outline .row:focus-within .act { display: inline-flex; }
+    #outline .row:hover .n, #outline .row:focus-within .n { display: none; }
+    #outline .row:hover .rj, #outline .row:focus-within .rj { display: none; }
+    #outline .act:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    #outline .foot { margin-top: auto; padding: 10px 8px 0; color: rgba(255,255,255,0.45); display: flex; align-items: center; gap: 6px; }
+    @media (max-width: 700px) { #outline { display: none; } }
+
+    /* Artboards */
+    /* A board is a white card with its title until its content (live iframe or thumbnail) is shown */
+    /* No blurred shadow: re-rastering 24px blurs on every board made zoom drop frames */
+    .board { position: absolute; background: #fff; border-radius: 0 0 4px 4px;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.5), 0 6px 0 rgba(0,0,0,0.25); contain: layout style; }
+    .board .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 24px; text-align: center; color: #9a9a9a; font-size: 28px; font-weight: 600;
+      overflow: hidden; pointer-events: none; }
+    /* Only decoded thumbnails are attached (see loadThumb), so no fade or opacity layer */
+    .board img.thumb { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+      border-radius: 0 0 4px 4px; pointer-events: none; }
+    .board-bar {
+      position: absolute; top: -30px; left: 0; right: 0; height: 28px;
+      /* No backdrop-filter: it blurred only the flat canvas color behind the bar, and 70 blurred
+         bars in the canvas layer cost WebKit about 20 FPS while panning */
+      background: rgba(42,42,42,0.92);
+      border-radius: 6px 6px 0 0;
+      display: flex; align-items: center; padding: 0 8px; gap: 6px;
+      cursor: grab; font-size: 11px; white-space: nowrap; overflow: hidden;
+    }
+    .board-bar:active { cursor: grabbing; }
+    /* Far out the bar text is a few px tall and unreadable; drawing it on every board made
+       WebKit drop frames while panning. The bar itself stays as the drag handle. */
+    #canvas.far .board-bar > * { visibility: hidden; }
+    /* The board shadow is under half a pixel this far out, and still cost WebKit paint time */
+    #canvas.far .board { box-shadow: none; }
+    .board-id {
+      color: rgba(255,255,255,0.4); font-size: 10px; flex-shrink: 0;
+      font-family: ui-monospace, monospace;
+    }
+    .board-title-text { color: rgba(255,255,255,0.85); overflow: hidden; text-overflow: ellipsis; }
+    .board iframe {
+      position: absolute; left: 0; top: 0; display: block; border: none;
+      border-radius: 0 0 4px 4px;
+      background: #fff; pointer-events: none;
+    }
+    /* A loading iframe stays hidden over the thumbnail (or the previous iframe) until it has
+       painted, so a board never flashes white */
+    .board iframe.pending { visibility: hidden; }
+    .board.collapsed { background: none; box-shadow: none; }
+    .board.collapsed iframe, .board.collapsed img.thumb, .board.collapsed .ph { display: none; }
+    .board.collapsed .board-bar { border-radius: 6px; }
+
+    /* Status badges */
+    .status-badge {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      flex-shrink: 0; margin-right: 1px;
+    }
+    .status-badge.approved { background: #4caf50; }
+    .status-badge.rejected { background: #888; }
+    .board-title-text.rejected { text-decoration: line-through; opacity: 0.5; }
+
+    /* Implementation and comment badges */
+    .built-badge {
+      flex-shrink: 0; background: #6d48d6; color: #fff; font-size: 9px; font-weight: 700;
+      padding: 1px 5px; border-radius: 4px; text-transform: uppercase; letter-spacing: .04em;
+    }
+    .cmt-badge {
+      flex-shrink: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 3px;
+      background: rgba(255,255,255,0.12); color: #fff; border: none; border-radius: 9px;
+      padding: 1px 7px 1px 5px; font: 700 10px -apple-system, sans-serif; cursor: pointer;
+    }
+    .cmt-badge:hover { background: rgba(255,255,255,0.22); }
+    .cmt-badge svg { width: 11px; height: 11px; fill: currentColor; }
+    #cmt-panel {
+      position: fixed; z-index: 1500; width: 300px; max-width: calc(100vw - 24px); max-height: 50vh;
+      overflow: auto; background: #2a2a2a; color: #e0e0e0; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; box-shadow: 0 6px 28px rgba(0,0,0,0.55); padding: 10px 12px; font-size: 12px;
+      user-select: text;
+    }
+    #cmt-panel[hidden] { display: none; }
+    #cmt-panel .cmt-head { display: flex; justify-content: space-between; align-items: center;
+      font-weight: 700; color: #fff; margin-bottom: 6px; gap: 8px; }
+    #cmt-panel .cmt-close { background: none; border: none; color: #aaa; font-size: 16px; cursor: pointer; padding: 0 2px; }
+    #cmt-panel .cmt-item { border-top: 1px solid rgba(255,255,255,0.08); padding: 6px 0; }
+    #cmt-panel .cmt-meta { color: #888; font-size: 10px; margin-bottom: 2px; }
+    #cmt-panel .cmt-text { white-space: pre-wrap; word-break: break-word; }
+
+    /* Flow arrows */
+    #arrow-svg {
+      position: absolute; top: 0; left: 0; overflow: visible;
+      pointer-events: none; z-index: 5; width: 0; height: 0;
+    }
+    #arrow-svg.hidden { display: none; }
+
+    /* Toolbar */
+    #toolbar {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: rgba(28,28,28,0.88); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 22px; padding: 7px 18px;
+      display: flex; align-items: center; gap: 12px;
+      color: rgba(255,255,255,0.65); font-size: 12px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.5);
+      z-index: 1000; white-space: nowrap;
+      max-width: calc(100vw - 16px); box-sizing: border-box;
+    }
+    #toolbar > * { flex-shrink: 0; }
+    #toolbar .idea-name {
+      color: #fff; font-weight: 700;
+      flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    }
+    /* Touch screens have no F or L key: hide the hints. Narrow screens get a tighter bar. */
+    @media (hover: none) and (pointer: coarse) {
+      #toolbar .key-hint { display: none; }
+    }
+    @media (max-width: 480px) {
+      #toolbar { padding: 6px 12px; gap: 8px; bottom: 10px; }
+    }
+    #toolbar kbd {
+      background: rgba(255,255,255,0.12); border-radius: 4px;
+      padding: 1px 6px; font-size: 11px; color: rgba(255,255,255,0.8);
+    }
+    #toolbar .sep { color: rgba(255,255,255,0.15); }
+    #toolbar .ro-badge {
+      background: #f59e0b; color: #1a1a1a; font-size: 10px; font-weight: 700;
+      padding: 2px 7px; border-radius: 4px; text-transform: uppercase; letter-spacing: .05em;
+    }
+    #zoom-lbl { color: rgba(255,255,255,0.45); font-size: 11px; min-width: 38px; text-align: right; }
+
+    /* Toast */
+    .toast {
+      position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.82); color: #fff; padding: 7px 16px;
+      border-radius: 18px; font-size: 12px; pointer-events: none;
+      opacity: 0; transition: opacity 0.18s; z-index: 2000;
+      max-width: 90vw; text-align: center;
+    }
+    .toast.on { opacity: 1; }
+    .toast.act { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; }
+    .toast.act.on { pointer-events: auto; }
+    .toast .u { height: 28px; padding: 0 12px; border: 0; border-radius: 14px; display: inline-flex; align-items: center; gap: 4px;
+      background: rgba(255,255,255,0.14); color: #fff; font: 700 12px -apple-system, sans-serif; cursor: pointer; }
+    .toast .u:hover, .toast .u:focus-visible { background: rgba(255,255,255,0.24); outline: none; }
+
+    /* Board menu and delete (D-B24); never in share mode or on read-only canvases */
+    .bar-more { flex-shrink: 0; margin-left: 2px; width: 22px; height: 22px; border: 0; border-radius: 5px; padding: 0;
+      display: grid; place-items: center; background: none; color: rgba(255,255,255,0.75); cursor: pointer; }
+    .board-title-text + .bar-more, .built-badge + .bar-more { margin-left: auto; }
+    .bar-more:hover, .bar-more.on { background: rgba(255,255,255,0.16); color: #fff; }
+    .v-ic { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    .v-ic.dots { fill: currentColor; stroke: none; }
+    #board-menu { position: fixed; z-index: 1600; min-width: 180px; background: #2a2a2a; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; box-shadow: 0 6px 28px rgba(0,0,0,0.55); padding: 4px; font-size: 12px; color: #e0e0e0; }
+    #board-menu[hidden] { display: none; }
+    #board-menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: 5px;
+      background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+    #board-menu button:hover, #board-menu button:focus-visible { background: rgba(255,255,255,0.08); outline: none; }
+    #board-menu button.dg { color: #f06a72; }
+    #board-menu .k { margin-left: auto; padding-left: 12px; color: rgba(255,255,255,0.35); font-size: 10px; }
+    #board-menu .sp { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 2px; }
+    #del-layer[hidden] { display: none; }
+    #del-layer { position: fixed; inset: 0; z-index: 2500; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    #del-dlg { width: 400px; max-width: 100%; background: #2a2a2a; color: #e0e0e0; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; box-shadow: 0 6px 28px rgba(0,0,0,0.55); overflow: hidden; user-select: text; }
+    #del-dlg h3 { margin: 0; padding: 18px 20px 0; font-size: 15px; color: #fff; overflow-wrap: anywhere; }
+    #del-dlg p { margin: 0; padding: 8px 20px 0; font-size: 13px; line-height: 19px; color: #bdbdbd; }
+    #del-dlg p:last-of-type { padding-bottom: 18px; }
+    #del-dlg b { color: #fff; }
+    #del-dlg code { font-family: ui-monospace, monospace; font-size: 11px; color: #e0e0e0; background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; }
+    #del-dlg .ft { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.18); }
+    #del-dlg .ft button { height: 32px; padding: 0 14px; border: 0; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
+      font: 600 12px -apple-system, sans-serif; background: rgba(255,255,255,0.1); color: #fff; cursor: pointer; }
+    #del-dlg .ft button:focus-visible { outline: none; box-shadow: 0 0 0 2px #2a2a2a, 0 0 0 4px #7b9cff; }
+    #del-dlg .ft .dg { background: #e5484d; }
+    @media (max-width: 480px) {
+      #del-layer { align-items: flex-end; padding: 0; }
+      #del-dlg { width: 100%; border-radius: 12px 12px 0 0; }
+      #del-dlg .ft { padding-bottom: 24px; }
+      #del-dlg .ft button { flex: 1; height: 44px; justify-content: center; }
+    }
+
+    /* Pins (D-B26 to D-B29): numbered markers that point at a spot or an area of a board. They
+       keep a 24 px screen size at any zoom (--ps = 1 / zoom, set when the view rests). Local mode only. */
+    #toolbar .tb-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; margin: -4px 0;
+      border: 0; border-radius: 12px; background: none; color: rgba(255,255,255,0.8); font: inherit; cursor: pointer; }
+    #toolbar .tb-btn:hover { background: rgba(255,255,255,0.1); }
+    #toolbar .tb-btn.on { background: #3d7bff; color: #fff; }
+    #toolbar .tb-btn.act { background: rgba(255,255,255,0.14); color: #fff; }
+    #toolbar [hidden] { display: none; }
+    #toolbar .tb-btn.on kbd { background: rgba(255,255,255,0.22); color: #fff; }
+    #toolbar .tb-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #7b9cff; }
+    #stage.pinning .board { cursor: crosshair; }
+    #pin-hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 1000; background: rgba(0,0,0,0.82);
+      color: #fff; font-size: 12px; padding: 6px 14px; border-radius: 16px; white-space: nowrap; pointer-events: none; }
+    #pin-hint[hidden] { display: none; }
+    #pin-hint span { color: rgba(255,255,255,0.55); margin-left: 6px; }
+    .pins { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; pointer-events: none; --ps: 1; }
+    .board.collapsed .pins { display: none; }
+    .pin { position: absolute; width: 24px; height: 24px; transform-origin: 0 0; transform: scale(var(--ps)) translate(-50%, -50%);
+      border: 0; padding: 0; border-radius: 50% 50% 50% 4px; background: #3d7bff; color: #fff; display: grid; place-items: center;
+      font: 700 11px -apple-system, sans-serif; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,0.35); cursor: pointer; pointer-events: auto; }
+    .pin.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(61,123,255,0.45), 0 2px 6px rgba(0,0,0,0.35); }
+    .pin.done { background: #8a8a8a; opacity: 0.7; }
+    .pin.lost { background: #f59e0b; color: #1a1a1a; }
+    .pin.wait::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid rgba(61,123,255,0.5);
+      border-top-color: transparent; animation: pin-spin 0.9s linear infinite; }
+    @keyframes pin-spin { to { transform: rotate(360deg); } }
+    .pin:focus-visible { outline: none; box-shadow: 0 0 0 2px #fff, 0 0 0 5px #7b9cff; }
+    .pin-area { position: absolute; border: calc(1.5px * var(--ps)) dashed #3d7bff; background: rgba(61,123,255,0.08); border-radius: 3px; }
+    .pin-area.done { border-color: #8a8a8a; background: none; }
+    .pin-dim { position: absolute; transform-origin: 0 0; transform: scale(var(--ps)) translate(-50%, 6px); background: #3d7bff; color: #fff;
+      font: 600 10px ui-monospace, monospace; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+    #pin-cmp, #pin-pop { position: fixed; z-index: 1700; background: #2a2a2a; color: #e0e0e0; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; box-shadow: 0 6px 28px rgba(0,0,0,0.55); font-size: 12px; user-select: text; }
+    #pin-cmp[hidden], #pin-pop[hidden] { display: none; }
+    #pin-cmp { width: 280px; padding: 10px; }
+    #pin-cmp .wh { color: rgba(255,255,255,0.5); font-size: 11px; margin-bottom: 6px; display: flex; gap: 6px; align-items: center; }
+    #pin-cmp .wh b { color: rgba(255,255,255,0.75); font: 400 11px ui-monospace, monospace; }
+    #pin-cmp textarea { display: block; width: 100%; min-height: 54px; max-height: 160px; resize: vertical; background: #1e1e1e; color: #fff;
+      border: 1px solid #3d7bff; box-shadow: 0 0 0 3px rgba(61,123,255,0.25); border-radius: 7px; padding: 7px 9px;
+      font: 13px/18px -apple-system, 'Helvetica Neue', Arial, sans-serif; outline: none; }
+    #pin-cmp .ft { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+    #pin-cmp .ft span { color: rgba(255,255,255,0.4); font-size: 10px; margin-right: auto; }
+    #pin-cmp button, #pin-pop .ft button { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
+      font: 600 11px -apple-system, sans-serif; background: rgba(255,255,255,0.1); color: #fff; cursor: pointer; }
+    #pin-cmp button:focus-visible, #pin-pop button:focus-visible { outline: none; box-shadow: 0 0 0 2px #2a2a2a, 0 0 0 4px #7b9cff; }
+    #pin-cmp .pri, #pin-pop .pri { background: #3d7bff; }
+    #pin-cmp .pri:disabled { opacity: 0.5; cursor: default; }
+    #pin-pop { width: 300px; overflow: hidden; }
+    #pin-pop .ph { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+    #pin-pop .ph .n { width: 20px; height: 20px; border-radius: 50% 50% 50% 3px; background: #3d7bff; color: #fff; display: grid; place-items: center;
+      font-weight: 700; font-size: 10px; flex: none; }
+    #pin-pop .ph .n.done { background: #8a8a8a; }
+    #pin-pop .ph .n.lost { background: #f59e0b; color: #1a1a1a; }
+    #pin-pop .ph b { color: #fff; }
+    #pin-pop .ph .m { margin-left: auto; color: rgba(255,255,255,0.4); font-size: 10px; }
+    #pin-pop .tx { padding: 6px 12px 0; color: #fff; font-size: 13px; line-height: 18px; white-space: pre-wrap; word-break: break-word; }
+    #pin-pop .tg { margin: 10px 12px 0; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; overflow: hidden; }
+    #pin-pop .tg img { display: block; width: 100%; max-height: 140px; object-fit: contain; background: #fff; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    #pin-pop .tg .sel { padding: 7px 9px 0; font: 11px ui-monospace, monospace; color: #9ecbff; overflow-wrap: anywhere; }
+    #pin-pop .tg .et { padding: 2px 9px 8px; color: rgba(255,255,255,0.6); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #pin-pop .tg.find { padding: 10px; color: rgba(255,255,255,0.6); display: flex; gap: 8px; align-items: center; }
+    #pin-pop .tg.find::before { content: ''; width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25);
+      border-top-color: #fff; flex: none; animation: pin-spin 0.9s linear infinite; }
+    #pin-pop .tg.warn { padding: 9px 10px; color: #f5c56b; line-height: 16px; }
+    #pin-pop .tg.note { padding: 9px 10px; color: rgba(255,255,255,0.65); line-height: 16px; }
+    #pin-pop .ft { display: flex; gap: 6px; padding: 10px 12px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.18); }
+    #pin-pop .ft .sp { flex: 1; }
+    #pin-pop .ft .ghost { background: none; color: rgba(255,255,255,0.7); padding: 0 8px; }
+    #pin-pop .ft .ghost.dg { color: #f06a72; }
+    @media (max-width: 480px) {
+      #pin-pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; border-radius: 12px 12px 0 0; }
+      #pin-pop .ft { padding-bottom: 20px; }
+      #pin-pop .ft button { height: 44px; flex: 1; justify-content: center; }
+      #pin-pop .ft .sp { display: none; }
+    }
+    /* Loading */
+    #loading {
+      position: fixed; inset: 0; background: #1e1e1e; z-index: 3000;
+      display: flex; align-items: center; justify-content: center;
+      color: rgba(255,255,255,0.4); font-size: 14px;
+    }
+    #loading.gone { display: none; }
+  </style>
+</head>
+<body>
+<div id="loading">Loading...</div>
+<div id="stage"><div id="canvas"><div id="grp-layer"></div><div id="board-layer"></div><svg id="arrow-svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+<nav id="outline" aria-label="Sections" hidden></nav>
+<div id="toolbar">
+  <span class="idea-name" id="idea-lbl"></span>
+  <span class="sep key-hint">|</span>
+  <span class="key-hint"><kbd>F</kbd> Fit</span>
+  <span class="sep key-hint">|</span>
+  <span class="key-hint"><kbd>L</kbd> Arrows</span>
+  <span class="sep pin-ui">|</span>
+  <button type="button" id="pin-btn" class="tb-btn pin-ui" aria-pressed="false" title="Point at a spot or an area on a board (C)"><svg class="v-ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.6"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2"/></svg>Point <kbd class="key-hint">C</kbd></button>
+  <span class="sep rej-ui" hidden>|</span>
+  <button type="button" id="rej-btn" class="tb-btn rej-ui" aria-pressed="false" hidden><svg class="v-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg><span class="lb"></span> <kbd class="key-hint">H</kbd></button>
+  <span class="sep">|</span>
+  <span id="zoom-lbl">35%</span>
+  <span id="ro-badge" class="ro-badge" style="display:none">Read-only</span>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="cmt-panel" hidden></div>
+<div id="board-menu" role="menu" aria-label="Board actions" hidden></div>
+<div id="pin-hint" hidden>Click a spot or drag an area on a board<span>Esc to cancel</span></div>
+<div id="pin-cmp" role="dialog" aria-label="New pin" hidden></div>
+<div id="pin-pop" role="dialog" aria-label="Pin" hidden></div>
+<div id="del-layer" hidden><div id="del-dlg" role="alertdialog" aria-modal="true" aria-labelledby="del-t"></div></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── XSS escaping helper ─────────────────────────────────────────────────
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // Group colors go into style attributes: allow only plain color values
+  const SAFE_COLOR = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,30}|(rgb|rgba|hsl|hsla)\([0-9.,%\s/a-z+-]{1,60}\))$/;
+  function safeColor(c, fallback) {
+    return (typeof c === 'string' && SAFE_COLOR.test(c.trim()) && !/url|expression/i.test(c)) ? c.trim() : fallback;
+  }
+
+  // Board geometry is used in style strings: force numbers
+  function num(v, fallback) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function normalize(data) {
+    if (!data || typeof data !== 'object') data = {};
+    const boards = (data.boards && typeof data.boards === 'object') ? data.boards : {};
+    for (const b of Object.values(boards)) {
+      if (!b || typeof b !== 'object') continue;
+      b.x = num(b.x, 0); b.y = num(b.y, 0);
+      b.w = num(b.w, 390); b.h = num(b.h, 844);
+      b.comments = Array.isArray(b.comments) ? b.comments.filter(c => c && typeof c === 'object') : [];
+      b.impl = (b.impl && typeof b.impl === 'object') ? b.impl : null;
+    }
+    data.boards = boards;
+    if (!Array.isArray(data.groups)) data.groups = [];
+    if (!Array.isArray(data.links)) data.links = [];
+    return data;
+  }
+
+  // ── Setup ───────────────────────────────────────────────────────────────
+  const STATIC = typeof STATIC_CANVAS !== 'undefined';
+  const OVERVIEW = new URLSearchParams(location.search).get('overview') === '1';
+  if (OVERVIEW) document.getElementById('toolbar').style.display = 'none';
+  // BASE detection works for both single-root (/idea/) and registry (/<project>/<idea>/) paths
+  const _pathParts = STATIC ? [] : window.location.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
+  const IDEA = STATIC ? '' : (_pathParts[_pathParts.length - 1] || '');
+  const BASE = STATIC ? '' : ('/' + _pathParts.join('/'));
+  const READ_ONLY = STATIC || !!window.CANVAS_READ_ONLY;
+  const SHARED = typeof window.CANVAS_ASSET_PREFIX === 'string';   // set only in share mode
+  const CAN_DELETE = !READ_ONLY && !SHARED && !OVERVIEW;
+  const CAN_PIN = CAN_DELETE;   // pins: local mode only (share links are read-only for them)
+  const DOTS_SVG = '<svg class="v-ic dots" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>';
+  // Share mode: sandboxed boards load their files through a keyed path (no cookie in an opaque origin)
+  const ASSET_PREFIX = (!STATIC && typeof window.CANVAS_ASSET_PREFIX === 'string' &&
+                        /^\/_k\/[0-9a-f]+$/.test(window.CANVAS_ASSET_PREFIX)) ? window.CANVAS_ASSET_PREFIX : '';
+  // Sections (D-B31): ideas that were moved into this one. Their boards are on this canvas under
+  // the key '<section>/<file>' (a file name has no slash), each section below the one before.
+  const INFO = (!STATIC && window.CANVAS_INFO && typeof window.CANVAS_INFO === 'object') ? window.CANVAS_INFO : {};
+  const IDEA_NAME = typeof INFO.idea === 'string' && INFO.idea ? INFO.idea : IDEA;   // '<idea>/<section>' for a section opened alone
+  const SECTIONS = Array.isArray(INFO.sections) ? INFO.sections.filter(s => typeof s === 'string' && s && !s.includes('/')) : [];
+  const SEC_PREFIX = (INFO.prefix && typeof INFO.prefix === 'object') ? INFO.prefix : {};
+  function keyParts(key) { const i = key.indexOf('/'); return i < 0 ? ['', key] : [key.slice(0, i), key.slice(i + 1)]; }
+  function secBase(sec) { return sec ? BASE + '/' + encodeURIComponent(sec) : BASE; }
+  function secPrefix(sec) {
+    if (!sec) return ASSET_PREFIX;
+    const p = Object.prototype.hasOwnProperty.call(SEC_PREFIX, sec) ? SEC_PREFIX[sec] : '';
+    return (typeof p === 'string' && /^\/_k\/[0-9a-f]+$/.test(p)) ? p : '';
+  }
+  function boardUrl(key) {
+    if (STATIC) return 'boards/' + encodeURIComponent(key);
+    const [sec, file] = keyParts(key);
+    return secPrefix(sec) + secBase(sec) + '/boards/' + encodeURIComponent(file);
+  }
+  // Rejected boards are left out until asked for (H). Exports and the overview render keep them.
+  const REJ_UI = !STATIC && !OVERVIEW;
+  const REJ_KEY = 'mc:rej:' + BASE.replace(/^\/+/, '');
+  let hideRej = REJ_UI;
+  try { if (REJ_UI && localStorage.getItem(REJ_KEY) === 'show') hideRej = false; } catch (_) {}
+  const rejHidden = (b) => hideRej && !!b && b.status === 'rejected';
+  if (READ_ONLY) {
+    const badge = document.getElementById('ro-badge');
+    if (badge) badge.style.display = '';
+  }
+
+  // an export page may ship its own <title> (the live demo does); keep it
+  if (!STATIC || document.title === 'Canvas') document.title = (IDEA || 'Exported canvas') + ' - Canvas';
+  document.getElementById('idea-lbl').textContent = IDEA || 'Canvas';
+
+  // ── State ────────────────────────────────────────────────────────────────
+  let canvasData = null;
+  let vx = 0, vy = 0, sc = 0.35;
+  let panning = false, panRef = null;
+  let dragging = null;  // {file, el, sx, sy, ox, oy, x, y, dirty}
+  let collapsed = new Set();
+  // file -> {file, div, bar, iframe, img, kind: 'none'|'live'|'thumb', ver, thumbState, hidden}
+  let recs = {};
+  let toastTimer = null;
+  let showArrows = true;
+  let arrowEls = [];   // one per drawn link: {lnk, path, text}
+
+  const stage   = document.getElementById('stage');
+  const cvs     = document.getElementById('canvas');
+  const grpLayer = document.getElementById('grp-layer');
+  const boardLayer = document.getElementById('board-layer');
+  const arrowSvg = document.getElementById('arrow-svg');
+  const toast   = document.getElementById('toast');
+  const zoomLbl = document.getElementById('zoom-lbl');
+
+  // Level of detail: zoomed out, boards show cached PNG thumbnails (server mode) instead of live
+  // iframes; zoomed in, boards near the viewport get a live iframe. Between LIVE_OUT and LIVE_IN a
+  // board keeps what it shows, so a small zoom around the threshold does not swap anything.
+  // Loaded iframes stay (also off screen) up to LIVE_MAX boards or LIVE_AREA px; the least
+  // recently seen go back to their thumbnail first. A board seen once never shows blank again:
+  // its stand-in is its thumbnail, and an iframe is revealed only after it has painted.
+  // The overview render needs every board live, so it keeps them all.
+  // On a 2x screen a thumbnail looked blurry next to the live board from about 30% (a downscaled
+  // PNG loses the crisp text of a page drawn at that size), so boards go live from 34% there.
+  const HI_DPR = (window.devicePixelRatio || 1) >= 1.5;
+  const LIVE_IN = HI_DPR ? 0.34 : 0.40, LIVE_OUT = HI_DPR ? 0.26 : 0.30;
+  const LIVE_MAX = 16, LIVE_AREA = 16 * 390 * 844;
+  // Boards within a quarter screen beyond the edges count as near: they mount (after the visible
+  // ones have loaded) so a short pan finds them live, and a load still running there is kept
+  const MARGIN = 0.25;
+  // At most this many iframes are created per frame (each costs WebKit and Firefox 20 to 30 ms)
+  const MOUNTS_PER_FRAME = 2;
+  // Thumbnails are rendered at the scale that covers LIVE_IN on this screen without upscaling
+  // (0.8 on a 2x display): 0.4, 0.6, 0.8 or 1, see THUMB_SCALES in canvas.py
+  const THUMB_PX = Math.min(1, Math.max(0.4, Math.ceil(LIVE_IN * (window.devicePixelRatio || 1) * 5 - 0.01) / 5));
+  let seenTick = 0;
+  const BAR_TEXT_ZOOM = 0.3;   // below this zoom the 11 px bar text is under 3.3 px: hidden (#canvas.far)
+  let far = false;
+  const THUMBS = !STATIC;
+  const VIRTUAL = !OVERVIEW;
+  let SW = stage.clientWidth, SH = stage.clientHeight;
+  window.addEventListener('resize', () => { SW = stage.clientWidth; SH = stage.clientHeight; visDirty = true; schedule(); });
+
+  function thumbUrl(key, v) {
+    const [sec, file] = keyParts(key);
+    return secBase(sec) + '/thumbs/' + encodeURIComponent(file.replace(/\.html$/, '')) + '.png?v=' + v + '&s=' + THUMB_PX;
+  }
+
+  // ── Frame scheduler: input handlers only update state; DOM writes happen once per frame ──
+  let frameReq = 0, xformDirty = false, visDirty = false, moving = false, settleTimer = 0;
+  // idle: the view has rested. Live boards mount only then (130 ms after the last input at a live
+  // zoom), and thumbnails are requested and swapped in only then (300 ms when zoomed out): a new
+  // image painted mid-gesture re-rasters the canvas layer, and every request keeps the server's
+  // background Chrome busy while the user pans or zooms. idleSeq counts the rests.
+  let idle = false, idleTimer = 0, idleSeq = 0;
+  const SETTLE_MS = 130, THUMB_IDLE_MS = 170;
+  function schedule() { if (!frameReq) frameReq = requestAnimationFrame(frame); }
+  function frame() {
+    frameReq = 0;
+    if (xformDirty) {
+      xformDirty = false;
+      // A jump far out (the F key): the layer was painted at the old zoom, and the whole canvas
+      // coming into view would be painted into it at that zoom. Without the layer the browser
+      // paints at the new zoom; the layer comes back once the view rests.
+      const jump = layerScale && sc < layerScale * 0.5;
+      if (jump) { cvs.classList.remove('layer'); layerScale = 0; if (THUMBS && sc < LIVE_OUT) coverLive(); }
+      cvs.style.transform = `translate(${vx}px,${vy}px) scale(${sc})`;
+      if ((VIRTUAL && sc < BAR_TEXT_ZOOM) !== far) { far = !far; cvs.classList.toggle('far', far); }   // the overview PNG keeps its titles
+      if (moving && !layerScale && !jump) promote();
+      zoomLbl.textContent = Math.round(sc * 100) + '%';
+    }
+    if (dragging && dragging.dirty) {
+      dragging.dirty = false;
+      dragging.el.style.transform = `translate(${dragging.x - dragging.ox}px,${dragging.y - dragging.oy}px)`;
+      updateArrowsFor(dragging.file);
+    }
+    if (visDirty) { visDirty = false; updateVisibility(); }
+  }
+
+  // ── Transform ────────────────────────────────────────────────────────────
+  // Input handlers only set the new view; loads are cancelled (or kept) in the next frame
+  function applyXform() {
+    xformDirty = true; visDirty = true; moving = true; idle = false;
+    clearTimeout(settleTimer);
+    clearTimeout(idleTimer);
+    settleTimer = setTimeout(settle, SETTLE_MS);
+    schedule();
+  }
+  // The canvas keeps its own GPU layer (will-change) between gestures: promoting it when a gesture
+  // starts repaints every live board, which cost WebKit a 100 to 150 ms first frame. The layer keeps
+  // the bitmap painted at the zoom it was promoted at, so after a zoom the layer is dropped (the
+  // browser repaints sharply at the new zoom) and promoted again once the view is idle.
+  // WebKit paints a new layer on its first transform change, so a promotion made at rest is followed
+  // by a 0.01 px nudge: that paint (about 100 ms with live boards) happens now, not on the first
+  // frame of the next gesture.
+  let layerScale = 0;   // zoom of the current layer bitmap; 0 = no layer
+  function promote() { cvs.classList.add('layer'); layerScale = sc; }
+  function warmLayer() {
+    requestAnimationFrame(() => {
+      if (moving) return;
+      cvs.style.transform = `translate(${vx + 0.01}px,${vy}px) scale(${sc})`;
+      requestAnimationFrame(() => { xformDirty = true; schedule(); });
+    });
+  }
+  function settle() {
+    moving = false;
+    scalePins();
+    if (layerScale && layerScale !== sc) { cvs.classList.remove('layer'); layerScale = 0; }
+    visDirty = true;
+    schedule();
+    if (THUMBS && sc < LIVE_OUT) idleTimer = setTimeout(goIdle, THUMB_IDLE_MS);
+    else goIdle();
+  }
+  function goIdle() {
+    idle = true; idleSeq++; visDirty = true;
+    updateCurSec();
+    if (!layerScale && VIRTUAL) { promote(); warmLayer(); }
+    schedule();
+  }
+
+  // ── Virtualization ───────────────────────────────────────────────────────
+  let lastVisSc = 0;
+  function updateVisibility() {
+    if (!canvasData) return;
+    const zoomed = sc !== lastVisSc;
+    lastVisSc = sc;
+    const vx0 = -vx / sc, vy0 = -vy / sc, vx1 = (SW - vx) / sc, vy1 = (SH - vy) / sc;
+    const mx = SW * MARGIN / sc, my = SH * MARGIN / sc;
+    const x0 = vx0 - mx, y0 = vy0 - my, x1 = vx1 + mx, y1 = vy1 + my;
+    seenTick++;
+    const mountVis = [], mountNear = [], thumbs = [];
+    let visLoading = false;
+    for (const file in recs) {
+      const r = recs[file], b = canvasData.boards[file];
+      if (!b) continue;
+      // The overview render (not virtual) needs every iframe before its load event
+      if (!VIRTUAL) { if (r.kind !== 'live') mountLive(r); continue; }
+      const near = !r.hidden && b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0;
+      // A load still running is stopped when the zoom changes (the board repaints at every step)
+      // or the board leaves the view and its margin; a pan that keeps it near lets it finish
+      if (r.kind === 'live' && r.iframe && r.iframe.__loading && (zoomed || !near)) cancelLoad(r);
+      if (!near) {
+        // Off screen: keeps what it shows (evictLive unloads old iframes), except that the new
+        // thumbnail of an edited board is swapped in right away. A collapsed board unloads.
+        if (r.hidden && r.kind === 'live') standIn(r);
+        else if (idle && r.fresh && r.kind === 'thumb') showThumb(r);
+        continue;
+      }
+      r.seen = seenTick;
+      const area = Math.max(0, Math.min(b.x + b.w, vx1) - Math.max(b.x, vx0)) *
+                   Math.max(0, Math.min(b.y + b.h, vy1) - Math.max(b.y, vy0));
+      const live = !THUMBS || sc >= LIVE_IN || (sc >= LIVE_OUT && r.kind === 'live');
+      if (live) {
+        if (r.kind === 'live') {
+          if (r.covered) uncover(r);
+          if (r.iframe.__loading) {
+            if (area > 0) visLoading = true;
+            if (!moving && r.iframe.__ready) reveal(r, r.iframe);   // loaded during a pan
+          }
+        } else if (r.stale && !zoomed) mountLive(r);   // shows an old version: no idle gate
+        // New iframes are created only once the view rests (loading a board mid-gesture drops frames)
+        else if (idle) (area > 0 ? mountVis : mountNear).push([r, area]);
+        else standIn(r);
+      } else if (r.kind === 'live') {
+        // Zoomed out: swap to the thumbnail once one is decoded, never to a blank card
+        if (idle) { if (r.img || r.fresh) showThumb(r); else requestThumb(r); }
+      } else if (idle) thumbs.push([r, area]);
+      else if (r.stale && r.fresh) showThumb(r);
+      else if (r.kind !== 'thumb') standIn(r);
+    }
+    if (idle) {
+      // The server renders the most recent request first: the largest on screen are asked last
+      thumbs.sort((a, b) => a[1] - b[1]);
+      for (const [r] of thumbs) showThumb(r);
+      // Visible boards first, largest first, a few per frame; the margin once they have loaded
+      const queue = mountVis.length ? mountVis.sort((a, b) => b[1] - a[1]) : visLoading ? [] : mountNear;
+      for (let i = 0; i < queue.length && i < MOUNTS_PER_FRAME; i++) mountLive(queue[i][0]);
+      if (queue.length > MOUNTS_PER_FRAME) { visDirty = true; schedule(); }
+    }
+    if (VIRTUAL && !moving) evictLive();
+  }
+
+  // A jump to a thumbnail zoom (the F key): live boards that have a thumbnail show it at once and
+  // their iframes stop painting (WebKit and Firefox took 150 to 300 ms to paint 16 live boards
+  // at the new zoom). The iframes are removed once the view rests, or shown again if the zoom
+  // comes back up first.
+  function coverLive() {
+    for (const file in recs) {
+      const r = recs[file];
+      if (r.kind !== 'live' || r.iframe.__loading || !r.img) continue;
+      r.iframe.classList.add('pending');
+      if (!r.img.isConnected) r.div.appendChild(r.img);
+      r.covered = true;
+    }
+  }
+  function uncover(r) {
+    r.covered = false;
+    if (r.kind !== 'live' || r.iframe.__loading) return;
+    r.iframe.classList.remove('pending');
+    if (r.img) r.img.remove();
+  }
+
+  function liveArea(r) { const b = canvasData.boards[r.file]; return b ? b.w * b.h : 0; }
+
+  // Over the budget: the least recently seen off-screen iframes go back to their thumbnails
+  function evictLive() {
+    const live = Object.values(recs).filter((r) => r.kind === 'live');
+    let n = live.length, area = live.reduce((a, r) => a + liveArea(r), 0);
+    if (n <= LIVE_MAX && area <= LIVE_AREA) return;
+    live.sort((a, b) => (a.seen || 0) - (b.seen || 0));
+    for (const r of live) {
+      if (n <= LIVE_MAX && area <= LIVE_AREA) break;
+      if (r.seen === seenTick) break;   // on screen now: never unloaded
+      n--; area -= liveArea(r);
+      standIn(r);
+      requestThumb(r);   // none yet: ask now, so the board is not blank when it comes back
+    }
+  }
+
+  function requestThumb(r) {
+    if (THUMBS && !r.loader && !r.fresh && (!r.img || r.thumbState === 'stale') &&
+        (!r.thumbState || r.thumbState === 'stale' || r.thumbState === 'pending')) loadThumb(r);
+  }
+
+  // A board still loading goes back to its stand-in and loads again once the view rests. A board
+  // reloading after an edit keeps showing its previous iframe instead.
+  function cancelLoad(r) {
+    if (r.prev) { r.iframe.remove(); r.iframe = r.prev; r.prev = null; }
+    else standIn(r);
+  }
+
+  function dropIframe(r) {
+    r.covered = false;
+    if (r.iframe) { r.iframe.remove(); r.iframe = null; }
+    if (r.prev) { r.prev.remove(); r.prev = null; }
+  }
+
+  // The new iframe loads hidden over what the board shows now (its thumbnail, the title card, or
+  // the previous iframe of an edited board), is revealed one frame after its load event, and then
+  // the thumbnail is detached (kept for the next stand-in) and a previous iframe removed.
+  function mountLive(r) {
+    const b = canvasData.boards[r.file];
+    if (r.fresh) { if (r.img) r.img.replaceWith(r.fresh); else r.div.appendChild(r.fresh); r.img = r.fresh; r.fresh = null; }
+    if (r.iframe && !r.iframe.__loading) { if (r.prev) r.prev.remove(); r.prev = r.iframe; }
+    else if (r.iframe) r.iframe.remove();
+    const iframe = document.createElement('iframe');
+    iframe.className = 'pending';
+    iframe.src = boardUrl(r.file) + (r.ver ? '?_=' + r.ver : '');
+    iframe.width = b.w;
+    iframe.height = b.h;
+    // Boards run in an opaque origin: their scripts cannot call this server's APIs.
+    // A file:// page (overview, an export opened from disk) has no server to protect, and an
+    // opaque origin there could not load ../shared/*.css, so it keeps the file origin.
+    iframe.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups' +
+                        (location.protocol === 'file:' ? ' allow-same-origin' : ''));
+    iframe.setAttribute('loading', 'lazy');
+    iframe.setAttribute('scrolling', 'no');
+    iframe.tabIndex = -1;
+    iframe.__loading = true;
+    iframe.__ready = false;
+    iframe.addEventListener('load', () => {
+      if (r.iframe !== iframe) return;
+      reveal(r, iframe);
+      requestThumb(r);   // so this board has a thumbnail to show once its iframe is unloaded
+    });
+    r.div.appendChild(iframe);
+    r.iframe = iframe;
+    r.kind = 'live';
+  }
+
+  // Shows a loaded iframe after a painted frame (the load event can come before the first paint).
+  // While the view moves it waits (__ready) and updateVisibility reveals it once the view rests:
+  // the first paint of a board would land on a gesture frame.
+  function reveal(r, iframe) {
+    iframe.__ready = true;
+    if (moving && VIRTUAL) return;
+    iframe.__ready = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (r.iframe !== iframe || !iframe.__loading) return;
+      if (moving && VIRTUAL) { iframe.__ready = true; return; }
+      iframe.__loading = false;
+      iframe.classList.remove('pending');
+      r.stale = false;
+      visDirty = true; schedule();   // boards in the margin wait for the visible ones
+      requestAnimationFrame(() => {
+        if (r.iframe !== iframe) return;
+        if (r.prev) { r.prev.remove(); r.prev = null; }
+        if (r.img) r.img.remove();
+      });
+    }));
+  }
+
+  // Cheap content while a board is off screen or the view is moving: the thumbnail it already
+  // shows (r.img is always a decoded image), otherwise the white card with the title.
+  // No new request and no swap here.
+  function standIn(r) {
+    dropIframe(r);
+    if (!r.img && r.fresh) { r.img = r.fresh; r.fresh = null; }   // a blank card is worse than a swap
+    if (r.img) { if (!r.img.isConnected) r.div.appendChild(r.img); r.kind = 'thumb'; }
+    else r.kind = 'none';
+  }
+
+  // Called only while idle: swaps in a decoded thumbnail and requests a missing or stale one
+  // A thumbnail still being rendered is asked for again once per rest: the server renders the most
+  // recent request first, so the boards in view move to the front of its queue.
+  function showThumb(r) {
+    dropIframe(r);
+    if (r.fresh) {
+      if (r.img) r.img.replaceWith(r.fresh); else r.div.appendChild(r.fresh);
+      r.img = r.fresh; r.fresh = null;
+      if (r.img.__ver === r.ver) r.stale = false;
+    }
+    if (!r.thumbState || r.thumbState === 'stale' || (r.thumbState === 'pending' && r.askedAt !== idleSeq)) loadThumb(r);
+    if (r.img && !r.img.isConnected) r.div.appendChild(r.img);
+    r.kind = 'thumb';
+  }
+
+  // Load and decode off the DOM, then let the next idle frame swap it in: decoding never lands
+  // on a frame of a gesture. A 202 (still rendering) fails to decode; a 'thumb' event follows.
+  function loadThumb(r) {
+    r.thumbState = 'loading';
+    r.askedAt = idleSeq;
+    const img = new Image();
+    img.__ver = r.ver;
+    img.className = 'thumb ok';
+    img.alt = '';
+    img.decoding = 'async';
+    img.draggable = false;
+    img.src = thumbUrl(r.file, r.ver + '.' + (++r.tv));
+    r.loader = img;
+    img.decode().then(() => {
+      if (r.loader !== img) return;
+      r.loader = null; r.fresh = img; r.thumbState = 'ok';
+      if (idle) { visDirty = true; schedule(); }
+    }, () => {
+      if (r.loader !== img) return;
+      r.loader = null;
+      if (r.thumbState === 'loading') r.thumbState = 'pending';
+      else if (r.thumbState === 'stale' && r.stale) loadThumb(r);   // rendered while this request was out
+    });
+  }
+
+  // ── Toast ────────────────────────────────────────────────────────────────
+  // act: {label, run} adds a button (Undo) and keeps the toast 8 s, longer while the pointer is on it
+  function showToast(msg, act) {
+    toast.textContent = msg;
+    toast.classList.toggle('act', !!act);
+    toast.onmouseenter = toast.onmouseleave = null;
+    const hide = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('on'), act ? 8000 : 1800); };
+    if (act) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'u';
+      b.innerHTML = '<svg class="v-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.5 3 6l2.5 2.5"/><path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H7"/></svg>';
+      b.appendChild(document.createTextNode(act.label));
+      b.addEventListener('click', () => { clearTimeout(toastTimer); toast.classList.remove('on'); act.run(); });
+      toast.appendChild(b);
+      toast.onmouseenter = () => clearTimeout(toastTimer);
+      toast.onmouseleave = hide;
+    }
+    toast.classList.add('on');
+    hide();
+  }
+
+  // ── Load canvas ──────────────────────────────────────────────────────────
+  // Section offsets stay put while the page is open, so a saved drag does not shift the rest of
+  // its section; they are worked out again when a section gains or loses boards.
+  let secMeta = [];   // [{name, x, y, w, h, n, rej, groups}] top to bottom; name '' = this idea's own boards
+  let secOff = { sig: '', by: {} };
+  const SEC_GAP = 360, SEC_HEAD = 190;
+  function boundsOf(list) {
+    if (!list.length) return null;
+    return { x1: Math.min(...list.map(b => b.x)), y1: Math.min(...list.map(b => b.y)),
+             x2: Math.max(...list.map(b => b.x + b.w)), y2: Math.max(...list.map(b => b.y + b.h)) };
+  }
+  function secInfo(name, x, top, bb, list, groups) {
+    return { name, x, y: top, w: Math.max(bb ? bb.x2 - bb.x1 : 0, 1200), h: SEC_HEAD + (bb ? bb.y2 - bb.y1 : 0),
+             n: list.length, rej: list.filter(b => b.status === 'rejected').length, groups };
+  }
+  function secBox(m) {   // a section as shown now: its heading and the boards that are not hidden
+    const list = Object.entries(canvasData.boards).filter(([k, b]) => keyParts(k)[0] === m.name && !rejHidden(b)).map(e => e[1]);
+    const bb = boundsOf(list);
+    return { x1: m.x, y1: m.y, x2: Math.max(bb ? bb.x2 : 0, m.x + 1200), y2: bb ? bb.y2 : m.y + SEC_HEAD };
+  }
+  function mergeSections(own, parts) {
+    const ownList = Object.values(own.boards), ob = boundsOf(ownList);
+    const sig = ownList.length + '|' + SECTIONS.map((s, i) => s + ':' + (parts[i] ? Object.keys(parts[i].boards).length : 'x')).join('|');
+    if (sig !== secOff.sig) secOff = { sig, by: {} };
+    const left = ob ? ob.x1 : 0;
+    let top = ob ? ob.y2 + SEC_GAP : 0;
+    secMeta = ob ? [secInfo('', left, ob.y1 - SEC_HEAD, ob, ownList, own.groups.length)] : [];
+    SECTIONS.forEach((sec, i) => {
+      const d = parts[i];
+      if (!d) return;
+      const list = Object.values(d.boards), bb = boundsOf(list);
+      let off = secOff.by[sec];
+      if (!off) off = secOff.by[sec] = { dx: bb ? left - bb.x1 : 0, dy: bb ? top + SEC_HEAD - bb.y1 : 0, top };
+      for (const [file, b] of Object.entries(d.boards)) {
+        b._dx = off.dx; b._dy = off.dy; b.x += off.dx; b.y += off.dy;
+        if (b.group) b.group = sec + '/' + b.group;
+        own.boards[sec + '/' + file] = b;
+      }
+      for (const g of d.groups) if (g && typeof g === 'object') own.groups.push(Object.assign({}, g, { id: sec + '/' + g.id, label: g.label || g.id }));
+      for (const l of d.links) if (l && typeof l === 'object') own.links.push(Object.assign({}, l, { from: sec + '/' + l.from, to: sec + '/' + l.to }));
+      const moved = boundsOf(list);
+      secMeta.push(secInfo(sec, left, off.top, moved, list, d.groups.length));
+      top = Math.max(top, moved ? moved.y2 : off.top + SEC_HEAD) + SEC_GAP;
+    });
+  }
+  async function loadCanvas(redraw) {
+    if (STATIC) {
+      canvasData = normalize(STATIC_CANVAS);
+    } else {
+      const stamp = '?_=' + Date.now();
+      const get = (u) => fetch(u + '/canvas.json' + stamp).then(r => r.ok ? r.json() : null);
+      const [own, ...parts] = await Promise.all([get(BASE)].concat(SECTIONS.map(s => get(secBase(s)).catch(() => null))));
+      const data = normalize(own);
+      // The page was served with a list of sections. It is old when one of them is gone, or when
+      // canvas.json names another one that really is there (a leftover name with no folder is not).
+      const named = (!IDEA_NAME.includes('/') && Array.isArray(data.sections) ? data.sections : [])
+        .filter(s => typeof s === 'string' && s && !s.includes('/') && !SECTIONS.includes(s));
+      let stale = parts.some(p => !p);
+      if (!stale && named.length) stale = (await Promise.all(named.map(s => get(secBase(s)).catch(() => null)))).some(Boolean);
+      if (stale) {
+        let again = false;
+        try { again = Date.now() - (+sessionStorage.getItem('mc:sec-reload') || 0) > 5000; sessionStorage.setItem('mc:sec-reload', String(Date.now())); } catch (_) {}
+        if (again) { location.reload(); return; }
+      }
+      if (SECTIONS.length) mergeSections(data, parts.map(p => p ? normalize(p) : null));
+      canvasData = data;
+    }
+    if (redraw !== false) renderAll();
+  }
+
+  // ── Render ───────────────────────────────────────────────────────────────
+  // Updates boards in place: an iframe that is moved or recreated reloads its board, so a
+  // canvas.json change (for example a saved drag) must not rebuild them.
+  function renderAll() {
+    const { boards = {}, groups = [] } = canvasData;
+
+    // Compute group background boxes
+    const gBounds = {};
+    for (const [, b] of Object.entries(boards)) {
+      const g = b.group;
+      if (!g || rejHidden(b)) continue;
+      if (!gBounds[g]) gBounds[g] = { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+      const gb = gBounds[g];
+      gb.x1 = Math.min(gb.x1, b.x - 28);
+      gb.y1 = Math.min(gb.y1, b.y - 58);
+      gb.x2 = Math.max(gb.x2, b.x + b.w + 28);
+      gb.y2 = Math.max(gb.y2, b.y + b.h + 28);
+    }
+
+    // Render groups (bottom layer)
+    grpLayer.textContent = '';
+    for (const grp of groups) {
+      const gb = gBounds[grp.id];
+      if (!gb) continue;
+      const gw = gb.x2 - gb.x1, gh = gb.y2 - gb.y1;
+
+      const bg = document.createElement('div');
+      bg.className = 'grp-bg';
+      bg.style.cssText =
+        `left:${gb.x1}px;top:${gb.y1}px;width:${gw}px;height:${gh}px;` +
+        `background:${safeColor(grp.color, 'rgba(255,255,255,0.04)')};`;
+      grpLayer.appendChild(bg);
+
+      const hdr = document.createElement('div');
+      hdr.className = 'grp-hdr';
+      hdr.style.cssText = `left:${gb.x1 + 10}px;top:${gb.y1 + 10}px;color:${safeColor(grp.textColor, '#999')};`;
+      const isCol = collapsed.has(grp.id);
+      hdr.innerHTML = `<span class="grp-arrow">${isCol ? '▶' : '▼'}</span><span>${escHtml(grp.label || grp.id)}</span>`;
+      hdr.addEventListener('click', () => toggleGroup(grp.id));
+      grpLayer.appendChild(hdr);
+    }
+
+    for (const m of (SECTIONS.length ? secMeta : [])) {
+      const shown = hideRej ? m.n - m.rej : m.n;
+      const hdr = document.createElement('div');
+      hdr.className = 'sec-hdr';
+      hdr.style.cssText = `left:${m.x}px;top:${m.y}px;width:${secBox(m).x2 - m.x}px;`;
+      hdr.innerHTML = `<span>${escHtml(m.name || IDEA)}</span><span class="m">${plural(shown, 'board')}${m.groups ? ', ' + plural(m.groups, 'group') : ''}</span>` +
+        `<span class="p">${escHtml('design/' + IDEA_NAME + (m.name ? '/' + m.name : ''))}</span>`;
+      grpLayer.appendChild(hdr);
+    }
+
+    // Render artboards
+    for (const file of Object.keys(recs)) {
+      if (!boards[file]) { recs[file].div.remove(); delete recs[file]; }
+    }
+    for (const [file, b] of Object.entries(boards)) {
+      const r = recs[file] || createBoard(file);
+      const gone = rejHidden(b);
+      const isHidden = gone || !!(b.group && collapsed.has(b.group));
+      r.hidden = isHidden;
+      r.div.className = 'board' + (gone ? ' gone' : (isHidden ? ' collapsed' : '')) + (REJ_UI && b.status === 'rejected' ? ' rej' : '');
+      if (!dragging || dragging.file !== file) {
+        r.div.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;`;
+      }
+      if (r.iframe && (+r.iframe.width !== b.w || +r.iframe.height !== b.h)) {
+        r.iframe.width = b.w; r.iframe.height = b.h;
+      }
+      if (r.sizeKey !== b.w + 'x' + b.h) {   // a resized board needs a new thumbnail
+        if (r.sizeKey && r.thumbState) r.thumbState = 'stale';
+        r.sizeKey = b.w + 'x' + b.h;
+      }
+      fillBar(r, b);
+      renderPins(r, b);
+    }
+    if (pinOpen) openPin(pinOpen.file, pinOpen.id);   // a probe or an edit changed it
+    renderArrows();
+    updateRejBtn();
+    renderOutline();
+    // The overview screenshot waits for the page load event, so its iframes must exist before it
+    if (!VIRTUAL) updateVisibility();
+    else { visDirty = true; schedule(); }
+  }
+
+  function createBoard(file) {
+    const div = document.createElement('div');
+    div.dataset.file = file;
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    ph.textContent = file.replace('.html', '');
+    const bar = document.createElement('div');
+    bar.className = 'board-bar';
+    div.appendChild(ph);
+    div.appendChild(bar);
+    const r = { file, div, bar, iframe: null, img: null, fresh: null, loader: null, kind: 'none', ver: 0, tv: 0,
+                thumbState: '', hidden: false };
+
+    // Click: copy the file ID
+    bar.addEventListener('click', (e) => {
+      if (dragging) return;
+      const id = keyParts(file)[1].replace('.html', '');
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(id)
+          .then(() => showToast('Copied: ' + id))
+          .catch(() => showToast(id));
+      } else {
+        showToast(id);
+      }
+      e.stopPropagation();
+    });
+
+    // Right click: the board menu (as the ... button)
+    if (CAN_DELETE) {
+      bar.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openBoardMenu(file, { left: e.clientX, right: e.clientX + 180, top: e.clientY, bottom: e.clientY }, null);
+      });
+    }
+
+    // Double click: open in a new tab
+    bar.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      window.open(boardUrl(file), '_blank', 'noopener');
+    });
+
+    // Drag by the title bar (unless read-only)
+    if (!READ_ONLY) {
+      bar.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        const b = canvasData.boards[file];
+        if (!b) return;
+        e.stopPropagation();
+        dragging = { file, el: div, sx: e.clientX, sy: e.clientY, ox: b.x, oy: b.y, x: b.x, y: b.y, dirty: false };
+        e.preventDefault();
+      });
+    }
+
+    boardLayer.appendChild(div);
+    recs[file] = r;
+    return r;
+  }
+
+  function fillBar(r, b) {
+    const bar = r.bar, file = r.file;
+    const badgeHtml = b.status === 'approved'
+      ? '<span class="status-badge approved"></span>'
+      : b.status === 'rejected'
+        ? '<span class="status-badge rejected"></span>'
+        : '';
+    const titleClass = b.status === 'rejected' ? ' rejected' : '';
+    bar.innerHTML =
+      `<span class="board-id">${escHtml(keyParts(file)[1].replace('.html', ''))}</span>` +
+      badgeHtml +
+      `<span class="board-title-text${titleClass}">${escHtml(b.title || '')}</span>`;
+    if (b.note) bar.title = b.note; else bar.removeAttribute('title');
+    if (b.impl) {
+      const built = document.createElement('span');
+      built.className = 'built-badge';
+      built.textContent = 'built';
+      built.title = 'Route: ' + String(b.impl.route == null ? '' : b.impl.route);
+      bar.appendChild(built);
+    }
+    if (b.comments.length) {
+      const cb = document.createElement('button');
+      cb.type = 'button';
+      cb.className = 'cmt-badge';
+      cb.title = b.comments.length + ' comment(s)';
+      cb.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6l-3 3v-3H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"/></svg>';
+      cb.appendChild(document.createTextNode(String(b.comments.length)));
+      cb.addEventListener('mousedown', (e) => e.stopPropagation());
+      cb.addEventListener('dblclick', (e) => e.stopPropagation());
+      cb.addEventListener('click', (e) => { e.stopPropagation(); openComments(file, cb); });
+      bar.appendChild(cb);
+    }
+    if (CAN_DELETE) {
+      const mb = document.createElement('button');
+      mb.type = 'button';
+      mb.className = 'bar-more';
+      mb.setAttribute('aria-label', 'Board menu');
+      mb.setAttribute('aria-haspopup', 'menu');
+      mb.innerHTML = DOTS_SVG;
+      mb.addEventListener('mousedown', (e) => e.stopPropagation());
+      mb.addEventListener('dblclick', (e) => e.stopPropagation());
+      mb.addEventListener('click', (e) => { e.stopPropagation(); openBoardMenu(file, mb.getBoundingClientRect(), mb); });
+      bar.appendChild(mb);
+    }
+  }
+
+  // ── Board menu and delete (D-B24) ────────────────────────────────────────
+  // Local mode only: share pages (even with --share-edit) and read-only canvases have neither the
+  // menu nor the API. Deleting moves the file to <design dir>/.trash/; Undo puts it back.
+  const boardMenu = document.getElementById('board-menu');
+  const delLayer = document.getElementById('del-layer');
+  const delDlg = document.getElementById('del-dlg');
+  let menuBtn = null;
+  function svgIcon(d) { return '<svg class="v-ic" viewBox="0 0 16 16" aria-hidden="true">' + d + '</svg>'; }
+  const TRASH_SVG = svgIcon('<path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 8.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.6M6.7 7v4.5M9.3 7v4.5"/>');
+  function closeBoardMenu() {
+    if (boardMenu.hidden) return;
+    boardMenu.hidden = true;
+    if (menuBtn) { menuBtn.classList.remove('on'); menuBtn.removeAttribute('aria-expanded'); menuBtn = null; }
+  }
+  function openBoardMenu(file, at, btn) {
+    closeBoardMenu();
+    closeComments();
+    boardMenu.textContent = '';
+    const item = (html, label, run, cls, kbd) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      if (cls) b.className = cls;
+      b.innerHTML = html;
+      b.appendChild(document.createTextNode(label));
+      if (kbd) { const k = document.createElement('span'); k.className = 'k'; k.textContent = kbd; b.appendChild(k); }
+      b.addEventListener('click', () => { closeBoardMenu(); run(); });
+      boardMenu.appendChild(b);
+      return b;
+    };
+    const first = item(svgIcon('<path d="M5 11 11 5M6 5h5v5"/>'), 'Open in new tab', () => window.open(boardUrl(file), '_blank', 'noopener'), '', 'dbl-click');
+    item(svgIcon('<path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'), 'Copy file name', () => {
+      const name = keyParts(file)[1];
+      if (navigator.clipboard) navigator.clipboard.writeText(name).then(() => showToast('Copied: ' + name), () => showToast(name));
+      else showToast(name);
+    });
+    const sp = document.createElement('div');
+    sp.className = 'sp';
+    sp.setAttribute('role', 'separator');
+    boardMenu.appendChild(sp);
+    item(TRASH_SVG, 'Delete board', () => confirmDeleteBoard(file), 'dg');
+    boardMenu.hidden = false;
+    const mw = boardMenu.offsetWidth, mh = boardMenu.offsetHeight;
+    boardMenu.style.left = Math.max(8, Math.min(at.right - mw, window.innerWidth - mw - 8)) + 'px';
+    boardMenu.style.top = (at.bottom + mh + 8 > window.innerHeight ? Math.max(8, at.top - mh - 4) : at.bottom + 4) + 'px';
+    if (btn) { menuBtn = btn; btn.classList.add('on'); btn.setAttribute('aria-expanded', 'true'); }
+    first.focus({ preventScroll: true });
+  }
+  boardMenu.addEventListener('mousedown', (e) => e.stopPropagation());
+  boardMenu.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  boardMenu.addEventListener('keydown', (e) => {
+    const items = [...boardMenu.querySelectorAll('button')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    } else if (e.key === 'Tab') closeBoardMenu();
+  });
+  document.addEventListener('mousedown', (e) => { if (!boardMenu.contains(e.target)) closeBoardMenu(); }, true);
+
+  let delBack = null;
+  function closeDelete() {
+    if (delLayer.hidden) return;
+    delLayer.hidden = true;
+    delDlg.textContent = '';
+    if (delBack && delBack.isConnected) delBack.focus({ preventScroll: true });
+  }
+  function confirmDeleteBoard(file) {
+    const b = canvasData && canvasData.boards[file];
+    if (!b) return;
+    const nc = b.comments.length;
+    const na = canvasData.links.filter(l => l && (l.from === file || l.to === file)).length;
+    const what = [];
+    if (nc) what.push('<b>' + nc + ' comment' + (nc === 1 ? '' : 's') + '</b>');
+    if (na) what.push('<b>' + na + ' flow arrow' + (na === 1 ? '' : 's') + '</b>');
+    delDlg.innerHTML =
+      '<h3 id="del-t">Delete ' + escHtml(file.replace(/\.html$/, '')) + '?</h3>' +
+      (what.length ? '<p>Its ' + what.join(' and ') + ' go with it.</p>' : '<p>Its status, group, and position go with it.</p>') +
+      '<p>The file moves to <code>design/.trash/' + escHtml(scope(file).idea) + '/</code>. Undo puts it back where it was.</p>' +
+      '<div class="ft"><button type="button" class="no">Cancel</button><button type="button" class="dg">' + TRASH_SVG + 'Delete</button></div>';
+    const no = delDlg.querySelector('.no');
+    no.addEventListener('click', closeDelete);
+    delDlg.querySelector('.dg').addEventListener('click', () => { closeDelete(); deleteBoard(file); });
+    delBack = document.activeElement;
+    delLayer.hidden = false;
+    no.focus();
+  }
+  delLayer.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.target === delLayer) closeDelete(); });
+  delLayer.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  delLayer.addEventListener('keydown', (e) => {   // keep Tab between the two buttons
+    if (e.key !== 'Tab') return;
+    const f = [...delDlg.querySelectorAll('button')];
+    const i = f.indexOf(document.activeElement);
+    e.preventDefault();
+    f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+  });
+  async function post(path, body) {
+    try {
+      const r = await fetch(path, { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => null);
+      return d && typeof d === 'object' ? d : { ok: false, error: 'Request failed (' + r.status + ')' };
+    } catch (_) {
+      return { ok: false, error: 'The server did not answer' };
+    }
+  }
+  // The API names of a board key: its idea ('<idea>/<section>' for a section's board) and, in registry mode, the project
+  const REGISTRY = _pathParts.length > IDEA_NAME.split('/').length;
+  function scope(key) {
+    const sec = key ? keyParts(key)[0] : '';
+    const idea = IDEA_NAME + (sec ? '/' + sec : '');
+    return REGISTRY ? { project: _pathParts[0], idea } : { idea };
+  }
+  const fileOf = (key) => keyParts(key)[1];
+  async function deleteBoard(file) {
+    const d = await post('/api/trash', Object.assign(scope(file), { file: fileOf(file) }));
+    if (!d.ok) { showToast(d.error || 'Could not delete'); return; }
+    await loadCanvas(true);
+    const name = file.replace(/\.html$/, '');
+    showToast('Deleted ' + name, { label: 'Undo', run: async () => {
+      const r = await post('/api/restore', Object.assign(scope(), { id: d.id }));
+      if (!r.ok) { showToast('Could not restore: ' + (r.error || 'unknown error')); return; }
+      await loadCanvas(true);
+      showToast('Restored ' + name);
+    } });
+  }
+
+  // ── Pins (D-B26 to D-B29) ────────────────────────────────────────────────
+  // A pin is a comment with an id and a spot (at: {x, y, w, h} in the board's own CSS px). The
+  // server finds the element under it with its own headless Chrome and fills in target and img;
+  // the canvas never reads into a board's sandboxed iframe. Local mode only, like delete.
+  const PIN_ID = /^p[0-9a-f]{8}$/;
+  const pinHint = document.getElementById('pin-hint');
+  const pinCmp = document.getElementById('pin-cmp');
+  const pinPop = document.getElementById('pin-pop');
+  const pinBtn = document.getElementById('pin-btn');
+  let pinMode = false, pinsHidden = false;
+  let pinDrag = null;    // {file, r, x0, y0, sx, sy, area, dim, moved}
+  let pinDraft = null;   // {file, at, els}
+  let pinOpen = null;    // {file, id}
+  if (!CAN_PIN) for (const el of document.querySelectorAll('.pin-ui')) el.remove();
+  function pinList(b) {
+    const out = [];
+    for (const c of (b && b.comments) || []) if (typeof c.id === 'string' && PIN_ID.test(c.id)) out.push([out.length + 1, c]);
+    return out;
+  }
+  function pinBox(c) {
+    const a = c.at;
+    return a && typeof a === 'object' ? { x: num(a.x, 0), y: num(a.y, 0), w: Math.max(0, num(a.w, 0)), h: Math.max(0, num(a.h, 0)) } : null;
+  }
+  const pinState = (c) => c.resolved ? 'done' : c.state === 'lost' ? 'lost' : c.state === 'pending' ? 'wait' : '';
+  function pinLayer(r) {
+    if (!r.pins) { r.pins = document.createElement('div'); r.pins.className = 'pins'; r.div.appendChild(r.pins); }
+    r.pins.style.setProperty('--ps', String(1 / sc));
+    return r.pins;
+  }
+  function pinMarker(layer, n, cls, box) {
+    if (box.w || box.h) {
+      const a = document.createElement('div');
+      a.className = 'pin-area' + (cls === 'done' ? ' done' : '');
+      a.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;`;
+      layer.appendChild(a);
+    }
+    const m = document.createElement('button');
+    m.type = 'button';
+    m.className = 'pin' + (cls ? ' ' + cls : '');
+    m.textContent = String(n);
+    m.style.cssText = `left:${box.x}px;top:${box.y}px;`;
+    layer.appendChild(m);
+    return m;
+  }
+  function renderPins(r, b) {
+    const pins = CAN_PIN && !pinsHidden ? pinList(b) : [];
+    const busy = (pinDraft && pinDraft.file === r.file) || (pinDrag && pinDrag.file === r.file);
+    if (!pins.length && !busy) {
+      if (r.pins) { r.pins.remove(); r.pins = null; }
+      return;
+    }
+    const layer = pinLayer(r);
+    layer.textContent = '';
+    for (const [n, c] of pins) {
+      const box = pinBox(c);
+      if (!box) continue;
+      const m = pinMarker(layer, n, pinState(c), box);
+      m.setAttribute('aria-label', 'Pin ' + n + ': ' + String(c.text == null ? '' : c.text).slice(0, 80));
+      if (pinOpen && pinOpen.id === c.id) m.classList.add('sel');
+      m.addEventListener('mousedown', (e) => e.stopPropagation());
+      m.addEventListener('click', (e) => { e.stopPropagation(); openPin(r.file, c.id); });
+    }
+    if (pinDraft && pinDraft.file === r.file) drawDraft(r);
+    // a canvas reload (live reload, another tab) during a drag keeps the area being drawn
+    if (pinDrag && pinDrag.file === r.file && pinDrag.area) { layer.appendChild(pinDrag.area); layer.appendChild(pinDrag.dim); }
+  }
+  function scalePins() {   // when the view rests: markers back to 24 px on screen
+    for (const r of Object.values(recs)) if (r.pins) r.pins.style.setProperty('--ps', String(1 / sc));
+  }
+  function setPinMode(on) {
+    if (!CAN_PIN) return;
+    pinMode = on;
+    stage.classList.toggle('pinning', on);
+    pinHint.hidden = !on;
+    pinBtn.classList.toggle('on', on);
+    pinBtn.setAttribute('aria-pressed', String(on));
+    if (on) { closePin(); closeComments(); closeBoardMenu(); }
+  }
+  if (CAN_PIN) pinBtn.addEventListener('click', () => { if (pinDraft) cancelDraft(); setPinMode(!pinMode); });
+  // Screen point -> the board's own CSS px
+  function boardPoint(file, cx, cy) {
+    const b = canvasData.boards[file];
+    return { x: (cx - vx) / sc - b.x, y: (cy - vy) / sc - b.y };
+  }
+  function startPin(e, boardEl) {
+    const file = boardEl.dataset.file, r = recs[file], b = canvasData && canvasData.boards[file];
+    if (!r || !b) return false;
+    if (pinDraft) cancelDraft();
+    const p = boardPoint(file, e.clientX, e.clientY);
+    pinDrag = { file, r, x0: p.x, y0: p.y, sx: e.clientX, sy: e.clientY, moved: false, area: null, dim: null };
+    return true;
+  }
+  function dragBox(d, cx, cy) {
+    const b = canvasData.boards[d.file], p = boardPoint(d.file, cx, cy);
+    const cl = (v, m) => Math.round(Math.max(0, Math.min(m, v)));
+    const x1 = cl(Math.min(d.x0, p.x), b.w), y1 = cl(Math.min(d.y0, p.y), b.h);
+    return { x: x1, y: y1, w: cl(Math.max(d.x0, p.x), b.w) - x1, h: cl(Math.max(d.y0, p.y), b.h) - y1 };
+  }
+  function movePin(e) {
+    const d = pinDrag;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+    d.moved = true;
+    const box = dragBox(d, e.clientX, e.clientY), layer = pinLayer(d.r);
+    if (!d.area) {
+      d.area = document.createElement('div'); d.area.className = 'pin-area';
+      d.dim = document.createElement('div'); d.dim.className = 'pin-dim';
+      layer.appendChild(d.area); layer.appendChild(d.dim);
+    }
+    d.area.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;`;
+    d.dim.style.cssText = `left:${box.x + box.w / 2}px;top:${box.y + box.h}px;`;
+    d.dim.textContent = box.w + ' x ' + box.h;
+  }
+  function endPin(e) {
+    const d = pinDrag;
+    pinDrag = null;
+    if (d.area) { d.area.remove(); d.dim.remove(); }
+    const b = canvasData.boards[d.file];
+    if (!b) return;
+    let at = d.moved ? dragBox(d, e.clientX, e.clientY) : { x: Math.round(d.x0), y: Math.round(d.y0), w: 0, h: 0 };
+    if (at.w < 4 && at.h < 4) at = { x: at.x + (at.w >> 1), y: at.y + (at.h >> 1), w: 0, h: 0 };
+    at.x = Math.max(0, Math.min(b.w, at.x)); at.y = Math.max(0, Math.min(b.h, at.y));
+    pinDraft = { file: d.file, at };
+    renderPins(d.r, b);
+    openComposer();
+  }
+  function drawDraft(r) {
+    const n = pinList(canvasData.boards[r.file]).length + 1;
+    pinMarker(pinLayer(r), n, 'sel', pinDraft.at);
+  }
+  function cancelDraft() {
+    if (!pinDraft) return;
+    const r = recs[pinDraft.file], b = canvasData && canvasData.boards[pinDraft.file];
+    pinDraft = null;
+    pinCmp.hidden = true; pinCmp.textContent = '';
+    if (r && b) renderPins(r, b);
+  }
+  // Place a popup next to a pin marker on screen (or next to a screen point), inside the window
+  function placeNear(el, file, box) {
+    const b = canvasData.boards[file];
+    const x = vx + (b.x + box.x + box.w) * sc, y = vy + (b.y + box.y) * sc;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let left = x + 18;
+    if (left + w > window.innerWidth - 12) left = vx + (b.x + box.x) * sc - w - 18;
+    el.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, left)) + 'px';
+    el.style.top = Math.max(12, Math.min(window.innerHeight - h - 60, y - 24)) + 'px';
+  }
+  function openComposer() {
+    const { file, at } = pinDraft;
+    pinCmp.textContent = '';
+    const wh = document.createElement('div');
+    wh.className = 'wh';
+    wh.appendChild(document.createTextNode(at.w || at.h ? 'Area ' : 'Point '));
+    const pos = document.createElement('b');
+    pos.textContent = at.w || at.h ? at.w + ' x ' + at.h + ' at ' + at.x + ', ' + at.y : at.x + ', ' + at.y;
+    wh.appendChild(pos);
+    wh.appendChild(document.createTextNode(' on ' + file.replace(/\.html$/, '')));
+    const ta = document.createElement('textarea');
+    ta.maxLength = 500;
+    ta.placeholder = 'What should change here?';
+    ta.setAttribute('aria-label', 'Note');
+    const ft = document.createElement('div');
+    ft.className = 'ft';
+    const hint = document.createElement('span');
+    hint.textContent = 'Enter to save';
+    const no = document.createElement('button');
+    no.type = 'button'; no.textContent = 'Cancel';
+    no.addEventListener('click', () => { cancelDraft(); setPinMode(false); });
+    const yes = document.createElement('button');
+    yes.type = 'button'; yes.className = 'pri'; yes.textContent = 'Save'; yes.disabled = true;
+    ta.addEventListener('input', () => { yes.disabled = !ta.value.trim(); });
+    let busy = false;
+    const save = async () => {
+      if (!ta.value.trim() || busy) return;
+      busy = yes.disabled = true;
+      const d = await post('/api/pin', Object.assign(scope(file), { file: fileOf(file), action: 'add', text: ta.value, at }));
+      busy = false;
+      if (!d.ok) { yes.disabled = false; showToast(d.error || 'Could not save the pin'); return; }
+      pinDraft = null;
+      pinCmp.hidden = true; pinCmp.textContent = '';
+      setPinMode(false);
+      await loadCanvas(true);
+      showToast('Pin ' + d.n + ' saved');
+      openPin(file, d.pin.id);
+    };
+    yes.addEventListener('click', save);
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); }
+      else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); }
+    });
+    ft.appendChild(hint); ft.appendChild(no); ft.appendChild(yes);
+    pinCmp.appendChild(wh); pinCmp.appendChild(ta); pinCmp.appendChild(ft);
+    pinCmp.hidden = false;
+    placeNear(pinCmp, file, at);
+    ta.focus({ preventScroll: true });
+  }
+  // One line, unambiguous: whitespace runs (line breaks too) become one space, then \ and " are
+  // escaped (same rule as _pin_quote in canvas.py)
+  const pinQuote = (v) => '"' + String(v == null ? '' : v).replace(/\s+/g, ' ').trim().replace(/[\\"]/g, '\\$&') + '"';
+  function pinCopyText(file, n, c) {
+    const t = (c.target && typeof c.target === 'object') ? c.target : {};
+    const box = pinBox(c);
+    let s = (IDEA_NAME ? IDEA_NAME + '/' : '') + file + ' pin ' + n + ': ' + pinQuote(c.text);
+    if (typeof t.selector === 'string' && t.selector) {
+      s += ' -> ' + t.selector.replace(/\s+/g, ' ');
+      if (typeof t.text === 'string' && t.text) s += ' ' + pinQuote(t.text.slice(0, 60));
+    } else if (box) s += ' at ' + box.x + ',' + box.y + (box.w || box.h ? ' ' + box.w + 'x' + box.h : '');
+    return s + ' (see canvas pins)';
+  }
+  function closePin() {
+    if (pinPop.hidden) return;
+    pinPop.hidden = true; pinPop.textContent = '';
+    const was = pinOpen;
+    pinOpen = null;
+    const r = was && recs[was.file];
+    if (r && r.pins) for (const m of r.pins.querySelectorAll('.pin.sel')) m.classList.remove('sel');
+  }
+  function openPin(file, id) {
+    const b = canvasData && canvasData.boards[file];
+    const hit = b && pinList(b).find(([, c]) => c.id === id);
+    if (!hit) { closePin(); return; }
+    const [n, c] = hit;
+    closeComments(); closeBoardMenu();
+    pinOpen = { file, id };
+    const r = recs[file];
+    if (r && r.pins) {
+      for (const m of r.pins.querySelectorAll('.pin')) m.classList.toggle('sel', m.textContent === String(n));
+    }
+    const st = pinState(c);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    pinPop.textContent = '';
+    const ph = el('div', 'ph');
+    ph.appendChild(el('span', 'n' + (st && st !== 'wait' ? ' ' + st : ''), String(n)));
+    ph.appendChild(el('b', '', 'Pin ' + n + (c.resolved ? ', resolved' : '')));
+    ph.appendChild(el('span', 'm', [c.by, c.created].filter(v => v != null && v !== '').map(String).join(', ')));
+    pinPop.appendChild(ph);
+    pinPop.appendChild(el('div', 'tx', String(c.text == null ? '' : c.text)));
+    const t = (c.target && typeof c.target === 'object') ? c.target : {};
+    const sel = typeof t.selector === 'string' ? t.selector : '';
+    if (c.state === 'pending') pinPop.appendChild(el('div', 'tg find', 'Finding the element under the pin...'));
+    else if (c.state === 'lost') pinPop.appendChild(el('div', 'tg warn', 'The board changed and ' + (sel || 'the element') + ' is no longer there. The pin stays where it was.'));
+    else if (c.state === 'none') pinPop.appendChild(el('div', 'tg warn', sel ? 'No element matches ' + sel + '.' : 'No element found under the pin.'));
+    else if (sel) {
+      const tg = el('div', 'tg');
+      if (typeof c.img === 'string' && PIN_ID.test(c.img.replace(/\.png$/, ''))) {
+        const img = el('img');
+        img.alt = '';
+        img.src = secBase(keyParts(file)[0]) + '/pins/' + encodeURIComponent(c.img) + '?v=' + encodeURIComponent(String(c.ver || ''));
+        tg.appendChild(img);
+      }
+      tg.appendChild(el('div', 'sel', sel));
+      const rc = t.rect && typeof t.rect === 'object' ? t.rect : null;
+      const what = (typeof t.text === 'string' && t.text ? '"' + t.text.slice(0, 60) + '"' : '') +
+        (rc ? (t.text ? ', ' : '') + num(rc.w, 0) + ' x ' + num(rc.h, 0) : '');
+      if (what) tg.appendChild(el('div', 'et', what));
+      pinPop.appendChild(tg);
+    }
+    if (c.resolved && typeof c.resolved === 'object' && c.resolved.note) pinPop.appendChild(el('div', 'tg note', 'Note: ' + String(c.resolved.note)));
+    const ft = el('div', 'ft');
+    const btn = (label, cls, run, html) => {
+      const bt = el('button', cls);
+      bt.type = 'button';
+      if (html) bt.innerHTML = html;
+      if (label) bt.appendChild(document.createTextNode(label));
+      bt.addEventListener('click', run);
+      ft.appendChild(bt);
+      return bt;
+    };
+    const first = btn('Copy for AI', c.resolved ? '' : 'pri', () => {
+      const text = pinCopyText(file, n, c);
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => showToast('Copied pin ' + n + ' for the AI'), () => showToast(text));
+      else showToast(text);
+    }, svgIcon('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"/>'));
+    ft.appendChild(el('span', 'sp'));
+    btn(c.resolved ? 'Reopen' : 'Resolve', 'ghost', async () => {
+      const d = await post('/api/pin', Object.assign(scope(file), { file: fileOf(file), action: c.resolved ? 'reopen' : 'resolve', ref: c.id }));
+      if (!d.ok) { showToast(d.error || 'Could not save the pin'); return; }
+      await loadCanvas(true);
+      openPin(file, c.id);
+    });
+    const del = btn('', 'ghost dg', async () => {
+      const d = await post('/api/pin', Object.assign(scope(file), { file: fileOf(file), action: 'delete', ref: c.id }));
+      if (!d.ok) { showToast(d.error || 'Could not delete the pin'); return; }
+      closePin();
+      await loadCanvas(true);
+      const box = pinBox(c);
+      showToast('Deleted pin ' + n, box ? { label: 'Undo', run: async () => {
+        const a = await post('/api/pin', Object.assign(scope(file), { file: fileOf(file), action: 'add', text: c.text, at: box }));
+        if (!a.ok) { showToast(a.error || 'Could not restore the pin'); return; }
+        await loadCanvas(true);
+      } } : undefined);
+    }, TRASH_SVG);
+    del.setAttribute('aria-label', 'Delete pin');
+    pinPop.appendChild(ft);
+    pinPop.hidden = false;
+    placeNear(pinPop, file, pinBox(c) || { x: 0, y: 0, w: 0, h: 0 });
+    first.focus({ preventScroll: true });
+  }
+  for (const p of [pinCmp, pinPop]) {
+    p.addEventListener('mousedown', (e) => e.stopPropagation());
+    p.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  }
+  pinPop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePin(); } });
+  window.addEventListener('mousedown', () => { if (!pinPop.hidden) closePin(); });
+
+  // ── Render arrows ────────────────────────────────────────────────────────
+  function arrowGeometry(lnk, boards, all) {
+    const fb = boards[lnk.from], tb = boards[lnk.to];
+    let sx, sy, tx, ty, cx1, cy1, cx2, cy2;
+    if (tb.x >= fb.x + fb.w) {
+      // Forward: right edge -> left edge
+      sx = fb.x + fb.w; sy = fb.y + fb.h / 2;
+      tx = tb.x;        ty = tb.y + tb.h / 2;
+      const off = Math.max(24, Math.abs(tx - sx) * 0.4);
+      cx1 = sx + off; cy1 = sy; cx2 = tx - off; cy2 = ty;
+    } else if (tb.y >= fb.y + fb.h || tb.y + tb.h <= fb.y) {
+      // Vertical: bottom edge -> top edge (or top -> bottom when the target is above)
+      const down = tb.y >= fb.y + fb.h;
+      sx = fb.x + fb.w / 2; sy = down ? fb.y + fb.h : fb.y;
+      tx = tb.x + tb.w / 2; ty = down ? tb.y : tb.y + tb.h;
+      const off = Math.max(24, Math.abs(ty - sy) * 0.4) * (down ? 1 : -1);
+      cx1 = sx; cy1 = sy + off; cx2 = tx; cy2 = ty - off;
+    } else {
+      // Backward on the same row: leave the bottom edge, pass below every board in between, enter the bottom edge
+      sx = fb.x + fb.w / 2; sy = fb.y + fb.h;
+      tx = tb.x + tb.w / 2; ty = tb.y + tb.h;
+      const left = Math.min(fb.x, tb.x), right = Math.max(fb.x + fb.w, tb.x + tb.w);
+      let low = Math.max(sy, ty);
+      for (const b of all) {
+        if (b.x < right && b.x + b.w > left) low = Math.max(low, b.y + b.h);
+      }
+      low += 60;
+      // A cubic with both control points at y=c bottoms out at 0.25*start + 0.75*c
+      const c = (low - 0.25 * Math.max(sy, ty)) / 0.75;
+      cx1 = sx; cy1 = c; cx2 = tx; cy2 = c;
+    }
+    return { d: `M${sx},${sy} C${cx1},${cy1} ${cx2},${cy2} ${tx},${ty}`,
+             // cubic bezier midpoint at t=0.5
+             mx: 0.125*sx + 0.375*cx1 + 0.375*cx2 + 0.125*tx,
+             my: 0.125*sy + 0.375*cy1 + 0.375*cy2 + 0.125*ty };
+  }
+
+  function renderArrows() {
+    while (arrowSvg.lastChild) arrowSvg.removeChild(arrowSvg.lastChild);
+    arrowEls = [];
+    arrowSvg.classList.toggle('hidden', !showArrows);
+    if (!showArrows || !canvasData) return;
+    const { boards = {} } = canvasData;
+    const links = (canvasData.links || []).filter(l => l && !rejHidden(boards[l.from]) && !rejHidden(boards[l.to]));
+    if (!links.length) return;
+
+    const NS = 'http://www.w3.org/2000/svg';
+    // Chrome skips zero-sized SVGs, so size it to cover every artboard
+    const all = Object.values(boards);
+    const x1 = Math.min(...all.map(b => b.x)) - 400, y1 = Math.min(...all.map(b => b.y)) - 400;
+    const x2 = Math.max(...all.map(b => b.x + b.w)) + 400, y2 = Math.max(...all.map(b => b.y + b.h)) + 400;
+    arrowSvg.style.left = x1 + 'px'; arrowSvg.style.top = y1 + 'px';
+    arrowSvg.style.width = (x2 - x1) + 'px'; arrowSvg.style.height = (y2 - y1) + 'px';
+    arrowSvg.setAttribute('viewBox', `${x1} ${y1} ${x2 - x1} ${y2 - y1}`);
+    const defs = document.createElementNS(NS, 'defs');
+    defs.innerHTML =
+      '<marker id="ah" markerWidth="8" markerHeight="6" refX="7" refY="3" ' +
+      'orient="auto" markerUnits="strokeWidth">' +
+      '<path d="M0,0 L0,6 L8,3 z" fill="#ffb547"/></marker>';
+    arrowSvg.appendChild(defs);
+
+    for (const lnk of links) {
+      if (!boards[lnk.from] || !boards[lnk.to]) continue;
+      const g = arrowGeometry(lnk, boards, all);
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', g.d);
+      path.setAttribute('stroke', '#ffb547');
+      path.setAttribute('stroke-width', '3');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('marker-end', 'url(#ah)');
+      arrowSvg.appendChild(path);
+
+      let txt = null;
+      if (lnk.label) {
+        txt = document.createElementNS(NS, 'text');
+        txt.setAttribute('x', g.mx);
+        txt.setAttribute('y', g.my - 6);
+        txt.setAttribute('fill', '#ffb547');
+        txt.setAttribute('font-size', '14');
+        txt.setAttribute('font-weight', '700');
+        txt.setAttribute('stroke', '#1e1e1e');
+        txt.setAttribute('stroke-width', '4');
+        txt.setAttribute('paint-order', 'stroke');
+        txt.setAttribute('font-family', '-apple-system, sans-serif');
+        txt.setAttribute('text-anchor', 'middle');
+        txt.textContent = lnk.label;
+        arrowSvg.appendChild(txt);
+      }
+      arrowEls.push({ lnk, path, text: txt });
+    }
+  }
+
+  // While dragging, only the arrows that touch the dragged board move
+  function updateArrowsFor(file) {
+    if (!showArrows || !arrowEls.length) return;
+    const boards = canvasData.boards, all = Object.values(boards);
+    for (const a of arrowEls) {
+      if (a.lnk.from !== file && a.lnk.to !== file) continue;
+      const g = arrowGeometry(a.lnk, boards, all);
+      a.path.setAttribute('d', g.d);
+      if (a.text) { a.text.setAttribute('x', g.mx); a.text.setAttribute('y', g.my - 6); }
+    }
+  }
+
+  // ── Comment panel ────────────────────────────────────────────────────────
+  const cmtPanel = document.getElementById('cmt-panel');
+  function closeComments() { cmtPanel.hidden = true; cmtPanel.textContent = ''; }
+  function openComments(file, anchor) {
+    const b = canvasData && canvasData.boards[file];
+    if (!b) return;
+    cmtPanel.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'cmt-head';
+    const ttl = document.createElement('span');
+    ttl.textContent = file.replace('.html', '') + ' comments';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'cmt-close';
+    close.textContent = '\u00d7';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', closeComments);
+    head.appendChild(ttl); head.appendChild(close);
+    cmtPanel.appendChild(head);
+    for (const c of b.comments) {
+      const item = document.createElement('div');
+      item.className = 'cmt-item';
+      const meta = document.createElement('div');
+      meta.className = 'cmt-meta';
+      meta.textContent = [c.by, c.created].filter(v => v != null && v !== '').map(String).join(', ');
+      const text = document.createElement('div');
+      text.className = 'cmt-text';
+      text.textContent = String(c.text == null ? '' : c.text);
+      item.appendChild(meta); item.appendChild(text);
+      cmtPanel.appendChild(item);
+    }
+    cmtPanel.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const pw = cmtPanel.offsetWidth, ph = cmtPanel.offsetHeight;
+    cmtPanel.style.left = Math.max(12, Math.min(window.innerWidth - pw - 12, r.right - pw)) + 'px';
+    cmtPanel.style.top = Math.max(12, Math.min(window.innerHeight - ph - 12, r.bottom + 6)) + 'px';
+  }
+  cmtPanel.addEventListener('mousedown', (e) => e.stopPropagation());
+  cmtPanel.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+  window.addEventListener('mousedown', () => { if (!cmtPanel.hidden) closeComments(); });
+
+  function toggleGroup(gid) {
+    if (collapsed.has(gid)) collapsed.delete(gid);
+    else collapsed.add(gid);
+    renderAll();
+  }
+
+  // ── Fit to view ──────────────────────────────────────────────────────────
+  function fitToView() {
+    if (!canvasData) return;
+    // #<board id> (from the dashboard's board tiles) fits that one board
+    let focus = null;
+    try { focus = decodeURIComponent(location.hash.slice(1)); } catch (_) {}
+    const own = (k) => Object.prototype.hasOwnProperty.call(canvasData.boards, k) ? canvasData.boards[k] : null;   // not #__proto__
+    const one = focus && (own(focus) || own(focus + '.html'));
+    if (one && rejHidden(one)) { hideRej = false; renderAll(); }   // a link to a rejected board shows it
+    const bds = one ? [one] : Object.values(canvasData.boards || {}).filter(b => !rejHidden(b));
+    if (!bds.length) return;
+    const minX = Math.min(...bds.map(b => b.x));
+    const minY = Math.min(...bds.map(b => b.y)) - (!one && SECTIONS.length ? SEC_HEAD : 0);
+    const maxX = Math.max(...bds.map(b => b.x + b.w));
+    const maxY = Math.max(...bds.map(b => b.y + b.h));
+    const cw = maxX - minX + 96, ch = maxY - minY + 120;
+    const ox = outlineW(), sw = SW - ox, sh = SH;
+    const ns = Math.min(sw / cw, sh / ch, OVERVIEW ? Infinity : 1);
+    sc = Math.max(0.05, ns);
+    vx = ox + (sw - cw * sc) / 2 - minX * sc + 48 * sc;
+    vy = (sh - ch * sc) / 2 - minY * sc + 60 * sc;
+    applyXform();
+  }
+
+  // ── Mouse events ─────────────────────────────────────────────────────────
+  stage.addEventListener('mousedown', (e) => {
+    if (pinMode && e.button === 0 && !e.target.closest?.('.board-bar') && !e.target.closest?.('.pin')) {
+      const bd = e.target.closest?.('.board');
+      if (bd && !bd.classList.contains('collapsed') && startPin(e, bd)) { e.preventDefault(); return; }
+    }
+    if (e.target === stage || e.target === cvs ||
+        e.target.closest?.('.grp-bg') || e.target.closest?.('.grp-hdr')) {
+      if (e.button !== 0) return;
+      panning = true;
+      panRef = { x: e.clientX - vx, y: e.clientY - vy };
+      stage.style.cursor = 'grabbing';
+      e.preventDefault();
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (pinDrag) { movePin(e); return; }
+    if (panning) {
+      vx = e.clientX - panRef.x;
+      vy = e.clientY - panRef.y;
+      applyXform();
+    } else if (dragging) {
+      const nx = dragging.ox + (e.clientX - dragging.sx) / sc;
+      const ny = dragging.oy + (e.clientY - dragging.sy) / sc;
+      dragging.x = nx; dragging.y = ny; dragging.dirty = true;
+      const b = canvasData.boards[dragging.file];
+      if (b) { b.x = nx; b.y = ny; }
+      schedule();
+    }
+  });
+
+  window.addEventListener('mouseup', async (e) => {
+    if (pinDrag) { endPin(e); return; }
+    panning = false;
+    stage.style.cursor = '';
+    if (!dragging) return;
+    const { file, el, sx, sy, ox, oy } = dragging;
+    dragging = null;
+    el.style.transform = '';
+    const dx = (e.clientX - sx) / sc;
+    const dy = (e.clientY - sy) / sc;
+    const nx = Math.round(ox + dx);
+    const ny = Math.round(oy + dy);
+    if (Math.abs(dx) < 2 && Math.abs(dy) < 2) {
+      const b = canvasData.boards[file];
+      if (b) { b.x = ox; b.y = oy; }
+      el.style.left = ox + 'px'; el.style.top = oy + 'px';
+      return;
+    }
+    undoStack.push({ file, ox, oy, nx, ny });
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack.length = 0;
+    await moveBoard(file, nx, ny);
+  });
+
+  // ── Undo (artboard moves) ────────────────────────────────────────────────
+  const undoStack = [], redoStack = [];
+
+  async function moveBoard(file, x, y) {
+    const b = canvasData.boards[file];
+    if (!b) return;
+    b.x = x; b.y = y;
+    const r = recs[file];
+    if (r) { r.div.style.left = x + 'px'; r.div.style.top = y + 'px'; }
+    renderArrows();
+    visDirty = true; schedule();
+    try {
+      const [sec, name] = keyParts(file);
+      const resp = await fetch(secBase(sec) + '/api/layout', {
+        method: 'POST',
+        // The server checks this exact Content-Type and the browser-sent Origin
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: name, x: x - (b._dx || 0), y: y - (b._dy || 0) })
+      });
+      if (!resp.ok) showToast('Could not save position (' + resp.status + ')');
+    } catch (_) {
+      showToast('Could not save position: server disconnected');
+    }
+  }
+
+  async function undoMove(redo) {
+    const from = redo ? redoStack : undoStack, to = redo ? undoStack : redoStack;
+    const m = from.pop();
+    if (!m) { showToast(redo ? 'Nothing to redo' : 'Nothing to undo'); return; }
+    to.push(m);
+    const id = m.file.replace('.html', '');
+    if (redo) { await moveBoard(m.file, m.nx, m.ny); showToast('Redo: ' + id); }
+    else      { await moveBoard(m.file, m.ox, m.oy); showToast('Undo: ' + id); }
+  }
+
+  // Wheel zoom
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    // Scale by delta so a mouse wheel (large deltas) and a trackpad (many small deltas) zoom at the same speed
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    const factor = Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002));
+    const ns = Math.max(0.04, Math.min(5, sc * factor));
+    vx = e.clientX - (e.clientX - vx) * ns / sc;
+    vy = e.clientY - (e.clientY - vy) * ns / sc;
+    sc = ns;
+    applyXform();
+  }, { passive: false });
+
+  // ── Touch (mobile) ───────────────────────────────────────────────────────
+  let touchPan = null, pinchDist = null, pinchMid = null;
+
+  stage.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+      touchPan = { x: e.touches[0].clientX - vx, y: e.touches[0].clientY - vy };
+      pinchDist = null;
+    } else if (e.touches.length === 2) {
+      touchPan = null;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchDist = Math.hypot(dx, dy);
+      pinchMid = {
+        x: (e.touches[0].clientX + e.touches[1].clientX) / 2,
+        y: (e.touches[0].clientY + e.touches[1].clientY) / 2
+      };
+    }
+  }, { passive: true });
+
+  stage.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1 && touchPan) {
+      e.preventDefault();
+      vx = e.touches[0].clientX - touchPan.x;
+      vy = e.touches[0].clientY - touchPan.y;
+      applyXform();
+    } else if (e.touches.length === 2 && pinchDist !== null) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const factor = dist / pinchDist;
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const ns = Math.max(0.04, Math.min(5, sc * factor));
+      vx = mx - (mx - vx) * ns / sc;
+      vy = my - (my - vy) * ns / sc;
+      sc = ns;
+      pinchDist = dist;
+      pinchMid = { x: mx, y: my };
+      applyXform();
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchend', () => {
+    touchPan = null; pinchDist = null;
+  }, { passive: true });
+
+  // ── Keyboard ─────────────────────────────────────────────────────────────
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return;   // typing a pin note
+    if (!delLayer.hidden || !boardMenu.hidden) {   // the dialog and the menu take the keys
+      if (e.key === 'Escape') { e.preventDefault(); if (!delLayer.hidden) closeDelete(); else { const b = menuBtn; closeBoardMenu(); if (b) b.focus(); } }
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      if (!READ_ONLY) undoMove(e.shiftKey);
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      if (!READ_ONLY) undoMove(true);
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') { closeComments(); closePin(); if (pinDraft) cancelDraft(); else if (pinMode) setPinMode(false); }
+    if (CAN_PIN && (e.key === 'c' || e.key === 'C')) { if (pinDraft) cancelDraft(); setPinMode(!pinMode); }
+    if (CAN_PIN && (e.key === 'p' || e.key === 'P')) {
+      pinsHidden = !pinsHidden;
+      if (pinsHidden) closePin();
+      renderAll();
+      showToast(pinsHidden ? 'Pins hidden' : 'Pins shown');
+    }
+    if (e.key === 'f' || e.key === 'F') fitToView();
+    if (REJ_UI && (e.key === 'h' || e.key === 'H') && rejCount()) {
+      setHideRej(!hideRej);
+      showToast(hideRej ? 'Rejected boards hidden' : 'Rejected boards shown');
+    }
+    if (SECTIONS.length && (e.key === 'o' || e.key === 'O')) {
+      outlineOff = !outlineOff;
+      try { localStorage.setItem(OUT_KEY, outlineOff ? 'off' : 'on'); } catch (_) {}
+      renderOutline();
+    }
+    if (e.key === 'l' || e.key === 'L') {
+      showArrows = !showArrows;
+      renderArrows();
+      showToast(showArrows ? 'Arrows shown' : 'Arrows hidden');
+    }
+  });
+
+
+  // ── Outline and rejected boards (D-B31) ──────────────────────────────────
+  const outline = document.getElementById('outline');
+  const rejBtn = document.getElementById('rej-btn');
+  const OUT_KEY = 'mc:outline';
+  let outlineOff = false, curSec = null;
+  try { outlineOff = localStorage.getItem(OUT_KEY) === 'off'; } catch (_) {}
+  const outlineOn = () => !!SECTIONS.length && !outlineOff && !OVERVIEW && window.innerWidth > 700;
+  const outlineW = () => (outlineOn() ? 196 : 0);
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  function fitBox(x1, y1, x2, y2) {
+    const ox = outlineW(), cw = x2 - x1 + 96, ch = y2 - y1 + 120, sw = SW - ox;
+    sc = Math.max(0.05, Math.min(sw / cw, SH / ch, 1));
+    vx = ox + (sw - cw * sc) / 2 - x1 * sc + 48 * sc;
+    vy = (SH - ch * sc) / 2 - y1 * sc + 60 * sc;
+    applyXform();
+  }
+  function rejCount() { return canvasData ? Object.values(canvasData.boards).filter(b => b.status === 'rejected').length : 0; }
+  function setHideRej(on) {
+    hideRej = on;
+    try { localStorage.setItem(REJ_KEY, on ? 'hide' : 'show'); } catch (_) {}
+    closePin(); closeComments();
+    renderAll();
+  }
+  function updateRejBtn() {
+    if (!rejBtn) return;
+    const n = REJ_UI ? rejCount() : 0;
+    for (const el of document.querySelectorAll('.rej-ui')) el.hidden = !n;
+    if (!n) return;
+    rejBtn.classList.toggle('act', !hideRej);
+    rejBtn.setAttribute('aria-pressed', hideRej ? 'false' : 'true');
+    rejBtn.querySelector('.lb').textContent = hideRej ? n + ' hidden' : 'Showing ' + n + ' rejected';
+    rejBtn.title = hideRej ? plural(n, 'rejected board') + ' hidden. Show them (H)' : 'Hide rejected boards (H)';
+  }
+  if (rejBtn) rejBtn.addEventListener('click', () => setHideRej(!hideRej));
+  async function moveSectionOut(sec) {
+    if (!confirm('Move ' + sec + ' out of ' + IDEA + '? It becomes an idea of its own again. Nothing inside it changes.')) return;
+    const body = scope('');
+    body.idea = IDEA_NAME + '/' + sec; body.out = true;
+    const d = await post('/api/move', body);
+    if (!d.ok) { showToast(d.error || 'Could not move'); return; }
+    location.reload();
+  }
+  function renderOutline() {
+    if (!outline) return;
+    const on = outlineOn();
+    outline.hidden = !on;
+    if (!on || !canvasData) return;
+    outline.textContent = '';
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const total = Object.values(canvasData.boards).filter(b => !rejHidden(b)).length;
+    const hd = el('div', 'hd');
+    hd.append(el('b', '', IDEA), el('span', 'n', total + ' shown'));
+    outline.append(hd);
+    for (const m of secMeta) {
+      const shown = hideRej ? m.n - m.rej : m.n;
+      const row = el('div', 'row' + (curSec === m.name ? ' on' : ''));
+      row.dataset.sec = m.name;
+      const b = el('button', 's');
+      b.type = 'button';
+      b.append(el('span', 'nm', m.name || IDEA), el('span', 'n', String(shown)));
+      if (hideRej && m.rej) b.append(el('span', 'rj', '+' + m.rej));
+      b.title = plural(shown, 'board') + (hideRej && m.rej ? ', ' + m.rej + ' rejected hidden' : '');
+      b.addEventListener('click', () => { const q = secBox(m); fitBox(q.x1, q.y1, q.x2, q.y2); });
+      row.append(b);
+      if (m.name) {
+        const open = el('a', 'act');
+        open.href = secBase(m.name) + '/';
+        open.title = 'Open ' + m.name + ' alone';
+        open.setAttribute('aria-label', open.title);
+        open.innerHTML = svgIcon('<path d="M5 11 11 5M6 5h5v5"/>');
+        row.append(open);
+        if (CAN_DELETE) {
+          const out = el('button', 'act');
+          out.type = 'button';
+          out.title = 'Move ' + m.name + ' out of ' + IDEA;
+          out.setAttribute('aria-label', out.title);
+          out.innerHTML = svgIcon('<path d="M6.5 3H3.5A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13h3"/><path d="M7 8h7M11.5 5.5 14 8l-2.5 2.5"/>');
+          out.addEventListener('click', () => moveSectionOut(m.name));
+          row.append(out);
+        }
+      }
+      outline.append(row);
+      if (curSec !== m.name) continue;
+      const pre = m.name ? m.name + '/' : '';
+      for (const g of canvasData.groups) {   // the groups of the section in view
+        if (!g || typeof g.id !== 'string' || (m.name ? !g.id.startsWith(pre) : g.id.includes('/'))) continue;
+        const list = Object.values(canvasData.boards).filter(bd => bd.group === g.id && !rejHidden(bd));
+        if (!list.length) continue;
+        const grow = el('div', 'row'), gb = el('button', 'g');
+        gb.type = 'button';
+        gb.append(el('span', 'nm', g.label || g.id), el('span', 'n', String(list.length)));
+        const bb = boundsOf(list);
+        gb.addEventListener('click', () => fitBox(bb.x1, bb.y1 - 58, bb.x2, bb.y2));
+        grow.append(gb);
+        outline.append(grow);
+      }
+    }
+    const rej = rejCount();
+    if (rej && hideRej) outline.append(el('div', 'foot', plural(rej, 'rejected board') + ' hidden'));
+  }
+  function updateCurSec() {   // the section under the middle of the view
+    if (!outlineOn() || !secMeta.length) return;
+    const cy = (SH / 2 - vy) / sc;
+    let cur = secMeta[0].name;
+    for (const m of secMeta) if (cy >= m.y - SEC_GAP / 2) cur = m.name;
+    if (cur !== curSec) { curSec = cur; renderOutline(); }
+  }
+  window.addEventListener('resize', () => renderOutline());
+
+  // ── SSE (server mode only) ───────────────────────────────────────────────
+  // Changes arrive in bursts (an agent writing many boards, every saved drag), so they are
+  // collected for a moment and applied once; only boards that show content reload.
+  let changedBoards = new Set(), canvasChanged = false, sseTimer = 0;
+  function flushChanges() {
+    sseTimer = 0;
+    for (const file of changedBoards) {
+      const r = recs[file];
+      if (!r) continue;
+      r.ver++;
+      if (r.thumbState) r.thumbState = 'stale';
+      if (r.kind === 'live') mountLive(r);   // loads hidden over the old one, then replaces it
+      else if (r.kind === 'thumb') {
+        // Shows an old version (also off screen): ask for the new thumbnail now, and mount live
+        // without the idle wait when it comes into view at a live zoom (r.stale)
+        r.stale = true; r.fresh = null; r.loader = null;
+        loadThumb(r);
+        visDirty = true; schedule();
+      }
+    }
+    changedBoards.clear();
+    if (canvasChanged) { canvasChanged = false; loadCanvas(true); }
+  }
+  function onThumbReady(file) {
+    const r = recs[file];
+    if (!r || !r.thumbState) return;
+    r.thumbState = 'stale';
+    // Live now, or showing an old version: decode it in the background (also off screen)
+    if (r.kind === 'live' || r.stale) requestThumb(r);
+    if (r.kind !== 'live') { visDirty = true; schedule(); }
+  }
+  let es = null;
+  function setupSSE() {
+    if (STATIC) return;
+    if (new URLSearchParams(window.location.search).get('static') === '1') return;
+    if (es) es.close();
+    es = new EventSource(BASE + '/api/events');
+    es.onmessage = (e) => {
+      try {
+        const d = JSON.parse(e.data);
+        const key = (typeof d.section === 'string' && d.section ? d.section + '/' : '') + (d.file || '');
+        if (d.type === 'board' && d.file) changedBoards.add(key);
+        else if (d.type === 'canvas') canvasChanged = true;
+        else if (d.type === 'thumb' && d.file) { onThumbReady(key); return; }
+        else return;
+        if (!sseTimer) sseTimer = setTimeout(flushChanges, 250);
+      } catch (_) {}
+    };
+    es.onerror = () => { es.close(); setTimeout(setupSSE, 3000); };
+  }
+
+  // ── Start ────────────────────────────────────────────────────────────────
+  // The dashboard's "N new" badge counts boards edited after the last visit to this idea
+  function markVisit() { try { localStorage.setItem('mc:visit:' + BASE.replace(/^\/+/, ''), String(Date.now())); } catch (_) {} }
+  if (!STATIC) { markVisit(); window.addEventListener('pagehide', markVisit); }
+  applyXform();
+  loadCanvas().then(() => {
+    fitToView();
+    document.getElementById('loading').classList.add('gone');
+    setupSSE();
+  }).catch((err) => {
+    document.getElementById('loading').textContent = 'Failed to load: ' + err.message;
+  });
+
+})();
+</script>
+</body>
+</html>
