@@ -1,0 +1,133 @@
+# augment_hurst_exponent { #pytimetk.augment_hurst_exponent }
+
+```python
+augment_hurst_exponent(
+    data,
+    date_column,
+    close_column,
+    window=100,
+    reduce_memory=False,
+    engine='auto',
+)
+```
+
+Calculate the Hurst Exponent on a rolling window for a financial time series. Used for detecting trends and mean-reversion.
+
+## Parameters {.doc-section .doc-section-parameters}
+
+| Name          | Type                                         | Description                                                                                                          | Default    |
+|---------------|----------------------------------------------|----------------------------------------------------------------------------------------------------------------------|------------|
+| data          | DataFrame or GroupBy(pandas or polars)       | Input time-series data. Grouped inputs are processed per group before the exponent is appended.                      | _required_ |
+| date_column   | str or ColumnSelector                        | Column name or selector containing dates or timestamps.                                                              | _required_ |
+| close_column  | str, ColumnSelector, or list                 | Column(s) with closing prices to calculate the Hurst Exponent. Must resolve to a single column.                      | _required_ |
+| window        | Union\[int, Tuple\[int, int\], List\[int\]\] | Size of the rolling window for Hurst Exponent calculation. Accepts int, tuple (start, end), or list. Default is 100. | `100`      |
+| reduce_memory | bool                                         | If True, reduces memory usage before calculation. Default is False.                                                  | `False`    |
+| engine        | (auto, pandas, polars)                       | Execution engine. ``"auto"`` (default) infers the backend from the input data while allowing explicit overrides.     | `"auto"`   |
+
+## Returns {.doc-section .doc-section-returns}
+
+| Name   | Type      | Description                                                                                        |
+|--------|-----------|----------------------------------------------------------------------------------------------------|
+|        | DataFrame | DataFrame with added columns: - {close_column}_hurst_{window}: Hurst Exponent for each window size |
+
+## Notes {.doc-section .doc-section-notes}
+
+The Hurst Exponent measures the long-term memory of a time series:
+
+- H < 0.5: Mean-reverting behavior
+- H ≈ 0.5: Random walk (no persistence)
+- H > 0.5: Trending or persistent behavior
+Computed using a simplified R/S analysis over rolling windows.
+
+References:
+
+- https://en.wikipedia.org/wiki/Hurst_exponent
+
+## Examples: {.doc-section .doc-section-examples}
+
+```{python}
+import pandas as pd
+import polars as pl
+import pytimetk as tk
+
+df = tk.load_dataset("stocks_daily", parse_dates=["date"])
+
+df
+```
+
+```{python}
+# Hurst exponent - single stock (pandas)
+hurst_single = (
+    df
+    .query("symbol == 'AAPL'")
+    .augment_hurst_exponent(
+        date_column="date",
+        close_column="close",
+        window=[100, 200],
+    )
+)
+
+hurst_single.glimpse()
+```
+
+```{python}
+# Hurst exponent - grouped pandas engine
+hurst_grouped = (
+    df
+    .groupby("symbol")
+    .augment_hurst_exponent(
+        date_column="date",
+        close_column="close",
+        window=100,
+    )
+)
+
+hurst_grouped.glimpse()
+```
+
+```{python}
+# Hurst exponent - polars engine
+pl_single = pl.from_pandas(df.query("symbol == 'AAPL'"))
+hurst_polars = (
+    pl_single
+    .tk.augment_hurst_exponent(
+        date_column="date",
+        close_column="close",
+        window=[100, 200],
+    )
+)
+
+hurst_polars.glimpse()
+```
+
+```{python}
+# Hurst exponent - polars grouped
+pl_grouped = pl.from_pandas(df)
+hurst_polars_grouped = (
+    pl_grouped
+    .group_by("symbol")
+    .tk.augment_hurst_exponent(
+        date_column="date",
+        close_column="close",
+        window=100,
+    )
+)
+
+hurst_polars_grouped.glimpse()
+```
+
+```{python}
+from pytimetk.utils.selection import contains
+
+selector_df = (
+    df
+    .groupby("symbol")
+    .augment_hurst_exponent(
+        date_column=contains("dat"),
+        close_column=contains("clos"),
+        window=100,
+    )
+)
+
+selector_df.glimpse()
+```

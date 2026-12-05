@@ -1,0 +1,663 @@
+---
+title: "Changelog for Pytimetk"
+jupyter: python3
+toc: true
+toc-depth: 3
+number-sections: false
+---
+
+# pytimetk 2.5.3
+
+_Released October 16, 2026 — [GitHub release](https://github.com/business-science/pytimetk/releases/tag/v2.5.3)_
+
+## Overview
+
+This patch release restores Polars 2.0 compatibility for native lag
+augmentation, financial indicators, and exponentially weighted window
+calculations while retaining support for older Polars versions.
+
+## Bug Fixes
+
+- Native Polars `augment_lags()` inputs now use `with_row_index()` in place
+  of the removed `with_row_count()` method. The shared row identifier helper
+  preserves input order and avoids collisions with existing column names
+  ([#322](https://github.com/business-science/pytimetk/issues/322)).
+- Updated Polars rolling calculations in `augment_rsi()`,
+  `augment_fip_momentum()`, `augment_hurst_exponent()`, `augment_qsmomentum()`,
+  and `augment_rolling_risk_metrics()` to select `min_samples` or
+  `min_periods` according to the installed Polars version.
+- Applied the same compatibility handling to exponentially weighted
+  calculations in `augment_adx()`, `augment_ewma_volatility()`,
+  `augment_macd()`, `augment_ppo()`, and `augment_ewm()`, preserving existing
+  minimum observation requirements and grouped calculations.
+
+## Validation
+
+- Added regression coverage for native and grouped lag inputs, row ordering,
+  temporary column collisions, window argument compatibility, and grouped
+  and ungrouped EWM mean, standard deviation, and variance.
+- All 539 tests pass on each of Polars 1.2.0, 1.35.1, and 2.0.0.
+
+## Breaking Changes
+
+- No public API changes.
+
+[Full 2.5.3 changelog](https://github.com/business-science/pytimetk/compare/v2.5.2...v2.5.3)
+
+# pytimetk 2.5.2
+
+_Released September 25, 2026 — [GitHub release](https://github.com/business-science/pytimetk/releases/tag/v2.5.2)_
+
+## Overview
+
+This patch release fixes grouped time series signatures and makes static
+correlation funnel plots easier to read when several bins have similar
+correlations.
+
+## Bug Fixes
+
+- `augment_timeseries_signature()` now works with pandas and Polars grouped
+  inputs. It appends all 29 date features while preserving the original rows,
+  order, and pandas index ([#321](https://github.com/business-science/pytimetk/issues/321)).
+- Static `plot_correlation_funnel(engine="plotnine")` charts now place bin labels
+  in separate slots with short connectors to their points. This avoids the
+  overlapping labels and misaligned arrows in dense plots
+  ([#281](https://github.com/business-science/pytimetk/issues/281)).
+
+## Behavior and Documentation
+
+- Static correlation funnel height now grows with the number of features when
+  `height` is omitted. An explicit `height` continues to set the chart size.
+- Static correlation funnel plotting no longer modifies the input DataFrame.
+- Added regression tests for grouped pandas and Polars signatures, plus dense
+  static correlation funnels. See the [updated example image](images/issue-281-correlation-funnel-fixed.png)
+  and the [before-and-after comparison](https://github.com/business-science/pytimetk/issues/281#issuecomment-5839443875).
+
+## Breaking Changes
+
+- No public API changes. Static correlation funnel label placement and its
+  default height have changed as described above.
+
+[Full 2.5.2 changelog](https://github.com/business-science/pytimetk/compare/v2.5.1...v2.5.2)
+
+# pytimetk 2.5.1
+
+_Released August 5, 2026 — [GitHub release](https://github.com/business-science/pytimetk/releases/tag/v2.5.1)_
+
+## Overview
+
+This patch release corrects grouped financial calculations, aligns pandas,
+Polars, and cuDF backend semantics, and restores documented benchmark-dependent
+risk metrics.
+
+## Bug Fixes
+
+- `augment_fip_momentum()` now isolates one-period returns within each group,
+  preventing prices and returns from leaking across symbol boundaries in both
+  the pandas and Polars engines.
+- Fixed Polars multi-window calculations so each lazy rolling callback uses
+  the window associated with its output column rather than the final requested
+  window.
+- Standardized FIP warm-up behavior across pandas, Polars, and cuDF. A window
+  of size `w` now requires `w` valid one-period returns, and grouped
+  `skip_window` handling resets for each group.
+- Added regression coverage for multiple window orders, grouped boundaries,
+  shuffled and null input data, both FIP methods, and cross-engine parity
+  ([#318](https://github.com/business-science/pytimetk/issues/318)).
+- `augment_qsmomentum()` now uses exact fast and slow lookbacks, a consistent
+  population-standard-deviation volatility calculation, and the same warm-up
+  policy across pandas, Polars, and cuDF.
+- Fixed Polars multi-parameter QSM calculations so every output uses its own
+  fast, slow, and returns periods. Pandas QSM calculations now also support
+  multiple grouping columns, and all period inputs must be positive integers.
+- `augment_adx()` now calculates true range, directional movement, and ADX
+  smoothing independently within every group. Pandas, Polars, and cuDF use the
+  same warm-up policy, and pandas/Polars results now agree to numerical
+  precision.
+- `augment_rolling_risk_metrics()` now isolates returns at group boundaries,
+  uses a consistent downside-deviation definition for Sortino ratios, and
+  aligns Sharpe, volatility, Omega, skewness, and kurtosis calculations across
+  pandas, Polars, and cuDF. Downside variances at floating-point precision are
+  treated as zero, preventing older Polars versions from producing extremely
+  large Sortino ratios for windows without downside returns.
+- Restored Treynor and Information Ratio calculations for grouped pandas data
+  and implemented both benchmark-dependent metrics in the Polars engine.
+- Standardized zero-loss RSI behavior: rising windows return `100` across all
+  engines, while flat zero-gain/zero-loss windows remain undefined.
+- Fixed pandas calculations with multiple grouping columns in `augment_atr()`,
+  `augment_bbands()`, `augment_ewma_volatility()`,
+  `augment_hurst_exponent()`, and `augment_rolling_risk_metrics()`.
+- Added finance regression coverage for group isolation, multiple grouping
+  columns, strict pandas/Polars parity, benchmark-dependent risk metrics, and
+  RSI zero-loss behavior.
+
+## Breaking Changes
+
+- No public API changes. Corrected FIP, QSM, ADX, RSI, Sortino, and other
+  rolling-risk values can differ from 2.5.0 where the previous calculations
+  leaked across groups or used inconsistent backend formulas.
+
+[Full 2.5.1 changelog](https://github.com/business-science/pytimetk/compare/v2.5.0...v2.5.1)
+
+# pytimetk 2.5.0
+
+_Released March 30, 2026 — [GitHub release](https://github.com/business-science/pytimetk/releases/tag/v2.5.0)_
+
+## Overview
+
+This release adds pandas 3 compatibility while retaining pandas 2 support on
+older supported Python versions. It focuses on compatibility and stability
+across pandas, Polars, grouped operations, datetime handling, and the project
+test matrix.
+
+## Compatibility
+
+- Added compatibility for pandas 3 GroupBy internals, including the renamed
+  grouper state and the changed `GroupBy.apply(include_groups=...)` behavior.
+- Updated grouped `MACD`, `PPO`, progress, and parallel-apply workflows to
+  preserve their established grouping and output-index behavior on pandas 2
+  and pandas 3.
+- Added modern pandas frequency-alias handling for month-, quarter-, year-,
+  business-, hour-, minute-, millisecond-, microsecond-, and nanosecond-based
+  frequencies while continuing to accept PyTimeTK's established aliases.
+- Normalized pandas/Polars datetime round-trips and bundled datasets to
+  nanosecond precision for stable cross-engine schemas and comparisons.
+- Updated dependency markers so Python 3.9 and 3.10 remain on pandas 2, while
+  Python 3.11 and newer can use pandas 3.
+
+## Bug Fixes
+
+- Removed deprecated resampling arguments from `apply_by_time()` and
+  `summarize_by_time()` and normalized their frequency inputs.
+- Fixed grouped `augment_ewm()` result sorting under newer pandas versions.
+- Updated numeric-column validation to support pandas extension dtypes.
+- Improved frequency-summary, date-flooring, dataset-loading, and
+  pandas/Polars conversion behavior under pandas 3.
+- Updated GitHub Actions and Poetry configuration for the supported Python,
+  pandas, and Polars combinations.
+
+## Breaking Changes
+
+- None identified. Existing pandas 2 workflows remain supported.
+
+[Full 2.5.0 changelog](https://github.com/business-science/pytimetk/compare/v2.4.1...v2.5.0)
+
+# pytimetk 2.4.1
+
+_Released November 26, 2025 — [GitHub release](https://github.com/business-science/pytimetk/releases/tag/v2.4.1)_
+
+## Compatibility
+
+- Added compatibility with `pandas-flavor 0.8.0`, including support for its
+  renamed DataFrame GroupBy registration decorator.
+- Added a compatibility shim that preserves PyTimeTK's registered pandas
+  DataFrame and GroupBy methods across both older and newer `pandas-flavor`
+  releases.
+- Applied the compatibility layer during package initialization and in pandas
+  helper registration so existing method-chaining workflows continue to work.
+
+## Breaking Changes
+
+- None. This was a focused compatibility patch for 2.4.0 users.
+
+[Full 2.4.1 changelog](https://github.com/business-science/pytimetk/compare/v2.4.0...v2.4.1)
+
+# pytimetk 2.4.0
+
+## Overview
+This release introduces significant enhancements to visualization capabilities, integrates tidy selectors for improved column handling, completes the migration to Ray for parallelism, and includes various performance optimizations and bug fixes. Key themes include better diagnostics plotting, more flexible data manipulation, and improved documentation.
+
+## New Features
+
+- **Advanced Plotting Diagnostics**: Added new APIs for visualizing time series diagnostics. These functions provide interactive and insightful plots to analyze correlation, seasonality, and trends.
+
+  | Function                  | Description |
+  |---------------------------|-------------|
+  | `plot_acf_diagnostics`   | Plot ACF, PACF, and CCF with interactive dropdowns. |
+  | `plot_seasonal_diagnostics` | Box/violin plots for seasonal features (e.g., hour, weekday, month). |
+  | `plot_stl_diagnostics`   | Decompose series into observed, season, trend, remainder, and seasonally adjusted components. |
+  | `plot_time_series_boxplot` | Rolling distribution boxplots with optional smoothers. |
+  | `plot_time_series_regression` | Fit and visualize linear regressions with observed vs. fitted/residuals views. |
+
+- **Tidy Selectors Integration**: 
+  - Added support for tidy selectors (`contains`, `starts_with`, `ends_with`, `matches`) in multiple functions.
+  - Enables human-readable column selection (e.g., `contains("date")`).
+  - Integrated into: `acf_diagnostics`, `augment_adx`, `augment_atr`, `augment_bbands`, `augment_cmo`, `augment_diffs`, `augment_ewm`, `augment_fourier`, `augment_hilbert`, `augment_hurst_exponent`, `augment_lags`, `augment_leads`, `augment_macd`, `augment_ppo`, `augment_qsmomentum`, `augment_roc`, `augment_rsi`, `augment_stochastic_oscillator`, `augment_wavelet`, `future_frame`, `pad_by_time`, `seasonal_diagnostics`, `stl_diagnostics`, `summarize_by_time`.
+
+- **Human-Friendly Durations**: 
+  - Added `parse_human_duration` for converting strings like "3 days" or "2 weeks" to offsets.
+  - Integrated into lag/lead specs and bounds for `future_frame` and `pad_by_time`.
+
+- **Ray Parallelism**: 
+  - Completed migration to Ray for distributed computing.
+  - Added Ray migration guide and multiprocessing support.
+
+- **Plotly Theme**: 
+  - Introduced `theme_plotly_timetk` for consistent styling on custom Plotly figures.
+
+- **New Guides**: 
+  - Added guides for Polars workflows, tidy selectors, and human-friendly periods.
+  - Enhanced documentation with new examples and visual elements.
+
+## Improvements
+
+- **Performance**:
+  - Speed improvements in `future_frame` and `pad_by_time`.
+  - Migrated from `hmmlearn` to `pomegranate` for better performance in regime detection.
+  - Upgraded pandas datetime aliases for compatibility.
+
+- **Visualization**:
+  - Updated plotting APIs roadmap.
+  - Enhanced examples in docs and docstrings.
+
+- **Other**:
+  - Added `fillna` option to `pad_by_time`.
+  - Improved sorting in `plot_timeseries`.
+  - Added visual elements to docs.
+
+## Bug Fixes
+
+- Fixed dropdown issues in `plot_acf_diagnostics`.
+- Resolved missing multiprocessing in Ray setup.
+- Fixed bugs in Fourier, Hilbert, and Wavelet transforms.
+- Corrected connected smoothers in `plot_timeseries`.
+- GH Actions fixes.
+- Sorting review and fixes (#286).
+
+## Documentation
+
+- Multiple doc updates for accuracy and completeness.
+- Updated Quarto sidebar and YAML for better navigation.
+- New guides for selectors, dates, and Polars.
+- Enhanced examples and docstrings.
+
+## Distribution
+
+- Built and added `pytimetk-2.4.0-py3-none-any.whl` and `pytimetk-2.4.0.tar.gz`.
+
+## Breaking Changes
+
+- None identified in this release.
+
+For full details, see the commit history. Thanks to @mdancho84 for all contributions!
+
+# pytimetk 2.3.0 
+
+We're excited to announce the release of pytimetk 2.3.0! This update focuses on significant performance and memory optimizations, particularly for users leveraging the Polars engine. We've introduced native Polars implementations for several key functions, reducing reliance on pandas fallbacks and unlocking faster, more efficient operations on large datasets. Benchmarks show impressive gains, including up to ~7X speedups in EWM (Exponential Weighted Moving) calculations.
+
+## Key Improvements
+
+- **Polars-Native Optimizations**: 
+  - Added dedicated Polars paths for `pad_by_time`, `future_frame`, `augment_ewm`, `augment_rolling_apply`, `augment_expanding_apply`, and the scalar branch of `apply_by_time`. This eliminates unnecessary conversions to pandas, keeping data in Arrow buffers for zero-copy chaining and reduced memory overhead.
+  - For EWM operations (`augment_ewm`), Polars users now benefit from direct `ewm_mean/std/var` applications, avoiding round-trips to pandas. Benchmark results on 200k rows demonstrate ~7X faster execution (0.004s vs. 0.030s in pandas).
+  - Tightened conversion plumbing to use shallow copies (`copy(deep=False)`) only when necessary, reusing cached pandas views during fallbacks to minimize copy-on-write churn.
+
+- **Memory Efficiency**:
+  - Implemented shallow pandas copies in various modules to avoid deep-copy overhead.
+  - Polars fallbacks now clone prepared frames before mutations, preserving originals for reuse and further reducing memory spikes.
+  - Enhanced row identifier handling inside Polars/cuDF, eliminating mutations on pandas frames.
+
+- **cuDF Support**:
+  - Added cuDF dataframe operations, extending GPU-accelerated capabilities for compatible environments.
+
+- **Benchmarking and Documentation**:
+  - New benchmarks (e.g., `ewm_polars_profile.py`) to quantify improvements—reproducible with commands like `PYTHONPATH=src python zzz_local/benchmarks/ewm_polars_profile.py --rows 200000 --groups 25 --repeats 5`.
+  - Updated roadmap (`performance_memory_review.md`) with completed items and remaining todos, including Polars-native wide-format for `apply_by_time` and extending optimizations to finance indicators.
+
+## Breaking Changes
+
+- None in this release. Existing pandas-based workflows remain fully compatible, with Polars enhancements opt-in via the `engine="polars"` parameter.
+
+# pytimetk 2.1.1
+
+## Key Updates
+- **augment_ewm Enhancements**: Now supports passing a sequence of `alpha` values to compute multiple EWM columns in one call. Improved Polars integration and documentation.
+- **augment_qsmomentum Fixes**: Resolved issues with grouped Polars DataFrames, including proper handling of nulls and ensuring sufficient data length (at least `max(roc_slow_period, returns_period)`). Fixed `AttributeError: 'DataFrame' object has no attribute 'to_list'`.
+- **GPU Acceleration Docs**: Updated examples to demonstrate `augment_rolling` on Polars with GPU engine, including multi-symbol grouping.
+
+
+# pytimetk 2.1.0
+
+## Release Summary
+
+pytimetk 2.1.0 introduces **GPU acceleration (Beta)** powered by NVIDIA RAPIDS. Feature engineering helpers and Polars lazy pipelines now tap the GPU when `cudf` and `polars[gpu]` are installed, while remaining fully backward compatible with CPU-only environments.
+
+### GPU Acceleration (Beta)
+
+- Optional install via `pip install pytimetk[gpu] --extra-index-url=https://pypi.nvidia.com` plus `pip install "polars[gpu]" --extra-index-url=https://pypi.nvidia.com`.
+- Automatic CPU fallback whenever the GPU engine is unavailable or a plan is not supported, so existing notebooks keep running.
+- Runtime helpers in `pytimetk.utils.gpu_support` (`is_cudf_available()`, `is_polars_gpu_available()`) make it easy to validate the environment.
+
+### Documentation & Examples
+
+- New GPU Acceleration guide (`production/02_gpu_acceleration.html`) walks through setup, verification, and sample pipelines.
+- Fresh examples show GPU-accelerated workflows for `augment_rolling`, financial indicators (RSI/MACD), and Polars lazy frames.
+- Polars lazy execution improvements reduce overhead when collecting on the GPU.
+
+### Performance Highlights
+
+- Rolling window statistics receive 10–100× speed-ups on large datasets with the Polars GPU engine.
+- Financial indicators such as RSI and MACD benchmark 5–50× faster on compatible hardware.
+
+### Compatibility & Known Issues
+
+- GPU support is opt-in and retains CPU fallbacks for unsupported functions (e.g., custom Python callbacks, expression-incompatible pipelines).
+- Multi-GPU deployments remain experimental and will be documented in future iterations.
+
+**Full Changelog:** <https://github.com/business-science/pytimetk/compare/v2.0.1...v2.1.0>
+
+# pytimetk 2.0.1
+
+## Improvements
+
+- `augment_spline()` now validates both `date_column` and `value_column`, sorts data by date before generating spline bases, and restores the original row order once features are added for both pandas and Polars engines.
+
+**Full Changelog:** <https://github.com/business-science/pytimetk/compare/v2.0.0...v2.0.1>
+
+# pytimetk 2.0.0
+
+## Highlights
+
+- First-class Polars support via a `.tk` accessor spanning core helpers, feature engineering, and plotting routines.
+- Introduced **Feature Store & Caching (Beta)** to persist expensive feature engineering steps and reload them on demand. Optional MLflow integration keeps feature lineage tied to experiments.
+- Added `augment_spline()` for spline basis expansions alongside broader financial indicator coverage.
+- Major documentation refresh, including Polars-first examples and a new clustering tutorial.
+
+## New Features
+
+### Polars `.tk` Accessor
+- Access pytimetk helpers directly on `pl.DataFrame` objects (`df.tk.plot_timeseries(...)`, `df.tk.augment_timeseries_signature(...)`) with performance parity to pandas paths.
+- Financial indicators (ADX, ATR, BBands, CMO, MACD, PPO, ROC, RSI, stochastic oscillator, etc.) now ship with Polars implementations.
+
+### Feature Store & Caching (Beta)
+- Register transforms once and rebuild feature sets on-demand with automatic versioning and metadata.
+- Supports local paths or any `pyarrow.fs` (e.g., S3), plus optional MLflow artifact logging.
+
+### Spline Basis Expansions
+- `augment_spline()` creates spline features for modeling non-linear trends (B-splines, natural splines) across pandas and Polars engines.
+
+## Improvements
+
+- Upgraded `pandas_flavor`, refactored tests, and resolved deprecations across anomalize and Hilbert pipelines.
+- Enhanced Polars compatibility for diffs, pct change, lags/leads, risk metrics, and plotting helpers.
+- Documentation updates covering Feature Store, spline usage, and new tutorials.
+
+## Bug Fixes
+
+- Resolved Plotly x-axis date labeling and multiple Polars interoperability gaps (sequence helpers, summarize/filter utilities, EWM args).
+- Stabilized GitHub Actions with refreshed dependency matrix.
+
+**Full Changelog:** <https://github.com/business-science/pytimetk/compare/v1.2.5...v2.0.0>
+
+# pytimetk 1.2.5
+
+## Bug Fixes
+
+- Polars backends now supply both `partition_by` and `order_by` when building window expressions with `.over()`, resolving runtime errors on recent Polars releases.
+
+**Full Changelog:** <https://github.com/business-science/pytimetk/compare/v1.2.4...v1.2.5>
+
+# pytimetk 1.2.4
+
+## Improvements
+
+- Fixed a regression in QS Momentum calculations when using the 21-126-126 configuration.
+- Added a `point_color` argument to `plot_correlation_funnel()` for finer-grained styling.
+
+**Full Changelog:** <https://github.com/business-science/pytimetk/compare/v1.2.3...v1.2.4>
+
+
+# pytimetk 1.2.3
+
+## Improvements
+
+- `augment_fip_momentum()`: Improve calculation. Allow user to flip the sign with `fip_method = 'modified'`. Users can also use `skip_window` to skip the first n periods before the calculation. This helps with mean reversion.
+
+# pytimetk 1.2.2
+
+## Improvements
+
+- `augment_rolling_risk_metrics()`: 100X speedup for polars rolling kurtosis
+
+# pytimetk 1.2.1
+
+## Improvements:
+
+- `augment_rolling_risk_metrics()`: Gains a new `metrics` argument allowing users to speed up calculations by only requesting the rolling risk metrics they need. Default `None` is all metrics. 
+
+# pytimetk 1.2.0
+
+## New Functions
+
+- `augment_drawdown()`: The augment_drawdown function calculates the drawdown metrics for a financial time series using either pandas or polars engine, and returns the augmented DataFrame with peak value, drawdown, and drawdown percentage columns.
+- `augment_rolling_risk_metrics()`: The augment_rolling_risk_metrics function calculates rolling risk-adjusted performance metrics for a financial time series using either pandas or polars engine, and returns the augmented DataFrame with columns for Sharpe Ratio, Sortino Ratio, and other metrics.
+- `augment_fip_momentum()`: Calculate the "Frog In The Pan" (FIP) momentum metric over one or more rolling windows using either pandas or polars engine, augmenting the DataFrame with FIP columns.
+- `augment_stochastic_oscillator`: The `augment_stochastic_oscillator()` function calculates the Stochastic Oscillator (%K and %D) for a financial instrument using either pandas or polars engine, and returns the augmented DataFrame.
+- `augment_adx()`: Calculate Average Directional Index (ADX), +DI, and -DI for a financial time series to determine strength of trend.
+- `augment_hurst_exponent()`: Calculate the Hurst Exponent on a rolling window for a financial time series.
+- `augment_ewma_volatility()`: Calculate Exponentially Weighted Moving Average (EWMA) volatility for a financial time series.
+- `augment_regime_detection()`: Detect regimes in a financial time series using a specified method (e.g., HMM).
+
+
+## Bug Fixes and Speed Improvements
+
+- `summarize_by_time()`: polars engine rebuild. Columns should match pandas engine.
+- `__init__.py`: updated to fix circular imports
+- `get_date_summary()`: Fixed issues with polar tz
+- `augment_hilbert()`: Improve polars engine and fix error with groupby()
+- `augment_ewm()`: fix example `from pytimetk import augment_ewm`
+- `test_plot_timeseries`: Fix broken test
+
+# pytimetk 1.1.2
+
+## Bug Fixes
+
+- `augment_rsi()`: fix issue with pandas engine column names
+
+
+# pytimetk 1.1.1
+
+## Bug Fixes
+
+- `augment_ppo()`: fixed issues with leftover multi-index when using grouped df and pandas engine
+- `augment_qsmomentum()`: Fixed issue with divide by zero when standard deviation is zero
+
+# pytimetk 1.1.0
+
+## New Features
+
+### Time Series Cross Validation (TSCV)
+
+Integration with `timebasedcv` #291. New Classes:
+
+- `TimeSeriesCV()`: An enhanced version of `TimeBasedSplit()` that defaults to `mode = "backwards"`, allows for maximum splits using `split_limit`, and adds enhanced diagnostics like `glimpse()` and `plot()`
+
+### Plotly Dropdowns
+
+A plotly dropdown automates the group-wise analysis. Instead of facets, which are only powerful for <=9 plots at a time, a dropdown can easily visualize more plots. 
+
+- `plot_timeseries()`: Gets new parameters `plotly_dropdown`, `plotly_dropdown_x`, `plotly_dropdown_y` #301
+- `plot_anomalies()`: Gets new parameters `plotly_dropdown`, `plotly_dropdown_x`, `plotly_dropdown_y` #301
+
+### Wide-Format Plotting
+
+- plot_timeseries(value_column = list(), color_column=list()): Now supports multiple columns in wide format for grouped time series data visualization. #136
+
+
+# pytimetk 1.0.1
+
+## Fixes:
+
+- `tk.summarize_by_time()`: AttributeError: 'DataFrame' object has no attribute 'groupby' #298
+
+# pytimetk 1.0.0 
+
+## Pandas and Polars Compatibility:
+
+Upgrading to:
+
+- pandas >= 2.0.0
+- polars >= 1.2.0
+
+Use pytimetk <=0.4.0 to support:
+
+- pandas <2.0.0
+- polars <1.0.0
+
+## Improvements:
+
+- Implement `sort_dataframe()`: This function is used internally to make sure Polars and Pandas engines perform grouped operations consistently and correctly. #286 #290
+- `.augment_lags()` and `.augment_leads()`: value_column now accepts any dtype. #295
+
+# pytimetk 0.4.0
+
+## Feature Engineering Module:
+
+1. `augment_pct_change()`: pandas and polars engines
+
+## Finance Module Updates:
+
+1. `augment_macd()`: MACD, pandas and polars engines
+2. `augment_bbands()`: Bollinger Bands, pandas and polars engines
+3. `augment_atr()`: Average True Range, pandas and polars engines
+4. `augment_ppo()`: Percentage Price Oscillator, pandas and polars engines
+5. `augment_rsi()`: Relative Strength Index, pandas and polars engines
+6. `augment_qsmomentum()`: Quant Science Momentum Indicator, pandas and polars engines
+7. `augment_roc()`: Rate of Change (ROC), pandas and polars engines
+
+## Polars Upgrades
+
+- Migrate to `polars 0.20.7`
+
+# pytimetk 0.3.0 
+
+### Correlation Funnel
+
+The R package `correlationfunnel` has been ported inside `pytimetk`:
+
+- `binarize()`
+- `correlate()`
+- `plot_correlation_funnel()`
+
+### Core:
+
+- `filter_by_time()` - Filtering with time-based strings
+
+### Feature Engineering:
+
+- `augment_diffs()` - Can now add differenced columns
+- `augment_fourier()` - Can now add fourier features. 
+
+### Finance Module:
+
+- `augment_cmo()`: Chande Momentum Oscillator (CMO)
+
+
+### New Polars Backends:
+
+- `augment_diffs()`
+- `augment_fourier()` 
+- `augment_cmo()` 
+
+### General
+
+- Make memory reduction optional #275
+
+# pytimetk 0.2.1
+
+Bugfix - Issue with `augment_rolling(engine='pandas')` and `augment_expanding(engine='pandas')` with concatinating rolled/expanded calc's to the correct group
+
+# pytimetk 0.2.0
+
+### Anomaly Detection
+
+- `anomalize()`: A new scalable function for detecting time series anomalies (outliers) 
+- `plot_anomalies()`: A scalable visualization tool for inspecting anomalies in time series data. 
+- `plot_anomalies_decomp`: A scalable visualization tool for inspecting the observed, seasonal, trend, and remainder decomposition, which are useful for telling you whether or not anomalies are being detected to your preference.
+- `plot_anomalies_cleaned()`: A scalable visualization tool for showing the before and after transformation for the cleaned vs uncleaned anomalies. 
+
+### New Functions:
+
+- `apply_by_time()`: For complex apply-style aggregations by time. 
+- `augment_rolling_apply()`: For complex rolling operations using apply-style data frame functions.  
+- `augment_expanding()`: For expanding calculations with single-column functions (e.g. mean). 
+- `augment_expanding_apply()`: For complex expanding operations with apply-style data frame functions.
+- `augment_hilbert()`: Hilbert features for signal processing.
+- `augment_wavelet()`: Wavelet transform features. 
+- `get_frequency()`: Infer a pandas-like frequency. More robust than `pandas.infer_freq`.
+- `get_seasonal_frequency()`: Infer the pandas-like seasonal frequency (periodicity) for the time series. 
+- `get_trend_frequency()`: Infer the pandas-like trend for the time series. 
+
+### New Finance Module
+
+More coming soon.
+
+- `augment_ewm()`: Exponentially weighted augmentation
+
+### Speed Improvements
+
+#### Polars Engines:
+
+- `summarize_by_time()`: Gains a polars engine. 
+  - 3X to 10X speed improvements. 
+- `augment_lags()` and `augment_leads()`: Gains a polars engine. Speed improvements increase with number of lags/leads. 
+  - 6.5X speed improvement with 100 lags. 
+- `augment_rolling()`: Gains a polars engine. 10X speed improvement.
+- `augment_expanding()`: Gains a polars engine. 
+- `augment_timeseries_signature()`: Gains a polars engine. 3X speed improvement.
+- `augment_holiday_signature()`: Gains a polars engine.
+
+#### Parallel Processing and Vectorized Optimizations:
+
+- `pad_by_time()`: Complete overhaul. Uses Cartesian Product (Vectorization) to enhance the speed. 1000s of time series can now be padded in seconds.
+  - **Independent review: Time went from over 90 minutes to 13 seconds for a 500X speedup on 10M rows.** 
+- `future_frame()`: Complete overhaul. Uses vectorization when possible. Grouped parallel processing. Set `threads = -1` to use all cores. 
+  - **Independent Review: Time went from 11 minutes to 2.5 minutes for a 4.4X speedup on 10M rows**
+- `ts_features`: Uses concurrent futures to parallelize tasks. Set `threads = -1` to use all cores.
+- `ts_summary`: Uses concurrent futures to parallelize tasks. Set `threads = -1` to use all cores.
+- `anomalize`: Uses concurrent futures to parallelize tasks. Set `threads = -1` to use all cores.
+- `augment_rolling()` and `augment_rolling_apply()`: Uses concurrent futures to parallelize tasks. Set `threads = -1` to use all cores.
+
+### Helpful Utilities:
+
+- `parallel_apply`: Mimics the `pandas apply()` function with concurrent futures.
+- `progress_apply`: Adds a progress bar to pandas apply()
+- `glimpse()`: Mimics tidyverse (tibble) glimpse function
+
+### New Data Sets:
+
+- `expedia`: Expedia hotel searches time series data set
+
+### 3 New Applied Tutorials:
+
+1. [Sales Analysis Tutorial](/tutorials/01_sales_crm.html)
+2. [Finance Analysis Tutorial](/tutorials/02_finance.html)
+3. [Demand Forecasting Tutorial](/tutorials/03_demand_forecasting.html)
+4. [Anomaly Detection Tutorial](/tutorials/04_anomaly_detection.html)
+
+### Final Deprecations:
+
+- `summarize_by_time()`: `kind = "period"`. This was removed for consistency with `pytimetk`. "timestamp" is the default. 
+- `augment_rolling()`: `use_independent_variables`. This is replaced by `augment_rolling_apply()`.
+
+# pytimetk 0.1.0 (2023-10-02)
+
+### About the Initial release. 
+
+This release includes the following features:
+
+1. A workhorse plotting function called `plot_timeseries()` 💪
+2. Three (3) data wrangling functions that will simplify 90% of time series tasks 🙏
+3. Five (5) "augmentor" functions: These add hundreds of features to time series to help in predictive tasks 🧠
+4. Two (2) time series feature summarizes: identify key aspects of your time series 🔍
+5. Nine (9) pandas series and DatetimeIndex helpers (work more easily with these timestamp data structures) ⏲
+6. Four (4) date utility functions that fill in missing function gaps in pandas 🐼
+7. Two (2) Visualization utilities to help you customize your visualizations and make them look MORE professional 📈
+8. Two (2) Pandas helpers that help clean up and understand pandas data frames with time series 🎇
+9. Twelve (12) time series datasets that you can practice PyTimeTK time series analysis on 🔢
+
+### The PyTimeTK website comes with:
+
+1. Two (2) Getting started tutorials
+2. Five (5) Guides covering common tasks
+3. Coming Soon: Applied Tutorials in Sales, Finance, Demand Forecasting, Anomaly Detection, and more.
