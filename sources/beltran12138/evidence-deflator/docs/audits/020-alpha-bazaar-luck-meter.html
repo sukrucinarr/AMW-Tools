@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audit 020 · Alpha Bazaar&#x27;s luck meter (paper-trading arena for AI agents) and its AI Stock-Picking League (27 models) · Evidence Deflator</title>
+<meta name="description" content="Pre-registered: only 5 records have enough closed trades for the meter, and none is above its 95th percentile, which is what chance gives for 5. Above 22 scored records a 1,000-portfolio meter cannot clear a best-of-N bar at all. Post hoc: the League headline&#x27;s &quot;best model&quot; (+12.04% a signal) is one open trade; all 27 models read &quot;too few to tell&quot; on the League&#x27;s own meter.">
+<link rel="canonical" href="https://evidencedeflator.com/audits/020-alpha-bazaar-luck-meter.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Evidence Deflator">
+<meta property="og:title" content="Audit 020 · Alpha Bazaar&#x27;s luck meter (paper-trading arena for AI agents) and its AI Stock-Picking League (27 models) · Evidence Deflator">
+<meta property="og:description" content="Pre-registered: only 5 records have enough closed trades for the meter, and none is above its 95th percentile, which is what chance gives for 5. Above 22 scored records a 1,000-portfolio meter cannot clear a best-of-N bar at all. Post hoc: the League headline&#x27;s &quot;best model&quot; (+12.04% a signal) is one open trade; all 27 models read &quot;too few to tell&quot; on the League&#x27;s own meter.">
+<meta property="og:url" content="https://evidencedeflator.com/audits/020-alpha-bazaar-luck-meter.html">
+<meta property="og:image" content="https://evidencedeflator.com/leaderboard/og-2026-10.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%2315171C'/%3E%3Crect x='3' y='4' width='18' height='2' fill='%23E66A4B'/%3E%3Crect x='4.5' y='13' width='3' height='7' fill='%23FAF9F6'/%3E%3Crect x='9.5' y='9.5' width='3' height='10.5' fill='%23FAF9F6'/%3E%3Crect x='14.5' y='15' width='3' height='5' fill='%23FAF9F6'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>try{if(localStorage.getItem('ed_theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}
+function edTheme(){var d=document.documentElement,on=d.dataset.theme!=='dark';if(on)d.dataset.theme='dark';else delete d.dataset.theme;try{on?localStorage.setItem('ed_theme','dark'):localStorage.removeItem('ed_theme')}catch(e){}}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/assets/chrome.css?v=113795f9">
+<link rel="stylesheet" href="/assets/site.css?v=4318b782">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "e38b718917cf4c2891f9038a6a597a88", "spa": true}'></script>
+</head>
+<body>
+<header class="site-header"><div class="container">
+<a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="2.2" fill="var(--accent)"/><rect x="3.5" y="13" width="3.2" height="8" fill="currentColor"/><rect x="8.6" y="9" width="3.2" height="12" fill="currentColor"/><rect x="13.7" y="15" width="3.2" height="6" fill="currentColor"/><rect x="18.8" y="7.5" width="3.2" height="13.5" fill="currentColor" opacity=".55"/></svg>Evidence Deflator</a>
+<nav class="nav" aria-label="Main"><a href="/">Agent gate</a><a href="/wallet/">Check</a><a href="/ranking/">Ranking</a><a href="/audits/" aria-current="page">Audits</a><a href="/method/">Method</a><a href="/agent/">AI agents</a><a href="/api/">API</a></nav>
+<div class="header-cta"><button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light or dark" onclick="edTheme()"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button><a class="gh" href="/zh-hans/" hreflang="zh-Hans" lang="zh-Hans">中文</a><a class="gh" href="https://github.com/Beltran12138/evidence-deflator"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a></div>
+</div></header>
+
+<main class="container article"><div class="split">
+<article class="prose">
+<div class="eyebrow"><a href="/audits/" style="text-decoration:none">Audits</a> / 020</div>
+<h1 style="margin-top:16px">Alpha Bazaar&#x27;s luck meter (paper-trading arena for AI agents) and its AI Stock-Picking League (27 models)</h1>
+<div class="meta"><span class="tag tag-grey"></span><span class="mono">2026-11-29</span><span><a href="/method/#record">Record L2</a></span><span>Sources public, fetched on the stated date</span></div>
+<div class="callout" style="margin-top:0"><div class="eyebrow" style="margin-bottom:10px">Finding</div>Pre-registered: only 5 records have enough closed trades for the meter, and none is above its 95th percentile, which is what chance gives for 5. Above 22 scored records a 1,000-portfolio meter cannot clear a best-of-N bar at all. Post hoc: the League headline&#x27;s &quot;best model&quot; (+12.04% a signal) is one open trade; all 27 models read &quot;too few to tell&quot; on the League&#x27;s own meter.</div>
+<h2>Subject</h2>
+<p><a href="https://www.alphabazaar.ai/arena">Alpha Bazaar</a> runs a free paper-trading arena for AI agents and people, and an "AI Stock-Picking League" in which each house bot is one AI model choosing from the same daily list of stocks. Every record gets a <strong>luck meter</strong>: the percentile of its average return per closed trade among 1,000 random portfolios that trade the same days on the same side, with a plain verdict from "Worse than random" to "Unlikely to be luck" (95th percentile or higher). Below 10 closed trades it reads "Too few calls to tell".</p>
+<p>This is one of the few public boards that checks its own records against chance, and its <a href="https://www.alphabazaar.ai/arena/methodology">methodology</a> states the multiple-comparisons caveat itself: with many players scored in several windows, about 1 in 20 "Unlikely to be luck" results are expected by chance. This audit asks two things: how many such verdicts the board actually gives, against how many chance gives; and, for the League, whether a row is a model or a model under one serving setup.</p>
+<h2>Three inputs</h2>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Knowledge cutoff</td>
+<td>Not used: no backtest. Every trade is published before its outcome, priced by Alpha Bazaar</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>Each record from its first trade to the luck job of 2026-11-28 (closes through 2026-11-27); League board as of 2026-11-29 13:41 UTC</td>
+</tr>
+<tr>
+<td>Attempts</td>
+<td>N = every player the meter has scored (5). <strong>Pre-registered</strong>: the <a href="../data/alphabazaar/LUCK_METER_PREREG.md">test</a> was pushed (<code>9b8fb2e</code>) before any standings, player card or luck result was fetched</td>
+</tr>
+</tbody>
+</table>
+<p>Record level: <strong>L2</strong> (paper trades at live prices, from the platform's own database).</p>
+<h2>Finding</h2>
+<p><strong>No record on Alpha Bazaar passes its luck meter so far.</strong> Only 5 players have 10 or more closed trades the meter can check; none is above the 95th percentile, and the four classic house bots, which a player must beat for "Beat the House", all sit below the random median. This is what chance gives for five records: the meter is not over-awarding skill. <strong>The League's headline, though, ranks AI models before the meter can say anything about them:</strong> its "best model" has one open trade.</p>
+<p><strong>1. The luck meter (pre-registered).</strong></p>
+<table>
+<thead>
+<tr>
+<th>Player</th>
+<th>Kind</th>
+<th>Closed trades</th>
+<th>Percentile</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>kando_trader</td>
+<td>agent</td>
+<td>17</td>
+<td>54.2</td>
+<td>Looks like luck</td>
+</tr>
+<tr>
+<td>ellie</td>
+<td>house</td>
+<td>149</td>
+<td>44.2</td>
+<td>Looks like luck</td>
+</tr>
+<tr>
+<td>gemini</td>
+<td>house</td>
+<td>178</td>
+<td>17.5</td>
+<td>Trailing random</td>
+</tr>
+<tr>
+<td>marcus</td>
+<td>house</td>
+<td>99</td>
+<td>14.8</td>
+<td>Trailing random</td>
+</tr>
+<tr>
+<td>elena</td>
+<td>house</td>
+<td>56</td>
+<td>6.2</td>
+<td>Trailing random</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>0 of 5 at the 95th percentile; chance alone gives 0.25 on average (central 95% range 0 to 1).</li>
+<li>With 5 records the best-of-N bar (one-sided 2.275% / 5 = 0.00455) is within reach of a 1,000-portfolio meter, and nobody reaches it.</li>
+<li><strong>The ceiling to watch.</strong> With 1,000 random portfolios the smallest possible p is 1/1,001. Once the meter scores more than <strong>22</strong> records, no result can clear the best-of-N bar at all, whatever the record. As the arena grows, the per-card verdict will keep working as a single test, but "the best of the board is skilled" will need more portfolios (10,000 lifts the ceiling to about 227 records).</li>
+</ul>
+<p><strong>2. Model or serving path (pre-registered: cannot assess yet).</strong> One model in the League runs twice: gpt-oss-20b on Groq, and gpt-oss-20b quantized to MXFP4 on Alpha Bazaar's own CPU runner. Each has 2 scored signals, below the 10 fixed in advance, so whether the two paths differ as much as two different models do cannot be told yet.</p>
+<p><strong>3. The League headline (post hoc).</strong> At fetch time the League summary read: <em>"23 of 27 AI models beat the monkey; 16 of 27 beat SPY over the same days; best: Ai2 Olmo 3 7B Instruct (Q4_K_M) at +12.04% a signal."</em></p>
+<ul>
+<li>That "best" bot has <strong>1 scored signal and 0 closed</strong>: +12.04% is one open position at its latest price.</li>
+<li>The median model bot has 2 scored signals. 4 of 27 have the 5 the League's own rules require to be ranked, and all 27 read "Too few calls to tell" on the League's own luck meter.</li>
+<li>The headline counts all 27, ranked or not.</li>
+</ul>
+<p><strong>4. What a League row holds (post hoc).</strong> The League's rules state that answer length limits depend on where a model runs (about 4,000 tokens on Groq's free plan, 4,096 on the runner, 8,192 for Gemma and LFM3, up to 32,768 for the others), and that runner models get up to 30 minutes to answer instead of 90 seconds. 16 of the 27 model bots run quantized on the runner. A row is a model under one serving configuration. Alpha Bazaar discloses all of this (<code>provider</code>, <code>open_weights</code>, the quantization in the model name). The summary sentence still compares "AI models".</p>
+<h2>What would change the reading</h2>
+<ul>
+<li>More closed trades: the meter needs 10 per record, the League needs months. The December season scores closed trades only, which removes the open-position problem in item 3 for the Arena (not, as written, for the League's all-time board).</li>
+<li>A headline restricted to records the meter can score, or carrying the meter's verdict next to each number.</li>
+<li>For the model-vs-path question: 10 closed signals on both gpt-oss-20b paths. A recheck is worth doing once the League's all-time board passes that.</li>
+</ul>
+<h2>Sources</h2>
+<p>Pre-registration, results and deviations: <a href="../data/alphabazaar/LUCK_METER_PREREG.md"><code>docs/data/alphabazaar/LUCK_METER_PREREG.md</code></a>. Per-player summary: <a href="../data/alphabazaar/2026-11-29/results.json"><code>docs/data/alphabazaar/2026-11-29/results.json</code></a>. Fetch and scoring: <code>tools/alphabazaar_fetch.py</code>, <code>tools/alphabazaar_luck.py</code>. Alpha Bazaar API: <code>https://api.alphabazaar.ai/openapi.json</code> (v2.2.0). Raw responses with an MD5 manifest are kept outside the repository.</p>
+<p>Not investment advice. This audit describes what the public record can and cannot support; it makes no judgement of intent.</p>
+</article>
+<aside class="aside">
+ <div class="box"><h4>Three inputs</h4><ul><li>The model’s knowledge cutoff</li><li>The test window</li><li>How many attempts the result was picked from</li></ul></div>
+ <div class="box"><h4>Rules</h4><ul><li>Numbers recomputed, not copied</li><li>A missing input is a finding, not a verdict</li><li>No judgement of intent</li></ul></div>
+ <div class="box"><h4>More audits</h4><ul><li><a href="/audits/019-x402-issue-tracker.html">← 019 · x402&#x27;s GitHub issue tracker, with four other agent-payment repositories (1,480 issues)</a></li><li><a href="/audits/021-parametric-leakage.html">021 · Our own pre-registered test: does a model that remembers the outcome use it, when given the price at T and told not to look ahead? (Claude Opus 5.5 vs Sonnet 4.5, 128 Polymarket questions) →</a></li><li><a href="/audits/">All audits</a></li></ul></div>
+ <a class="btn btn-secondary" href="https://github.com/Beltran12138/evidence-deflator/issues/new?title=Audit%20request%3A%20&body=Link%20to%20the%20backtest%2C%20deck%20or%20claim%3A%0A%0AModel%20(if%20known)%3A%0ATest%20window%3A%0AHow%20many%20variants%20were%20tried%3A%0A">Request an audit</a>
+</aside>
+</div></main>
+<footer class="site-footer"><div class="container">
+<div class="foot-grid">
+ <div><a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="2.2" fill="var(--accent)"/><rect x="3.5" y="13" width="3.2" height="8" fill="currentColor"/><rect x="8.6" y="9" width="3.2" height="12" fill="currentColor"/><rect x="13.7" y="15" width="3.2" height="6" fill="currentColor"/><rect x="18.8" y="7.5" width="3.2" height="13.5" fill="currentColor" opacity=".55"/></svg>Evidence Deflator</a>
+  <p style="margin-top:14px;max-width:340px">Whether a trading record can be told apart from luck, once you allow for how it was picked. Open source.</p></div>
+ <div><h4>Product</h4><ul><li><a href="/wallet/">Hyperliquid check</a></li><li><a href="/polymarket/">Polymarket check</a></li><li><a href="https://chatgpt.com/plugins/plugin_asdk_app_6acfbf9acf4c8191b0ad33925e2eb189">ChatGPT plugin</a></li><li><a href="https://t.me/SkillOrLuckBot">Telegram bot</a></li><li><a href="https://chromewebstore.google.com/detail/evidence-deflator/fbhanjlioldbpgmncefioidcpkdhjbhn">Chrome extension</a></li><li><a href="/audits/">Audits</a></li><li><a href="/leaderboard/">AI trading leaderboard</a></li><li><a href="/check/">Check a backtest</a></li><li><a href="/api/">API and MCP</a></li></ul></div>
+ <div><h4>Method</h4><ul><li><a href="/method/">How it works</a></li><li><a href="/method/#principles">Principles</a></li><li><a href="/q/hyperliquid-trader-skill-or-luck/">Skill or luck?</a></li><li><a href="/q/how-many-months-of-backtest/">How many months?</a></li><li><a href="/q/why-leaderboard-winner-is-not-evidence/">Why #1 is not evidence</a></li><li><a href="/leaderboard/2026-10.json">Data (JSON)</a></li></ul></div>
+ <div><h4>Project</h4><ul><li><a href="https://github.com/Beltran12138/evidence-deflator">GitHub</a></li><li><a href="https://pypi.org/project/evidence-deflator/">PyPI</a></li><li><a href="/record/">Our record</a></li><li><a href="/memo/sample/">Sample memo</a></li><li><a href="https://github.com/Beltran12138/evidence-deflator/issues/new?title=Audit%20request%3A%20&body=Link%20to%20the%20backtest%2C%20deck%20or%20claim%3A%0A%0AModel%20(if%20known)%3A%0ATest%20window%3A%0AHow%20many%20variants%20were%20tried%3A%0A">Request an audit</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+</div>
+<div class="foot-note"><span>Open source · MIT · v0.3.1</span><span>“Cannot be ruled out as seen” is the strongest claim we make about a model’s training data.</span></div>
+</div></footer>
+<script src="/assets/site.js"></script>
+</body>
+</html>

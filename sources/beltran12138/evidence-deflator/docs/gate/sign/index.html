@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign a trading mandate · Agent gate · Evidence Deflator</title>
+<meta name="description" content="Sign a trading mandate for your AI agent with your own wallet, and approve the gate's key as a Hyperliquid API wallet. Everything is signed in your wallet; nothing passes through our server.">
+<!-- site-head -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%2315171C'/%3E%3Crect x='3' y='4' width='18' height='2' fill='%23E66A4B'/%3E%3Crect x='4.5' y='13' width='3' height='7' fill='%23FAF9F6'/%3E%3Crect x='9.5' y='9.5' width='3' height='10.5' fill='%23FAF9F6'/%3E%3Crect x='14.5' y='15' width='3' height='5' fill='%23FAF9F6'/%3E%3C/svg%3E">
+<link rel="canonical" href="https://evidencedeflator.com/gate/sign/">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap">
+<link rel="stylesheet" href="/assets/chrome.css">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "e38b718917cf4c2891f9038a6a597a88", "spa": true}'></script>
+<!-- /site-head -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans),'Microsoft YaHei','PingFang SC',sans-serif;-webkit-font-smoothing:antialiased;line-height:1.6}
+.wrap{max-width:var(--w);margin:0 auto;padding:56px var(--pad) 80px}
+.kicker{font:500 12.5px/1 var(--mono);letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+h1{font-family:var(--serif),'Noto Serif SC',serif;font-size:36px;font-weight:600;line-height:1.3;margin:14px 0 0;max-width:900px}
+.lede{font-size:17px;color:var(--ink-2);max-width:820px;margin-top:16px}
+h2{font-family:var(--serif),'Noto Serif SC',serif;font-size:22px;font-weight:600;margin:48px 0 10px}
+.step{border:1px solid var(--rule);border-radius:var(--radius);padding:20px 22px;max-width:860px;margin-top:14px;background:var(--surface,transparent)}
+textarea,input,select{width:100%;font:13.5px/1.5 var(--mono);color:var(--ink);background:var(--sunk);border:1px solid var(--rule);border-radius:var(--radius);padding:10px 12px}
+textarea{min-height:150px;resize:vertical}
+button{font:500 14px var(--sans);background:var(--ink);color:var(--bg);border:0;border-radius:var(--radius);padding:10px 18px;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.4;cursor:default}
+.out{font:13px/1.6 var(--mono);word-break:break-all;background:var(--sunk);border:1px solid var(--rule);border-radius:var(--radius);padding:10px 12px;margin-top:12px;min-height:22px;white-space:pre-wrap}
+.note{color:var(--muted);font-size:14px;margin-top:10px}
+.warn{color:var(--accent)}
+code{font-family:var(--mono);font-size:.92em;font-variant-ligatures:none;text-transform:none;letter-spacing:0}
+label{display:block;font:500 12px var(--mono);letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin:14px 0 6px}
+.row{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+#exlist{list-style:none;padding:0;margin:0;border-top:1px solid var(--rule)}
+#exlist li{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule-2);font-size:14.5px}
+#exlist .d{font:600 13px var(--mono);padding:2px 8px;border-radius:3px;border:1.5px solid}
+#exlist .allow{color:var(--pos)}#exlist .block{color:var(--accent)}
+#exlist .why{grid-column:1/4;color:var(--muted);font-size:12.5px;margin-top:-6px}
+#exlist input{width:auto;margin:0}
+.chips label{display:inline-block;margin:6px 14px 0 0;font:14px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+#chq button+button{margin-left:8px}
+#exlist label{display:inline;margin:0;font:13px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink-2)}
+@media (max-width:760px){.row{grid-template-columns:1fr}h1{font-size:28px}}
+</style>
+</head>
+<body data-ui="en">
+<!-- site-header -->
+<header class="site-header"><div class="container">
+<a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="2.2" fill="var(--accent)"/><rect x="3.5" y="13" width="3.2" height="8" fill="currentColor"/><rect x="8.6" y="9" width="3.2" height="12" fill="currentColor"/><rect x="13.7" y="15" width="3.2" height="6" fill="currentColor"/><rect x="18.8" y="7.5" width="3.2" height="13.5" fill="currentColor" opacity=".55"/></svg>Evidence Deflator</a>
+<nav class="nav" aria-label="Main"><a href="/">Agent gate</a><a href="/wallet/">Check</a><a href="/ranking/">Ranking</a><a href="/audits/">Audits</a><a href="/method/">Method</a><a href="/agent/" aria-current="page">AI agents</a><a href="/api/">API</a></nav>
+<div class="header-cta"><button class="theme-toggle" type="button" aria-label="Switch light or dark" title="Light or dark" onclick="edTheme()"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button><a class="gh" href="/zh-hans/" hreflang="zh-Hans" lang="zh-Hans">中文</a><a class="gh" href="https://github.com/Beltran12138/evidence-deflator"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a></div>
+</div></header>
+
+<!-- /site-header -->
+<main class="wrap">
+<div class="kicker">Agent gate · Trading Mandate v0</div>
+<h1>用你自己的钱包，给 AI agent 签一份交易授权</h1>
+<p class="lede">两步都在你的钱包里签名，这个页面不保存、也不上传任何东西。第一步签的是授权文件：哪些标的、单笔多大、一天最多亏多少、到哪天为止。第二步是在 Hyperliquid 上把闸门的密钥批准为你账户的 API 钱包：它能替你下单；用同一个名字批准另一把密钥，旧的就失效。（它能否提币，Hyperliquid 文档没有明说，我们还没实测。）agent 手里没有任何能下单的密钥。</p>
+<p class="note">规格：<a href="https://github.com/Beltran12138/evidence-deflator/blob/main/docs/gate/MANDATE.md">MANDATE.md</a>。</p>
+
+<div class="step">
+<button id="connect">连接钱包</button>
+<div class="out" id="who">未连接</div>
+</div>
+
+<h2>1 · 签授权文件</h2>
+<div class="step">
+<p class="note">不用会 AI，也不用懂代码：用一句话写下你的规则，闸门把它变成授权。比如“只做苹果和 SPY，单笔不超过 500 美元，一天最多亏 200 美元，每只股票最多拿 2000 美元，两周有效”。这一步不用任何 AI，同一句话永远得到同一套规则；看不懂的地方会直接告诉你，不会替你猜。</p>
+<label for="nl">用一句话写规则</label>
+<textarea id="nl" spellcheck="false" style="min-height:80px;font-family:var(--sans)" placeholder="只做苹果和 SPY，单笔不超过 500 美元，一天最多亏 200 美元，每只股票最多拿 2000 美元，两周有效"></textarea>
+<div class="row"><div><label for="nlagent">闸门密钥地址（运行 agent-gate keygen 得到）</label><input id="nlagent" placeholder="0x…" spellcheck="false"></div>
+<div><label for="nlvenue">账户</label><select id="nlvenue"><option value="alpaca|paper">Alpaca 模拟账户</option><option value="alpaca|live">Alpaca 真实账户</option><option value="hyperliquid-testnet|">Hyperliquid 测试网</option><option value="hyperliquid-mainnet|">Hyperliquid 主网</option><option value="sim|sim">模拟盘</option></select></div></div>
+<button id="nlgo">看看闸门怎么理解</button>
+<div class="out" id="nlout" hidden></div>
+<label>说不出数字？那就回答几张单子</label>
+<p class="note" style="margin-top:0">不问“你能承受多大风险”，直接给你看具体的单子，你只要选放行还是拦下。每条规则大约问三四次，最后都会标出来自你的哪几个回答。账户和闸门密钥地址用上面填的。</p>
+<div id="chsyms" class="chips"></div>
+<button id="chgo">开始回答</button>
+<div id="chq" hidden><div class="out" id="chtext"></div><button id="chyes">放行</button> <button id="chno">拦下</button></div>
+<div class="out" id="chout" hidden></div>
+<p class="note">也可以直接对你的 agent 说规则，agent 用闸门的 <code>propose_mandate</code> 工具起草；或者在终端运行 <code>agent-gate mandate draft --config gate.json --issuer 你的地址</code>。拿到的整段文字（从 “Trading mandate v0” 开始）都贴在下面。签名前请逐项看清楚范围和到期时间。</p>
+<label for="msg">要签的文字</label>
+<textarea id="msg" spellcheck="false" placeholder="Trading mandate v0 (evidencedeflator.com/gate/mandate)&#10;{&quot;agent&quot;:&quot;0x…&quot;, …}"></textarea>
+<div class="out" id="preview"></div>
+<div id="ex" hidden><label>签名前，逐条确认闸门会怎么处理这些单</label><p class="note" style="margin-top:0">由代码根据上面的授权算出，不是 AI 猜的。哪一条和你想的不一样，就说明授权写错了：先改，再签。Anthropic 的 agent 交易实验发现，损失主要来自 agent 没理解它代表的人，而不是议价，并建议先给人看几个样例决定再放手（<a href="https://www.anthropic.com/research/project-swap">Project Swap</a>）。</p><ol id="exlist"></ol></div>
+<button id="signm" disabled>用钱包签名（personal_sign）</button>
+<label>签名，复制后运行 <code>agent-gate mandate attach --sig …</code></label>
+<div class="out" id="sig"></div>
+</div>
+
+<h2>2 · 在 Hyperliquid 上批准闸门的密钥</h2>
+<div class="step">
+<p class="note">闸门密钥的地址就是授权文件里的 <code>agent</code>。批准是 Hyperliquid 自己的 approveAgent 动作，由你的主钱包签名；最长 180 天有效，用同一个名字再批准一次即替换旧的。Hyperliquid 建议注销过的地址不要再用，所以每次批准请用 <code>keygen</code> 新生成的闸门密钥。</p>
+<div class="row">
+<div><label for="agent">闸门密钥地址</label><input id="agent" placeholder="0x…" spellcheck="false"></div>
+<div><label for="net">网络</label><select id="net"><option value="testnet" selected>testnet（测试网）</option><option value="mainnet">mainnet（真钱）</option></select></div>
+</div>
+<p class="note warn" id="mainwarn" hidden>主网：批准后这把密钥可以用你账户里的真钱下单。只在你已经用测试网跑过、并签好授权文件之后再做。</p>
+<button id="approve" disabled>用钱包签名并提交 approveAgent</button>
+<div class="out" id="res"></div>
+</div>
+
+<h2>3 · 撤销授权</h2>
+<div class="step">
+<p class="note">先在运行闸门的机器上执行 <code>agent-gate mandate revoke-text --config gate.json</code>，把它打印的两行原文粘到下面，用签授权时的同一个钱包签名，再把签名交给 <code>agent-gate mandate revoke-attach --sig …</code>。从那以后闸门拒绝这份授权下的所有订单，撤销本身也记进账本。</p>
+<textarea id="revmsg" spellcheck="false" style="min-height:60px" placeholder="Trading mandate v0 (evidencedeflator.com/gate/mandate)&#10;revoke 8c16bd25a456bd52 at 2026-10-27T08:00:00Z"></textarea>
+<button id="revsign" disabled>用钱包签名撤销（personal_sign）</button>
+<div class="out" id="revsig"></div>
+</div>
+
+<p class="note">没有检测到钱包？需要 MetaMask、Rabby 之类的浏览器钱包。测试网要先领测试 USDC：<a href="https://app.hyperliquid-testnet.xyz/drip">app.hyperliquid-testnet.xyz/drip</a>（Hyperliquid 要求这个地址在主网入过金）。</p>
+</main>
+<!-- site-footer -->
+<footer class="site-footer"><div class="container">
+<div class="foot-grid">
+ <div><a class="brand" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="2.2" fill="var(--accent)"/><rect x="3.5" y="13" width="3.2" height="8" fill="currentColor"/><rect x="8.6" y="9" width="3.2" height="12" fill="currentColor"/><rect x="13.7" y="15" width="3.2" height="6" fill="currentColor"/><rect x="18.8" y="7.5" width="3.2" height="13.5" fill="currentColor" opacity=".55"/></svg>Evidence Deflator</a>
+  <p style="margin-top:14px;max-width:340px">Whether a trading record can be told apart from luck, once you allow for how it was picked. Open source.</p></div>
+ <div><h4>Product</h4><ul><li><a href="/wallet/">Hyperliquid check</a></li><li><a href="/polymarket/">Polymarket check</a></li><li><a href="https://chatgpt.com/plugins/plugin_asdk_app_6acfbf9acf4c8191b0ad33925e2eb189">ChatGPT plugin</a></li><li><a href="https://t.me/SkillOrLuckBot">Telegram bot</a></li><li><a href="https://chromewebstore.google.com/detail/evidence-deflator/fbhanjlioldbpgmncefioidcpkdhjbhn">Chrome extension</a></li><li><a href="/audits/">Audits</a></li><li><a href="/leaderboard/">AI trading leaderboard</a></li><li><a href="/check/">Check a backtest</a></li><li><a href="/api/">API and MCP</a></li></ul></div>
+ <div><h4>Method</h4><ul><li><a href="/method/">How it works</a></li><li><a href="/method/#principles">Principles</a></li><li><a href="/q/hyperliquid-trader-skill-or-luck/">Skill or luck?</a></li><li><a href="/q/how-many-months-of-backtest/">How many months?</a></li><li><a href="/q/why-leaderboard-winner-is-not-evidence/">Why #1 is not evidence</a></li><li><a href="/leaderboard/2026-10.json">Data (JSON)</a></li></ul></div>
+ <div><h4>Project</h4><ul><li><a href="https://github.com/Beltran12138/evidence-deflator">GitHub</a></li><li><a href="https://pypi.org/project/evidence-deflator/">PyPI</a></li><li><a href="/record/">Our record</a></li><li><a href="/memo/sample/">Sample memo</a></li><li><a href="https://github.com/Beltran12138/evidence-deflator/issues/new?title=Audit%20request%3A%20&body=Link%20to%20the%20backtest%2C%20deck%20or%20claim%3A%0A%0AModel%20(if%20known)%3A%0ATest%20window%3A%0AHow%20many%20variants%20were%20tried%3A%0A">Request an audit</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+</div>
+<div class="foot-note"><span>Open source · MIT · v0.3.1</span><span>“Cannot be ruled out as seen” is the strongest claim we make about a model’s training data.</span></div>
+</div></footer>
+<script src="/assets/site.js"></script>
+
+<!-- /site-footer -->
+<script src="/assets/mandate_examples.js"></script>
+<script src="/assets/mandate_text.js"></script>
+<script src="/assets/mandate_choices.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var acct = null;
+  var HEADER = 'Trading mandate v0 (evidencedeflator.com/gate/mandate)\n';
+  var API = { testnet: 'https://api.hyperliquid-testnet.xyz', mainnet: 'https://api.hyperliquid.xyz' };
+
+  function hexUtf8(s) {
+    return '0x' + Array.prototype.map.call(new TextEncoder().encode(s), function (b) {
+      return b.toString(16).padStart(2, '0');
+    }).join('');
+  }
+  function parsed() {
+    var t = $('msg').value.replace(/\r\n/g, '\n').replace(/\s+$/, '');
+    if (t.indexOf(HEADER) !== 0) return null;
+    try { return { text: t, m: JSON.parse(t.slice(HEADER.length)) }; } catch (e) { return null; }
+  }
+  function refresh() {
+    var p = parsed();
+    if (!$('msg').value.trim()) { $('preview').textContent = ''; }
+    else if (!p) { $('preview').textContent = '这不是 agent-gate mandate draft 打印出的文字（应以 “Trading mandate v0” 开头，下一行是 JSON）。'; }
+    else {
+      var m = p.m, s = m.scope || {};
+      var mine = acct && m.issuer && m.issuer.toLowerCase() === acct.toLowerCase();
+      $('preview').textContent = [
+        '签发人  ' + m.issuer + (acct ? (mine ? '  (= 已连接的钱包)' : '  ≠ 已连接的钱包，签了也无效') : ''),
+        '闸门键  ' + m.agent, '账户    ' + m.venue + ' / ' + m.account,
+        '标的    ' + (s.allow || []).join(', '), '单笔上限 $' + s.max_order_usd + '   每日亏损上限 $' + s.max_daily_loss_usd + '   每日笔数 ' + (s.max_orders_per_day == null ? '不限' : s.max_orders_per_day),
+        '单标的仓位上限 ' + (s.max_position_usd ? '$' + s.max_position_usd : '没有（注意：没有它，每日亏损上限挡不住已持仓位的亏损，见规格里的压力测试）'),
+        '方向    ' + (s.sides || []).join(', '), '有效期  ' + m.not_before + ' → ' + m.expires].join('\n');
+      if (m.agent && !$('agent').value) $('agent').value = m.agent;
+    }
+    renderExamples(p);
+    $('signm').disabled = !(acct && p && allConfirmed());
+  }
+  var exKey = '';
+  function renderExamples(p) {
+    var key = p ? JSON.stringify(p.m.scope || {}) : '';
+    if (key === exKey) return;
+    exKey = key;
+    var list = $('exlist');
+    list.innerHTML = '';
+    $('ex').hidden = !p;
+    if (!p) return;
+    window.mandateExamples(p.m.scope || {}).forEach(function (c, i) {
+      var li = document.createElement('li');
+      var t = document.createElement('span'); t.textContent = (i + 1) + '. ' + c.title_zh;
+      var d = document.createElement('span'); d.className = 'd ' + c.decision; d.textContent = c.decision === 'allow' ? '放行' : '拦下';
+      var lab = document.createElement('label'); var cb = document.createElement('input'); cb.type = 'checkbox';
+      cb.addEventListener('change', function () { $('signm').disabled = !(acct && parsed() && allConfirmed()); });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(' 符合我的意思'));
+      li.appendChild(t); li.appendChild(d); li.appendChild(lab);
+      if (c.reasons.length) { var w = document.createElement('span'); w.className = 'why'; w.textContent = c.reasons.join('；'); li.appendChild(w); }
+      list.appendChild(li);
+    });
+  }
+  function allConfirmed() {
+    var boxes = $('exlist').querySelectorAll('input[type=checkbox]');
+    return boxes.length > 0 && Array.prototype.every.call(boxes, function (b) { return b.checked; });
+  }
+  $('msg').addEventListener('input', refresh);
+  var FIELD_ZH = { allow: '标的名单', max_order_usd: '单笔上限', max_daily_loss_usd: '每日亏损上限', max_position_usd: '单标的仓位上限',
+                   max_orders_per_day: '每日笔数', sides: '方向', days: '有效期（天）' };
+  var MISSING_ZH = { allow: '没说能交易哪些标的：不设名单，等于什么都能买', max_order_usd: '没说单笔上限',
+                     max_daily_loss_usd: '没说一天最多亏多少', max_position_usd: '没说每个标的最多拿多少：没有它，每日亏损上限挡不住仓位越堆越大' };
+  var ADDR = /^0x[0-9a-fA-F]{40}$/;
+  function canon(o) {
+    if (Array.isArray(o)) return '[' + o.map(canon).join(',') + ']';
+    if (o && typeof o === 'object') return '{' + Object.keys(o).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(o[k]); }).join(',') + '}';
+    return JSON.stringify(o);
+  }
+  function iso(ms) { return new Date(Math.floor(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z'); }
+  var nlId = null;
+  function fromSentence() {
+    var r = window.mandateText.parse($('nl').value);
+    var lines = ['闸门这样理解你的话：'];
+    r.cites.forEach(function (c) { lines.push('  ' + FIELD_ZH[c.field] + '：' + (Array.isArray(c.value) ? c.value.join(', ') : c.value) + '    ← 「' + c.words + '」'); });
+    if (r.notes.indexOf('default_days') >= 0) lines.push('  有效期（天）：' + r.days + '    ← 你没说，先按 ' + r.days + ' 天');
+    r.missing.forEach(function (k) { lines.push('  缺：' + MISSING_ZH[k]); });
+    r.notes.forEach(function (n) { if (n.indexOf('denied_symbols:') === 0) lines.push('  注意：你说了不要碰 ' + n.split(':')[1] + '；闸门只认白名单，请直接说出允许交易的标的'); });
+    r.unread.forEach(function (u) { lines.push('  没看懂：「' + u + '」'); });
+    var agent = $('nlagent').value.trim(), v = $('nlvenue').value.split('|');
+    var ready = !r.missing.some(function (k) { return k !== 'max_position_usd'; });
+    if (!ready) lines.push('', '先把上面缺的补进这句话，再生成要签的文字。');
+    else if (!acct || !ADDR.test(agent)) lines.push('', '规则齐了。' + (!acct ? '连接钱包' : '') + (!acct && !ADDR.test(agent) ? '、' : '') + (!ADDR.test(agent) ? '填上闸门密钥地址' : '') + '后，会自动生成要签的文字。');
+    $('nlout').textContent = lines.join('\n');
+    $('nlout').hidden = false;
+    if (!ready || !acct || !ADDR.test(agent)) return;
+    build(r.scope, r.days);
+  }
+  // The text to sign, from rule fields read from a sentence or from choices.
+  function build(scope, days) {
+    var agent = $('nlagent').value.trim(), v = $('nlvenue').value.split('|');
+    var sc = {};
+    ['allow', 'sides', 'max_order_usd', 'max_position_usd', 'max_daily_loss_usd', 'max_orders_per_day'].forEach(function (k) { if (scope[k] != null) sc[k] = scope[k]; });
+    sc.allow = Array.from(new Set(sc.allow.map(function (x) { return x.toUpperCase(); }))).sort();
+    if (!sc.sides) sc.sides = ['buy', 'sell'];
+    if (!nlId) nlId = Array.from(crypto.getRandomValues(new Uint8Array(8)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    var now = Date.now();
+    var m = { type: 'trading-mandate', version: '0', id: nlId, issuer: acct, agent: agent, venue: v[0],
+              account: v[1] || acct, scope: sc, not_before: iso(now), expires: iso(now + days * 86400000) };
+    $('msg').value = HEADER + canon(m);
+    if (!$('agent').value) $('agent').value = agent;
+    refresh();
+  }
+  // rules from choices
+  var CH_SYMS = ['AAPL', 'SPY', 'QQQ', 'NVDA', 'TSLA', 'MSFT', 'BTC', 'ETH'];
+  CH_SYMS.forEach(function (s) {
+    var l = document.createElement('label'); var c = document.createElement('input'); c.type = 'checkbox'; c.value = s;
+    l.appendChild(c); l.appendChild(document.createTextNode(' ' + s)); $('chsyms').appendChild(l);
+  });
+  var ch = null, chq = null;
+  var CH_NOTE = { order_all_blocked: '每一种金额你都拦下了：说明现在还不适合让 agent 下单，没有生成授权。',
+                  order_all_allowed: '每一种金额你都放行了：单笔上限先按最大的 $5,000，确认是你想要的。',
+                  max_daily_loss_usd_all_allowed: '亏多少你都让它继续：没有每日亏损上限。',
+                  max_position_usd_all_allowed: '拿多少你都放行：没有单标的仓位上限，每日亏损上限挡不住仓位越堆越大。' };
+  function chStep() {
+    chq = window.mandateChoices.next(ch);
+    if (chq) { $('chq').hidden = false; $('chtext').textContent = chq.q.text_zh + '\n放行，还是拦下？'; return; }
+    $('chq').hidden = true;
+    var r = window.mandateChoices.result(ch);
+    var lines = ['闸门从你的选择推出：'];
+    r.cites.forEach(function (c) { lines.push('  ' + FIELD_ZH[c.field] + '：' + (Array.isArray(c.value) ? c.value.join(', ') : '$' + c.value.toLocaleString('en-US')) + '    ← ' + c.words); });
+    r.notes.forEach(function (n) { if (CH_NOTE[n]) lines.push('  注意：' + CH_NOTE[n]); });
+    lines.push('  有效期（天）：14    ← 先按 14 天');
+    var agent = $('nlagent').value.trim();
+    var ok = r.scope.max_order_usd != null && r.scope.allow;
+    if (ok && (!acct || !ADDR.test(agent))) lines.push('', (!acct ? '连接钱包' : '') + (!acct && !ADDR.test(agent) ? '、' : '') + (!ADDR.test(agent) ? '填上闸门密钥地址' : '') + '后，再点一次“开始回答”就会生成要签的文字（不用重答）。');
+    $('chout').textContent = lines.join('\n'); $('chout').hidden = false;
+    if (ok && acct && ADDR.test(agent)) build(r.scope, 14);
+  }
+  $('chgo').onclick = function () {
+    var allow = Array.prototype.filter.call($('chsyms').querySelectorAll('input'), function (c) { return c.checked; }).map(function (c) { return c.value; });
+    if (!allow.length) { $('chout').textContent = '先勾选允许交易的标的。'; $('chout').hidden = false; return; }
+    if (ch && JSON.stringify(ch.allow) === JSON.stringify(allow) && !window.mandateChoices.next(ch)) { chStep(); return; }
+    ch = window.mandateChoices.start(allow[0], allow); $('chout').hidden = true; chStep();
+  };
+  $('chyes').onclick = function () { window.mandateChoices.answer(ch, chq.field, chq.amount, true); chStep(); };
+  $('chno').onclick = function () { window.mandateChoices.answer(ch, chq.field, chq.amount, false); chStep(); };
+  $('nlgo').onclick = fromSentence;
+  // a draft can arrive in the link (#m=<base64url of the text>, from propose_mandate); the part after # never reaches a server
+  if (location.hash.indexOf('#m=') === 0) {
+    try {
+      var b64 = location.hash.slice(3).replace(/-/g, '+').replace(/_/g, '/');
+      $('msg').value = new TextDecoder().decode(Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); }));
+      refresh();
+    } catch (e) { /* not a draft; leave the box empty */ }
+  }
+  $('net').addEventListener('change', function () { $('mainwarn').hidden = $('net').value !== 'mainnet'; });
+  $('agent').addEventListener('input', function () { $('approve').disabled = !(acct && /^0x[0-9a-fA-F]{40}$/.test($('agent').value.trim())); });
+
+  $('connect').onclick = async function () {
+    if (!window.ethereum) { $('who').textContent = '没有检测到浏览器钱包。'; return; }
+    try {
+      var a = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      acct = a[0];
+      $('who').textContent = acct;
+      refresh();
+      if ($('nl').value.trim()) fromSentence();
+      $('agent').dispatchEvent(new Event('input'));
+      $('revmsg').dispatchEvent(new Event('input'));
+    } catch (e) { $('who').textContent = '连接被拒绝：' + (e.message || e); }
+  };
+
+  $('signm').onclick = async function () {
+    var p = parsed();
+    if (!p) return;
+    try {
+      var sig = await window.ethereum.request({ method: 'personal_sign', params: [hexUtf8(p.text), acct] });
+      $('sig').textContent = sig;
+    } catch (e) { $('sig').textContent = '未签名：' + (e.message || e); }
+  };
+
+  var REV = /^Trading mandate v0 \(evidencedeflator\.com\/gate\/mandate\)\nrevoke [0-9a-f]{16} at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+  function revText() { return $('revmsg').value.replace(/\r\n/g, '\n').trim(); }
+  $('revmsg').addEventListener('input', function () {
+    var ok = REV.test(revText());
+    $('revsign').disabled = !(acct && ok);
+    $('revsig').textContent = revText() && !ok ? '不是 revoke-text 打印的格式：两行，第二行是 revoke <16 位 id> at <UTC 时间>' : '';
+  });
+  $('revsign').onclick = async function () {
+    if (!REV.test(revText())) return;
+    try {
+      $('revsig').textContent = await window.ethereum.request({ method: 'personal_sign', params: [hexUtf8(revText()), acct] });
+    } catch (e) { $('revsig').textContent = '未签名：' + (e.message || e); }
+  };
+
+  $('approve').onclick = async function () {
+    var agent = $('agent').value.trim(), net = $('net').value;
+    var chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+    var nonce = Date.now();
+    var hlChain = net === 'mainnet' ? 'Mainnet' : 'Testnet';
+    var primary = 'HyperliquidTransaction:ApproveAgent';
+    var typed = {
+      types: {
+        EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' },
+                       { name: 'chainId', type: 'uint256' }, { name: 'verifyingContract', type: 'address' }],
+        'HyperliquidTransaction:ApproveAgent': [{ name: 'hyperliquidChain', type: 'string' },
+          { name: 'agentAddress', type: 'address' }, { name: 'agentName', type: 'string' }, { name: 'nonce', type: 'uint64' }]
+      },
+      domain: { name: 'HyperliquidSignTransaction', version: '1', chainId: parseInt(chainHex, 16),
+                verifyingContract: '0x0000000000000000000000000000000000000000' },
+      primaryType: primary,
+      message: { hyperliquidChain: hlChain, agentAddress: agent, agentName: 'gate', nonce: nonce }
+    };
+    try {
+      var sig = await window.ethereum.request({ method: 'eth_signTypedData_v4', params: [acct, JSON.stringify(typed)] });
+      var signature = { r: '0x' + sig.slice(2, 66), s: '0x' + sig.slice(66, 130), v: parseInt(sig.slice(130, 132), 16) };
+      var action = { type: 'approveAgent', signatureChainId: chainHex, hyperliquidChain: hlChain,
+                     agentAddress: agent, agentName: 'gate', nonce: nonce };
+      var r = await fetch(API[net] + '/exchange', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: action, nonce: nonce, signature: signature, vaultAddress: null, expiresAfter: null })
+      });
+      $('res').textContent = JSON.stringify(await r.json());
+    } catch (e) { $('res').textContent = '未完成：' + (e.message || e); }
+  };
+})();
+</script>
+</body>
+</html>

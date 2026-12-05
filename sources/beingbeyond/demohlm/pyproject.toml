@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "demohlm"
+version = "0.1.0"
+description = "Object-centric demonstration synthesis and imitation learning for humanoid loco-manipulation"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.8"
+dependencies = ["numpy>=1.23", "torch>=2.1", "scipy>=1.9"]
+
+[project.optional-dependencies]
+ik = [
+    "pin==3.4.0; python_version < '3.10'",
+    "pin-pink==3.1.0; python_version < '3.10'",
+    "pin==4.1.0; python_version >= '3.10'",
+    "pin-pink==4.4.0; python_version >= '3.10'",
+    "qpsolvers[quadprog]>=4.4,<5",
+]
+diffusion = ["diffusers>=0.29,<0.36"]
+
+[project.scripts]
+demohlm = "demohlm.cli:main"
+
+[project.urls]
+Homepage = "https://beingbeyond.github.io/DemoHLM/"
+Repository = "https://github.com/BeingBeyond/DemoHLM"
+
+[tool.ruff]
+line-length = 108
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["demohlm*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+demohlm = [
+    "assets/g1/**/*", "assets/box/*", "assets/cube/cube.*", "assets/cube/small_cube.*",
+    "models/*", "demonstrations/*.npz", "demonstrations/manifest.json",
+]
