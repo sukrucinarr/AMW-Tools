@@ -1,0 +1,101 @@
+"""Speech-to-text dispatch — look up a model by name and route to its provider."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+
+from restai.models.databasemodels import SpeechToTextDatabase
+
+logger = logging.getLogger(__name__)
+
+
+class UnknownModelError(Exception):
+    """Raised when no enabled STT model matches the requested name."""
+
+
+class ModelDisabledError(Exception):
+    """Raised when a matching model exists but `enabled=False`."""
+
+
+def _load_options(row: SpeechToTextDatabase) -> dict:
+    from restai.utils.crypto import decrypt_sensitive_options, LLM_SENSITIVE_KEYS
+
+    try:
+        raw = json.loads(row.options) if row.options else {}
+    except Exception:
+        raw = {}
+    if isinstance(raw, dict):
+        try:
+            raw = decrypt_sensitive_options(raw, LLM_SENSITIVE_KEYS)
+        except Exception:
+            pass
+    return raw if isinstance(raw, dict) else {}
+
+
+def list_available_stt_models(db_wrapper) -> list[str]:
+    rows = db_wrapper.get_speech_to_text()
+    return [r.name for r in rows if r.enabled]
+
+
+def transcribe_audio(
+    name: str,
+    audio_path: str,
+    filename: str,
+    language: str | None,
+    brain,
+    db_wrapper,
+) -> str:
+    """Resolve `name` to a model row and run transcription on `audio_path`."""
+    row = db_wrapper.get_speech_to_text_by_name(name)
+    if row is None:
+        raise UnknownModelError(name)
+    if not row.enabled:
+        raise ModelDisabledError(name)
+
+    options = _load_options(row)
+
+    if row.class_name in ("openai", "google", "deepgram", "assemblyai"):
+        with open(audio_path, "rb") as f:
+            audio_bytes = f.read()
+        if row.class_name == "openai":
+            from restai.audio.providers.openai import transcribe as _t
+        elif row.class_name == "google":
+            from restai.audio.providers.google import transcribe as _t
+        elif row.class_name == "deepgram":
+            from restai.audio.providers.deepgram import transcribe as _t
+        else:
+            from restai.audio.providers.assemblyai import transcribe as _t
+        return _t(options, audio_bytes, filename, language)
+
+    if row.class_name == "local":
+        # Lightweight Brain (cron) returns empty here; bail before touching multiprocessing.
+        generators = brain.get_audio_generators([name]) if hasattr(brain, "get_audio_generators") else []
+        if not generators:
+            raise UnknownModelError(name)
+        from restai.multiprocessing import get_manager
+        manager = get_manager()
+        # Legacy runner expects a FastAPI UploadFile; wrap the path in a stand-in.
+        from restai.audio.runner import generate as _runner
+
+        class _DiskUpload:
+            def __init__(self, path: str, name: str):
+                self.filename = name
+                self.file = open(path, "rb")
+
+            def __del__(self):
+                try:
+                    self.file.close()
+                except Exception:
+                    pass
+
+        upload = _DiskUpload(audio_path, filename or os.path.basename(audio_path))
+        try:
+            return _runner(manager, generators[0], language or "", upload)
+        finally:
+            try:
+                upload.file.close()
+            except Exception:
+                pass
+
+    raise UnknownModelError(name)

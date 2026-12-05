@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+
+: ${KRANE_REPORT_INTERVAL:=300}
+: ${KRANE_REPORT_OUTPUT:=none}
+
+echo "Verify FalkorDB is UP..."
+# timeout bounds the whole probe: busybox nc's -w only limits the connect, so a
+# connection established to a dying falkordb pod would otherwise block forever
+while [[ "$((printf "PING\r\n";) | timeout 5 nc falkordb 6379 -w 2 | awk '{$1=$1};1')" != "+PONG" ]];
+  do echo "* Waiting for falkordb to become available" && sleep 2;
+done
+
+echo "Starting report loop..."
+while true; do
+  bin/krane report --incluster -o ${KRANE_REPORT_OUTPUT}
+  echo "- Sleeping ${KRANE_REPORT_INTERVAL} sec"
+  sleep ${KRANE_REPORT_INTERVAL}
+done &
+
+echo "Starting Krane dashboard..."
+while ! nohup bin/krane dashboard; do
+  echo "- Waiting for Krane dashboard to become available"
+  sleep 5
+done

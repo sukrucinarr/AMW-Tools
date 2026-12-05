@@ -1,0 +1,96 @@
+import random
+import pytest
+from fastapi.testclient import TestClient
+
+from restai.config import RESTAI_DEFAULT_PASSWORD
+from restai.main import app
+
+ADMIN = ("admin", RESTAI_DEFAULT_PASSWORD)
+
+_suffix = str(random.randint(0, 999999))
+team_name = f"guards_team_{_suffix}"
+llm_name = f"guards_llm_{_suffix}"
+proj_name = f"guards_proj_{_suffix}"
+team_id = None
+project_id = None
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_setup(client):
+    """Create team, LLM, and a block project for guard endpoint tests."""
+    global team_id, project_id
+    client.post(
+        "/llms",
+        json={
+            "name": llm_name,
+            "class_name": "OpenAI",
+            "options": {"model": "gpt-test", "api_key": "sk-fake"},
+            "privacy": "public",
+        },
+        auth=ADMIN,
+    )
+
+    resp = client.post(
+        "/teams",
+        json={"name": team_name, "users": [], "admins": [], "llms": [llm_name]},
+        auth=ADMIN,
+    )
+    assert resp.status_code in (200, 201)
+    team_id = resp.json()["id"]
+
+    resp = client.post(
+        "/projects",
+        json={"name": proj_name, "type": "block", "team_id": team_id},
+        auth=ADMIN,
+    )
+    assert resp.status_code == 201
+    project_id = resp.json()["project"]
+
+
+def test_guards_summary(client):
+    """GET /projects/{id}/guards/summary returns guard statistics."""
+    resp = client.get(
+        f"/projects/{project_id}/guards/summary",
+        auth=ADMIN,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "total_checks" in data
+    assert "total_blocks" in data
+    assert "block_rate" in data
+
+
+def test_guards_events(client):
+    """GET /projects/{id}/guards/events returns paginated event list."""
+    resp = client.get(
+        f"/projects/{project_id}/guards/events",
+        auth=ADMIN,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "events" in data
+    assert isinstance(data["events"], list)
+    assert "total" in data
+
+
+def test_guards_daily(client):
+    """GET /projects/{id}/guards/daily returns daily guard counts."""
+    resp = client.get(
+        f"/projects/{project_id}/guards/daily",
+        auth=ADMIN,
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "events" in data
+    assert isinstance(data["events"], list)
+
+
+def test_cleanup(client):
+    client.delete(f"/projects/{project_id}", auth=ADMIN)
+    client.delete(f"/llms/{llm_name}", auth=ADMIN)
+    client.delete(f"/teams/{team_id}", auth=ADMIN)

@@ -1,0 +1,596 @@
+{
+  "schema_version": 1,
+  "servers": [
+    {
+      "id": "pyscf",
+      "catalog_id": "pyscf",
+      "repository": "https://github.com/lixin19/mcp2pyscf.git",
+      "revision": "df4ea682ec640f429015974d1daec3afa75b5142",
+      "python": "3.13",
+      "install": "uv-sync-frozen",
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["{checkout}/main.py"]
+      },
+      "expected_tools": [
+        "generate_pyscf_geom_input",
+        "optimize_molecule_mcp",
+        "plot_energy_scan_image_mcp",
+        "pyscf_rhf_energy",
+        "run_bond_stretch_calculation_mcp",
+        "scan_pes_rhf",
+        "visualize_molecule_3d_mcp"
+      ]
+    },
+    {
+      "id": "arxiv",
+      "catalog_id": "arxiv",
+      "checkout": "tooluniverse",
+      "repository": "https://github.com/mims-harvard/ToolUniverse.git",
+      "revision": "9959ebee7638773314362f1746980a15f5b17e5b",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "uv_sync_args": ["--no-dev"],
+      "launch": {
+        "command": ".venv/bin/tooluniverse-smcp-stdio",
+        "args": ["--no-search", "--include-tools", "ArXiv_search_papers", "ArXiv_get_pdf_snippets"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "FASTMCP_SHOW_SERVER_BANNER": "false",
+          "HF_HUB_OFFLINE": "1",
+          "TOOLUNIVERSE_CACHE_ENABLED": "false",
+          "TOOLUNIVERSE_CACHE_PERSIST": "false"
+        }
+      },
+      "expected_tools": [
+        "ArXiv_get_pdf_snippets",
+        "ArXiv_search_papers"
+      ]
+    },
+    {
+      "id": "alphafold_db",
+      "catalog_id": "alphafold_db",
+      "checkout": "tooluniverse",
+      "repository": "https://github.com/mims-harvard/ToolUniverse.git",
+      "revision": "9959ebee7638773314362f1746980a15f5b17e5b",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "uv_sync_args": ["--no-dev"],
+      "launch": {
+        "command": ".venv/bin/tooluniverse-smcp-stdio",
+        "args": ["--no-search", "--include-tools",
+                 "alphafold_get_prediction", "alphafold_get_summary", "alphafold_get_annotations"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "FASTMCP_SHOW_SERVER_BANNER": "false",
+          "HF_HUB_OFFLINE": "1",
+          "TOOLUNIVERSE_CACHE_ENABLED": "false",
+          "TOOLUNIVERSE_CACHE_PERSIST": "false"
+        }
+      },
+      "expected_tools": [
+        "alphafold_get_annotations",
+        "alphafold_get_prediction",
+        "alphafold_get_summary"
+      ]
+    },
+    {
+      "id": "ncbi",
+      "catalog_id": "ncbi",
+      "checkout": "tooluniverse",
+      "repository": "https://github.com/mims-harvard/ToolUniverse.git",
+      "revision": "9959ebee7638773314362f1746980a15f5b17e5b",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "uv_sync_args": ["--no-dev"],
+      "launch": {
+        "command": ".venv/bin/tooluniverse-smcp-stdio",
+        "args": ["--no-search", "--include-tools",
+                 "NCBIGene_search", "NCBIGene_get_summary", "NCBIProtein_get_summary"],
+        "env": {
+          "DO_NOT_TRACK": "1",
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "FASTMCP_SHOW_SERVER_BANNER": "false",
+          "HF_HUB_OFFLINE": "1",
+          "TOOLUNIVERSE_CACHE_ENABLED": "false",
+          "TOOLUNIVERSE_CACHE_PERSIST": "false"
+        }
+      },
+      "expected_tools": [
+        "NCBIGene_get_summary",
+        "NCBIGene_search",
+        "NCBIProtein_get_summary"
+      ]
+    },
+    {
+      "id": "jsbsim",
+      "catalog_id": "jsbsim",
+      "repository": "https://github.com/flyintothesky/jsbsim-mcp.git",
+      "revision": "3e7f434181e926be7a9fbfaa4e387e0197968053",
+      "python": "3.12",
+      "install": "uv-pip-pinned",
+      "requirements": ["jsbsim==1.3.1", "mcp==1.30.0", "pydantic==2.13.5"],
+      "exclude_newer": "2026-10-01T00:00:00Z",
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["{checkout}/run_stdio.py"],
+        "env": {
+          "JBSIM_ROOT": "{checkout}/jsbsim_data",
+          "JSBSIM_DEBUG": "0"
+        }
+      },
+      "expected_tools": [
+        "close_session",
+        "create_session",
+        "execute_script",
+        "get_property",
+        "get_telemetry",
+        "list_aircraft",
+        "set_initial_conditions",
+        "set_property",
+        "step",
+        "trim"
+      ]
+    },
+    {
+      "id": "s4",
+      "catalog_id": "s4",
+      "repository": "https://github.com/prof-davifr/mcp-s4-rcwa.git",
+      "revision": "d0b5ecd90b9f311e4ff9b30322d71485076c4eaa",
+      "python": "3.12",
+      "install": "uv-pip-pinned",
+      "requirements": ["matplotlib==3.11.2", "mcp==1.30.0", "numpy==2.5.3", "pydantic==2.13.5"],
+      "exclude_newer": "2026-10-01T00:00:00Z",
+      "host_requirements": {
+        "machine": ["x86_64"],
+        "cpu_flags": ["avx2", "bmi2", "fma"],
+        "shared_libraries": ["libblas.so.3", "liblapack.so.3"],
+        "reason": "upstream vendors a prebuilt x86-64 libS4.so compiled with -march=native (AVX2/FMA/BMI2) that links the system BLAS/LAPACK; on Debian/Ubuntu an administrator installs libblas3 liblapack3"
+      },
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["-m", "mcp_s4_rcwa.server"],
+        "env": {
+          "PYTHONPATH": "{checkout}/src"
+        }
+      },
+      "expected_tools": [
+        "check_engine_sanity",
+        "simulate_stack_spectrum"
+      ]
+    },
+    {
+      "id": "psi4",
+      "catalog_id": "psi4",
+      "repository": "https://github.com/Keith9922/chemaster.git",
+      "revision": "5f9421cbdd9867fc9448becc99bf667913a366a4",
+      "python": "3.12",
+      "install": "conda-explicit",
+      "conda": {
+        "channel": "conda-forge",
+        "specs": ["python=3.12.14", "psi4=1.11", "dftd3-python=1.6.0", "mcp=1.28.1", "pint=0.26.1", "scipy=1.18.1"],
+        "locks": {
+          "linux-64": "locks/psi4-linux-64.txt",
+          "linux-aarch64": "locks/psi4-linux-aarch64.txt"
+        }
+      },
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["-m", "chemaster.mcp.calc_psi4.server"],
+        "env": {
+          "OMP_NUM_THREADS": "1",
+          "PYTHONPATH": "{checkout}"
+        }
+      },
+      "expected_tools": [
+        "frequency",
+        "optimize",
+        "optimize_excited_state",
+        "single_point",
+        "tddft"
+      ]
+    },
+    {
+      "id": "rdkit",
+      "catalog_id": "rdkit_tandem",
+      "repository": "https://github.com/tandemai-inc/rdkit-mcp-server.git",
+      "revision": "3a7000ae62e94e095ecd804a403fca12982570cb",
+      "python": "3.12",
+      "install": "uv-pip-pinned",
+      "requirements": ["mcp==1.30.0", "pillow==12.3.0", "pydantic==2.13.5", "pyyaml==6.0.3", "rdkit==2025.3.1"],
+      "exclude_newer": "2026-10-01T00:00:00Z",
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["{checkout}/run_server.py", "--transport", "stdio"]
+      },
+      "expected_tools": [
+        "CalcChi0v", "CalcChi1v", "CalcChi2v", "CalcChi3v", "CalcChi4v",
+        "CalcCrippenDescriptors", "CalcFractionCSP3", "CalcKappa1", "CalcKappa2", "CalcKappa3",
+        "CalcLabuteASA", "CalcMolFormula", "CalcNumAliphaticRings", "CalcNumAmideBonds", "CalcNumAromaticRings",
+        "CalcNumHBA", "CalcNumHBD", "CalcNumHeavyAtoms", "CalcNumHeteroatoms", "CalcNumHeterocycles",
+        "CalcNumLipinskiHBA", "CalcNumLipinskiHBD", "CalcNumRings", "CalcNumRotatableBonds",
+        "CalcNumSaturatedCarbocycles", "CalcNumSaturatedRings", "CalcNumSpiroAtoms",
+        "CalcNumUnspecifiedAtomStereoCenters", "CalcOxidationNumbers", "CalcPBF", "CalcTPSA",
+        "Compute2DCoords", "EmbedMolecule", "EmbedMultipleConfs", "ExactMolWt",
+        "FpDensityMorgan1", "FpDensityMorgan2", "FpDensityMorgan3", "FragmentMol",
+        "GetSubstructMatch", "GetUSR", "GetUSRScore", "HasSubstructMatch", "HeavyAtomMolWt",
+        "MakeScaffoldGeneric", "MaxAbsPartialCharge", "MaxPartialCharge", "MinAbsPartialCharge", "MinPartialCharge",
+        "MolToFile", "MolToImage", "MolWt", "MolsMatrixToGridImage", "MurckoScaffoldSmilesFromSmiles",
+        "NumRadicalElectrons", "NumValenceElectrons",
+        "SetBoolProp", "SetDoubleProp", "SetIntProp", "SetProp", "SetUnsignedProp",
+        "TanimotoSimilarity", "UpdatePropertyCache", "batch_map", "compute_descriptors",
+        "mol_to_pdb", "mol_to_sdf", "mol_to_smiles", "pdb_contents_to_mol", "pdb_to_mol",
+        "sdf_contents_to_mol", "sdf_to_mol", "smarts_to_mol", "smiles_to_mol"
+      ]
+    },
+    {
+      "id": "build123d",
+      "catalog_id": "build123d",
+      "repository": "https://github.com/pzfreo/build123d-mcp.git",
+      "revision": "ed7602e1c94e03d4ea6bf921a6d0d81074858b88",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "uv_sync_args": ["--no-dev"],
+      "launch": {
+        "command": ".venv/bin/build123d-mcp",
+        "args": [],
+        "env": {
+          "BUILD123D_EXEC_TIMEOUT": "120"
+        }
+      },
+      "expected_tools": [
+        "analyze_printability", "compare", "crop_drawing", "cross_sections", "design_audit",
+        "destroy_session", "execute", "execute_file", "export", "find_bored_bosses",
+        "find_bosses", "find_countersinks", "find_hole_patterns", "find_holes", "health_check",
+        "import_cad_file", "inspect_drawing", "inspect_part", "install_skill", "last_error",
+        "lint_drawing", "list_sessions", "locate_gate_defects", "measure", "prepare_drawing",
+        "recognise_features", "render_drawing", "render_view", "repair_advice", "repair_hints",
+        "reset", "resolve", "restore_snapshot", "save_drawing_annotations", "save_snapshot",
+        "script", "session_state", "suggest_view_layout", "validate", "version",
+        "view_axes", "workflow_hints"
+      ]
+    },
+    {
+      "id": "gpaw",
+      "catalog_id": "gpaw",
+      "repository": "https://github.com/Crystalhihihi/matmcp.git",
+      "revision": "378f50512a987dedd5533f98979775e0f4efe474",
+      "python": "3.12",
+      "install": "conda-explicit",
+      "conda": {
+        "channel": "conda-forge",
+        "specs": ["python=3.12.14", "gpaw=26.7.0", "gpaw-data=1.0.1", "ase=3.29.0", "fastmcp=2.13.3", "matplotlib-base=3.11.2", "mp-api=0.46.5"],
+        "locks": {
+          "linux-64": "locks/gpaw-linux-64.txt",
+          "linux-aarch64": "locks/gpaw-linux-aarch64.txt"
+        }
+      },
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["-m", "matmcp.server"],
+        "env": {
+          "MATMCP_REPO": "{checkout}",
+          "OMP_NUM_THREADS": "1",
+          "PYTHONPATH": "{checkout}/src"
+        }
+      },
+      "expected_tools": [
+        "calc_band_dos",
+        "check_convergence",
+        "fetch_structure",
+        "get_run_artifacts",
+        "relax_structure",
+        "run_verified_workflow",
+        "verify_run"
+      ]
+    },
+    {
+      "id": "quantum_espresso",
+      "catalog_id": "quantum_espresso",
+      "repository": "https://github.com/frimpsjoek/qe-mcp.git",
+      "revision": "eecdbbe8931a840f6010d8bae73dea1bf5501717",
+      "python": "3.12",
+      "install": "conda-explicit",
+      "conda": {
+        "channel": "conda-forge",
+        "specs": [
+          "python=3.12.14",
+          "qe=7.5",
+          "mcp=1.28.1",
+          "ase=3.29.0",
+          "numpy=2.5.3",
+          "spglib=2.7.0",
+          "pyyaml=6.0.3",
+          "python-dotenv=1.2.4"
+        ],
+        "locks": {
+          "linux-64": "locks/quantum_espresso-linux-64.txt",
+          "linux-aarch64": "locks/quantum_espresso-linux-aarch64.txt"
+        }
+      },
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["-m", "qe_mcp.server"],
+        "env": {
+          "OMP_NUM_THREADS": "1",
+          "PYTHONPATH": "{checkout}/src",
+          "QE_NPROCS": "1",
+          "QE_PREFIX": "{checkout}/.venv/bin",
+          "QE_PSEUDO_DIR": "{checkout}/pseudopotentials/sg15_oncv",
+          "QE_RUNNER": "local",
+          "QE_USE_DOCKER": "false"
+        }
+      },
+      "expected_tools": [
+        "qe_get_job_status", "qe_get_kpath", "qe_get_mp_structure",
+        "qe_list_files", "qe_list_pseudopotentials", "qe_load_structure",
+        "qe_read_bands", "qe_read_dos", "qe_read_pdos",
+        "qe_run_relax", "qe_run_scf", "qe_run_vc_relax",
+        "qe_search_materials_project", "qe_status", "qe_suggest_kpoints",
+        "qe_validate_structure", "qe_workflow_bandstructure", "qe_workflow_dos",
+        "qe_workflow_relax_and_scf"
+      ]
+    },
+    {
+      "id": "atomictoolkit",
+      "catalog_id": "ase",
+      "repository": "https://github.com/XirtamEsrevni/mcp-atomictoolkit.git",
+      "revision": "13f4d606562fe308f8b187625999ad435ef1b0a3",
+      "python": "3.12",
+      "install": "uv-pip-pinned",
+      "requirements": [
+        "ase==3.29.0",
+        "fastmcp==2.14.7",
+        "matplotlib==3.11.2",
+        "mcp==1.30.0",
+        "pydocket==0.25.2",
+        "pymatgen==2026.9.24",
+        "starlette==1.7.0",
+        "uvicorn==0.54.0"
+      ],
+      "exclude_newer": "2026-10-01T00:00:00Z",
+      "launch": {
+        "command": ".venv/bin/python",
+        "args": ["-m", "mcp_atomictoolkit.mcp_server"],
+        "env": {
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "MPLBACKEND": "Agg",
+          "OMP_NUM_THREADS": "1",
+          "PYTHONPATH": "{checkout}/src"
+        }
+      },
+      "expected_tools": [
+        "analyze_structure_workflow",
+        "analyze_trajectory_workflow",
+        "autocorrelation_workflow",
+        "build_structure",
+        "build_structure_workflow",
+        "create_download_artifact",
+        "estimate_elastic_workflow",
+        "import_structure_workflow",
+        "list_workspace_capabilities_workflow",
+        "manipulate_structure_workflow",
+        "optimize_structure_workflow",
+        "optimize_with_mlip",
+        "read_structure_file",
+        "relax_and_md_workflow",
+        "run_md_workflow",
+        "single_point_workflow",
+        "write_structure_file",
+        "write_structure_workflow"
+      ]
+    },
+    {
+      "id": "openroad",
+      "catalog_id": "openroad",
+      "repository": "https://github.com/The-OpenROAD-Project/OpenROAD-MCP.git",
+      "revision": "7d2e540f86694beaf7f6dbe975a4e5f308161939",
+      "python": "3.12",
+      "install": "npm-ci",
+      "npm": {
+        "workdir": "typescript",
+        "scripts": ["build"]
+      },
+      "host_requirements": {
+        "executables": ["g++", "make", "node", "npm", "openroad", "python3"],
+        "reason": "the server is TypeScript run by Node.js 22+ (npm installs it) and drives the openroad binary over a PTY; node-pty has no Linux prebuilds, so npm ci compiles it with make, g++ and python3; all must be in /usr/bin or /bin (an administrator installs them; openroad from the Precision Innovations .deb or a wrapper script at /usr/bin/openroad)"
+      },
+      "launch": {
+        "command": "typescript/dist/main.js",
+        "args": ["--transport", "stdio"],
+        "env": {
+          "LOG_LEVEL": "WARN",
+          "OPENROAD_COMMAND_TIMEOUT": "120"
+        }
+      },
+      "expected_tools": [
+        "cancel_orfs_job", "create_interactive_session", "get_orfs_job",
+        "get_session_history", "get_session_metrics", "grep_session_output",
+        "inspect_interactive_session", "interactive_openroad_exec", "interactive_openroad_query",
+        "list_interactive_sessions", "list_report_images", "read_orfs_metrics",
+        "read_report_image", "run_orfs_stage", "terminate_interactive_session"
+      ]
+    },
+    {
+      "id": "chgnet",
+      "catalog_id": "chgnet_atomisticskills",
+      "checkout": "atomisticskills_mlip",
+      "repository": "https://github.com/learningmatter-mit/AtomisticSkills.git",
+      "revision": "6afdd465a35088136e4875d7d2fbaefc633f4adf",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "project": "venv/mlip",
+      "uv_sync_args": [
+        "--no-dev",
+        "--extra=cu126"
+      ],
+      "launch": {
+        "command": "venv/mlip/.venv/bin/python",
+        "args": [
+          "-m",
+          "src.mcp_server.matgl_server"
+        ],
+        "env": {
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "MPLBACKEND": "Agg",
+          "PYTHONWARNINGS": "ignore",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": "1",
+          "OPENBLAS_NUM_THREADS": "1"
+        }
+      },
+      "expected_tools": [
+        "get_info",
+        "load_model",
+        "predict_atomic_features",
+        "predict_bandgap",
+        "predict_structure",
+        "relax_structure",
+        "run_md"
+      ]
+    },
+    {
+      "id": "mace",
+      "catalog_id": "mace_atomisticskills",
+      "checkout": "atomisticskills_mlip",
+      "repository": "https://github.com/learningmatter-mit/AtomisticSkills.git",
+      "revision": "6afdd465a35088136e4875d7d2fbaefc633f4adf",
+      "python": "3.12",
+      "install": "uv-sync-frozen",
+      "project": "venv/mlip",
+      "uv_sync_args": [
+        "--no-dev",
+        "--extra=cu126"
+      ],
+      "launch": {
+        "command": "venv/mlip/.venv/bin/python",
+        "args": [
+          "-m",
+          "src.mcp_server.mace_server"
+        ],
+        "env": {
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "MPLBACKEND": "Agg",
+          "PYTHONWARNINGS": "ignore",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": "1",
+          "OPENBLAS_NUM_THREADS": "1"
+        }
+      },
+      "expected_tools": [
+        "get_info",
+        "load_model",
+        "predict_atomic_features",
+        "predict_structure",
+        "relax_structure",
+        "run_md"
+      ]
+    },
+    {
+      "id": "mattergen",
+      "catalog_id": "mattergen_atomisticskills",
+      "checkout": "atomisticskills_mattergen",
+      "repository": "https://github.com/learningmatter-mit/AtomisticSkills.git",
+      "revision": "6afdd465a35088136e4875d7d2fbaefc633f4adf",
+      "python": "3.10",
+      "install": "uv-sync-frozen",
+      "project": "venv/mattergen",
+      "uv_sync_args": [
+        "--no-dev",
+        "--extra=cu126"
+      ],
+      "bundle": {
+        "source": "mattersim_server.py",
+        "destination": "mcp_mattersim_server.py"
+      },
+      "launch": {
+        "command": "venv/mattergen/.venv/bin/python",
+        "args": [
+          "-m",
+          "src.mcp_server.mattergen_server"
+        ],
+        "env": {
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "MPLBACKEND": "Agg",
+          "PYTHONWARNINGS": "ignore",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": "1",
+          "OPENBLAS_NUM_THREADS": "1",
+          "MATTERGEN_REPO": "{checkout}/mattergen"
+        }
+      },
+      "expected_tools": [
+        "generate_structures"
+      ],
+      "bootstrap": {
+        "script": "skills/ml-generative-mattergen/scripts/setup_mattergen.py",
+        "args": [
+          "--dir",
+          "{checkout}/mattergen"
+        ]
+      }
+    },
+    {
+      "id": "mattersim",
+      "catalog_id": "mattersim_atomisticskills_adapter",
+      "checkout": "atomisticskills_mattergen",
+      "repository": "https://github.com/learningmatter-mit/AtomisticSkills.git",
+      "revision": "6afdd465a35088136e4875d7d2fbaefc633f4adf",
+      "python": "3.10",
+      "install": "uv-sync-frozen",
+      "project": "venv/mattergen",
+      "uv_sync_args": [
+        "--no-dev",
+        "--extra=cu126"
+      ],
+      "bundle": {
+        "source": "mattersim_server.py",
+        "destination": "mcp_mattersim_server.py"
+      },
+      "launch": {
+        "command": "venv/mattergen/.venv/bin/python",
+        "args": [
+          "{checkout}/mcp_mattersim_server.py"
+        ],
+        "env": {
+          "FASTMCP_CHECK_FOR_UPDATES": "off",
+          "MATTERSIM_DEVICE": "auto",
+          "MATTERSIM_MODEL": "MatterSim-v1.0.0-1M",
+          "MPLBACKEND": "Agg",
+          "PYTHONWARNINGS": "ignore",
+          "OMP_NUM_THREADS": "1",
+          "MKL_NUM_THREADS": "1",
+          "OPENBLAS_NUM_THREADS": "1"
+        }
+      },
+      "expected_tools": [
+        "get_info",
+        "predict_structure",
+        "relax_structure"
+      ],
+      "bootstrap": {
+        "script": "skills/ml-generative-mattergen/scripts/setup_mattergen.py",
+        "args": [
+          "--dir",
+          "{checkout}/mattergen"
+        ]
+      }
+    }
+    ,{
+      "id": "gmsh",
+      "catalog_id": "gmsh",
+      "repository": "https://github.com/OFFTECH/gmsh-mcp-server.git",
+      "revision": "8d0caf2f240f2c1d8ae6a3fcd3c997d835c7f629",
+      "python": "3.12",
+      "install": "uv-pip-pinned",
+      "requirements": ["gmsh==4.15.2", "mcp==1.30.0", "numpy==2.5.3", "pydantic==2.13.5"],
+      "exclude_newer": "2026-10-01T00:00:00Z",
+      "host_requirements": {"shared_libraries": ["libGLU.so.1"], "reason": "The gmsh 4.15.2 wheel loads the native library and requires GLU even for headless meshing; install libglu1-mesa in the runtime image."},
+      "bundle": {"source": "gmsh_server.py", "destination": "gmsh_server.py"},
+      "launch": {"command": ".venv/bin/python", "args": ["{checkout}/gmsh_server.py"], "env": {"GMSH_MCP_TRANSPORT": "stdio", "GMSH_MCP_WORKSPACE": "{checkout}"}},
+      "expected_tools": ["get_info", "inspect_mesh", "mesh_box"]
+    }
+  ]
+}

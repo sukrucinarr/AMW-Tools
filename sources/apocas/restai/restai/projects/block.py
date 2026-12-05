@@ -1,0 +1,97 @@
+import json
+import logging
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from restai.database import DBWrapper
+from restai.models.models import ChatModel, User
+from restai.project import Project
+from restai.projects.base import ProjectBase
+from restai.projects.block_interpreter import BlockInterpreter
+
+logger = logging.getLogger(__name__)
+
+
+class Block(ProjectBase):
+
+    def _get_workspace(self, project: Project) -> dict:
+        workspace = None
+        if project.props.options:
+            opts = project.props.options
+            if hasattr(opts, "blockly_workspace"):
+                workspace = opts.blockly_workspace
+            elif isinstance(opts, dict):
+                workspace = opts.get("blockly_workspace")
+        if not workspace:
+            raise HTTPException(
+                status_code=400,
+                detail="No block workspace configured for this project.",
+            )
+        return workspace
+
+    async def chat(
+        self,
+        project: Project,
+        chat_model: ChatModel,
+        user: User,
+        db: DBWrapper,
+    ):
+        from restai.agent2.memory import get_session, save_session
+        from restai.agent2.types import Message, TextBlock, user_text_message
+
+        workspace = self._get_workspace(project)
+        type_str = "block"
+        chat_id = chat_model.id or str(uuid4())
+
+        output = {
+            "question": chat_model.question,
+            "type": type_str,
+            "sources": [],
+            "guard": False,
+            "tokens": {"input": 0, "output": 0},
+            "project": project.props.name,
+            "id": chat_id,
+        }
+
+        if self.check_input_guard(project, chat_model.question, user, db, output):
+            if chat_model.stream:
+                yield "data: " + json.dumps({"text": output.get("answer", "")}) + "\n\n"
+                yield "data: " + json.dumps(output) + "\n"
+                yield "event: close\n\n"
+            else:
+                yield output
+            return
+
+        # Scope the agent2 session to (project, user) like every other per-chat
+        # store; the raw client id is one global namespace.
+        from restai.projects.agent_shared import sandbox_chat_id
+
+        session_key = sandbox_chat_id(project.props.id, user.id, chat_id)
+        session = await get_session(self.brain, session_key)
+        session.messages.append(user_text_message(chat_model.question))
+
+        interpreter = BlockInterpreter(
+            workspace_json=workspace,
+            input_text=chat_model.question,
+            brain=self.brain,
+            user=user,
+            db=db,
+            image=chat_model.image,
+            chat_id=chat_id,
+            context=getattr(project, "context", None),
+        )
+        result = await interpreter.execute()
+        output["answer"] = result or ""
+
+        session.messages.append(
+            Message(role="assistant", content=[TextBlock(text=output["answer"])])
+        )
+        await save_session(self.brain, session_key, session)
+
+        if chat_model.stream:
+            yield "data: " + json.dumps({"text": output["answer"]}) + "\n\n"
+            yield "data: " + json.dumps(output) + "\n"
+            yield "event: close\n\n"
+        else:
+            yield output

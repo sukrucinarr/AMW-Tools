@@ -1,0 +1,183 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[project]
+name = "qumat"
+version = "0.7.0.dev0"
+description = "A library for composing quantum machine learning."
+authors = [{ name = "Apache Mahout", email = "dev@mahout.apache.org" }]
+license = "Apache-2.0"
+requires-python = ">=3.10,<3.14"
+readme = "README.md"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+# The core install is deliberately light: circuits are recorded in Mahout's
+# own representation, so no third-party framework is needed until a circuit
+# is executed on one. Each circuit backend is an extra.
+dependencies = [
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+qiskit = [
+    "qiskit>=2.2.0,<3.0.0",
+    "qiskit-aer>=0.17.2,<0.18.0",
+]
+cirq = [
+    "cirq>=1.5.0,<1.6.0",
+    "sympy>=1.14.0,<2.0",
+]
+braket = [
+    "amazon-braket-sdk>=1.108.0,<2.0",
+]
+# Every third-party circuit backend.
+all = [
+    "qiskit>=2.2.0,<3.0.0",
+    "qiskit-aer>=0.17.2,<0.18.0",
+    "cirq>=1.5.0,<1.6.0",
+    "sympy>=1.14.0,<2.0",
+    "amazon-braket-sdk>=1.108.0,<2.0",
+]
+# qumat-qdp ships only the compiled `_qdp` extension (Rust + CUDA); all QDP
+# Python code lives in `qumat.qdp`. It has no Python 3.13 build yet, so the
+# extra is only available on the versions it declares support for.
+qdp = ["qumat-qdp==0.7.0.dev0; python_version < '3.13'"]
+
+[dependency-groups]
+dev = [
+    # The test suite exercises every third-party circuit backend.
+    "qiskit>=2.2.0,<3.0.0",
+    "qiskit-aer>=0.17.2,<0.18.0",
+    "cirq>=1.5.0,<1.6.0",
+    "sympy>=1.14.0,<2.0",
+    "amazon-braket-sdk>=1.108.0,<2.0",
+    "pytest>=9.0.1",
+    "pytest-xdist>=3.8.0",
+    "ruff>=0.13.1",
+    "ty>=0.0.16",
+    "pre-commit>=3.0.0",
+    "maturin>=1.10.2",
+    "patchelf>=0.17.2.4",
+    "torch>=2.2,<=2.13.0",
+    # numpy 1.x has no Python 3.13 wheels, and tensorflow (via ml-dtypes)
+    # requires numpy>=2.1 on 3.13. Keep the 1.x pin for older versions only.
+    "numpy>=1.24,<2.0; python_version < '3.13'",
+    "numpy>=2.1; python_version >= '3.13'",
+    "setuptools>=80.9.0",
+    "tensorflow>=2.20",
+    "pytest-cov>=7.0.0",
+    "pydoc-markdown>=4.8.2",
+]
+
+[tool.uv.sources]
+qumat-qdp = { path = "qdp/qdp-python", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["testing"]
+python_files = "test_*.py"
+python_functions = "test_*"
+addopts = ["-v", "--tb=short", "-rs"]
+markers = [
+    "gpu: marks tests as requiring GPU and _qdp extension (auto-skipped if unavailable)",
+    "rocm: marks tests as requiring ROCm/Triton AMD runtime",
+    "slow: marks tests as slow running",
+]
+
+[tool.ty.src]
+exclude = [
+    ".github/scripts/",
+    "qdp/qdp-python/benchmark/",
+    # Pinned to the released qumat==0.6.0 API, not this source tree.
+    "website/static/hackathon/",
+]
+
+[tool.ty.analysis]
+# _qdp: compiled Rust extension (no type info for members)
+# api, torch_ref: benchmark tools loaded via sys.path in tests
+allowed-unresolved-imports = [
+    "_qdp",
+    "_qdp.*",
+    "api",
+    "api.*",
+    "torch_ref",
+    "torch_ref.*",
+]
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    # flake8-annotations
+    "ANN",
+    # pycodestyle
+    "E",
+    # Pyflakes
+    "F",
+    # pyupgrade
+    "UP",
+    # isort
+    "I",
+    # pygrep-hooks
+    "PGH003",
+    "PGH004",
+    # unsorted-dunder-all
+    "RUF022",
+    # unused-noqa
+    "RUF100",
+    # flake8-pytest-style
+    "PT",
+]
+
+ignore = [
+    "E402",   # Module level import not at top of file
+    "E501",   # Line too long
+    # The following ignore rules are temporary and should be removed when the issues are fixed.
+    "PT011",  # TODO: `pytest.raises(ValueError)` is too broad
+    "ANN001", # TODO: fix (missing-type-function-argument)
+    "ANN201", # TODO: fix (missing-return-type-undocumented-public-function)
+    "ANN202", # TODO: fix (missing-return-type-private-function)
+    "ANN401",
+]
+
+[tool.ruff.lint.pyflakes]
+allowed-unused-imports = ["_qdp"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "qumat",
+  "LICENSE",
+  "README.md",
+]

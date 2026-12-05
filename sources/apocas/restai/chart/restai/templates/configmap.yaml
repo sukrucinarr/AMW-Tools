@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "restai.configMapName" . }}
+  labels:
+    {{- include "restai.labels" . | nindent 4 }}
+data:
+  # ----- Boot-only env vars -----
+  # Anything else (proxy, OAuth, Redis, MCP, app branding, GPU,
+  # Docker/browser sandboxes, retention, 2FA, etc.) is read from the
+  # `settings` DB table at runtime via the GUI. Don't add entries here
+  # for those — they'd be silently ignored.
+  RESTAI_PORT: {{ .Values.config.port | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  RESTAI_DEV: {{ .Values.config.dev | quote }}
+  ANONYMIZED_TELEMETRY: {{ .Values.config.anonymizedTelemetry | quote }}
+  EMBEDDINGS_PATH: {{ .Values.config.embeddingsPath | quote }}
+
+  # ----- Database connection (boot-only, can't live in DB itself) -----
+  {{- if eq .Values.config.database.type "postgresql" }}
+  POSTGRES_HOST: {{ .Values.config.database.postgres.host | quote }}
+  POSTGRES_PORT: {{ .Values.config.database.postgres.port | quote }}
+  POSTGRES_DB: {{ .Values.config.database.postgres.database | quote }}
+  POSTGRES_USER: {{ .Values.config.database.postgres.user | quote }}
+  {{- end }}
+  {{- if eq .Values.config.database.type "mysql" }}
+  MYSQL_HOST: {{ .Values.config.database.mysql.host | quote }}
+  MYSQL_DB: {{ .Values.config.database.mysql.database | quote }}
+  MYSQL_USER: {{ .Values.config.database.mysql.user | quote }}
+  {{- end }}
+  {{- if eq .Values.config.database.type "sqlite" }}
+  SQLITE_PATH: {{ .Values.config.database.sqlite.path | quote }}
+  {{- end }}
+  DB_POOL_SIZE: {{ .Values.config.database.poolSize | quote }}
+  DB_MAX_OVERFLOW: {{ .Values.config.database.maxOverflow | quote }}
+  DB_POOL_RECYCLE: {{ .Values.config.database.poolRecycle | quote }}
+
+  # ----- Misc boot-only -----
+  {{- if .Values.config.restaiUrl }}
+  RESTAI_URL: {{ .Values.config.restaiUrl | quote }}
+  {{- end }}
+  {{- if .Values.uploadStaging.enabled }}
+  # Bulk-ingest staging dir. Must resolve to the shared uploads volume:
+  # the API pod stages each file here and the cron pod reads it back.
+  UPLOAD_STAGING_PATH: {{ .Values.uploadStaging.mountPath | quote }}
+  {{- end }}
+  # GPU device targeting is GUI-managed at /admin/gpu (the worker
+  # pool's first selected index drives `config.RESTAI_DEFAULT_DEVICE`).

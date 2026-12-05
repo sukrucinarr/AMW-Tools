@@ -1,0 +1,227 @@
+---
+version: 2.1
+
+orbs:
+  ruby: circleci/ruby@2.3.0
+
+executors:
+  skaffold:
+    docker:
+      - image: gcr.io/k8s-skaffold/skaffold:v2.13.2
+
+jobs:
+  test:
+    docker:
+      - image: cimg/ruby:3.2.2-node
+    parallelism: 3
+    environment:
+      BUNDLE_JOBS: 10
+      BUNDLE_RETRY: 5
+      BUNDLE_PATH: vendor/bundle
+      KRANE_ENV: test
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: true
+      - run:
+          name: Which bundler?
+          command: bundle -v
+      - run:
+          name: Configure Bundler
+          command: gem install bundler -v $(cat Gemfile.lock | tail -1 | tr -d " ")
+      - ruby/install-deps
+      - ruby/rspec-test
+      - store_artifacts:
+          path: coverage
+
+  dashboard_test:
+    docker:
+      - image: cimg/node:22.23
+    working_directory: ~/project
+    environment:
+      # A dashboard build has nothing to report to npm.
+      NPM_CONFIG_FUND: "false"
+      NPM_CONFIG_AUDIT: "false"
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "dashboard/package-lock.json" }}
+      - run:
+          name: Install dependencies
+          command: npm ci
+          working_directory: dashboard
+      - save_cache:
+          key: npm-v1-{{ checksum "dashboard/package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Lint
+          command: npm run lint
+          working_directory: dashboard
+      - run:
+          name: Typecheck
+          command: npm run typecheck
+          working_directory: dashboard
+      - run:
+          name: Test
+          command: npm run test
+          working_directory: dashboard
+      - run:
+          name: Build
+          command: npm run build
+          working_directory: dashboard
+      - run:
+          name: Audit dependencies
+          command: npm audit --audit-level=high
+          working_directory: dashboard
+      - run:
+          # Krane runs in air gapped clusters, so a CDN reference is a bug.
+          name: Check the build loads nothing remote
+          command: npm run check:offline
+          working_directory: dashboard
+
+  build_only:
+    executor: skaffold
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: true
+      - run:
+          name: Build artifacts w/ Skaffold
+          command: |
+            mkdir -p build
+            skaffold config set --global collect-metrics false
+            skaffold build -p build-no-push --file-output build/${CIRCLE_SHA1}.json
+      - persist_to_workspace:
+          root: ~/project
+          paths:
+            - build
+
+  build_and_push:
+    executor: skaffold
+    environment:
+      DOCKER_BUILDKIT: 1
+      BUILDX_PLATFORMS: linux/amd64,linux/arm64
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: true
+      - run:
+          name: Install buildx
+          command: |
+            BUILDX_BINARY_URL="https://github.com/docker/buildx/releases/download/v0.19.2/buildx-v0.19.2.linux-amd64"
+
+            curl --output docker-buildx \
+              --silent --show-error --location --fail --retry 3 \
+              "$BUILDX_BINARY_URL"
+
+            mkdir -p ~/.docker/cli-plugins
+
+            mv docker-buildx ~/.docker/cli-plugins/
+            chmod a+x ~/.docker/cli-plugins/docker-buildx
+
+            docker buildx install
+            # Run binfmt
+            docker run --rm --privileged tonistiigi/binfmt:latest --install "$BUILDX_PLATFORMS"         
+      - run:
+          name: Build & Push artifacts w/ Skaffold
+          command: |
+            mkdir -p build
+            echo "$DOCKER_PASSWORD" | docker login quay.io --username "$DOCKER_USER" --password-stdin
+            skaffold config set --global collect-metrics false
+            skaffold build --platform=${BUILDX_PLATFORMS} -p build-and-push --file-output build/${CIRCLE_SHA1}.json
+            # re-tag :latest
+            cat build/${CIRCLE_SHA1}.json
+            skaffold_tag=$(cat build/${CIRCLE_SHA1}.json | jq -r '.builds[0].tag | split("@")[0]')
+            skaffold_image=$(cat build/${CIRCLE_SHA1}.json | jq -r '.builds[0].imageName')
+            docker buildx imagetools create -t quay.io/appvia/krane:latest ${skaffold_tag}
+            # Skaffold names the image after `git describe`, which picks arbitrarily
+            # between tags sharing a commit, so a release can end up published under
+            # the chart's `krane-x.y.z` tag instead. Publish the release tag we were
+            # actually built for.
+            if [ -n "${CIRCLE_TAG:-}" ]; then
+              docker buildx imagetools create -t ${skaffold_image}:${CIRCLE_TAG} ${skaffold_tag}
+            fi
+      - persist_to_workspace:
+          root: ~/project
+          paths:
+            - build
+
+  deploy:
+    executor: skaffold
+    parameters:
+      skaffold_kube_context:
+        type: string
+        default: ""
+      skaffold_namespace:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - setup_remote_docker:
+          docker_layer_caching: true
+      - attach_workspace:
+          at: ~/project
+      - run:
+          name: Build & Push artifacts and Deploy w/ Skaffold
+          command: |
+            # ACCESS_CONFIG env variable contains KUBECONFIG with access to deployment environments
+            echo $ACCESS_CONFIG | base64 -d > ./kubeconfig
+
+            # Prepare skaffold for deployment to correct environment
+            export SKAFFOLD_KUBECONFIG=./kubeconfig
+            export SKAFFOLD_CACHE_ARTIFACTS=true
+            export SKAFFOLD_STATUS_CHECK=false
+            export SKAFFOLD_LABEL="io.appvia.krane/git-sha=${CIRCLE_SHA1}"
+            export SKAFFOLD_KUBE_CONTEXT=<<parameters.skaffold_kube_context>>
+            export SKAFFOLD_NAMESPACE=<<parameters.skaffold_namespace>>
+
+            # Deploy with Skaffold - refers to artefacts built in previous step
+            skaffold config set --global collect-metrics false
+            skaffold deploy --build-artifacts build/${CIRCLE_SHA1}.json
+
+workflows:
+  version: 2
+  run_build:
+    jobs:
+      - test:
+          filters:
+            tags:
+              only: /^v.*$/
+
+      - dashboard_test:
+          filters:
+            tags:
+              only: /^v.*$/
+
+      - build_only:
+          requires:
+          - test
+          - dashboard_test
+          filters:
+            branches:
+              ignore: master
+            tags:
+              ignore: /.*/
+
+      - build_and_push:
+          requires:
+          - test
+          - dashboard_test
+          filters:
+            branches:
+              only: master
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+
+      # - deploy:
+      #     skaffold_kube_context: qa
+      #     skaffold_namespace: krane
+      #     requires:
+      #     - build_and_push
+      #     filters:
+      #       branches:
+      #         only: master
+      #       tags:
+      #         only: /^v\d+\.\d+\.\d+$/
