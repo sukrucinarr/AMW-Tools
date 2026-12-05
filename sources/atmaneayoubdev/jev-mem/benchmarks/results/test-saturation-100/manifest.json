@@ -1,0 +1,154 @@
+{
+  "timestamp": "2026-09-28T19:17:26.453746+00:00",
+  "git_commit": "4a78c8ce52a83382765b1068009c0a144635e505",
+  "git_dirty": true,
+  "python": "3.12.11",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "packages": {
+    "jevmem": "0.1.0",
+    "httpx": "0.28.1",
+    "pydantic": "2.13.5",
+    "numpy": "2.5.3",
+    "sentence-transformers": "6.1.0",
+    "torch": "2.11.0+cu128",
+    "transformers": "5.17.0"
+  },
+  "run": {
+    "run_id": "test-saturation-100",
+    "cases_paths": [
+      "benchmarks\\datasets\\synthetic-v1\\test.jsonl"
+    ],
+    "systems": [
+      "embedding",
+      "rerank",
+      "hybrid-jev",
+      "hybrid-qwen"
+    ],
+    "judges": [
+      "jev",
+      "qwen"
+    ],
+    "n_background": 100,
+    "pool_max": 20,
+    "budget": 1024,
+    "embeddings": true,
+    "answer": true,
+    "case_concurrency": 44,
+    "limit": null,
+    "families_per_category": 4,
+    "instances_per_family": 1,
+    "params_path": "benchmarks\\params\\calibrated-v1.json",
+    "cache_mode": "readwrite",
+    "background_path": "benchmarks\\datasets\\background-v1.jsonl",
+    "results_dir": "benchmarks\\results",
+    "supersede_mode": null,
+    "budgets": [],
+    "pools": [],
+    "ablations": false
+  },
+  "models": {
+    "jev_requested": "typesafe/jev-1.13-20260917",
+    "qwen": "qwen3.8-27b",
+    "embedding": "Qwen/Qwen3-Embedding-0.6B",
+    "reranker": "BAAI/bge-reranker-v2-m3"
+  },
+  "models_observed": {
+    "jev": [
+      "typesafe/jev-1.13-20260917"
+    ],
+    "qwen": [
+      "qwen3.8-27b"
+    ]
+  },
+  "question_schema_version": "q1.2",
+  "policy_version": "p1.2",
+  "answer_prompt_version": "a1.1",
+  "grader_version": "lme-official-v1",
+  "params": {
+    "k": {
+      "recency": 6,
+      "bm25": 3,
+      "embedding": 10,
+      "rerank": 10,
+      "embedding-decay": 8,
+      "embedding-lifecycle": 10
+    },
+    "threshold": {
+      "embedding-threshold": 0.2886,
+      "rerank-threshold": 0.0
+    },
+    "half_life_days": 365.0,
+    "duplicate_similarity": 0.9,
+    "pool_size": 20,
+    "judge_workers": 16,
+    "policy": {
+      "jev": {
+        "version": "p1.2",
+        "read": {
+          "relevance": 0.5,
+          "utility": 0.3,
+          "band": 0.15,
+          "intent_confidence": 0.7
+        },
+        "write": {
+          "relation": 0.6,
+          "confidence": 0.5,
+          "instruction": 0.5,
+          "ttl_days": {
+            "days": 7.0,
+            "weeks": 42.0,
+            "months": 180.0,
+            "year": 365.0
+          }
+        },
+        "ablation": {
+          "utility": true,
+          "supersession": true,
+          "contradiction": true,
+          "temporal": true,
+          "intent": true
+        },
+        "inject_uncertain": false,
+        "supersede_mode": "exclude"
+      },
+      "qwen": {
+        "version": "p1.2",
+        "read": {
+          "relevance": 0.7,
+          "utility": 0.4,
+          "band": 0.15,
+          "intent_confidence": 0.3
+        },
+        "write": {
+          "relation": 0.6,
+          "confidence": 0.5,
+          "instruction": 0.5,
+          "ttl_days": {
+            "days": 7.0,
+            "weeks": 42.0,
+            "months": 180.0,
+            "year": 365.0
+          }
+        },
+        "ablation": {
+          "utility": true,
+          "supersession": true,
+          "contradiction": true,
+          "temporal": true,
+          "intent": true
+        },
+        "inject_uncertain": false,
+        "supersede_mode": "exclude"
+      }
+    }
+  },
+  "datasets": {
+    "benchmarks\\datasets\\synthetic-v1\\test.jsonl": "2b05522b735c54d5c4390e22913a28816d98020d7faa5003ec41bb2a427d15cf"
+  },
+  "background_sha256": "e995cdaa2e4fbdf913271cf47acc142444faeb51b72d91a25cbcb509a8202bcf",
+  "cases": 44,
+  "judge_failures": {
+    "jev": 0,
+    "qwen": 0
+  }
+}

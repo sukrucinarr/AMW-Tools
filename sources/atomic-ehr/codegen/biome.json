@@ -1,0 +1,141 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": false,
+    "clientKind": "git",
+    "useIgnoreFile": false
+  },
+  "files": {
+    "ignoreUnknown": false,
+    "includes": [
+      "src/**/*.ts",
+      "!src/fhir-types/**/*.ts",
+      "test/**/*.ts",
+      "scripts/**/*.ts",
+      "atomic-codegen.config.js",
+      "biome.json",
+      "package.json",
+      "examples/*/*.ts",
+      "examples/*/*/*.ts",
+      "examples/*.ts",
+      "assets/api/writer-generator/**/*.ts",
+      ".zed/*.json",
+      "!**/node_modules",
+      "!**/.codegen-cache",
+      "!**/.typeschema-cache",
+      "!**/venv",
+      "!.claude"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "suspicious": {
+        "noImplicitAnyLet": "off",
+        "noExplicitAny": "off",
+        "noAssignInExpressions": "off",
+        "noVar": "error",
+        "noEmptyBlockStatements": "warn",
+        "noMisplacedAssertion": "error"
+      },
+      "correctness": {
+        "noUnusedPrivateClassMembers": "error",
+        "noUnusedImports": { "level": "warn" },
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error"
+      },
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "warn",
+          "options": {
+            "maxAllowedComplexity": 41
+          }
+        },
+        "noUselessFragments": "error"
+      },
+      "style": {
+        "useConsistentArrayType": { "level": "error", "options": { "syntax": "shorthand" } },
+        "useArrayLiterals": "error",
+        "noNestedTernary": "error",
+        "useImportType": "error",
+        "useExportType": "error",
+        "useThrowOnlyError": "error",
+        "useDefaultSwitchClause": "error",
+        "noEnum": "error",
+        "useFilenamingConvention": "error",
+        "noUselessElse": "warn"
+      },
+      "performance": {
+        "useTopLevelRegex": "warn"
+      },
+      "nursery": {
+        "noFloatingPromises": "warn"
+      },
+      "preset": "recommended"
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "indentWidth": 4,
+      "quoteStyle": "double"
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/api/writer-generator/typescript/**/*.ts", "src/api/writer-generator/python/**/*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": { "Map": "Use a Record instead of a Map in the TypeScript and Python writers." }
+              }
+            },
+            "noRestrictedTypes": {
+              "level": "error",
+              "options": {
+                "types": {
+                  "Map": {
+                    "message": "Use a Record instead of a Map in the TypeScript and Python writers.",
+                    "use": "Record"
+                  },
+                  "ReadonlyMap": {
+                    "message": "Use a Readonly<Record> instead of a ReadonlyMap in the TypeScript and Python writers.",
+                    "use": "Readonly<Record>"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["test/**/*.ts", "examples/**/*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off"
+          },
+          "performance": {
+            "useTopLevelRegex": "off"
+          }
+        }
+      }
+    }
+  ],
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kicad-splitplane: split power planes in KiCad, one zone per voltage</title>
+<meta name="description" content="Free KiCad plugin that splits an inner power layer into one continuous copper zone per supply net (5V, 3.3V, 1.8V...), computed from your vias. No islands; respects design rules and keepout areas. In KiCad's Plugin and Content Manager; also a command-line tool, Python library and MCP server for AI agents.">
+<link rel="canonical" href="https://people.ee.ethz.ch/~atuzlak/kicad-splitplane.html">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://people.ee.ethz.ch/~atuzlak/kicad-splitplane.html">
+<meta property="og:title" content="kicad-splitplane: KiCad split power planes, automatically">
+<meta property="og:description" content="One continuous zone per voltage, computed from your vias. KiCad 9/10 plugin, command-line tool, Python library and MCP server.">
+<meta property="og:image" content="https://people.ee.ethz.ch/~atuzlak/img/comparison.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "kicad-splitplane",
+  "description": "Splits a KiCad power layer into exactly one continuous copper zone per supply net, computed from the nets' vias and through-hole pads. KiCad 9/10 plugin, command-line tool, Python library and MCP server.",
+  "url": "https://people.ee.ethz.ch/~atuzlak/kicad-splitplane.html",
+  "applicationCategory": "DesignApplication",
+  "applicationSubCategory": "PCB design / EDA plugin for KiCad",
+  "operatingSystem": "Windows, macOS, Linux",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/atuzlak/kicad-splitplane/releases/latest",
+  "installUrl": "https://pypi.org/project/kicad-splitplane/",
+  "codeRepository": "https://github.com/atuzlak/kicad-splitplane",
+  "sameAs": ["https://github.com/atuzlak/kicad-splitplane", "https://pypi.org/project/kicad-splitplane/"],
+  "keywords": "KiCad, split plane, power plane, copper zone, PCB, 4-layer board, plugin, MCP",
+  "author": { "@type": "Person", "name": "Aleksandar Tuzlak", "affiliation": { "@type": "Organization", "name": "ETH Zurich" } }
+}
+</script>
+<style>
+body {
+  margin: 0; background: #fff; color: #222;
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+h1 { font-size: 2em; margin: 0.6em 0 0.2em; }
+h2 { font-size: 1.35em; margin: 2.2em 0 0.6em; padding-bottom: 0.25em; border-bottom: 1px solid #e5e5e5; }
+h3 { font-size: 1.05em; margin: 1.5em 0 0.4em; }
+p, ul, ol { margin: 0 0 0.9em; }
+li { margin-bottom: 0.3em; }
+a { color: #0645ad; }
+code, pre, kbd, td:first-child { font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 0.88em; }
+:not(pre) > code { background: #f3f3f3; padding: 0.1em 0.3em; border-radius: 3px; }
+kbd { background: #f3f3f3; border: 1px solid #ccc; border-bottom-width: 2px; border-radius: 3px; padding: 0 0.3em; }
+pre { background: #f6f6f6; border-radius: 4px; padding: 0.8em 1em; overflow-x: auto; line-height: 1.45; margin: 0 0 1em; }
+img { max-width: 100%; height: auto; display: block; }
+figure { margin: 1.2em 0; }
+figure img { border: 1px solid #e5e5e5; }
+figcaption { font-size: 0.9em; color: #555; margin-top: 0.4em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93em; margin: 0 0 1em; }
+th, td { text-align: left; padding: 0.4em 0.6em; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+td:first-child { white-space: nowrap; }
+.ui td:first-child { font-family: inherit; font-size: inherit; font-weight: 600; }
+.results td:first-child { font-family: inherit; font-size: inherit; white-space: normal; width: 46%; }
+.results td:nth-child(2) { white-space: nowrap; }
+
+.crumb { font-size: 0.9em; color: #666; }
+.crumb a { color: #666; }
+.lede { font-size: 1.1em; color: #444; }
+.note { background: #f6f8fb; border-left: 3px solid #9bb3d6; padding: 0.6em 0.9em; margin: 0 0 1em; }
+
+.content { max-width: 50em; margin: 0 auto; padding: 1.5em 1.25em 4em; }
+
+html { scroll-behavior: smooth; }
+h1[id], h2[id], h3[id] { scroll-margin-top: 3.8em; }
+
+/* Navigation: a bar with a drop-down list on small screens, a docked
+   sidebar on wide ones. */
+.side { position: sticky; top: 0; z-index: 10; background: #f7f7f7; border-bottom: 1px solid #e5e5e5; }
+.side .menu { display: flex; gap: 0.4em; width: 100%; padding: 0.75em 1.25em; border: 0; background: none;
+  font: inherit; font-weight: 600; color: #222; text-align: left; cursor: pointer; }
+.side .menu .here { font-weight: 400; color: #0645ad; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side nav { display: none; max-height: 70vh; overflow-y: auto; padding: 0 0 0.8em; }
+.side.open nav { display: block; }
+.side ul { list-style: none; margin: 0; padding: 0; }
+.side li { margin: 0; }
+.side a { display: block; padding: 0.4em 1.5em; color: #333; text-decoration: none; border-left: 3px solid transparent; }
+.side a:hover { background: #eee; }
+.side a.active { color: #0645ad; font-weight: 600; background: #eef2f9; border-left-color: #0645ad; }
+.side ul ul a { padding-left: 2.6em; font-size: 0.92em; color: #555; }
+.side .title { display: none; font-size: 1.15em; font-weight: 700; padding: 0 1.5em; margin: 0 0 0.8em; }
+.side .title a { padding: 0; border: 0; color: #222; }
+.side .title a:hover { background: none; }
+@media (min-width: 64em) {
+  h1[id], h2[id], h3[id] { scroll-margin-top: 1em; }
+  .page { display: grid; grid-template-columns: 17em minmax(0, 1fr); }
+  .side { position: static; font-size: 1.05em; border-bottom: 0; border-right: 1px solid #e5e5e5; }
+  .side .menu { display: none; }
+  .side .title { display: block; }
+  .side nav { display: block; position: sticky; top: 0; height: 100vh; max-height: none; padding: 1.4em 0 1.5em; box-sizing: border-box; }
+  .side a { padding: 0.3em 1.5em; }
+}
+
+/* Phones: less margin, tables as stacked blocks instead of columns. */
+@media (max-width: 40em) {
+  .content { padding: 1em 1em 3em; }
+  h1 { font-size: 1.7em; }
+  h2 { margin-top: 1.8em; }
+  table, tbody, tr, td { display: block; width: auto; }
+  thead { display: none; }
+  tr { padding: 0.55em 0; border-bottom: 1px solid #e5e5e5; }
+  td { border: 0; padding: 0.1em 0; }
+  td:first-child { white-space: normal; font-weight: 600; }
+  .cols3 td:nth-child(2)::before { content: "Default: "; color: #777; }
+  .cols3 td:nth-child(2) { color: #555; font-size: 0.93em; }
+}
+
+.small { font-size: 0.88em; color: #666; }
+
+footer { margin-top: 3em; padding-top: 1em; border-top: 1px solid #e5e5e5; font-size: 0.88em; color: #666; }
+footer a { color: #666; }
+</style>
+</head>
+<body>
+
+<div class="page">
+<aside class="side">
+<button class="menu" type="button" aria-expanded="false" aria-controls="side-nav">☰ Contents <span class="here"></span></button>
+<nav id="side-nav" aria-label="Contents">
+  <div class="title"><a href="#overview">kicad-splitplane</a></div>
+  <ul>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#plugin">KiCad plugin</a>
+      <ul>
+        <li><a href="#enable-api">Enable the API</a></li>
+        <li><a href="#install-plugin">Install</a></li>
+        <li><a href="#first-run">First run</a></li>
+      </ul></li>
+    <li><a href="#usage">Using it in KiCad</a>
+      <ul>
+        <li><a href="#dialog">Settings</a></li>
+        <li><a href="#warnings">Warnings</a></li>
+      </ul></li>
+    <li><a href="#cli">Command line</a>
+      <ul>
+        <li><a href="#options">Options</a></li>
+        <li><a href="#extras">Rules, keepouts, report</a></li>
+        <li><a href="#current">Current capacity</a></li>
+        <li><a href="#python">From Python</a></li>
+      </ul></li>
+    <li><a href="#agents">AI agents (MCP)</a></li>
+    <li><a href="#how">How it works</a></li>
+    <li><a href="#open">Open problem</a></li>
+    <li><a href="#faq">Questions</a></li>
+    <li><a href="#notes">Good to know</a></li>
+    <li><a href="#changes">Changes</a></li>
+    <li><a href="#thanks">Thanks</a></li>
+    <li><a href="#contact">Contact</a></li>
+  </ul>
+</nav>
+</aside>
+
+<div class="content">
+<div class="crumb"><a href="https://people.ee.ethz.ch/~atuzlak/">Aleksandar Tuzlak</a> / <a href="https://people.ee.ethz.ch/~atuzlak/#projects">Projects</a> / kicad-splitplane</div>
+
+<main>
+<h1 id="overview">kicad-splitplane</h1>
+<p class="lede">Split a KiCad power layer into one continuous copper zone per voltage, computed from where your vias are. Runs as a KiCad plugin, from the command line, or through AI agents (MCP).</p>
+<p class="note">Available in <a href="https://www.kicad.org">KiCad</a>'s official <strong>Plugin and Content Manager</strong>: search for <strong>kicad-splitplane</strong> and press Install. See <a href="#install-plugin">Install</a>.<span id="stats" hidden></span></p>
+
+<figure>
+  <img src="img/comparison.png" width="1560" height="624" alt="Two board previews side by side. Left: a plain Voronoi split where the +3V3 and +5V nets break into separate islands. Right: kicad-splitplane, where +1V8, +3V3 and +5V each form one connected zone with straight 45-degree edges.">
+  <figcaption>Same board, same vias. Left: plain Voronoi split, where nets break into islands. Right: kicad-splitplane, with every voltage in one piece.</figcaption>
+</figure>
+
+<p>On a 4-layer board the inner power layer is often shared by several supplies (5V, 3.3V, 1.8V…). Each supply needs its own zone, and each zone has to contain every via of its net, nothing of the other nets, and be one continuous piece of copper. Drawing those outlines by hand is trial and error. This tool does it for you: it connects each net's vias with a path, splits the layer around those paths, and draws the borders with straight 0°/45°/90° edges.</p>
+
+<h2 id="plugin">KiCad plugin</h2>
+<p>Needs <strong>KiCad 9 or newer</strong> on Windows, macOS or Linux. The plugin works on the board that is open in the PCB editor and writes the zones straight into it as one undo step.</p>
+
+<h3 id="enable-api">1. Enable the KiCad API (once)</h3>
+<p>In KiCad: <strong>Preferences → Preferences… → Plugins</strong>, tick <strong>Enable KiCad API</strong>, press OK and restart KiCad.</p>
+
+<h3 id="install-plugin">2. Install the plugin</h3>
+<p>kicad-splitplane is listed in <a href="https://gitlab.com/kicad/addons/metadata/-/tree/main/packages/ch.ethz.atuzlak.splitplane">KiCad's official plugin repository</a>, so you can install it from within KiCad:</p>
+<ol>
+  <li>In the KiCad project manager open <strong>Plugin and Content Manager</strong>.</li>
+  <li>On the <em>Plugins</em> tab, search for <strong>kicad-splitplane</strong> and press <strong>Install</strong>.</li>
+  <li>Press <strong>Apply Pending Changes</strong>.</li>
+</ol>
+<p><strong>Updating:</strong> when a new version is out, KiCad offers it as an update in the Plugin and Content Manager.</p>
+<p><strong>Without the Plugin and Content Manager</strong> (offline, or to try a version before it is listed): download <code>kicad-splitplane-&lt;version&gt;-pcm.zip</code> from the <a href="https://github.com/atuzlak/kicad-splitplane/releases/latest">latest release on GitHub</a>, don't unzip it, and use <strong>Install from File…</strong> (bottom left of the Plugin and Content Manager). If you installed the zip before, uninstall that copy first and then install from the list, so KiCad can offer updates.</p>
+
+<h3 id="first-run">3. First run</h3>
+<p>Open a board in the PCB editor. A new <strong>Split power plane</strong> button appears in the top toolbar (also under <strong>Tools → External Plugins</strong>). The first time you press it, KiCad installs the plugin's Python packages (numpy, scipy, shapely, matplotlib) in the background. That takes a minute or two and shows nothing; just wait, then press the button again if no window has appeared.</p>
+
+<h2 id="usage">Using it in KiCad</h2>
+<ol>
+  <li><strong>Place the power vias first.</strong> Each supply needs at least one via or through-hole pad that reaches the plane layer. If you have not placed them yet, tick <em>Use SMD pads as stand-in vias</em> to get a first impression of the split.</li>
+  <li>Press <strong>Split power plane</strong> in the toolbar.</li>
+  <li>Choose the <strong>Layer</strong> to split (e.g. <code>In2.Cu</code>).</li>
+  <li>Tick the <strong>nets</strong> that share this layer. The list shows supply-like nets with their number of vias/THT pads and SMD pads; tick <em>show all nets</em> if yours is missing.</li>
+  <li>Press <strong>Preview</strong>. The split appears on the right, other nets' pads and vias in grey, and the log below. <em>OK: one zone per net</em> means the split is clean.</li>
+  <li>Press <strong>Apply</strong>. The zones are written into the board and filled. Existing zones of the selected nets on that layer are replaced.</li>
+  <li>Close the window, check the result and run the <strong>Design Rules Checker</strong>. <kbd>Ctrl</kbd>+<kbd>Z</kbd> removes all zones of one run at once.</li>
+  <li><strong>Optional: zones in their own colours.</strong> In the <strong>Appearance</strong> panel open the <strong>Nets</strong> tab, right-click each supply net → <strong>Set Net Color…</strong>, and set <strong>Net colors</strong> at the bottom to <strong>All</strong>. The log after Apply lists the colours of the preview. (The command line does this for you.)</li>
+</ol>
+
+<h3 id="dialog">Settings in the dialog</h3>
+<table class="ui cols3">
+  <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>Gap between zones</td><td>0.5 mm</td><td>Copper gap between neighbouring zones</td></tr>
+    <tr><td>Clearance to edge</td><td>0.5 mm</td><td>Distance from the board edge</td></tr>
+    <tr><td>Warn below width</td><td>1.0 mm</td><td>Warn where a zone's copper gets narrower than this</td></tr>
+    <tr><td>Grid resolution</td><td>0.5 mm</td><td>Routing grid; try 0.3 if a via is reported as trapped</td></tr>
+    <tr><td>Currents [A]</td><td>empty</td><td>Optional, e.g. <code>+5V=3, +3V3=1.5</code>: also check that these zones are wide enough for their current; see <a href="#current">below</a></td></tr>
+    <tr><td>Use SMD pads as stand-in vias</td><td>off</td><td>Preview the split before the power vias exist</td></tr>
+    <tr><td>Smooth 45° outlines</td><td>on</td><td>Straight 0°/45°/90° borders instead of the raw grid outline</td></tr>
+    <tr><td>Plain Voronoi</td><td>off</td><td>Skip connecting the vias (faster, may create islands)</td></tr>
+    <tr><td>Keep existing zones</td><td>off</td><td>Don't replace zones of these nets already on the layer</td></tr>
+    <tr><td>Fill zones after applying</td><td>on</td><td>Run KiCad's zone fill right after Apply</td></tr>
+    <tr><td>Gap and edge from design rules</td><td>off</td><td>Take the gap and the edge clearance from the board's design rules (saved project file); see <a href="#extras">below</a></td></tr>
+    <tr><td>Leave keepout areas free</td><td>off</td><td>Plan the zones around keepout areas instead of through them</td></tr>
+    <tr><td>Save HTML report next to the board</td><td>off</td><td>On Apply, write a one-page report and open it in the browser</td></tr>
+  </tbody>
+</table>
+
+<h3 id="warnings">What the warnings mean</h3>
+<table>
+  <thead><tr><th>Message</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>via … is trapped by other nets</td><td>The via is enclosed by other supplies, so no continuous zone can reach it. Move it to the suggested position, or add a short fanout track.</td></tr>
+    <tr><td>has a neck narrower than …</td><td>Somewhere the zone gets thin. Often unavoidable next to dense connectors; otherwise move vias to give it more room.</td></tr>
+    <tr><td>zone runs over a … pad/via</td><td>A zone would cover another supply's pad. Usually means two supplies' pads are very close together.</td></tr>
+    <tr><td>pad/via … is not connected to its zone</td><td>The zone does not reach this pad once KiCad clears around other copper.</td></tr>
+    <tr><td>another KiCad window is using the KiCad API</td><td>Only one KiCad instance can serve plugins. Close the other KiCad windows (e.g. a board opened by double-click while KiCad was already open), open the board again and retry.</td></tr>
+    <tr><td>copper cut into … pieces</td><td>A row of other pads (e.g. a pin header) cuts the zone apart.</td></tr>
+    <tr><td>… A needs … mm, but between its vias the zone narrows to about … mm</td><td>With currents given: the zone is thinner than that current asks for. Move vias to give it room, or accept it for a short peak. Check the copper thickness: inner layers are often 17.5 µm.</td></tr>
+    <tr><td>zones grown width first (…), or: paths routed again with a wider berth (…)</td><td>Not a warning. The first split had warnings, the tool tried again by itself, and this split is the better one. Any warnings still listed are the ones that remain.</td></tr>
+    <tr><td>via/pad … lies in a keepout area</td><td>With keepouts on: a via of the net sits where copper pours are not allowed. Move it, or check the keepout's layers.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="cli">Command line</h2>
+<p>Needs Python 3.9+. Works on Linux, macOS and Windows; you don't need KiCad installed.</p>
+<pre><code>pip install kicad-splitplane
+
+# which supply nets does the board have?
+kicad-splitplane board.kicad_pcb --list-nets
+
+# split In2.Cu between three nets
+kicad-splitplane board.kicad_pcb --layer In2.Cu --nets 5V 3.3V VBUS</code></pre>
+<p>Or from the source: <code>git clone https://github.com/atuzlak/kicad-splitplane</code>, <code>pip install -r requirements.txt</code>, then <code>python kicad_splitplane.py …</code> with the same options.</p>
+<p>This writes <code>board_splitplane.kicad_pcb</code> (your board plus the zones), <code>board_splitplane.png</code> (preview) and a copy of the project files that keeps your design rules and shows every zone in its preview colour. Your original files are left alone. Open the new board in KiCad and press <kbd>B</kbd> to fill the zones.</p>
+
+<h3 id="options">Options</h3>
+<table class="cols3">
+  <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td>--layer</td><td>In2.Cu</td><td>Copper layer to split</td></tr>
+    <tr><td>--nets</td><td></td><td>Supply nets sharing that layer</td></tr>
+    <tr><td>--gap</td><td>0.5 mm</td><td>Copper gap between neighbouring zones</td></tr>
+    <tr><td>--edge</td><td>0.5 mm</td><td>Clearance to the board edge</td></tr>
+    <tr><td>--min-neck</td><td>1.0 mm</td><td>Warn where a zone gets narrower than this</td></tr>
+    <tr><td>--res</td><td>0.5 mm</td><td>Routing grid; try 0.3 to 0.6 if a via gets trapped</td></tr>
+    <tr><td>--include-smd</td><td>off</td><td>Treat SMD pads as vias (preview before fanout)</td></tr>
+    <tr><td>--no-smooth</td><td>off</td><td>Keep the raw grid outlines instead of 0°/45°/90° edges</td></tr>
+    <tr><td>--no-retry</td><td>off</td><td>If the split has warnings, do not try again (see <a href="#how">How it works</a>, step 5)</td></tr>
+    <tr><td>--plain</td><td>off</td><td>Skip connecting the vias (faster, may create islands)</td></tr>
+    <tr><td>--keep-old</td><td>off</td><td>Keep existing zones of these nets on the layer</td></tr>
+    <tr><td>--rules</td><td>off</td><td>Gap and edge clearance from the board's design rules; <code>--gap</code>/<code>--edge</code> then act as minimums</td></tr>
+    <tr><td>--keepouts</td><td>off</td><td>Leave the layer's keepout areas free</td></tr>
+    <tr><td>--report [file]</td><td>off</td><td>Also write an HTML report (default <code>board_splitplane_report.html</code>)</td></tr>
+    <tr><td>--current NET=AMPS …</td><td>off</td><td>Also check that these zones are wide enough for their current, e.g. <code>--current +5V=3 +3V3=1.5</code></td></tr>
+    <tr><td>--copper-um</td><td>stackup, else 35</td><td>With <code>--current</code>: copper thickness of the layer in µm</td></tr>
+    <tr><td>--temp-rise</td><td>10 K</td><td>With <code>--current</code>: allowed temperature rise</td></tr>
+    <tr><td>--no-colors</td><td>off</td><td>Don't colour the nets in the copied project file</td></tr>
+    <tr><td>--json</td><td>off</td><td>Print the result as one JSON object (for scripts and agents): ok, zones per net, warnings, the written files. Same files and exit codes</td></tr>
+  </tbody>
+</table>
+
+<h3 id="extras">Design rules, keepout areas and report</h3>
+<p>Three optional settings, all off by default (without them nothing changes):</p>
+<ul>
+  <li><strong>Design rules</strong> (<code>--rules</code>, or <em>Gap and edge from design rules</em> in the dialog). The gap between zones becomes the largest clearance that applies to the chosen nets: their net classes in Board Setup and the board's minimum clearance. The edge clearance becomes the board's copper-to-edge clearance. The values are read from the saved project file (<code>board.kicad_pro</code>) and printed in the log. Custom rules (<code>.kicad_dru</code>) are not read; the log says so if the board has any.</li>
+  <li><strong>Keepout areas</strong> (<code>--keepouts</code>). Rule areas that forbid copper pours on the layer, e.g. under an antenna or around a mounting hole, on the board or inside footprints, are left free and the zones are planned around them. Without it the zones run through them and KiCad cuts them there when filling. If a keepout crosses a zone, part of the net can lose its connection. In the example below, KiCad's fill leaves 5 of the 12 +5V vias unconnected without the option, and none with it.</li>
+  <li><strong>Report</strong> (<code>--report</code>). One HTML page with the preview, the zones per net, the warnings, the settings used and the log. Print it from the browser to get a PDF.</li>
+</ul>
+<pre><code>kicad-splitplane board.kicad_pcb --nets +5V +3V3 +1V8 --rules --keepouts --report</code></pre>
+<figure>
+  <img src="img/keepouts.png" width="1560" height="624" alt="Two previews of the demo board with two hatched keepout areas, a strip on the left and a rectangle in the top right corner. Left, without the keepout option: the +5V zone runs across the strip and +3V3 and +1V8 cover the corner. Right, with the option: both areas are left free and +5V reaches its lower vias around the end of the strip.">
+  <figcaption>The demo board with two keepout areas (hatched). Left: planned without <code>--keepouts</code>, so +5V runs through the strip and KiCad's fill later cuts it in two. Right: with <code>--keepouts</code>, the zones go around both areas.</figcaption>
+</figure>
+
+<h3 id="current">Current capacity</h3>
+<p>Optional, and only a check: the zones stay exactly as they are. Give the current of a net (<code>--current +5V=3</code>, or the <strong>Currents</strong> field in the plugin) and the tool tells you whether its zone is wide enough.</p>
+<ul>
+  <li>The width a current needs comes from the IPC-2221 formula, for the layer's copper thickness (from the board's stackup, otherwise 35 µm) and a temperature rise of 10 K. On an inner layer with 35 µm copper, 1 A needs 0.8 mm and 3 A need 3.6 mm; with 17.5 µm copper, twice that.</li>
+  <li>The zone passes if all vias of the net hang on one piece of copper that is at least that wide. Thinner copper counts only as the last millimetre to a via.</li>
+  <li>Where it does not pass, the log says how narrow the zone gets: <code>+3V3: 4 A needs 5.29 mm (…), but between its vias the zone narrows to about 2.73 mm</code>.</li>
+</ul>
+<p>IPC-2221 describes a single trace. A plane spreads heat better, so the width asked for is on the safe side: take a warning as a place to look at, not as a thermal simulation. Vias are not checked; one small via carries about 1 A.</p>
+
+<h3 id="python">From Python</h3>
+<pre><code>import kicad_splitplane as sp
+
+text = open("board.kicad_pcb").read()
+r = sp.process(text, "In2.Cu", ["5V", "3.3V", "VBUS"])
+print(r.log)
+sp.render_png(r, "preview.png")
+sp.summary(r)   # dict: ok, zones per net, warnings
+
+# optional: design rules, keepout areas, report
+gap, edge, notes = sp.apply_rules(sp.design_rules("board.kicad_pcb", ["5V", "3.3V", "VBUS"]))
+r = sp.process(text, "In2.Cu", ["5V", "3.3V", "VBUS"], gap=gap, edge=edge, keepouts=True)
+sp.write_report("report.html", r, "board.kicad_pcb")</code></pre>
+
+<h2 id="agents">Use with AI agents (MCP)</h2>
+<p>kicad-splitplane includes an <a href="https://modelcontextprotocol.io">MCP</a> server, so AI assistants such as Claude, Cursor or VS Code can split power planes for you. Ask for example: <em>“Split In2.Cu of board.kicad_pcb between +5V, +3V3 and +1V8.”</em> The agent finds the supply nets, runs the split, explains the warnings, and you check the result in KiCad.</p>
+<p>Add it to your assistant as a local (stdio) server. It needs <a href="https://docs.astral.sh/uv/">uv</a>:</p>
+<pre><code>{
+  "mcpServers": {
+    "kicad-splitplane": { "command": "uvx", "args": ["kicad-splitplane-mcp"] }
+  }
+}</code></pre>
+<p>In Claude Code: <code>claude mcp add kicad-splitplane -- uvx kicad-splitplane-mcp</code>. Without uv: <code>pip install "kicad-splitplane[mcp]"</code> and use the command <code>kicad-splitplane-mcp</code>. It is listed in the <a href="https://registry.modelcontextprotocol.io">MCP Registry</a> as <code>io.github.atuzlak/kicad-splitplane</code>.</p>
+<p>The server has two tools: <code>list_power_nets</code> (the supply nets and copper layers of a board) and <code>split_plane</code> (the same as the command line). It always writes a new board next to yours and never changes the original. The agent can't fill zones or run DRC: open the new board in KiCad, press <kbd>B</kbd> and run the Design Rules Checker.</p>
+
+<h2 id="how">How it works</h2>
+<ol>
+  <li><strong>Read the board.</strong> All vias and through-hole pads of the chosen nets on the layer, the board outline, and every other via, pad and hole with its real size. Other nets' copper is an obstacle: a zone has to keep its clearance to it.</li>
+  <li><strong>Connect each net.</strong> The vias of each net are joined by a tree of 45° paths that keep away from other nets, never squeeze between pins where no copper fits, and avoid narrow passages. All orders of the nets are tried and the best one wins.</li>
+  <li><strong>Split.</strong> Every pad keeps a ring of its own net. The rest of the layer goes to the nearest path, measured around obstacles. A region grown from one connected path is itself connected, so every net starts out as one piece.</li>
+  <li><strong>Clean up and check.</strong> The borders are pulled back to leave the gap and straightened into 0°/45°/90° segments, but only where that does not cut a pad or create a neck. In a tight spot this can still leave a zone too thin or cut it in two, so finally the tool estimates what KiCad will actually fill and reports anything that would not work.</li>
+  <li><strong>Try again, only if there are warnings.</strong> The zones are grown a second time, width first: every net first keeps a corridor around its paths that is wide enough for the minimum width, and only the rest is shared halfway. If warnings remain, the paths are routed again, away from passages that are too narrow for a full zone, and the zones grown the same way. An attempt is kept only if it leaves fewer vias cut off or fewer warnings; a split without warnings is never touched.</li>
+</ol>
+<figure>
+  <img src="img/obstacles.png" width="1560" height="624" alt="Two previews of a test board with five supplies and a long pin header across the middle. Left: raw grid outlines with staircase borders. Right: the same split with straight 0, 45 and 90 degree borders. In both, the VDDA zone goes around the end of the pin header instead of between its pins.">
+  <figcaption>Test board with five supplies and a pin header (grey) across the middle. VDDA, which has vias on both sides, goes around the end of the header instead of squeezing between its pins. Left: raw grid outlines, right: smoothed.</figcaption>
+</figure>
+
+<h2 id="open">Open problem</h2>
+<p>kicad-splitplane is a heuristic. It usually finds a split, but when it fails it cannot tell whether the board has no split or whether it just did not find one. To my knowledge nobody can: the geometric problem underneath does not seem to have been studied in this form. If you work on computational geometry, routing or design automation, this section is for you.</p>
+
+<h3>The problem</h3>
+<p>Given are the board outline, the pads and vias as disks (each belongs to one of <var>k</var> supply nets or is an obstacle), a minimum copper width <var>w</var> and a gap <var>g</var>.</p>
+<p class="note">Find one tree per net that touches every via of that net, with any two trees at least <var>w</var>&nbsp;+&nbsp;<var>g</var> apart, and every tree at least <var>w</var>/2 plus the clearance away from the pads of other nets and from the board edge. Or prove that there are no such trees.</p>
+<p>Thickening each tree by <var>w</var>/2 gives one connected zone per net that is at least <var>w</var> wide; growing the zones until they meet fills the layer. The optimisation version asks for the largest <var>w</var> that still has a solution. With a different <var>w</var> for every net, taken from the current it carries, this becomes the question of current capacity.</p>
+
+<h3>What is known</h3>
+<ul>
+  <li><strong>With zero width there is always a solution</strong>, for any number of nets and any placement, because a tree does not cut the plane in two. So a board is never unsolvable for a topological reason, only because some passage is too narrow for everything that has to go through it.</li>
+  <li><strong>If it is fixed on which side of every foreign pad each net passes, the problem is classical.</strong> Single-layer routing with wire widths is decided efficiently, with a proof when there is no solution (<a href="https://doi.org/10.1109/SFCS.1984.715902">Cole and Siegel 1984</a>, <a href="https://doi.org/10.1145/22145.22153">Leiserson and Maley 1985</a>). The hard part is choosing the sides.</li>
+  <li><strong>The closest geometric relatives each lack one ingredient.</strong> The coloured non-crossing Steiner forest (<a href="https://arxiv.org/abs/1509.05681">Bereg, Fleszar, Kindermann, Pupyrev, Spoerhase and Wolff 2015</a>) has many terminals per colour and a free choice of sides, but no width and no obstacles, so a solution always exists and they ask for the shortest. Thick non-crossing paths (<a href="https://doi.org/10.1145/1247069.1247079">Polishchuk and Mitchell 2007</a>) have widths and a free choice, but only two ends per path; they are NP-hard in general.</li>
+  <li><strong>Graph versions with a free choice are NP-hard</strong>, already for two nets (<a href="https://arxiv.org/abs/1002.2580">Gray, Kammer, Löffler and Silveira</a>). The geometric version above is unclassified.</li>
+  <li><strong>The method used here is a known heuristic.</strong> A path per net that is then grown into a plane is described in <a href="https://patents.google.com/patent/US7124390B2/en">a Mentor Graphics patent from 2006</a>, which also sizes each path for its current. <a href="https://arxiv.org/abs/2210.16314">Liao et al. 2022</a> use it as the baseline for a method that searches for a split with few islands, and <a href="https://doi.org/10.1109/TCAD.2025.3577971">Liang et al. 2026</a> grow the paths at speeds that even out the voltage drop of chip-package planes. <a href="https://doi.org/10.1145/3649329.3657315">Lin et al. 2024</a> build such planes from a Voronoi diagram. Liao et al. and Liang et al. both call automatic plane generation an open problem. None of these methods can tell "impossible" from "not found".</li>
+</ul>
+
+<h3>How well the tool does today</h3>
+<p>Version 0.8.0 with the default settings (minimum width 1&nbsp;mm, gap 0.5&nbsp;mm). "Solved" means that the tool's own check passes without a warning. In brackets: version 0.6.0, before the measurements below led to changes.</p>
+<table class="results">
+  <thead><tr><th>Test boards</th><th>Boards</th><th>Solved</th></tr></thead>
+  <tbody>
+    <tr><td>A split exists, room about 3× the minimum width</td><td>1,800 boards</td><td>99% solved (0.6.0: 98%)</td></tr>
+    <tr><td>A split exists, room only 2× the minimum width</td><td>1,800 boards</td><td>94% solved (0.6.0: 73%)</td></tr>
+    <tr><td>A split exists, partial walls of other nets' vias</td><td>1,600 boards</td><td>97% solved (0.6.0: 93%)</td></tr>
+    <tr><td>Random, each net's vias in clusters (unknown whether a split exists)</td><td>1,500 boards</td><td>62% solved (0.6.0: 47%); 97% with 2 nets, 25% with 6</td></tr>
+    <tr><td>Random, all nets mixed (unknown whether a split exists)</td><td>1,500 boards</td><td>37% solved (0.6.0: 26%)</td></tr>
+    <tr><td>Real open-source boards from GitHub</td><td>122 boards</td><td>16% pass without a warning; 96% of all supply vias are joined to their net's zone, and every via on 80 boards</td></tr>
+  </tbody>
+</table>
+<p>On the 5,200 boards where a split provably exists, version 0.6.0 never failed to connect the vias. Every failure came from the step after that: the border between two zones was put halfway between a net's path and its neighbour, and in a tight passage halfway leaves a zone thinner than the minimum width, or cuts it. Since 0.8.0 the tool tries again when a split has warnings: each net first keeps a corridor of the minimum width around its paths (an idea from <a href="https://doi.org/10.1109/TCAD.2025.3577971">Liang et al. 2026</a>), and if that is not enough, the paths are routed again around passages that are too narrow for a full zone. That solves seven in ten of the boards that failed before. A split without warnings is never touched.</p>
+<p>Where the tool still struggles is on boards whose nets are mixed, like the one below, and on real boards. There a failure says nothing about the board: the tool cannot tell whether a split exists that it did not find, or whether there is none.</p>
+<figure>
+  <img src="img/open-problem.png" width="1560" height="598" alt="Left: a board outline with 30 vias of three supplies, the vias of the three nets partly mixed, and the question whether a split at 1 mm exists. Right: the result of kicad-splitplane on that board, three zones, with one via of V3 cut off inside the zone of V2, marked by a red circle.">
+  <figcaption>A board the tool does not solve: one V3 via ends up cut off among V2 vias. Each net on its own can be joined at the full width of 1&nbsp;mm; with a finer grid the tool joins that via too, but only through a strip thinner than that. Whether all three nets fit at full width at once is not known.</figcaption>
+</figure>
+<p>On real boards the strict goal is rarely met, by anyone. On 45 boards whose designer had split the same layer by hand, the tool joins 94% of the supply vias to their net's zone and the hand-drawn copper 84%, but the hand-drawn copper has fewer thin spots, and only 3 of the hand-made splits pass the strict check (the tool: 5). Designers join most vias through the plane and connect the rest elsewhere. That speaks for the optimisation version of the problem.</p>
+
+<h3>Open questions</h3>
+<ol>
+  <li><strong>Complexity.</strong> Is the problem NP-hard? Already for two nets? Is it polynomial for a fixed number of nets?</li>
+  <li><strong>Certificates.</strong> When there is no split, is there a short proof of that?</li>
+  <li><strong>Algorithms.</strong> An exact algorithm that is practical for 2 to 8 nets and a few hundred vias, or one that always finds a split within a guaranteed factor of the widest possible.</li>
+  <li><strong>Routing one net at a time.</strong> How much worse than the best split can it be, over all orders of the nets?</li>
+  <li><strong>Currents.</strong> Per-net widths from the current, and the split with the smallest voltage drop.</li>
+</ol>
+<p>The <a href="https://github.com/atuzlak/kicad-splitplane/blob/main/docs/split-plane-problem.md">full problem statement</a> has the formal definitions, the full list of references and all results. The <a href="https://github.com/atuzlak/kicad-splitplane/tree/main/bench">benchmark</a> reproduces every number from fixed seeds. If you want to work on this, or know work I have missed, write me at <a href="mailto:atuzlak@ethz.ch">atuzlak@ethz.ch</a>.</p>
+
+<h2 id="faq">Questions</h2>
+<h3>How do I put several voltages on one inner layer in KiCad?</h3>
+<p>Draw one copper zone per supply net on that layer, so that each zone contains all vias of its net and none of the others. kicad-splitplane computes those outlines from where your vias are and writes the zones into the board: in KiCad open it from the toolbar, pick the layer and the nets, press Preview and Apply.</p>
+<h3>Why does my split power plane break into islands?</h3>
+<p>A split by nearest via (a Voronoi diagram) cuts a net apart whenever another supply's vias lie between its vias, and KiCad then removes or isolates the pieces when filling. kicad-splitplane first connects each net's vias with a path and splits the layer around those paths, which keeps every net in one piece wherever there is room for it. Where there is not, it says so: a via that no continuous zone can reach is reported with a position to move it to, and so is a zone that comes out too thin or in two pieces.</p>
+<h3>Which KiCad versions does it work with? Do I need KiCad installed?</h3>
+<p>The plugin needs KiCad 9 or newer (it uses the KiCad API) and is installed from KiCad's Plugin and Content Manager. The command-line tool and the Python library read <code>.kicad_pcb</code> files from KiCad 7 to 10 and don't need KiCad at all.</p>
+<h3>Does it follow my design rules and keepout areas?</h3>
+<p>Optionally: with <code>--rules</code> the gap between zones comes from the board's net class clearances, with <code>--keepouts</code> the zones are planned around keepout areas. Both are checkboxes in the plugin dialog. See <a href="#extras">Design rules, keepout areas and report</a>.</p>
+<h3>Can AI assistants use it?</h3>
+<p>Yes. It includes an MCP server (<code>uvx kicad-splitplane-mcp</code>), so assistants such as Claude, Cursor or VS Code can list a board's supply nets and split the plane; see <a href="#agents">Use with AI agents</a>.</p>
+<h3>Does it check current-carrying capacity?</h3>
+<p>Optionally. Give the current per net and the tool checks that each zone is wide enough for it, after IPC-2221, and says how narrow the zone gets where it is not. The split itself does not take the currents into account yet; see <a href="#current">Current capacity</a> and the <a href="#open">open problem</a>.</p>
+<h3>Is it free?</h3>
+<p>Yes, it is open source under the MIT license. The code is on <a href="https://github.com/atuzlak/kicad-splitplane">GitHub</a>.</p>
+
+<h2 id="notes">Good to know</h2>
+<ul>
+  <li>If the zones look awkward, move the vias: keep each net's vias together and use short fanout tracks.</li>
+  <li>Don't route signals on the neighbouring layer across the gaps between zones. The split plane is their return path.</li>
+  <li>Smaller zones get higher priority, so an island inside a bigger zone still fills correctly. Check the order in KiCad's Zone Manager.</li>
+  <li>The plugin needs KiCad 9 or newer. The command line works with files from KiCad 7 to 10. Arcs in the board outline are approximated.</li>
+</ul>
+
+<h2 id="changes">Changes</h2>
+<ul>
+  <li><strong>0.8.0</strong>: when a split has warnings, the tool now tries again by itself: the zones are grown width first, and if needed the paths are routed again around passages that are too narrow. Of the test boards that have a valid split, 97% are now solved instead of 88%, and on real boards more vias end up joined to their zone. A split without warnings comes out exactly as before; a board with warnings takes about twice as long. <code>--no-retry</code> switches it off.</li>
+  <li><strong>0.7.0</strong>: an optional check of current capacity: give the current per net (<code>--current +5V=3</code>, or the Currents field in the plugin) and the tool tells you whether each zone is wide enough for it; the zones themselves are unchanged. Board outlines with gaps between line ends, older arcs, circles, curves or drawn inside a footprint are now read. No more error when straightening the borders fails on a hard board; the tool reports the trapped vias and necks instead. A benchmark and a write-up of the <a href="#open">open problem</a> behind the tool.</li>
+  <li><strong>0.6.0</strong>: three optional settings, all off by default: gap and edge clearance from the board's design rules (<code>--rules</code>), keepout areas left free (<code>--keepouts</code>), and an HTML report (<code>--report</code>). Also in the plugin dialog and the MCP server. Without them the output is unchanged.</li>
+  <li><strong>0.5.0</strong>: works with AI agents: an MCP server (<code>uvx kicad-splitplane-mcp</code>), JSON output with <code>--json</code>, and <code>pip install kicad-splitplane</code> from PyPI. The split itself is unchanged.</li>
+  <li><strong>November 2026</strong>: listed in KiCad's official Plugin and Content Manager.</li>
+  <li><strong>0.4.1</strong>: the command line also writes a copy of the project files, so the new board keeps your design rules and shows every zone in its own colour; the plugin explains how to colour the zones and gives a clear message when two KiCad windows compete for the API.</li>
+  <li><strong>0.4.0</strong>: pads and vias are handled with their real size; every pad keeps a ring of its own net; other nets' pads, vias and holes are obstacles (no more zones squeezed between header pins); smooth 0°/45°/90° outlines; more precise warnings. Thanks for the feedback from testing it on a 5-supply course project.</li>
+  <li><strong>0.3.1</strong>: fixes the plugin window not opening in KiCad.</li>
+  <li><strong>0.3.0</strong>: first version of the KiCad plugin.</li>
+</ul>
+
+<h2 id="thanks">Thanks</h2>
+<p>Thanks to <strong>Alfonso Blanco Fontao</strong> for teaching the Applied PCB Design course at ETH Zürich, which got this project started, and for reviewing the first version and testing it on the course project. His feedback shaped version 0.4.0.</p>
+
+<h2 id="contact">Feedback and contact</h2>
+<p>Found a bug, have an idea for an improvement, or interested in working together on this? I'd be glad to hear from you. Write me an email at <a href="mailto:atuzlak@ethz.ch">atuzlak@ethz.ch</a>.</p>
+<p>Bug reports and pull requests are also welcome on <a href="https://github.com/atuzlak/kicad-splitplane">GitHub</a>.</p>
+</main>
+
+<footer>
+  Aleksandar Tuzlak · ETH Zürich · MIT License ·
+  <a href="https://github.com/atuzlak/kicad-splitplane">GitHub</a> ·
+  <a href="https://people.ee.ethz.ch/~atuzlak/">Home</a>
+</footer>
+</div>
+</div>
+
+<script>
+// Side navigation: highlight the section in view; on small screens the
+// bar shows its name and opens the list.
+(function () {
+  var links = {};
+  document.querySelectorAll('.side a[href^="#"]').forEach(function (a) { links[a.hash.slice(1)] = a; });
+  var heads = Array.prototype.filter.call(document.querySelectorAll("main [id]"), function (h) { return links[h.id]; });
+  var side = document.querySelector(".side"), menu = side.querySelector(".menu"), here = menu.querySelector(".here");
+  var current = null;
+  function toggle(open) {
+    side.classList.toggle("open", open);
+    menu.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  menu.addEventListener("click", function () { toggle(!side.classList.contains("open")); });
+  side.querySelectorAll("nav a").forEach(function (a) { a.addEventListener("click", function () { toggle(false); }); });
+  function update() {
+    var cur = heads[0];
+    heads.forEach(function (h) { if (h.getBoundingClientRect().top < 120) cur = h; });
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) cur = heads[heads.length - 1];
+    if (cur === current) return;
+    if (current) links[current.id].classList.remove("active");
+    links[cur.id].classList.add("active");
+    here.textContent = cur.id === "overview" ? "" : "· " + links[cur.id].textContent;
+    current = cur;
+  }
+  document.addEventListener("scroll", update, { passive: true });
+  update();
+})();
+
+// Counters, shown as a total with a breakdown: "Used 1,625 times so far:
+// 1,234 KiCad plugin installs, 302 installs from PyPI and 89 clones on
+// GitHub." KiCad plugin installs: KiCad's Plugin and Content Manager and
+// manual downloads (Install from File) both fetch the release zip from
+// GitHub, which counts them together (API limit: 60 requests/hour per
+// visitor). PyPI and clones: their sources forget old days
+// (pypistats.org after 180, GitHub after 14) and pypistats.org cannot be read
+// from a browser, so a daily workflow records them in pypi.json and
+// clones.json on the 'stats' branch. Each part is left out if its source is
+// unreachable.
+(function () {
+  var parts = [
+    { key: "downloads", one: "KiCad plugin install", many: "KiCad plugin installs", where: "" },
+    { key: "pypi", one: "install", many: "installs", where: " from PyPI" },
+    { key: "clones", one: "clone", many: "clones", where: " on GitHub" }
+  ];
+  var counts = {};
+  function fmt(n) { return n.toLocaleString("en-US"); }
+  function render() {
+    var shown = parts.filter(function (p) { return counts[p.key]; });
+    if (!shown.length) return;
+    var total = shown.reduce(function (t, p) { return t + counts[p.key]; }, 0);
+    var el = document.getElementById("stats");
+    var n = document.createElement("strong");
+    n.textContent = fmt(total);
+    el.textContent = " Used ";
+    el.append(n, (total === 1 ? " time" : " times") + " so far: ");
+    shown.forEach(function (p, i) {
+      if (i > 0) el.append(i === shown.length - 1 ? " and " : ", ");
+      var c = counts[p.key];
+      el.append(fmt(c) + " " + (c === 1 ? p.one : p.many) + p.where);
+    });
+    el.append(".");
+    el.hidden = false;
+  }
+  function set(key, n) { if (n) { counts[key] = n; render(); } }
+  function json(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw r.status; return r.json(); });
+  }
+  var stats = "https://raw.githubusercontent.com/atuzlak/kicad-splitplane/stats/";
+  json("https://api.github.com/repos/atuzlak/kicad-splitplane/releases?per_page=100")
+    .then(function (releases) {
+      var n = 0;
+      releases.forEach(function (rel) {
+        rel.assets.forEach(function (a) { if (/-pcm\.zip$/.test(a.name)) n += a.download_count; });
+      });
+      set("downloads", n);
+    })
+    .catch(function () {});
+  json(stats + "pypi.json").then(function (d) { set("pypi", d.count); }).catch(function () {});
+  json(stats + "clones.json").then(function (d) { set("clones", d.count); }).catch(function () {});
+})();
+</script>
+<script data-goatcounter="https://atuzlak.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

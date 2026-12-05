@@ -1,0 +1,111 @@
+"""
+Typed Bundle Profile Class API Tests
+"""
+
+import pytest
+from fhir_types.hl7_fhir_r4_core.base import HumanName
+from fhir_types.hl7_fhir_r4_core.bundle import Bundle, BundleEntry
+from fhir_types.hl7_fhir_r4_core.patient import Patient
+from fhir_types.example_folder_structures.profiles.bundle_example_typed_bundle import ExampleTypedBundleProfile
+
+
+smith_patient = Patient(resourceType="Patient", name=[HumanName(family="Smith")])
+active_patient = Patient(resourceType="Patient", active=True)
+
+
+# ---------------------------------------------------------------------------
+# demo: single-element slice (max: 1) — PatientEntry
+# ---------------------------------------------------------------------------
+
+
+def test_freshly_created_bundle_fails_validation_missing_patient_entry() -> None:
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    errors = bundle.validate()["errors"]
+    assert errors == [
+        "ExampleTypedBundleProfile.entry: slice 'PatientEntry' requires at least 1 item(s), found 0",
+    ]
+
+
+def test_set_patient_entry_accepts_typed_bundle_entry() -> None:
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+
+
+def test_get_patient_entry_returns_bundle_entry_instance() -> None:
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+
+    entry = bundle.get_patient_entry()
+    assert isinstance(entry, BundleEntry)
+    resource = entry.resource
+    assert resource is not None
+    assert resource.resourceType == "Patient"
+    name = resource.name
+    assert name is not None
+    assert name[0].family == "Smith"
+
+
+def test_get_patient_entry_raw_mode_returns_bundle_entry_instance() -> None:
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+
+    entry = bundle.get_patient_entry()
+    assert isinstance(entry, BundleEntry)
+    resource = entry.resource
+    assert resource is not None
+    assert resource.resourceType == "Patient"
+
+
+def test_get_patient_entry_returns_stored_entry_including_resource() -> None:
+    """Getter returns the stored entry as-is — resource data is preserved."""
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+
+    entry = bundle.get_patient_entry()
+    assert entry is not None
+    resource = entry.resource
+    assert resource is not None
+
+
+def test_set_patient_entry_replaces_existing() -> None:
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+    bundle.set_patient_entry(BundleEntry(resource=active_patient))
+
+    # Only one patient entry — the second call replaced the first.
+    entry = bundle.to_resource().entry
+    assert entry is not None
+    assert len(entry) == 1
+
+
+# ---------------------------------------------------------------------------
+# demo: unbounded slice (max: *) — OrganizationEntry
+# ---------------------------------------------------------------------------
+
+
+def test_set_organization_entry_accepts_a_list() -> None:
+    from fhir_types.hl7_fhir_r4_core.organization import Organization
+
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+
+    clinic = Organization(resourceType="Organization", name="Clinic")
+    acme = Organization(resourceType="Organization", name="Acme")
+
+    bundle.set_organization_entry([BundleEntry(resource=clinic), BundleEntry(resource=acme)])
+
+    orgs = bundle.get_organization_entry()
+    assert orgs is not None
+    assert len(orgs) == 2
+
+
+def test_get_organization_entry_returns_list() -> None:
+    from fhir_types.hl7_fhir_r4_core.organization import Organization
+
+    bundle = ExampleTypedBundleProfile.create(type="collection")
+    bundle.set_patient_entry(BundleEntry(resource=smith_patient))
+    org = Organization(resourceType="Organization", name="Clinic")
+    bundle.set_organization_entry([BundleEntry(resource=org)])
+
+    result = bundle.get_organization_entry()
+    assert isinstance(result, list)
