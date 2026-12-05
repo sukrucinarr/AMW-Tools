@@ -1,0 +1,150 @@
+{
+  "fixture_version": "1.2",
+  "spec_ref": "argentum-core action-ref-v1.0 + a2aproject/A2A#1920",
+  "preimage_format": "jcs-rfc8785-v1",
+  "hash_algo": "sha256",
+  "description": "Byte-verifiable conformance vectors for SafeAgent exactly-once guard. Demonstrates PENDING \u2192 COMMITTED lifecycle and SKIP on retry, with action_ref keyed to the same preimage as the verifier_attestation binding_digest per haroldmalikfrimpong-ops verifier_attestation spec.",
+  "vectors": {
+    "1_pending": {
+      "request_id": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref_method": "argentum-core action-ref-v1",
+      "action_ref_preimage": {
+        "agent_id": "safeagent-prod",
+        "action_type": "payment.send",
+        "scope": "trade:execute:authorized",
+        "timestamp": "2026-06-08T20:00:00.000Z"
+      },
+      "action_ref_canonical_hex": "7b22616374696f6e5f74797065223a227061796d656e742e73656e64222c226167656e745f6964223a22736166656167656e742d70726f64222c2273636f7065223a2274726164653a657865637574653a617574686f72697a6564222c2274696d657374616d70223a22323032362d30362d30385432303a30303a30302e3030305a227d",
+      "status": "PENDING",
+      "claimed_at": "2026-06-08T20:00:00.000Z",
+      "attestation_binding": {
+        "binding_digest": "81661460f0b1fe1f0e13647ccfc0b58a8e814171aaa3c94d4a315fef7a062988",
+        "binding_preimage": {
+          "amount_usd": 50,
+          "charge_ref": "charge_ref_abc123",
+          "nonce": "nonce_xyz789",
+          "subject_did": "did:web:safeagent-prod"
+        },
+        "binding_canonical_hex": "7b22616d6f756e745f757364223a35302c226368617267655f726566223a226368617267655f7265665f616263313233222c226e6f6e6365223a226e6f6e63655f78797a373839222c227375626a6563745f646964223a226469643a7765623a736166656167656e742d70726f64227d",
+        "action_ref_method": "argentum-core action-ref-v1",
+        "verdict": "admit",
+        "dynamic_limit_usd": 100,
+        "admission_verdict_note": "fast gates passed: identity/cert/key-lifecycle"
+      }
+    },
+    "2_committed": {
+      "request_id": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref_method": "argentum-core action-ref-v1",
+      "action_ref_preimage": {
+        "agent_id": "safeagent-prod",
+        "action_type": "payment.send",
+        "scope": "trade:execute:authorized",
+        "timestamp": "2026-06-08T20:00:00.000Z"
+      },
+      "action_ref_canonical_hex": "7b22616374696f6e5f74797065223a227061796d656e742e73656e64222c226167656e745f6964223a22736166656167656e742d70726f64222c2273636f7065223a2274726164653a657865637574653a617574686f72697a6564222c2274696d657374616d70223a22323032362d30362d30385432303a30303a30302e3030305a227d",
+      "status": "COMMITTED",
+      "claimed_at": "2026-06-08T20:00:00.000Z",
+      "committed_at": "2026-06-08T20:00:01.000Z",
+      "attestation_binding": {
+        "binding_digest": "81661460f0b1fe1f0e13647ccfc0b58a8e814171aaa3c94d4a315fef7a062988",
+        "binding_preimage": {
+          "amount_usd": 50,
+          "charge_ref": "charge_ref_abc123",
+          "nonce": "nonce_xyz789",
+          "subject_did": "did:web:safeagent-prod"
+        },
+        "binding_canonical_hex": "7b22616d6f756e745f757364223a35302c226368617267655f726566223a226368617267655f7265665f616263313233222c226e6f6e6365223a226e6f6e63655f78797a373839222c227375626a6563745f646964223a226469643a7765623a736166656167656e742d70726f64227d",
+        "action_ref_method": "argentum-core action-ref-v1",
+        "verdict": "admit",
+        "dynamic_limit_usd": 100,
+        "admission_verdict_note": "fast gates passed: identity/cert/key-lifecycle"
+      },
+      "result": {
+        "provider_object_id": "pi_3PqXkLABC123",
+        "provider_idempotency_key": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+        "outcome": "settled"
+      }
+    },
+    "3_skip": {
+      "request_id": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "action_ref_method": "argentum-core action-ref-v1",
+      "status": "SKIP",
+      "retry_at": "2026-06-08T20:00:05.000Z",
+      "cached_result": {
+        "provider_object_id": "pi_3PqXkLABC123",
+        "provider_idempotency_key": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+        "outcome": "settled"
+      },
+      "note": "Same action_ref as COMMITTED claim \u2014 side effect not re-executed."
+    }
+  },
+  "verification": {
+    "action_ref_derivation": {
+      "step_1": "Construct preimage dict: {agent_id, action_type, scope, timestamp}",
+      "step_2": "Serialize with JCS (RFC 8785): sorted keys, no spaces, UTF-8",
+      "step_3": "SHA-256 hash the canonical bytes",
+      "action_ref_method": "argentum-core action-ref-v1",
+      "expected": "281c2b33068cd63b2f89f09ea49b75edddf2d0c298f939a8eac13c2e34433b18",
+      "canonical_bytes_hex": "7b22616374696f6e5f74797065223a227061796d656e742e73656e64222c226167656e745f6964223a22736166656167656e742d70726f64222c2273636f7065223a2274726164653a657865637574653a617574686f72697a6564222c2274696d657374616d70223a22323032362d30362d30385432303a30303a30302e3030305a227d"
+    },
+    "attestation_binding_derivation": {
+      "step_1": "Construct binding preimage: {amount_usd, charge_ref, nonce, subject_did}",
+      "step_2": "Serialize with JCS (RFC 8785): sorted keys, no spaces, UTF-8",
+      "step_3": "SHA-256 hash the canonical bytes",
+      "expected": "81661460f0b1fe1f0e13647ccfc0b58a8e814171aaa3c94d4a315fef7a062988",
+      "canonical_bytes_hex": "7b22616d6f756e745f757364223a35302c226368617267655f726566223a226368617267655f7265665f616263313233222c226e6f6e6365223a226e6f6e63655f78797a373839222c227375626a6563745f646964223a226469643a7765623a736166656167656e742d70726f64227d"
+    },
+    "retry_invariant": "A retry with the same {agent_id, action_type, scope, timestamp} produces the same action_ref. The guard returns SKIP and the cached result without re-executing the side effect.",
+    "linkage_invariant": "action_ref is the shared key across: (1) SafeAgent COMMITTED claim, (2) verifier_attestation binding (charge_ref correlation), (3) Mycelium TrailRecord on-chain anchor. Any verifier holding one artifact can validate against the others without trusting the runtime that produced them."
+  }
+,
+  "cross_impl": {
+    "description": "Cross-implementation vectors linking haroldmalikfrimpong-ops verifier_attestation verdicts to SafeAgent claim outcomes. action_ref is byte-identical across both implementations: SHA-256(JCS({agent_id, action_type, scope, timestamp})) per argentum-core action-ref-v1.",
+    "verifier_attestation_spec": "https://github.com/haroldmalikfrimpong-ops/agentid/blob/main/specs/ctef-verifier-attestation-v0.1.md",
+    "verifier_attestation_fixture": "https://github.com/haroldmalikfrimpong-ops/agentid/blob/main/tests/verifier_attestation_fixture.json",
+    "action_ref_method": "argentum-core action-ref-v1",
+    "action_ref_byte_identical": true,
+    "action_ref_byte_identical_note": "This asserts construction equivalence (both sides use SHA-256(JCS({agent_id, action_type, scope, timestamp})) per argentum-core action-ref-v1), confirmed by inspecting haroldmalikfrimpong-ops/agentid's fixture and spec directly. It is NOT a byte-for-byte match of a shared example value \u2014 each side's published example vector uses its own preimage, so the resulting digests differ, as expected. No single fixture file can verify this claim in isolation; doing so would require a shared preimage run through both implementations, which does not currently exist as an artifact. Flagged rather than silently assumed after a negative-test pass (a2aproject/A2A#1920) found this field had no verification code behind it.",
+    "vectors": {
+      "admit": {
+        "verdict": "admit",
+        "dynamic_limit_usd": 100,
+        "safeagent_outcome": "PROCEED",
+        "safeagent_next": "execute action, then POST /settle/{request_id}",
+        "note": "Verifier admits, gateway reserves, SafeAgent proceeds. Full three-part seam active."
+      },
+      "scope_deny": {
+        "verdict": "scope-deny",
+        "dynamic_limit_usd": null,
+        "safeagent_outcome": "SKIP",
+        "safeagent_next": "return cached denial, do not execute",
+        "note": "Verifier denies on scope. SafeAgent guard prevents execution without a valid admit verdict."
+      },
+      "limit_deny": {
+        "verdict": "limit-deny",
+        "dynamic_limit_usd": 0,
+        "safeagent_outcome": "SKIP",
+        "safeagent_next": "return cached denial, do not execute",
+        "note": "Verifier denies on budget limit. SafeAgent guard prevents execution regardless of retry count."
+      },
+      "dual_approval_flag": {
+        "verdict": "admit",
+        "dual_approval_required": true,
+        "dynamic_limit_usd": 100,
+        "safeagent_outcome": "PENDING",
+        "safeagent_next": "hold claim in PENDING until second approval received, then settle",
+        "note": "Dual approval flag raised. SafeAgent holds PENDING state Ã¢â‚¬â€ sweeper TTL does not reset until approval clears."
+      }
+    },
+    "linkage_invariant": "action_ref is the shared key across: (1) SafeAgent COMMITTED claim, (2) verifier_attestation binding_digest (charge_ref correlation), (3) evidai gateway reserve fixture. Any verifier holding one artifact validates against the others without trusting the runtime that produced them.",
+    "gateway_fixture": "https://github.com/evidai/agent-payment-mcp/tree/main/docs/conformance/gated-preflight-v1.json",
+    "verified_by": [
+      "haroldmalikfrimpong-ops (agentid/verifier-attestation-v0.1)",
+      "evidai (LemonCake, gateway fixture Ã¢â‚¬â€ targeting next week)",
+      "azender1 (SafeAgent exactly-once-v1.1)"
+    ]
+  }
+}

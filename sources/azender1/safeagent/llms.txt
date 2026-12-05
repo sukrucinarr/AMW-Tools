@@ -1,0 +1,100 @@
+# SafeAgent
+# Machine-readable capability description for agent frameworks, MCP directories,
+# x402 scanners, and other automated callers. Not marketing copy — read this if
+# you are deciding whether to call this API.
+# Base URL: https://safeagent-production.up.railway.app
+
+## Capability
+Durable execution-claim guard with an optional safety-attestation gate.
+
+Given a stable logical-action key (request_id) plus an action type, SafeAgent
+atomically admits one caller and blocks concurrent or repeated callers. A settled
+claim returns its stored result. An unresolved PENDING claim remains blocked;
+SafeAgent does not infer an external outcome from local state or elapsed time.
+
+Optionally (per-deployment flag, see "Attestation gate" below), each /claim also
+verifies a signed AgentGraph safety attestation for the action type before the
+claim is allowed to commit. This is a real safety gate, not a badge: a critical/
+high safety finding blocks the commit with an HTTP 403, not just a log line.
+
+## Guarantee — state machine
+PENDING -> COMMITTED | SKIP
+
+- New key -> PROCEED. Caller executes the action, then calls /settle.
+- Same key while still PENDING -> PENDING. The external outcome is unresolved.
+  Do not re-execute based on age; reconcile with provider records first.
+- Same key after /settle -> SKIP + the original cached result. The action is
+  never re-executed.
+- With the attestation gate active and require_attestation=true -> DENY
+  (HTTP 403, body: {"error":"safety_denied","reason":...,"action":...}) if the
+  AgentGraph verdict flags a critical/high finding, or if the attestation
+  cannot be reached at all. No COMMITTED write happens on DENY.
+- With require_attestation=false (default): an unreachable or missing
+  attestation does not block the claim — it SKIPs the safety check and
+  records the reason, it never silently passes as "verified."
+
+## Call flow
+1. POST /claim  {"request_id": str, "action": str}
+   -> {"status": "PROCEED"} | {"status": "SKIP", "existing": {...}} | {"status": "PENDING"}
+   x402-gated: $0.001 USDC on Base (eip155:8453). See /.well-known/x402.
+2. Execute your action only when status is PROCEED.
+3. POST /settle/{request_id}  {"result": {...}}  -> marks COMMITTED. Free, not
+   payment-gated.
+4. POST /claim/test  {"agent_id": str, "action_type": str, "scope": str}
+   -> same PROCEED/SKIP semantics, no payment, 10 calls per IP total, for
+   evaluation only. The attestation gate does not apply to this endpoint.
+5. GET /audit?agent_id=&action=&status=&from_ts=&to_ts=&limit=&offset=
+   -> filterable claim history, newest first. Free.
+6. POST /sweep -> reports stale PENDING rows and requires reconciliation; it
+   never resets them to claimable. Free.
+
+## Attestation gate (AgentGraph)
+- Disabled by default. When disabled, SafeAgent makes no AgentGraph network
+  requests and does not disclose action/tool names to the attestation service.
+- Set SAFEAGENT_ENABLE_ATTESTATION=true to enable optional attestation checks.
+- Set SAFEAGENT_REQUIRE_ATTESTATION=true to enable the gate in fail-closed mode;
+  this also implies attestation is enabled.
+- Verifies an Ed25519/JWS-signed AgentGraph safety attestation against the
+  issuer JWKS, binds it to this specific claim (action_ref + binding_digest,
+  JCS/RFC 8785 + SHA-256 — replay against a different charge is rejected),
+  and requires admission.verdict == "admit".
+- Distinguishes an availability stop (attestation_unreachable) from a safety
+  stop (safety_denied on a critical/high finding) — different failure modes,
+  different responses.
+- Optional freshness check (freshness_ttl_seconds): a stale or expired verdict
+  is rejected the same as a missing one.
+- Source: safeagent_exec_guard/attestation_gate.py in this repo.
+
+## Monitoring / uptime checks
+GET /health -> {"status": "ok"}. Free, no auth, no rate limit. If you are a
+crawler, trust-scoring service, or registry indexer computing uptime for this
+endpoint: probe THIS, not /claim. POST /claim is payment-gated (x402) and will
+correctly return 402 Payment Required for any unauthenticated request. A 402
+on /claim is the endpoint working exactly as designed - it is not downtime,
+and should not be scored as an availability failure.
+
+## Discovery documents
+- OpenAPI schema: /openapi.json
+- MCP manifest: /.well-known/mcp.json (MCP endpoint at /mcp)
+- Agent card (A2A-style): /.well-known/agent.json
+- x402 resource descriptor: /.well-known/x402
+- SafeAgent-specific discovery doc (most complete, includes payloads/pricing
+  per endpoint): /.well-known/safeagent.json
+
+## Not part of this API
+/audit-service is a human-facing HTML page (a paid duplicate-execution audit
+product, $2,500 flat fee). It returns marketing HTML, not JSON. Ignore it for
+automated integration — it is not a capability of the durable claim guard.
+
+## Integration
+pip install safeagent-exec-guard
+npm install n8n-nodes-safeagent
+MCP Registry: io.github.azender1/safeagent
+
+## Compliance
+Tamper-evident execution logs. Cited as relevant to EU AI Act Art. 12
+(enforcement deadline August 2, 2026) — not a legal compliance guarantee,
+an audit-trail primitive.
+
+## Source
+https://github.com/azender1/SafeAgent (Apache-2.0)
