@@ -1,0 +1,1298 @@
+#!/bin/sh
+# Judges a change against the checks of `shared.star` and `project.star`, beside this file.
+#
+# With no arguments the hook judges what is staged, and `--commit <rev>` judges a commit against its first parent
+# straight from the objects. `--changed-lines <path>...` judges the lines the paths changed since HEAD, and
+# `--all-lines <path>...` every line of the working-tree files outside a function body; both skip the checks over the
+# commit as a whole. `--message <file>` judges a commit message, as `commit-msg` does, or with `--commit` the
+# commit's own. `--repo <dir>` judges another repository, `--verdicts-json` prints the verdicts as one JSON array, and
+# `--selftest` judges every `example()` of the `.star` files in memory.
+#
+# Both `.star` files are Starlark that is also Python 3, so a native Starlark runner named `starlark-hooks` on PATH
+# takes over unless `HOOKS_RUNNER=python3` is set. Every text is handled as Latin-1, one character per byte, with
+# ASCII character classes, so a check sees the bytes. `HOOKS_SOURCE_REPO=<dir>` names the checkout the `hooks`
+# revision reads, for a copy of these hooks kept outside one.
+#
+# Bypass knowingly, which you almost never should, with: git commit --no-verify
+""":"
+for runner in starlark-hooks python3.15 python3.14 python3.13 python3.12 python3 python; do
+    command -v "$runner" >/dev/null || continue
+    case $runner in
+    starlark-hooks) [ "$HOOKS_RUNNER" = python3 ] || exec "$runner" "$0" "$@" ;;
+    python3.1?) exec "$runner" "$0" "$@" ;;
+    *) "$runner" -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null && exec "$runner" "$0" "$@" ;;
+    esac
+done
+command -v py >/dev/null && py -3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null && exec py -3 "$0" "$@"
+echo "pre-commit: needs Python 3.12 or newer (brew install python, winget install Python.Python.3.13)" >&2; exit 1
+":"""
+
+import ast
+import bisect
+import builtins
+import concurrent.futures
+import contextlib
+import copy
+import difflib
+import fnmatch
+import glob
+import hashlib
+import io
+import itertools
+import json
+import marshal
+import os
+import re as python_re
+import re._constants as sre_constants
+import re._parser as sre_parser
+import shutil
+import subprocess
+import symtable
+import sys
+import tempfile
+import threading
+import tokenize
+
+hooks_directory = os.path.dirname(os.path.abspath(__file__))
+hooks_source = os.path.abspath(os.environ.get("HOOKS_SOURCE_REPO") or os.path.join(hooks_directory, ".."))
+c_comment_extensions = (".c", ".h", ".hpp", ".cpp", ".cc", ".cu", ".cuh", ".hip", ".metal", ".pml")
+
+
+class Patterns:
+    """The `re` the checks call: Python's, compiled once per pattern with ASCII classes."""
+
+    def __init__(self, flags):
+        self.flags = flags
+        self.compiled = {}
+
+    def compile(self, pattern):
+        regex = self.compiled.get(pattern)
+        if regex is None:
+            regex = self.compiled[pattern] = python_re.compile(pattern, self.flags)
+        return regex
+
+    def search(self, pattern, text):
+        return self.compile(pattern).search(text)
+
+    def match(self, pattern, text):
+        return self.compile(pattern).match(text)
+
+    def fullmatch(self, pattern, text):
+        return self.compile(pattern).fullmatch(text)
+
+    def finditer(self, pattern, text):
+        return list(self.compile(pattern).finditer(text))
+
+    def findall(self, pattern, text):
+        return self.compile(pattern).findall(text)
+
+    def sub(self, pattern, replacement, text, count=0):
+        return self.compile(pattern).sub(replacement, text, count)
+
+    def split(self, pattern, text):
+        return self.compile(pattern).split(text)
+
+    def escape(self, text):
+        return python_re.escape(text)
+
+
+re = Patterns(python_re.ASCII)
+# A declared pattern scans many lines joined by newlines, so `^` and `$` must still anchor at each line.
+declared_patterns = Patterns(python_re.ASCII | python_re.MULTILINE)
+glob_sets = {}
+
+
+def glob_regex(globs):
+    """One regex matching a path when any of the globs does, None for no globs."""
+    globs = tuple(globs)
+    if globs not in glob_sets:
+        glob_sets[globs] = python_re.compile("|".join(map(fnmatch.translate, globs))) if globs else None
+    return glob_sets[globs]
+
+
+def real_git():
+    """The git binary itself rather than the macOS `/usr/bin/git` shim, which costs about 5 ms more per call."""
+    found = shutil.which("git") or "git"
+    if found == "/usr/bin/git" and sys.platform == "darwin":
+        developer = os.environ.get("DEVELOPER_DIR") or os.path.realpath("/var/db/xcode_select_link")
+        candidate = os.path.join(developer, "usr", "bin", "git")
+        if os.access(candidate, os.X_OK):
+            return candidate
+    return found
+
+
+git_binary = real_git()
+
+
+def git(*arguments, required=False):
+    """Runs git and returns its stdout as Latin-1 text, empty when git fails, or exits when a `required` call fails."""
+    completed = subprocess.run((git_binary,) + arguments, stdout=subprocess.PIPE, stderr=None if required else subprocess.DEVNULL)
+    if required and completed.returncode != 0:
+        raise SystemExit("pre-commit: git %s failed, so nothing was judged" % arguments[0])
+    return completed.stdout.decode("latin-1") if completed.returncode == 0 else ""
+
+
+class Objects:
+    """The one `git cat-file --batch` every object of a run is read through, started at the first read."""
+
+    def __init__(self):
+        self.process = None
+        self.lock = threading.Lock()
+
+    def read(self, specs, kind=b"blob"):
+        """The text of each object the specs name, None for one that is missing or of another kind."""
+        with self.lock:
+            return self.read_alone(specs, kind)
+
+    def read_alone(self, specs, kind):
+        if self.process is None:
+            self.process = subprocess.Popen(
+                (git_binary, "cat-file", "--batch"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+        texts = []
+        # Each chunk of requests fits a pipe's buffer, so writing it never waits for `cat-file` to drain its output.
+        for first in range(0, len(specs), 32):
+            chunk = specs[first : first + 32]
+            self.process.stdin.write("".join(spec + "\n" for spec in chunk).encode("latin-1"))
+            self.process.stdin.flush()
+            for _ in chunk:
+                fields = self.process.stdout.readline().split(b" ")
+                if fields[-1] in (b"missing\n", b"ambiguous\n") or len(fields) != 3:
+                    texts.append(None)
+                    continue
+                body = self.process.stdout.read(int(fields[2]) + 1)[:-1]
+                texts.append(body.decode("latin-1") if fields[1] == kind else None)
+        return texts
+
+
+def read_file(path):
+    try:
+        with open(path, "rb") as file:
+            return file.read().decode("latin-1")
+    except OSError:
+        return None
+
+
+def split_lines(text):
+    """Splits text the way awk reads a file: a final newline ends the last line rather than opening another."""
+    if text == "":
+        return []
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return lines
+
+
+def blank_c_comments(lines, blanked):
+    """Blanks C comments (`blanked == "comments"`) or literal contents (`"literals"`) to spaces, keeping columns.
+
+    Strings, characters and raw strings pass through when comments blank, and comments pass through when literals
+    blank. A block comment or a raw string carries across lines; an unclosed quote ends with its line.
+    """
+    output_lines = []
+    state = ""
+    closer = ""
+    for line in lines:
+        output = []
+
+        def emit(span, kind):
+            output.append(" " * len(span) if kind == blanked else span)
+
+        position = 0
+        length = len(line)
+        while position < length:
+            if state == "raw":
+                closing = line.find(closer, position)
+                if closing < 0:
+                    emit(line[position:], "literals")
+                    break
+                emit(line[position:closing], "literals")
+                output.append(closer)
+                position = closing + len(closer)
+                state = ""
+                continue
+            if state == "block":
+                closing = line.find("*/", position)
+                if closing < 0:
+                    emit(line[position:], "comments")
+                    break
+                emit(line[position : closing + 2], "comments")
+                position = closing + 2
+                state = ""
+                continue
+            character = line[position]
+            if state == "string" or state == "character":
+                if character == "\\":
+                    emit(line[position : position + 2], "literals")
+                    position += 2
+                    continue
+                if (state == "string" and character == '"') or (state == "character" and character == "'"):
+                    state = ""
+                    output.append(character)
+                else:
+                    emit(character, "literals")
+                position += 1
+                continue
+            ordinary = c_ordinary_run.match(line, position)
+            if ordinary.end() > position:
+                output.append(ordinary.group(0))
+                position = ordinary.end()
+                continue
+            pair = line[position : position + 2]
+            if pair == "//":
+                emit(line[position:], "comments")
+                break
+            if pair == "/*":
+                state = "block"
+                emit(pair, "comments")
+                position += 2
+                continue
+            if character == '"' and c_raw_prefix.search(line, 0, position):
+                delimiter = c_raw_delimiter.match(line, position + 1)
+                if delimiter:
+                    closer = ")" + delimiter.group(1) + '"'
+                    output.append(line[position : delimiter.end()])
+                    position = delimiter.end()
+                    state = "raw"
+                    continue
+            if character == '"':
+                state = "string"
+            elif character == "'":
+                state = "character"
+            output.append(character)
+            position += 1
+        if state != "block" and state != "raw":
+            state = ""
+        output_lines.append("".join(output))
+    return output_lines
+
+
+c_ordinary_run = python_re.compile(r"[^/\"']*")
+c_raw_prefix = python_re.compile(r"(^|[^A-Za-z0-9_])(u8|[uUL])?R$")
+c_raw_delimiter = python_re.compile(r"([^()\\ \t\n\v\f\r]*)\(")
+c_brace_extensions = c_comment_extensions[:-1] + (".pml", ".rs", ".go", ".swift", ".ts", ".mts", ".js", ".mjs", ".cjs")
+c_string_literal = python_re.compile(r'"(\\.|[^"\\])*"')
+c_character_literal = python_re.compile(r"'(\\.|[^'\\])'")
+container_keyword = python_re.compile(r"(^|[^A-Za-z0-9_])(namespace|extern)([^A-Za-z0-9_]|$)")
+record_keyword = python_re.compile(r"(^|[^A-Za-z0-9_])(struct|class|union|enum)([^A-Za-z0-9_]|$)")
+signature_tail = python_re.compile(r"\)[ \t\n\v\f\rA-Za-z&]*$")
+python_def = python_re.compile(r"^[ \t\n\v\f\r]*(async[ \t\n\v\f\r]+)?def[ \t\n\v\f\r]")
+python_colon = python_re.compile(r":[ \t\n\v\f\r]*(#.*)?$")
+
+
+def lines_outside_function_bodies(path, lines):
+    """Lists the 1-based lines outside every function body: whole-file mode judges the documentation around code."""
+    if path.endswith(c_brace_extensions):
+        outside = []
+        kinds = []
+        body_depth = 0
+        header = ""
+        directive_continues = False
+        for number, line in enumerate(blank_c_comments(lines, "comments"), 1):
+            text = c_character_literal.sub("''", c_string_literal.sub('""', line))
+            inside_at_start = body_depth > 0
+            if directive_continues or python_re.match(r"[ \t\n\v\f\r]*#", text):
+                directive_continues = python_re.search(r"\\[ \t\n\v\f\r]*$", text) is not None
+                if not inside_at_start:
+                    outside.append(number)
+                continue
+            for character in text:
+                if character == "{":
+                    tail = python_re.sub(r"^.*\)", "", header, count=1)
+                    if body_depth > 0:
+                        kind = "body"
+                    elif container_keyword.search(header) and "(" not in header:
+                        kind = "container"
+                    elif record_keyword.search(header) and not signature_tail.search(header):
+                        kind = "container"
+                    elif ")" in header and "=" not in tail:
+                        kind = "body"
+                    else:
+                        kind = "other"
+                    kinds.append(kind)
+                    if kind == "body":
+                        body_depth += 1
+                    header = ""
+                elif character == "}":
+                    if kinds:
+                        if kinds.pop() == "body":
+                            body_depth -= 1
+                    header = ""
+                elif character == ";":
+                    header = ""
+                else:
+                    header += character
+            header += " "
+            if not (inside_at_start and body_depth > 0):
+                outside.append(number)
+        return outside
+    if path.endswith((".py", ".pyi")):
+        outside = []
+        definition_indents = []
+        awaiting_colon = False
+        awaiting_indent = 0
+        for number, line in enumerate(lines, 1):
+            first = python_re.search(r"[^ \t\n\v\f\r]", line)
+            indent = first.start() if first else -1
+            blank = indent < 0
+            if not blank and not awaiting_colon:
+                while definition_indents and indent <= definition_indents[-1]:
+                    definition_indents.pop()
+            inside = bool(definition_indents) and not awaiting_colon and (blank or indent > definition_indents[-1])
+            if awaiting_colon:
+                if python_colon.search(line):
+                    definition_indents.append(awaiting_indent)
+                    awaiting_colon = False
+                outside.append(number)
+                continue
+            if python_def.search(line):
+                inside = False
+                awaiting_indent = indent
+                if python_colon.search(line):
+                    definition_indents.append(indent)
+                else:
+                    awaiting_colon = True
+            if not inside:
+                outside.append(number)
+        return outside
+    return list(range(1, len(lines) + 1))
+
+
+def scan(regex, text, starts, numbers):
+    """Every `(line, start, end)` hit of a regex matched against each line on its own.
+
+    The lines are joined by newlines, and only the line where a search of the joined rest first matches is matched
+    on its own: a match within one line is also a match of the joined text, so no line holding one is skipped.
+    """
+    found = []
+    position = 0
+    while numbers and position <= len(text):
+        match = regex.search(text, position)
+        if match is None:
+            break
+        index = bisect.bisect_right(starts, match.start()) - 1
+        first, end = starts[index], starts[index + 1] - 1
+        for each in regex.finditer(text, first, end):
+            found.append((numbers[index], each.start() - first, each.end() - first))
+        position = end + 1
+    return found
+
+
+refused_opcodes = {
+    sre_constants.GROUPREF: "a backreference",
+    sre_constants.GROUPREF_EXISTS: "a backreference",
+    sre_constants.ASSERT: "a lookaround",
+    sre_constants.ASSERT_NOT: "a lookaround",
+    sre_constants.ATOMIC_GROUP: "an atomic group",
+    sre_constants.POSSESSIVE_REPEAT: "a possessive repeat",
+}
+
+
+def refusals(items):
+    """What in a parsed pattern RE2 lacks or the native runner reads otherwise."""
+    for operation, value in items:
+        if operation in refused_opcodes:
+            yield refused_opcodes[operation]
+        if operation == sre_constants.SUBPATTERN and (value[1] or value[2]):
+            yield "inline flags past a leading (?i)"
+        for part in value if isinstance(value, (tuple, list)) else (value,):
+            for nested in part if isinstance(part, list) else (part,):
+                if isinstance(nested, sre_parser.SubPattern):
+                    yield from refusals(nested)
+
+
+def characters(body):
+    """Each character of a pattern outside escapes, with whether it sits in a class and how deep in groups."""
+    depth, index, in_class = 0, 0, False
+    while index < len(body):
+        character = body[index]
+        if character == "\\":
+            yield index, body[index : index + 2], in_class, depth
+            index += 2
+            continue
+        yield index, character, in_class, depth
+        if in_class:
+            in_class = character != "]"
+        elif character == "[":
+            in_class = True
+            for literal in "^]":
+                if body[index + 1 : index + 2] == literal:
+                    index += 1
+                    yield index, literal, True, depth
+        elif character in "()":
+            depth += 1 if character == "(" else -1
+        index += 1
+
+
+def alternatives(body):
+    """The top-level alternatives of a pattern, split at each `|` outside groups, classes and escapes."""
+    cuts = [index for index, character, in_class, depth in characters(body) if character == "|" and not in_class and depth == 0]
+    return [body[start + 1 : end] for start, end in zip([-1] + cuts, cuts + [len(body)])]
+
+
+def anchored(items):
+    while len(items) == 1 and items[0][0] == sre_constants.SUBPATTERN:
+        items = items[0][1][3]
+    at = sre_constants.AT
+    return len(items) > 0 and items[0] == (at, sre_constants.AT_BEGINNING) and items[-1] == (at, sre_constants.AT_END)
+
+
+def pattern_refusal(pattern):
+    """Why a declared pattern cannot load in both runners alike, or None when it can."""
+    body = pattern[len("(?i)") :] if pattern.startswith("(?i)") else pattern
+    try:
+        body.encode("latin-1").decode("utf-8")
+    except UnicodeDecodeError:
+        return "non-ASCII bytes that are not raw UTF-8"
+    if python_re.match(r"\(\?[aiLmsux]+\)", body):
+        return "inline flags past a leading (?i)"
+    for index, token, in_class, _ in characters(body):
+        if token in ("\\A", "\\Z", "\\z"):
+            return "a string anchor, where ^ and $ already anchor each line"
+        if token[:1] == "\\" and token[1:].isdigit():
+            return "a backreference or an octal escape"
+        if in_class and body.startswith("[:", index):
+            return "a POSIX class"
+        if not in_class and body.startswith("(?#", index):
+            return "a comment group"
+        if not in_class and body.startswith("{,", index):
+            return "a repeat without a lower bound"
+    try:
+        problem = next(refusals(sre_parser.parse(body)), None)
+    except python_re.error as error:
+        return str(error)
+    if problem:
+        return problem
+    if any(in_class and max(character) >= "\x80" for _, character, in_class, _ in characters(body)):
+        return "a non-ASCII character in a class"
+    for alternative in alternatives(body):
+        items = sre_parser.parse(alternative)
+        if items.getwidth()[0] == 0 and not anchored(items):
+            return "an empty match not anchored at both ends"
+    return None
+
+
+# The standard globals of starlark-rust, the only builtins the `.star` files may name besides the hook's own.
+starlark_builtins = ("abs", "all", "any", "bool", "bytes", "chr", "dict", "dir", "enumerate", "float", "getattr", "hasattr",
+                     "hash", "int", "len", "list", "max", "min", "ord", "range", "repr", "reversed", "sorted", "str", "tuple",
+                     "type", "zip")
+refused_statements = {
+    ast.JoinedStr: "an f-string", ast.Import: "an import", ast.ImportFrom: "an import", ast.ClassDef: "a class",
+    ast.While: "a while loop", ast.Try: "a try", ast.TryStar: "a try", ast.Raise: "a raise", ast.Assert: "an assert",
+    ast.With: "a with", ast.AsyncWith: "a with", ast.Delete: "a del", ast.Global: "a global statement",
+    ast.Nonlocal: "a nonlocal statement", ast.Set: "a set", ast.SetComp: "a set", ast.GeneratorExp: "a generator expression",
+    ast.NamedExpr: "an assignment expression", ast.Yield: "a yield", ast.YieldFrom: "a yield", ast.Await: "an await",
+    ast.AsyncFunctionDef: "an async function", ast.AsyncFor: "an async loop", ast.Match: "a match",
+    ast.AnnAssign: "an annotation",
+}
+
+
+def starlark_refusal(text, path, defined):
+    """Where and why a `.star` file is not Starlark the native runner loads, or None; adds its globals to `defined`."""
+    tree = ast.parse(text, path)
+    unpacked = {id(argument) for node in ast.walk(tree) if isinstance(node, ast.Call) for argument in node.args}
+    for node in ast.walk(tree):
+        problem = refused_statements.get(type(node))
+        if isinstance(node, ast.Starred) and id(node) not in unpacked:
+            problem = "unpacking outside a call"
+        elif isinstance(node, ast.Dict) and None in node.keys:
+            problem = "unpacking outside a call"
+        elif isinstance(node, ast.Constant) and (node.value is Ellipsis or isinstance(node.value, complex)):
+            problem = "an ellipsis or a complex number"
+        elif isinstance(node, (ast.FunctionDef, ast.Lambda)):
+            parameters = node.args
+            annotated = [parameter for parameter in parameters.posonlyargs + parameters.args + parameters.kwonlyargs if parameter.annotation]
+            if getattr(node, "decorator_list", None) or getattr(node, "returns", None) or annotated:
+                problem = "a decorator or an annotation"
+            elif parameters.posonlyargs or (parameters.kwonlyargs and parameters.vararg is None):
+                problem = "a positional-only or keyword-only marker"
+        elif isinstance(node, ast.For) and node.orelse:
+            problem = "a for-else"
+        elif isinstance(node, ast.Compare) and (len(node.ops) > 1 or any(isinstance(op, (ast.Is, ast.IsNot)) for op in node.ops)):
+            problem = "a chained comparison or `is`"
+        elif isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, (ast.Pow, ast.MatMult)):
+            problem = "`**` or `@`"
+        elif isinstance(node, ast.Assign) and len(node.targets) > 1:
+            problem = "a chained assignment"
+        if problem:
+            return "%s:%d: %s" % (path, node.lineno, problem)
+    for node in tree.body:
+        if isinstance(node, (ast.For, ast.If)):
+            return "%s:%d: a loop or an if outside a function" % (path, node.lineno)
+    previous = None
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.STRING and previous == tokenize.STRING:
+            return "%s:%d: strings joined by juxtaposition, where Starlark needs +" % (path, token.start[0])
+        if token.type == tokenize.STRING and "u" in python_re.match(r"[A-Za-z]*", token.string).group(0).lower():
+            return "%s:%d: a u-prefixed string" % (path, token.start[0])
+        if token.type == tokenize.NUMBER and ("_" in token.string or token.string[-1] in "jJ"):
+            return "%s:%d: a number with _ or j" % (path, token.start[0])
+        if token.type not in (tokenize.NL, tokenize.COMMENT):
+            previous = token.type
+    table = symtable.symtable(text, path, "exec")
+    defined.update(symbol.get_name() for symbol in table.get_symbols() if symbol.is_assigned())
+    scopes = [table]
+    while scopes:
+        scope = scopes.pop()
+        for symbol in scope.get_symbols():
+            unbound = symbol.is_global() if scope is not table else not symbol.is_assigned()
+            if symbol.is_referenced() and unbound and symbol.get_name() not in defined:
+                return "%s: %s reads %s, which Starlark does not define" % (path, scope.get_name(), symbol.get_name())
+        scopes.extend(scope.get_children())
+    return None
+
+
+def compiled_rules(names, defined):
+    """The code of the `.star` files once each is known to be Starlark, kept compiled per content in the user's cache."""
+    sources = []
+    for name in names:
+        with open(os.path.join(hooks_directory, name), "rb") as file:
+            sources.append(file.read())
+    with open(os.path.abspath(__file__), "rb") as file:
+        key = hashlib.sha256(b"\0".join([file.read(), sys.version.encode()] + sources)).hexdigest()
+    prefix = os.path.join(os.path.expanduser("~"), ".cache", "starlark-hooks", "python-%s-" % hashlib.sha256(hooks_directory.encode()).hexdigest()[:16])
+    cache = prefix + key[:32]
+    try:
+        with open(cache, "rb") as file:
+            return marshal.load(file)
+    except (OSError, EOFError, ValueError, TypeError):
+        pass
+    codes = []
+    for name, source in zip(names, sources):
+        path, text = os.path.join(hooks_directory, name), source.decode("latin-1")
+        problem = starlark_refusal(text, path, defined)
+        if problem:
+            raise SyntaxError("not Starlark: " + problem)
+        codes.append(compile(text, path, "exec"))
+    try:
+        os.makedirs(os.path.dirname(cache), exist_ok=True)
+        with open(cache + ".%d" % os.getpid(), "wb") as file:
+            marshal.dump(codes, file)
+        os.replace(cache + ".%d" % os.getpid(), cache)
+        for stale in glob.glob(glob.escape(prefix) + "*"):
+            if stale != cache:
+                os.remove(stale)
+    except OSError:
+        pass
+    return codes
+
+
+class Gitlink:
+    """A submodule entry of an example's tree: the commit it records, which reads as no file."""
+
+    __slots__ = ("sha",)
+
+    def __init__(self, sha):
+        self.sha = sha
+
+    def __eq__(self, other):
+        return isinstance(other, Gitlink) and other.sha == self.sha
+
+
+class Hit:
+    """One match of a declared pattern on one line of a check's view, with that line as `text`."""
+
+    __slots__ = ("key", "line", "start", "end", "text")
+
+    def __init__(self, key, line, start, end, text):
+        self.key, self.line, self.start, self.end, self.text = key, line, start, end, text
+
+
+class Verdict:
+    """A denial, or with `warn` a warning a check printed, with its message, evidence and the lines it points at."""
+
+    __slots__ = ("check", "path", "message", "evidence", "lines", "warn")
+
+    def __init__(self, check, path, message, evidence, lines, warn=False):
+        self.check, self.path, self.message, self.evidence, self.lines, self.warn = check, path, message, evidence, lines, warn
+
+
+def calls_tool(code):
+    """Whether a function, or one nested in it, calls `c.tool`, which puts its check on the formatter pool."""
+    return "tool" in code.co_names or any(calls_tool(constant) for constant in code.co_consts if hasattr(constant, "co_names"))
+
+
+class Check:
+    __slots__ = ("name", "run", "trigger", "include", "exclude", "view", "patterns", "gates", "unless", "message", "origin", "tool")
+
+    def __init__(self, name, run, trigger, paths, exclude, view, patterns, when, unless, message, origin):
+        self.name, self.run, self.trigger, self.view, self.origin = name, run, trigger, view, origin
+        self.include, self.exclude = tuple(paths), tuple(exclude)
+        self.patterns, self.unless, self.message = patterns, unless, message
+        self.gates = None if when == "always" else [key for key in patterns if key not in unless]
+        self.tool = calls_tool(run.__code__)
+
+
+def judge_data(c):
+    """A data check denies the added lines where every pattern it requires hits and none of its `unless` hit."""
+    check = c.check
+    lines = None
+    for key in check.gates:
+        hit = {line for line, _, _ in c.scanned(key, "added")}
+        lines = hit if lines is None else lines & hit
+        if not lines:
+            return []
+    for key in check.unless:
+        lines -= {line for line, _, _ in c.scanned(key, "added")}
+    if not lines:
+        return []
+    return [c.deny(sorted(lines), check.message.replace("{path}", c.path()))]
+
+
+class Repository:
+    """What every check may read beyond its own path, shared across the paths of one run.
+
+    `specs` maps each revision a check names to its `git cat-file` prefix, or to None for the working tree.
+    """
+
+    def __init__(self, settings, facts, changed, message, specs, objects):
+        self.settings, self.fact_runs, self.changed, self.message = settings, facts, changed, message
+        self.specs, self.objects = specs, objects
+        self.texts = {}
+        self.listings = {}
+        self.facts = {}
+        self.added_by_path = {}
+
+    def read(self, rev, path):
+        if rev == "hooks":
+            return read_file(os.path.join(hooks_source, path))
+        self.prefetch(rev, [path])
+        return self.texts[(self.specs[rev], path)]
+
+    def prefetch(self, rev, paths):
+        spec = self.specs[rev]
+        missing = [path for path in paths if (spec, path) not in self.texts]
+        if missing:
+            self.texts.update(zip([(spec, path) for path in missing], self.load(spec, missing)))
+
+    def load(self, spec, paths):
+        if spec is None:
+            return [read_file(path) for path in paths]
+        return self.objects.read([spec + path for path in paths])
+
+    def listing(self, spec):
+        """Every path of a revision, mapped to the commit it records when it is a submodule entry."""
+        if spec is None:
+            return dict.fromkeys(path for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0") if path)
+        listed = {}
+        for entry in git(*(("ls-files", "-s", "-z") if spec == ":" else ("ls-tree", "-r", "-z", spec[:-1]))).split("\0"):
+            if entry:
+                fields, path = entry.split("\t", 1)
+                fields = fields.split(" ")
+                listed[path] = fields[1 if spec == ":" else 2] if fields[0] == "160000" else None
+        return listed
+
+    def listed(self, rev):
+        spec = self.specs[rev]
+        if spec not in self.listings:
+            self.listings[spec] = self.listing(spec)
+        return self.listings[spec]
+
+    def files(self, rev, globs):
+        regex = glob_regex(globs)
+        return [path for path in self.listed(rev) if regex and regex.match(path)]
+
+    def gitlink(self, rev, path):
+        return self.listed(rev).get(path)
+
+    def fact(self, name):
+        if name not in self.facts:
+            self.facts[name] = self.fact_runs[name](Tree(self))
+        return self.facts[name]
+
+
+class MemoryRepository(Repository):
+    """A repository held in dictionaries, as an `example()` describes one: its HEAD and its proposed tree."""
+
+    def __init__(self, settings, facts, changed, message, trees):
+        specs = {"head": "head", "index": "proposed", "proposed": "proposed", "worktree": "proposed"}
+        Repository.__init__(self, settings, facts, changed, message, specs, None)
+        self.trees = trees
+
+    def load(self, spec, paths):
+        found = [self.trees[spec].get(path) for path in paths]
+        return [None if isinstance(text, Gitlink) else text for text in found]
+
+    def listing(self, spec):
+        return {path: value.sha if isinstance(value, Gitlink) else None for path, value in sorted(self.trees[spec].items())}
+
+
+class Tree:
+    """The accessors a fact may use: the files of the change's revisions, never one path's change."""
+
+    def __init__(self, repository):
+        self.repository = repository
+
+    def setting(self, name):
+        return self.repository.settings.get(name, [])
+
+    def read(self, rev, path):
+        return self.repository.read(rev, path)
+
+    def files(self, rev, globs=("*",)):
+        return self.repository.files(rev, globs)
+
+    def grep(self, rev, pattern, globs=("*",)):
+        regex = re.compile(pattern)
+        anywhere = declared_patterns.compile(pattern)
+        found = []
+        paths = self.repository.files(rev, globs)
+        self.repository.prefetch(rev, paths)
+        for path in paths:
+            text = self.repository.read(rev, path)
+            if text is None or "\0" in text or not anywhere.search(text):
+                continue
+            for number, line in enumerate(split_lines(text), 1):
+                if regex.search(line):
+                    found.append([path, number, line])
+        return found
+
+
+class Context(Tree):
+    """The subject a check judges: one path of the change, or the change as a whole."""
+
+    def __init__(self, repository, path, lines, added, diff, ranges):
+        Tree.__init__(self, repository)
+        self.path_ = path
+        self.raw = lines
+        self.views = {"raw": lines}
+        self.added_ = added
+        self.added_set = set(added)
+        self.diff_ = diff
+        self.ranges_ = ranges
+        self.check = None
+        self.c_family = path.endswith(c_comment_extensions)
+        self.corpora = {}
+        self.scans = {}
+        self.hit_line_sets = {}
+
+    def view(self, view):
+        if view not in self.views:
+            if not self.c_family:
+                self.views[view] = self.raw
+            elif view == "code":
+                self.views[view] = blank_c_comments(self.raw, "comments")
+            elif view == "prose":
+                self.views[view] = blank_c_comments(self.raw, "literals")
+            else:
+                raise ValueError("unknown view: " + view)
+        return self.views[view]
+
+    def path(self):
+        return self.path_
+
+    def lines(self, rev="proposed", view="raw"):
+        if rev == "proposed":
+            return self.view(view)
+        lines = split_lines(self.repository.read(rev, self.path_) or "")
+        if view == "raw" or not self.c_family:
+            return lines
+        return blank_c_comments(lines, "comments" if view == "code" else "literals")
+
+    def added(self, path=None):
+        return self.added_ if path is None else self.repository.added_by_path.get(path, [])
+
+    def is_added(self, line):
+        return line in self.added_set
+
+    def corpus(self, view, scope):
+        """The lines of one view in one scope, joined by newlines, with where each starts and its line number."""
+        if (view, scope) not in self.corpora:
+            lines = self.view(view)
+            numbers = range(1, len(lines) + 1) if scope == "file" else [n for n in self.added_ if n <= len(lines)]
+            texts = [lines[number - 1] for number in numbers]
+            starts = list(itertools.accumulate((len(text) + 1 for text in texts), initial=0))
+            self.corpora[(view, scope)] = ("\n".join(texts), starts, numbers)
+        return self.corpora[(view, scope)]
+
+    def scanned(self, key, scope):
+        """The `(line, start, end)` hits of one of the check's patterns, scanned once per view for every check."""
+        view = self.check.view if self.c_family else "raw"
+        pattern = self.check.patterns[key]
+        found = self.scans.get((view, pattern, scope))
+        if found is None:
+            whole = self.scans.get((view, pattern, "file"))
+            if whole is not None:
+                found = [hit for hit in whole if hit[0] in self.added_set]
+            else:
+                found = scan(declared_patterns.compile(pattern), *self.corpus(view, scope))
+            self.scans[(view, pattern, scope)] = found
+        return found
+
+    def hits(self, keys, scope="added"):
+        keys = [keys] if isinstance(keys, str) else keys
+        lines = self.view(self.check.view)
+        found = [Hit(key, line, start, end, lines[line - 1]) for key in keys for line, start, end in self.scanned(key, scope)]
+        if len(keys) > 1:
+            found.sort(key=lambda hit: (hit.line, hit.start))
+        return found
+
+    def hit_line_set(self, key):
+        view = self.check.view if self.c_family else "raw"
+        identity = (view, self.check.patterns[key])
+        if identity not in self.hit_line_sets:
+            self.hit_line_sets[identity] = {line for line, _, _ in self.scanned(key, "file")}
+        return self.hit_line_sets[identity]
+
+    def has(self, key, line):
+        return line in self.hit_line_set(key)
+
+    def hit_lines(self, keys):
+        keys = [keys] if isinstance(keys, str) else keys
+        return sorted(set().union(*[self.hit_line_set(key) for key in keys]))
+
+    def fact(self, name):
+        return self.repository.fact(name)
+
+    def gitlink(self, rev, path):
+        return self.repository.gitlink(rev, path)
+
+    def changed(self, globs=("*",)):
+        regex = glob_regex(globs)
+        return [path for path in self.repository.changed if regex and regex.match(path)]
+
+    def message(self):
+        return self.repository.message
+
+    def diff(self):
+        return self.diff_
+
+    def ranges(self):
+        return self.ranges_
+
+    def tool(self, argv, stdin=None):
+        if shutil.which(argv[0]) is None:
+            return None
+        completed = subprocess.run(
+            list(argv),
+            input=None if stdin is None else stdin.encode("latin-1"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        return [completed.returncode, completed.stdout.decode("latin-1")]
+
+    def deny(self, at, message):
+        if at is None:
+            at = []
+        elif not isinstance(at, (list, tuple)):
+            at = [at]
+        evidence = []
+        numbers = []
+        last_line = None
+        lines = self.view(self.check.view)
+        for item in at:
+            if isinstance(item, Hit):
+                if item.line != last_line:
+                    evidence.append("+" + item.text)
+                last_line = item.line
+                numbers.append(item.line)
+            elif isinstance(item, int):
+                if item != last_line and 1 <= item <= len(lines):
+                    evidence.append("+" + lines[item - 1])
+                last_line = item
+                numbers.append(item)
+            else:
+                evidence.extend(str(item).split("\n"))
+        return Verdict(self.check.name, self.path_ or None, message, evidence, sorted(set(numbers)))
+
+
+class Registry:
+    """The checks, facts, examples and settings the two `.star` files declare, in declaration order."""
+
+    def __init__(self):
+        self.checks = []
+        self.facts = {}
+        self.examples = []
+        self.settings = {}
+        self.origin = ""
+
+    def check(self, name, run=None, trigger="edit", paths=("*",), exclude=(), view="code", patterns=None, when="hits",
+              unless=(), message=None):
+        if run is None and (message is None or not patterns):
+            raise ValueError("check %s needs a function, or patterns and a message" % name)
+        if run is not None and message is not None:
+            raise ValueError("check %s has both a function and a message; a data check has no function" % name)
+        for key in unless:
+            if key not in (patterns or {}):
+                raise ValueError("check %s names %s in unless, which is none of its patterns" % (name, key))
+        for key, pattern in (patterns or {}).items():
+            problem = pattern_refusal(pattern)
+            if problem:
+                raise ValueError("check %s pattern %s %r has %s" % (name, key, pattern, problem))
+        self.checks.append(Check(name, run or judge_data, trigger, paths, exclude, view, dict(patterns or {}), when,
+                                 tuple(unless), message, self.origin))
+
+    def fact(self, name, run):
+        self.facts[name] = run
+
+    def example(self, rejects=None, accepts=None, warns=None, path="", text="", head=None, files=None, message=None,
+                also=(), settings=None):
+        caller = sys._getframe(1)
+        named = [name for name in (rejects, accepts, warns) if name]
+        if len(named) != 1:
+            raise ValueError("an example names exactly one of rejects, accepts and warns")
+        kind = "rejects" if rejects else "warns" if warns else "accepts"
+        self.examples.append({
+            "name": named[0], "kind": kind, "path": path, "text": text, "head": head,
+            "files": files or {}, "message": message, "also": set(also), "settings": settings or {},
+            "origin": "%s:%d" % (os.path.basename(caller.f_code.co_filename), caller.f_lineno),
+        })
+
+    def define(self, **values):
+        self.settings.update(values)
+
+    def load(self):
+        environment = {
+            "check": self.check,
+            "fact": self.fact,
+            "example": self.example,
+            "gitlink": Gitlink,
+            "settings": self.define,
+            "guideline": lambda *arguments, **keywords: None,
+            "re": re,
+            "blank": blank_c_comments,
+            "fail": fail,
+            "print": warn,
+        }
+        names = ("shared.star", "project.star")
+        codes = compiled_rules(names, set(environment) | set(starlark_builtins))
+        environment["__builtins__"] = {name: getattr(builtins, name) for name in starlark_builtins}
+        for name, code in zip(names, codes):
+            self.origin = name
+            exec(code, environment)
+        # A project drops a shared check it replaces with its own, or one its sibling hooks never ran.
+        replaced = self.settings.get("replaced_checks", [])
+        self.checks = [check for check in self.checks if check.origin == "project.star" or check.name not in replaced]
+        self.examples = [example for example in self.examples
+                         if example["origin"].startswith("project.star") or example["name"] not in replaced]
+
+
+judging = {}
+
+
+def warn(*arguments):
+    """The `print` the checks call: a warning that judges nothing, emitted with the verdicts of the check printing it."""
+    text = " ".join(str(argument) for argument in arguments)
+    context = judging.get(threading.get_ident())
+    if context is None:
+        sys.stderr.buffer.write((text + "\n").encode("latin-1"))
+    else:
+        context.warnings.append(text)
+
+
+def fail(*arguments):
+    raise RuntimeError(" ".join(str(argument) for argument in arguments))
+
+
+def covers(globs, path, matched):
+    if globs not in matched:
+        regex = glob_regex(globs)
+        matched[globs] = regex is not None and regex.match(path) is not None
+    return matched[globs]
+
+
+def applies(check, context, matched):
+    path = context.path_
+    return not path or (covers(check.include, path, matched) and not covers(check.exclude, path, matched))
+
+
+def verdicts_of(check, context):
+    """The warnings, then the verdicts, of one check on one context; nothing when no pattern of it hits an added line."""
+    context.check = check
+    context.warnings = []
+    judging[threading.get_ident()] = context
+    if check.gates is not None and check.trigger in ("edit", "staged"):
+        if not context.added_ or (check.patterns and not any(context.scanned(key, "added") for key in check.gates)):
+            return []
+    verdicts = list(check.run(context) or [])
+    return [Verdict(check.name, context.path_ or None, text, [], [], True) for text in context.warnings] + verdicts
+
+
+def run_checks(checks, context, emit, started):
+    """Hands `emit` the verdicts of each check that applies, in declaration order, taking those `started` already ran."""
+    denied = 0
+    matched = {}
+    for check in checks:
+        if applies(check, context, matched):
+            future = started.get((context, check))
+            for verdict in future.result() if future else verdicts_of(check, context):
+                emit(verdict)
+                denied += not verdict.warn
+    return denied
+
+
+def judge(registry, repository, subjects, triggers, emit):
+    """Judges each `(path, lines, piece)` in order, then with `staged` the change as a whole; returns the denials.
+
+    Every check calling `c.tool` starts first on a thread pool, so the formatters run side by side while the other
+    checks are judged, and its verdicts still emit in path order, then declaration order.
+    """
+    exempt = glob_regex(repository.settings.get("judging_exempt", []))
+    subjects = list(subjects)
+    repository.added_by_path = {path: piece["added"] for path, _, piece in subjects}
+    checks = [check for check in registry.checks if check.trigger in triggers]
+    whole = [check for check in registry.checks if check.trigger == "tree"] if "staged" in triggers else []
+    contexts = [Context(repository, path, lines, piece["added"], piece["diff"], piece["ranges"])
+                for path, lines, piece in subjects if not (exempt and exempt.match(path))]
+    tree = Context(repository, "", [], [], [], [])
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        started = {}
+        for context, applicable in [(context, checks) for context in contexts] + [(tree, whole)]:
+            matched = {}
+            for check in applicable:
+                if check.tool and applies(check, context, matched):
+                    started[(context, check)] = pool.submit(verdicts_of, check, copy.copy(context))
+        denied = sum(run_checks(checks, context, emit, started) for context in contexts)
+        return denied + run_checks(whole, tree, emit, started)
+
+
+class Report:
+    """Prints each verdict as it comes, or with `--verdicts-json` collects them into one JSON array."""
+
+    def __init__(self, prefix, as_json):
+        self.prefix = prefix
+        self.records = [] if as_json else None
+
+    def __call__(self, verdict):
+        if self.records is not None:
+            first = verdict.message.split("\n")[0]
+            self.records.append({"check": verdict.check, "path": verdict.path, "lines": verdict.lines, "warn": verdict.warn, "message": first})
+        elif verdict.warn:
+            sys.stderr.buffer.write((verdict.message + "\n").encode("latin-1"))
+        else:
+            lines = [self.prefix + line for line in verdict.message.split("\n")] + verdict.evidence[:5]
+            sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("latin-1"))
+
+    def finish(self, denied, advice):
+        if self.records is not None:
+            print(json.dumps(self.records))
+        elif denied:
+            print("")
+            print(advice)
+        return 1 if denied else 0
+
+
+no_change = {"added": [], "diff": [], "ranges": []}
+
+
+def split_diff(lines):
+    """Splits a zero-context diff into one record per file in diff order: hunk lines, added lines, clang ranges."""
+    files = []
+    current = None
+    for line in lines:
+        if line.startswith("diff --git "):
+            current = {"diff": [], "added": [], "ranges": [], "hunk": False}
+            files.append(current)
+            continue
+        if current is None:
+            continue
+        if line.startswith("@@"):
+            current["hunk"] = True
+            new_range = line.split(" ")[2].split(",")
+            start = int(new_range[0][1:])
+            count = 1 if len(new_range) == 1 else int(new_range[1])
+            current["added"].extend(range(start, start + count))
+            current["ranges"].append([start, start + (count if count else 1) - 1])
+        if current["hunk"]:
+            current["diff"].append(line)
+    return files
+
+
+def hunk_range(first, last):
+    count = last - first
+    start = first + 1 if count else first
+    return "%d" % start if count == 1 else "%d,%d" % (start, count)
+
+
+def memory_piece(old, new):
+    """The diff record of one path of an example, with the hunks `git diff --unified=0` prints."""
+    before, after = split_lines(old or ""), split_lines(new)
+    diff = ["diff --git "]
+    for tag, first, last, new_first, new_last in difflib.SequenceMatcher(None, before, after, False).get_opcodes():
+        if tag != "equal":
+            diff.append("@@ -%s +%s @@" % (hunk_range(first, last), hunk_range(new_first, new_last)))
+            diff += ["-" + line for line in before[first:last]] + ["+" + line for line in after[new_first:new_last]]
+    return split_diff(diff)[0]
+
+
+placeholder = python_re.compile(r"@([a-z_]+)@")
+
+
+def expand(settings, text):
+    """Replaces each `@name@` naming a setting with its value, or with a list setting's first item."""
+
+    def value(match):
+        found = settings.get(match.group(1))
+        if found is None:
+            return match.group(0)
+        if isinstance(found, list):
+            return found[0] if found else ""
+        return str(found)
+
+    return placeholder.sub(value, text)
+
+
+def judge_example(registry, example):
+    """The verdicts on one `example()`, judged against a repository held in memory."""
+    settings = dict(registry.settings, **example["settings"])
+
+    def tree(entries):
+        return {expand(settings, name): body if isinstance(body, Gitlink) else expand(settings, body) for name, body in entries.items()}
+
+    def diffed(body):
+        return "Subproject commit %s\n" % body.sha if isinstance(body, Gitlink) else body
+
+    path = expand(settings, example["path"])
+    proposed = tree(example["files"])
+    if path:
+        proposed[path] = expand(settings, example["text"])
+    head = example["head"]
+    head = tree(head if isinstance(head, dict) else {} if head is None else {path: head})
+    changed = [name for name in sorted(proposed) if proposed[name] != head.get(name)]
+    message = example["message"]
+    trees = {"head": head, "proposed": proposed}
+    repository = MemoryRepository(settings, registry.facts, changed, "" if message is None else expand(settings, message), trees)
+    verdicts = []
+    if message is None:
+        subjects = [(name, [] if isinstance(proposed[name], Gitlink) else split_lines(proposed[name]),
+                     memory_piece(diffed(head.get(name)), diffed(proposed[name]))) for name in changed]
+        judge(registry, repository, subjects, ("edit", "staged"), verdicts.append)
+    else:
+        commit_checks = [check for check in registry.checks if check.trigger == "commit"]
+        run_checks(commit_checks, Context(repository, "", [], [], [], []), verdicts.append, {})
+    return verdicts
+
+
+def selftest(registry):
+    """Judges every `example()` in memory and reports each whose denials or warnings differ from the expected ones."""
+    passed = failed = 0
+    # Tools run from an empty directory, so no repository's own configuration, like its `ruff` rules, judges an example
+    with tempfile.TemporaryDirectory() as empty, contextlib.chdir(empty):
+        for example in registry.examples:
+            expected = {example["name"]} | example["also"] if example["kind"] == "rejects" else set()
+            try:
+                verdicts = judge_example(registry, example)
+                denied = {verdict.check for verdict in verdicts if not verdict.warn}
+                warned = [verdict.check for verdict in verdicts if verdict.warn]
+            except Exception as error:
+                denied, warned = {"%s: %s" % (type(error).__name__, error)}, []
+            if denied == expected and (example["kind"] != "warns" or warned == [example["name"]]):
+                passed += 1
+                continue
+            failed += 1
+            print("FAIL  %s %s %s, denied: %s, warned: %s" % (example["origin"], example["kind"], example["name"],
+                                                             ", ".join(sorted(denied)) or "nothing", ", ".join(warned) or "nothing"))
+    print("selftest: %d passed, %d failed under python3" % (passed, failed))
+    return 1 if failed else 0
+
+
+usage = "usage: pre-commit [--repo <dir>] [--commit <rev>] [--verdicts-json] [--message [<file>] | --selftest |\n" \
+        "                  --changed-lines <path>... | --all-lines <path>...]\n"
+
+
+def parse_arguments(arguments):
+    options = {"commit": None, "repo": None, "message": None, "json": False, "selftest": False, "mode": None, "paths": []}
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        following = arguments[index + 1] if index + 1 < len(arguments) else None
+        if argument in ("--changed-lines", "--all-lines"):
+            options["mode"], options["paths"] = argument, arguments[index + 1 :]
+            break
+        if argument == "--verdicts-json":
+            options["json"] = True
+        elif argument == "--selftest":
+            options["selftest"] = True
+        elif argument == "--message":
+            # With `--commit` the message is the commit's own, so the file is optional.
+            takes_file = following is not None and not following.startswith("--")
+            options["message"] = following if takes_file else ""
+            if takes_file:
+                index += 1
+        elif argument in ("--commit", "--repo") and following:
+            options[argument[2:]] = following
+            index += 1
+        else:
+            sys.stderr.write(usage)
+            sys.exit(2)
+        index += 1
+    return options
+
+
+def main():
+    options = parse_arguments(sys.argv[1:])
+    registry = Registry()
+    registry.load()
+    if options["selftest"]:
+        return selftest(registry)
+    if options["repo"]:
+        os.chdir(options["repo"])
+    objects = Objects()
+    message = ""
+    if options["commit"]:
+        commit = objects.read([options["commit"] + "^{commit}"], b"commit")[0]
+        if commit is None:
+            sys.stderr.write("pre-commit: %s names no commit\n" % options["commit"])
+            return 2
+        header, _, message = commit.partition("\n\n")
+        tree = header.split("\n")[0][len("tree ") :]
+        parents = [line[len("parent ") :] for line in header.split("\n") if line.startswith("parent ")]
+        parent = parents[0] if parents else git("hash-object", "-t", "tree", "/dev/null").strip()
+        specs = {"head": parent + ":", "index": tree + ":", "proposed": tree + ":", "worktree": tree + ":"}
+        compared = ("diff-tree", "-r", "--no-color", "--no-ext-diff", "--no-textconv", parent, tree)
+    else:
+        if options["message"]:
+            message = read_file(options["message"]) or ""
+        specs = {"head": "HEAD:", "index": ":", "proposed": ":" if options["mode"] is None else None, "worktree": None}
+        compared = ("diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv")
+    if options["message"] is not None:
+        report = Report("commit-msg: ", options["json"])
+        changed = [path for path in git(*compared, "--name-only", "-z", "--find-renames", "--diff-filter=ACMR").split("\0") if path]
+        repository = Repository(registry.settings, registry.facts, changed, message, specs, objects)
+        commit_checks = [check for check in registry.checks if check.trigger == "commit"]
+        denied = run_checks(commit_checks, Context(repository, "", [], [], [], []), report, {})
+        return report.finish(denied, "Amend the message and commit again. Bypass knowingly with: git commit --no-verify")
+    report = Report("pre-commit: ", options["json"])
+    advice = "Fix the staged changes and commit again. Bypass knowingly with: git commit --no-verify"
+    if options["mode"] is None:
+        changed = [path for path in git(*compared, "--name-only", "-z", "--find-renames", "--diff-filter=ACMR", required=True).split("\0") if path]
+        pieces = split_diff(split_lines(git(*compared, "--unified=0", "--find-renames", "--diff-filter=ACMR", required=True)))
+        repository = Repository(registry.settings, registry.facts, changed, "", specs, objects)
+        repository.prefetch("proposed", changed)
+        subjects = (
+            (path, split_lines(repository.read("proposed", path) or ""), pieces[ordinal] if ordinal < len(pieces) else no_change)
+            for ordinal, path in enumerate(changed)
+        )
+        denied = judge(registry, repository, subjects, ("edit", "staged"), report)
+    else:
+        paths = options["paths"]
+        repository = Repository(registry.settings, registry.facts, paths, "", specs, objects)
+        denied = judge(registry, repository, worktree_subjects(repository, options["mode"], paths), ("edit",), report)
+    return report.finish(denied, "pre-commit: %d check(s) failed\n%s" % (denied, advice))
+
+
+def worktree_subjects(repository, mode, paths):
+    """Each named working-tree file with the lines it changed since HEAD, or with every line outside a function body."""
+    existing = [path for path in paths if os.path.isfile(path)]
+    pieces = {}
+    if mode == "--changed-lines" and existing:
+        compared = ("diff", "HEAD", "--relative", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv")
+        names = [path for path in git(*compared, "--name-only", "-z", "--", *existing).split("\0") if path]
+        pieces = dict(zip(names, split_diff(split_lines(git(*compared, "--unified=0", "--", *existing)))))
+    for path in existing:
+        lines = split_lines(repository.read("worktree", path) or "")
+        if mode == "--changed-lines":
+            piece = pieces.get(os.path.normpath(path))
+            if piece is not None:
+                yield path, lines, piece
+            continue
+        stripped = lines[:]
+        while stripped and stripped[-1] == "":
+            stripped.pop()
+        if stripped:
+            added = lines_outside_function_bodies(path, stripped)
+            yield path, lines, {"added": added, "diff": ["+" + lines[line - 1] for line in added], "ranges": []}
+
+
+if __name__ == "__main__":
+    sys.exit(main())

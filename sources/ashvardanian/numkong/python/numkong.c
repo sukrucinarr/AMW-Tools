@@ -1,0 +1,1666 @@
+/**
+ *  @file python/numkong.c
+ *  @author Ash Vardanian
+ *  @date January 1, 2023
+ *  @brief Pure CPython bindings for NumKong.
+ *
+ *  @section numkong_latency_quality_arguments Latency, Quality, and Arguments Parsing
+ *
+ *  The complexity of implementing high-quality CPython bindings is often underestimated, so avoid
+ *  high-level wrappers like PyBind11 and NanoBind, and SWIG-like toolchains. Most of them map
+ *  callbacks to object or module properties through expensive dynamic data structures rather than
+ *  the CPython API, making them too slow for low-latency operations such as checking container
+ *  lengths, handling vectors, or processing strings.
+ *
+ *  Once you work directly with the CPython API, there is substantial boilerplate code to write, and
+ *  it is common to use @c PyArg_ParseTupleAndKeywords or @c PyArg_ParseTuple. Those functions parse
+ *  format specifier strings at runtime, which @b cannot be fast by design. Moreover, they do not
+ *  support the Python "Fast Calling Convention". In a typical scenario, a function is defined with
+ *  `METH_VARARGS | METH_KEYWORDS`. The signature looks like this:
+ *
+ *  @code{.c}
+ *      static PyObject* cdist(
+ *          PyObject * self,
+ *          PyObject * positional_args_tuple,
+ *          PyObject * named_args_dict) {
+ *          PyObject * a_obj, b_obj, metric_obj, out_obj, dtype_obj, out_dtype_obj, threads_obj;
+ *          static char* names[] = {"a", "b", "metric", "threads", "dtype", "out_dtype", NULL};
+ *          if (!PyArg_ParseTupleAndKeywords(
+ *              positional_args_tuple, named_args_dict, "OO|s$Kss", names,
+ *              &a_obj, &b_obj, &metric_str, &threads, &dtype_str, &out_dtype_str))
+ *              return NULL;
+ *          ...
+ *  @endcode
+ *
+ *  This @c cdist example takes 2 positional, 1 positional or named, and 3 named-only arguments.
+ *  An alternative with @c METH_FASTCALL uses a function signature like:
+ *
+ *  @code{.c}
+ *     static PyObject* cdist(
+ *          PyObject * self,
+ *          PyObject * const * args_c_array,         //! C array of `args_count` pointers
+ *          Py_ssize_t const positional_args_count,  //! The `args_c_array` may be larger than this
+ *          PyObject * args_names_tuple) {           //! May be smaller than `args_count`
+ *          Py_ssize_t args_names_count = args_names_tuple ? PyTuple_Size(args_names_tuple) : 0;
+ *          Py_ssize_t args_count = positional_args_count + args_names_count;
+ *          ...
+ *  @endcode
+ *
+ *  The positional elements are easy to access in that C array, but parsing the named arguments is
+ *  tricky, and some ill-formed calls provide more positional arguments than expected.
+ *
+ *  @code{.py}
+ *  cdist(a, b, "cos", "dos")                # positional_args_count == 4, args_names_count == 0
+ *  cdist(a, b, "cos", metric="dos")         # positional_args_count == 3, args_names_count == 1
+ *  cdist(a, b, metric="cos", metric="dos")  # positional_args_count == 2, args_names_count == 2
+ *  @endcode
+ *
+ *  If the same argument is provided twice, a @c TypeError is raised. If the argument is not found,
+ *  a @c KeyError is raised.
+ *
+ *  @see Discount on keyword arguments in Python: https://ashvardanian.com/posts/discount-on-keyword-arguments-in-python/
+ *
+ *  @section numkong_buffer_protocol_numpy Buffer Protocol and NumPy Compatibility
+ *
+ *  Most modern machine learning frameworks struggle with buffer protocol compatibility, providing
+ *  at best zero-copy NumPy views of the underlying data, which introduces an unnecessary dependency
+ *  on NumPy, an allocation for the wrapper, and constraints on the supported numeric types, a
+ *  limitation because PyTorch and TensorFlow have richer type systems than NumPy.
+ *
+ *  A PyTorch @c Tensor cannot be converted to a @c memoryview object.
+ *  Converting a @c bf16 TensorFlow @c Tensor to a @c memoryview raises:
+ *
+ *      ! ValueError: cannot include dtype 'E' in a buffer
+ *
+ *  Moreover, the CPython and NumPy documentation diverge on format specifiers for the @c typestr
+ *  and @c format data type descriptor strings, which makes development error-prone. NumKong is
+ *  @b one of the few packages that attempts to provide interoperability.
+ *
+ *  @see NumPy array interface: https://numpy.org/doc/stable/reference/arrays.interface.html
+ *  @see Array interfaces in PyTorch: https://pearu.github.io/array_interface_pytorch.html
+ *  @see PyTorch buffer protocol issue: https://github.com/pytorch/pytorch/issues/54138
+ *  @see pybind11 buffer protocol issue: https://github.com/pybind/pybind11/issues/1908
+ */
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include <structmember.h>
+
+#include <numkong/numkong.h>
+
+#include "numkong.h"
+#include "tensor.h"
+#include "matrix.h"
+#include "types.h"
+#include "distance.h"
+#include "each.h"
+#include "trigonometry.h"
+#include "geospatial.h"
+#include "shapes.h"
+#include "alignments.h"
+#include "attention.h"
+#include "maxsim.h"
+#include "numpy_interop.h"
+#include "dlpack_interop.h"
+
+nk_dtype_conversion_info_t const nk_dtype_conversion_infos[] = {
+    {nk_f64_k, "float64", "d", "<f8", sizeof(nk_f64_t)},
+    {nk_f32_k, "float32", "f", "<f4", sizeof(nk_f32_t)},
+    {nk_f16_k, "float16", "e", "<f2", sizeof(nk_f16_t)},
+    {nk_bf16_k, "bfloat16", "bf16", "<V2", sizeof(nk_bf16_t)},
+    {nk_e4m3_k, "e4m3", "e4m3", "|V1", sizeof(nk_e4m3_t)},
+    {nk_e5m2_k, "e5m2", "e5m2", "|V1", sizeof(nk_e5m2_t)},
+    {nk_e2m3_k, "e2m3", "e2m3", "|V1", sizeof(nk_e2m3_t)},
+    {nk_e3m2_k, "e3m2", "e3m2", "|V1", sizeof(nk_e3m2_t)},
+    {nk_i4_k, "int4", "i4", "|V1", sizeof(nk_i4x2_t)},
+    {nk_u4_k, "uint4", "u4", "|V1", sizeof(nk_u4x2_t)},
+    // Block-scaled building blocks: packed FP4 element nibble + the two scale-byte formats.
+    // E2M1 is a 4-bit nibble packed 2/byte, mirroring the int4/uint4 "|V1" byte-container view.
+    // UE8M0, MX pow-2 scale, and UE4M3, NVFP4 scale, are whole bytes viewed as opaque "|u1".
+    {nk_e2m1_k, "float4_e2m1", "e2m1", "|V1", sizeof(nk_e2m1x2_t)},
+    {nk_ue8m0_k, "float8_e8m0", "e8m0", "|u1", sizeof(nk_ue8m0_t)},
+    {nk_ue4m3_k, "ue4m3", "ue4m3", "|u1", sizeof(nk_ue4m3_t)},
+    {nk_f64c_k, "complex128", "Zd", "<c16", sizeof(nk_f64_t) * 2},
+    {nk_f32c_k, "complex64", "Zf", "<c8", sizeof(nk_f32_t) * 2},
+    {nk_f16c_k, "complex32", "Ze", "|V4", sizeof(nk_f16_t) * 2},
+    {nk_bf16c_k, "bfloat16c", "bcomplex32", "|V4", sizeof(nk_bf16_t) * 2},
+    {nk_u1_k, "uint1", "?", "|V1", sizeof(nk_u1x8_t)},
+    {nk_i8_k, "int8", "b", "|i1", sizeof(nk_i8_t)},
+    {nk_u8_k, "uint8", "B", "|u1", sizeof(nk_u8_t)},
+    {nk_i16_k, "int16", "h", "<i2", sizeof(nk_i16_t)},
+    {nk_u16_k, "uint16", "H", "<u2", sizeof(nk_u16_t)},
+#if SIZEOF_LONG == 4
+    // PEP 3118 format characters for integers depend on sizeof(long):
+    //     ILP32 / LLP64 — Windows, i386, WASM:    long = 4 bytes → 'l'/'L' = int32/uint32
+    //     LP64 — Linux x86_64, macOS arm64:       long = 8 bytes → 'l'/'L' = int64/uint64
+    // CPython's pyconfig.h provides SIZEOF_LONG on all platforms, and these must match
+    // `py_string_to_nk_dtype` so round-tripping through the buffer protocol works correctly.
+    {nk_i32_k, "int32", "l", "<i4", sizeof(nk_i32_t)},
+    {nk_u32_k, "uint32", "L", "<u4", sizeof(nk_u32_t)},
+    {nk_i64_k, "int64", "q", "<i8", sizeof(nk_i64_t)},
+    {nk_u64_k, "uint64", "Q", "<u8", sizeof(nk_u64_t)},
+#else
+    {nk_i32_k, "int32", "i", "<i4", sizeof(nk_i32_t)},
+    {nk_u32_k, "uint32", "I", "<u4", sizeof(nk_u32_t)},
+    {nk_i64_k, "int64", "l", "<i8", sizeof(nk_i64_t)},
+    {nk_u64_k, "uint64", "L", "<u8", sizeof(nk_u64_t)},
+#endif
+};
+
+size_t const nk_dtype_table_size = sizeof(nk_dtype_conversion_infos) / sizeof(nk_dtype_conversion_infos[0]);
+
+nk_dtype_conversion_info_t const *nk_dtype_conversion_info(nk_dtype_t dtype) {
+    for (size_t i = 0; i < nk_dtype_table_size; i++) {
+        if (nk_dtype_conversion_infos[i].dtype == dtype) return &nk_dtype_conversion_infos[i];
+    }
+    return NULL;
+}
+
+size_t nk_dtype_bytes_per_value(nk_dtype_t dtype) {
+    nk_dtype_conversion_info_t const *info = nk_dtype_conversion_info(dtype);
+    return info ? info->item_size : 0;
+}
+
+char const *nk_dtype_python_name(nk_dtype_t dtype) {
+    nk_dtype_conversion_info_t const *info = nk_dtype_conversion_info(dtype);
+    return info ? info->name : "unknown";
+}
+
+char const *nk_dtype_to_numpy_typestr(nk_dtype_t dtype) {
+    nk_dtype_conversion_info_t const *info = nk_dtype_conversion_info(dtype);
+    return info ? info->numpy_typestr : "|V1";
+}
+
+char const *nk_dtype_to_pybuffer_typestr(nk_dtype_t dtype) {
+    nk_dtype_conversion_info_t const *info = nk_dtype_conversion_info(dtype);
+    return info ? info->pybuffer_typestr : "unknown";
+}
+
+nk_dtype_t resolve_nk_dtype_in_py_buffer(Py_buffer const *buffer) {
+    if (buffer->obj && PyObject_TypeCheck(buffer->obj, &TensorType)) return ((Tensor *)buffer->obj)->dtype;
+    return buffer->format ? py_string_to_nk_dtype(buffer->format, (Py_ssize_t)strlen(buffer->format))
+                          : nk_dtype_unknown_k;
+}
+
+/** Per-component bit width: for complex types returns the width of one component. */
+nk_size_t nk_dtype_component_bits_(nk_dtype_t dtype) {
+    nk_size_t bits = nk_dtype_bits(dtype);
+    if (nk_dtype_family(dtype) == nk_dtype_family_complex_float_k) bits /= 2;
+    return bits;
+}
+
+/** Returns the signed integer dtype at the given bit width, or nk_dtype_unknown_k. */
+nk_dtype_t nk_signed_int_at_bits_(nk_size_t bits) {
+    switch (bits) {
+    case 4: return nk_i4_k;
+    case 8: return nk_i8_k;
+    case 16: return nk_i16_k;
+    case 32: return nk_i32_k;
+    case 64: return nk_i64_k;
+    default: return nk_dtype_unknown_k;
+    }
+}
+
+/** Returns the unsigned integer dtype at the given bit width, or nk_dtype_unknown_k. */
+nk_dtype_t nk_unsigned_int_at_bits_(nk_size_t bits) {
+    switch (bits) {
+    case 4: return nk_u4_k;
+    case 8: return nk_u8_k;
+    case 16: return nk_u16_k;
+    case 32: return nk_u32_k;
+    case 64: return nk_u64_k;
+    default: return nk_dtype_unknown_k;
+    }
+}
+
+/** Returns the next power-of-two bit width, doubling from the given width. */
+nk_size_t nk_next_int_bits_(nk_size_t bits) {
+    if (bits < 8) return 8;
+    if (bits < 16) return 16;
+    if (bits < 32) return 32;
+    if (bits < 64) return 64;
+    return 0; // overflow
+}
+
+/** Returns the IEEE float dtype at the given bit width, or nk_dtype_unknown_k. */
+nk_dtype_t nk_float_at_bits_(nk_size_t bits) {
+    switch (bits) {
+    case 16: return nk_f16_k;
+    case 32: return nk_f32_k;
+    case 64: return nk_f64_k;
+    default: return nk_dtype_unknown_k;
+    }
+}
+
+/** Returns the complex dtype with components of the given bit width, or nk_dtype_unknown_k. */
+nk_dtype_t nk_complex_at_bits_(nk_size_t bits) {
+    switch (bits) {
+    case 16: return nk_f16c_k;
+    case 32: return nk_f32c_k;
+    case 64: return nk_f64c_k;
+    default: return nk_dtype_unknown_k;
+    }
+}
+
+/** Bit width of the narrowest IEEE float holding every value of a component of @p dtype, or 0. */
+nk_size_t nk_float_bits_holding_(nk_dtype_t dtype) {
+    nk_size_t const bits = nk_dtype_component_bits_(dtype);
+    switch (nk_dtype_family(dtype)) {
+    case nk_dtype_family_float_k: return nk_float_at_bits_(bits) == dtype ? bits : 32;
+    case nk_dtype_family_complex_float_k: return nk_complex_at_bits_(bits) == dtype ? bits : 32;
+    case nk_dtype_family_int_k:
+    case nk_dtype_family_uint_k: return bits >= 32 ? 64 : nk_next_int_bits_(bits < 8 ? 8 : bits);
+    default: return 0;
+    }
+}
+
+nk_dtype_t nk_dtype_promote(nk_dtype_t a, nk_dtype_t b) {
+    if (a == b) return a;
+
+    nk_dtype_family_t family_a = nk_dtype_family(a), family_b = nk_dtype_family(b);
+    nk_size_t bits_a = nk_dtype_component_bits_(a), bits_b = nk_dtype_component_bits_(b);
+    if (bits_a == 0 || bits_b == 0) return nk_dtype_unknown_k;
+
+    // Same integer family: return wider
+    if (family_a == family_b && family_a == nk_dtype_family_int_k)
+        return nk_signed_int_at_bits_(bits_a >= bits_b ? bits_a : bits_b);
+    if (family_a == family_b && family_a == nk_dtype_family_uint_k)
+        return nk_unsigned_int_at_bits_(bits_a >= bits_b ? bits_a : bits_b);
+
+    // Signed + unsigned → next wider signed if needed
+    if ((family_a == nk_dtype_family_int_k && family_b == nk_dtype_family_uint_k) ||
+        (family_a == nk_dtype_family_uint_k && family_b == nk_dtype_family_int_k)) {
+        nk_size_t unsigned_bits = (family_a == nk_dtype_family_uint_k) ? bits_a : bits_b;
+        nk_size_t signed_bits = (family_a == nk_dtype_family_int_k) ? bits_a : bits_b;
+        if (unsigned_bits >= signed_bits) return nk_signed_int_at_bits_(nk_next_int_bits_(unsigned_bits));
+        return nk_signed_int_at_bits_(signed_bits >= unsigned_bits ? signed_bits : unsigned_bits);
+    }
+
+    // Any float or complex operand → the narrowest IEEE float holding both, complex if either is
+    nk_size_t const float_bits_a = nk_float_bits_holding_(a), float_bits_b = nk_float_bits_holding_(b);
+    if (float_bits_a == 0 || float_bits_b == 0) return nk_dtype_unknown_k;
+    nk_size_t const float_bits = float_bits_a >= float_bits_b ? float_bits_a : float_bits_b;
+    int const either_complex = family_a == nk_dtype_family_complex_float_k ||
+                               family_b == nk_dtype_family_complex_float_k;
+    return either_complex ? nk_complex_at_bits_(float_bits) : nk_float_at_bits_(float_bits);
+}
+
+int same_string(char const *a, char const *b) { return strcmp(a, b) == 0; }
+
+int same_string_n(char const *input, Py_ssize_t input_len, char const *literal, Py_ssize_t literal_len) {
+    return input_len == literal_len && memcmp(input, literal, (size_t)input_len) == 0;
+}
+
+/** Convenience macro: compare input of known length against a string literal. */
+#define same_literal_(input, len, literal) same_string_n((input), (len), (literal), (Py_ssize_t)(sizeof(literal) - 1))
+
+nk_dtype_t py_string_to_nk_dtype(char const *name, Py_ssize_t len) {
+    switch (len) {
+    case 1:
+        switch (name[0]) {
+        // Floating-point
+        case 'f': return nk_f32_k;
+        case 'e': return nk_f16_k;
+        case 'd': return nk_f64_k;
+        // Complex
+        case 'F': return nk_f32c_k;
+        case 'D': return nk_f64c_k;
+        case 'E': return nk_f16c_k;
+        // Boolean
+        case '?': return nk_u1_k;
+        // Signed integers
+        case 'b': return nk_i8_k;
+        case 'h': return nk_i16_k;
+        // Unsigned integers
+        case 'B': return nk_u8_k;
+        case 'H': return nk_u16_k;
+        // `int` is 32 bits and `long long` 64 everywhere; only `long` follows the platform
+        case 'i': return nk_i32_k;
+        case 'I': return nk_u32_k;
+        case 'q': return nk_i64_k;
+        case 'Q': return nk_u64_k;
+#if SIZEOF_LONG == 4
+        case 'l': return nk_i32_k;
+        case 'L': return nk_u32_k;
+#else
+        case 'l': return nk_i64_k;
+        case 'L': return nk_u64_k;
+#endif
+        }
+        break;
+
+    case 2:
+        // Complex: "Zf" → f32c, "Zd" → f64c, "Ze" → f16c
+        if (same_literal_(name, len, "Zf")) return nk_f32c_k;
+        if (same_literal_(name, len, "Zd")) return nk_f64c_k;
+        if (same_literal_(name, len, "Ze")) return nk_f16c_k;
+        // Buffer protocol shorthand
+        if (same_literal_(name, len, "<f")) return nk_f32_k;
+        if (same_literal_(name, len, "<e")) return nk_f16_k;
+        if (same_literal_(name, len, "<d")) return nk_f64_k;
+        if (same_literal_(name, len, "<F")) return nk_f32c_k;
+        if (same_literal_(name, len, "<D")) return nk_f64c_k;
+        if (same_literal_(name, len, "<E")) return nk_f16c_k;
+        if (same_literal_(name, len, "<b")) return nk_i8_k;
+        if (same_literal_(name, len, "<B")) return nk_u8_k;
+        if (same_literal_(name, len, "<h")) return nk_i16_k;
+        if (same_literal_(name, len, "<H")) return nk_u16_k;
+        if (same_literal_(name, len, "<i")) return nk_i32_k;
+        if (same_literal_(name, len, "<I")) return nk_u32_k;
+        if (same_literal_(name, len, "<q")) return nk_i64_k;
+        if (same_literal_(name, len, "<Q")) return nk_u64_k;
+#if SIZEOF_LONG == 4
+        if (same_literal_(name, len, "<l")) return nk_i32_k;
+        if (same_literal_(name, len, "<L")) return nk_u32_k;
+#else
+        if (same_literal_(name, len, "<l")) return nk_i64_k;
+        if (same_literal_(name, len, "<L")) return nk_u64_k;
+#endif
+        break;
+
+    case 3:
+        // Floating-point: "f16", "f32", "f64"
+        if (same_literal_(name, len, "f16")) return nk_f16_k;
+        if (same_literal_(name, len, "f32")) return nk_f32_k;
+        if (same_literal_(name, len, "f64")) return nk_f64_k;
+        // NumPy array interface typestr: "<f2", "<f4", "<f8"
+        if (same_literal_(name, len, "<f2")) return nk_f16_k;
+        if (same_literal_(name, len, "<f4")) return nk_f32_k;
+        if (same_literal_(name, len, "<f8")) return nk_f64_k;
+        // Complex typestr: "<F2", "<F4", "<F8"
+        if (same_literal_(name, len, "<F2")) return nk_f16c_k;
+        if (same_literal_(name, len, "<F4")) return nk_f32c_k;
+        if (same_literal_(name, len, "<F8")) return nk_f64c_k;
+        // Signed integers: "<i1", "<i2", "|i1", "|i2"
+        if (same_literal_(name, len, "<i1")) return nk_i8_k;
+        if (same_literal_(name, len, "|i1")) return nk_i8_k;
+        if (same_literal_(name, len, "<i2")) return nk_i16_k;
+        if (same_literal_(name, len, "|i2")) return nk_i16_k;
+        if (same_literal_(name, len, "<i4")) return nk_i32_k;
+        if (same_literal_(name, len, "|i4")) return nk_i32_k;
+        if (same_literal_(name, len, "<i8")) return nk_i64_k;
+        if (same_literal_(name, len, "|i8")) return nk_i64_k;
+        // Unsigned integers: "<u1", "<u2", "|u1", "|u2"
+        if (same_literal_(name, len, "<u1")) return nk_u8_k;
+        if (same_literal_(name, len, "|u1")) return nk_u8_k;
+        if (same_literal_(name, len, "<u2")) return nk_u16_k;
+        if (same_literal_(name, len, "|u2")) return nk_u16_k;
+        if (same_literal_(name, len, "<u4")) return nk_u32_k;
+        if (same_literal_(name, len, "|u4")) return nk_u32_k;
+        if (same_literal_(name, len, "<u8")) return nk_u64_k;
+        if (same_literal_(name, len, "|u8")) return nk_u64_k;
+        break;
+
+    case 4:
+        // Floating-point: "bf16", "e4m3", "e5m2", "e2m3", "e3m2", "int4"
+        if (same_literal_(name, len, "bf16")) return nk_bf16_k;
+        if (same_literal_(name, len, "e4m3")) return nk_e4m3_k;
+        if (same_literal_(name, len, "e5m2")) return nk_e5m2_k;
+        if (same_literal_(name, len, "e2m3")) return nk_e2m3_k;
+        if (same_literal_(name, len, "e3m2")) return nk_e3m2_k;
+        // Block-scaled element & scale singletons
+        if (same_literal_(name, len, "e2m1")) return nk_e2m1_k;
+        if (same_literal_(name, len, "e8m0")) return nk_ue8m0_k;
+        // Sub-byte integers
+        if (same_literal_(name, len, "int4")) return nk_i4_k;
+        if (same_literal_(name, len, "int8")) return nk_i8_k;
+        // Buffer protocol: "<c8" → f32c, "<c8" is 3 chars actually... no
+        // Complex: "<c8"=3 already handled above
+        break;
+
+    case 5:
+        if (same_literal_(name, len, "int16")) return nk_i16_k;
+        if (same_literal_(name, len, "int32")) return nk_i32_k;
+        if (same_literal_(name, len, "int64")) return nk_i64_k;
+        if (same_literal_(name, len, "uint1")) return nk_u1_k;
+        if (same_literal_(name, len, "uint4")) return nk_u4_k;
+        if (same_literal_(name, len, "uint8")) return nk_u8_k;
+        if (same_literal_(name, len, "bf16c")) return nk_bf16c_k;
+        // Composite block-scaled formats (block size implied by the scale dtype)
+        if (same_literal_(name, len, "nvfp4")) return nk_nvfp4_k;
+        if (same_literal_(name, len, "mxfp4")) return nk_mxfp4_k;
+        break;
+
+    case 6:
+        if (same_literal_(name, len, "uint16")) return nk_u16_k;
+        if (same_literal_(name, len, "uint32")) return nk_u32_k;
+        if (same_literal_(name, len, "uint64")) return nk_u64_k;
+        if (same_literal_(name, len, "mxint8")) return nk_mxint8_k;
+        break;
+
+    case 7:
+        if (same_literal_(name, len, "float16")) return nk_f16_k;
+        if (same_literal_(name, len, "float32")) return nk_f32_k;
+        if (same_literal_(name, len, "float64")) return nk_f64_k;
+        break;
+
+    case 8:
+        if (same_literal_(name, len, "bfloat16")) return nk_bf16_k;
+        break;
+
+    case 9:
+        if (same_literal_(name, len, "complex32")) return nk_f16c_k;
+        if (same_literal_(name, len, "complex64")) return nk_f32c_k;
+        if (same_literal_(name, len, "bfloat16c")) return nk_bf16c_k;
+        break;
+
+    case 10:
+        if (same_literal_(name, len, "complex128")) return nk_f64c_k;
+        if (same_literal_(name, len, "bcomplex32")) return nk_bf16c_k;
+        // Composite block-scaled MXFP6 / MXFP8 variants
+        if (same_literal_(name, len, "mxfp6e2m3")) return nk_mxfp6e2m3_k;
+        if (same_literal_(name, len, "mxfp6e3m2")) return nk_mxfp6e3m2_k;
+        if (same_literal_(name, len, "mxfp8e4m3")) return nk_mxfp8e4m3_k;
+        if (same_literal_(name, len, "mxfp8e5m2")) return nk_mxfp8e5m2_k;
+        break;
+
+    case 11:
+        if (same_literal_(name, len, "float8_e4m3")) return nk_e4m3_k;
+        if (same_literal_(name, len, "float8_e5m2")) return nk_e5m2_k;
+        if (same_literal_(name, len, "float6_e2m3")) return nk_e2m3_k;
+        if (same_literal_(name, len, "float6_e3m2")) return nk_e3m2_k;
+        // ml_dtypes element/scale typestrings for block-scaled buffers
+        if (same_literal_(name, len, "float4_e2m1")) return nk_e2m1_k;
+        if (same_literal_(name, len, "float8_e8m0")) return nk_ue8m0_k;
+        break;
+
+    case 13:
+        if (same_literal_(name, len, "float8_e4m3fn")) return nk_e4m3_k;
+        if (same_literal_(name, len, "float6_e2m3fn")) return nk_e2m3_k;
+        if (same_literal_(name, len, "float6_e3m2fn")) return nk_e3m2_k;
+        // ml_dtypes canonical FP4 element name
+        if (same_literal_(name, len, "float4_e2m1fn")) return nk_e2m1_k;
+        break;
+
+    case 14:
+        // ml_dtypes canonical UE8M0 MX scale name
+        if (same_literal_(name, len, "float8_e8m0fnu")) return nk_ue8m0_k;
+        break;
+
+    default: break;
+    }
+    // No byte-order prefix: a NumKong name, counting bits where NumPy's typestrings count bytes
+    return nk_dtype_named(name, (nk_size_t)len);
+}
+
+nk_dtype_t py_object_to_nk_dtype(PyObject *obj) {
+    if (PyType_Check(obj)) {
+        PyTypeObject *type = (PyTypeObject *)obj;
+        if (type == &NkBFloat16Scalar_Type) return nk_bf16_k;
+        if (type == &NkFloat16Scalar_Type) return nk_f16_k;
+        if (type == &NkFloat8E4M3Scalar_Type) return nk_e4m3_k;
+        if (type == &NkFloat8E5M2Scalar_Type) return nk_e5m2_k;
+        if (type == &NkFloat6E2M3Scalar_Type) return nk_e2m3_k;
+        if (type == &NkFloat6E3M2Scalar_Type) return nk_e3m2_k;
+        PyErr_Format(PyExc_ValueError, "Unsupported dtype type: %s", type->tp_name);
+        return nk_dtype_unknown_k;
+    }
+    if (PyUnicode_Check(obj)) {
+        Py_ssize_t s_len = 0;
+        char const *s = PyUnicode_AsUTF8AndSize(obj, &s_len);
+        nk_dtype_t dtype = s ? py_string_to_nk_dtype(s, s_len) : nk_dtype_unknown_k;
+        if (dtype == nk_dtype_unknown_k) PyErr_Format(PyExc_ValueError, "Unsupported dtype: '%s'", s ? s : "");
+        return dtype;
+    }
+    PyErr_Format(PyExc_TypeError, "Expected a string or type for 'dtype', got %s", Py_TYPE(obj)->tp_name);
+    return nk_dtype_unknown_k;
+}
+
+nk_kernel_kind_t py_string_to_nk_kernel_kind(char const *name, Py_ssize_t len) {
+    switch (len) {
+    case 3:
+        if (same_literal_(name, len, "dot")) return nk_kernel_dot_k;
+        if (same_literal_(name, len, "jsd")) return nk_kernel_jsd_k;
+        if (same_literal_(name, len, "kld")) return nk_kernel_kld_k;
+        if (same_literal_(name, len, "fma")) return nk_kernel_each_fma_k;
+        break;
+    case 4:
+        if (same_literal_(name, len, "vdot")) return nk_kernel_vdot_k;
+        break;
+    case 5:
+        if (same_literal_(name, len, "inner")) return nk_kernel_dot_k;
+        if (same_literal_(name, len, "blend")) return nk_kernel_each_blend_k;
+        break;
+    case 7:
+        if (same_literal_(name, len, "angular")) return nk_kernel_angular_k;
+        if (same_literal_(name, len, "hamming")) return nk_kernel_hamming_k;
+        if (same_literal_(name, len, "jaccard")) return nk_kernel_jaccard_k;
+        break;
+    case 8:
+        if (same_literal_(name, len, "bilinear")) return nk_kernel_bilinear_k;
+        break;
+    case 9:
+        if (same_literal_(name, len, "euclidean")) return nk_kernel_euclidean_k;
+        break;
+    case 11:
+        if (same_literal_(name, len, "mahalanobis")) return nk_kernel_mahalanobis_k;
+        if (same_literal_(name, len, "sqeuclidean")) return nk_kernel_sqeuclidean_k;
+        break;
+    case 13:
+        if (same_literal_(name, len, "jensenshannon")) return nk_kernel_jsd_k;
+        break;
+    case 15:
+        if (same_literal_(name, len, "kullbackleibler")) return nk_kernel_kld_k;
+        break;
+    }
+    return nk_kernel_unknown_k;
+}
+
+PyObject *nk_scalar_buffer_to_py_number(nk_scalar_buffer_t const *buf, nk_dtype_t dtype) {
+    switch (dtype) {
+    case nk_f64_k: return PyFloat_FromDouble(buf->f64);
+    case nk_f32_k: return PyFloat_FromDouble((double)buf->f32);
+    case nk_f64c_k: return PyComplex_FromDoubles(buf->f64c.real, buf->f64c.imag);
+    case nk_f32c_k: return PyComplex_FromDoubles((double)buf->f32c.real, (double)buf->f32c.imag);
+    case nk_i64_k: return PyLong_FromLongLong(buf->i64);
+    case nk_u64_k: return PyLong_FromUnsignedLongLong(buf->u64);
+    case nk_i32_k: return PyLong_FromLong(buf->i32);
+    case nk_u32_k: return PyLong_FromUnsignedLong(buf->u32);
+    case nk_i16_k: return PyLong_FromLong(buf->i16);
+    case nk_u16_k: return PyLong_FromUnsignedLong(buf->u16);
+    case nk_i8_k: return PyLong_FromLong(buf->i8);
+    case nk_u8_k: return PyLong_FromUnsignedLong(buf->u8);
+    default: {
+        nk_scalar_buffer_t converted;
+        converted.f64 = 0;
+        nk_unused_(nk_scalar_buffer_cast(buf, dtype, &converted, nk_f64_k));
+        return PyFloat_FromDouble(converted.f64);
+    }
+    }
+}
+
+int py_number_to_f64(PyObject *obj, nk_f64_t *value); // forward declaration
+
+int py_number_to_nk_scalar_buffer(PyObject *obj, nk_scalar_buffer_t *buf, nk_dtype_t dtype) {
+    memset(buf, 0, sizeof(*buf));
+    if ((nk_dtype_family(dtype) == nk_dtype_family_complex_float_k) && PyComplex_Check(obj)) {
+        Py_complex py_complex = PyComplex_AsCComplex(obj);
+        switch (dtype) {
+        case nk_f64c_k:
+            buf->f64c.real = py_complex.real;
+            buf->f64c.imag = py_complex.imag;
+            return 1;
+        case nk_f32c_k:
+            buf->f32c.real = (float)py_complex.real;
+            buf->f32c.imag = (float)py_complex.imag;
+            return 1;
+        default: break;
+        }
+    }
+    nk_f64_t value;
+    if (!py_number_to_f64(obj, &value)) return 0;
+    buf->f64 = value;
+    nk_unused_(nk_scalar_buffer_cast(buf, nk_f64_k, buf, dtype));
+    return 1;
+}
+
+int nk_scalar_buffer_export(                                   //
+    nk_scalar_buffer_t const *source, nk_dtype_t source_dtype, //
+    void *target, nk_dtype_t target_dtype) {                   //
+    nk_scalar_buffer_t converted;
+    if (nk_scalar_buffer_cast(source, source_dtype, &converted, target_dtype) != nk_success_k) return 0;
+    nk_size_t target_size = nk_dtype_bits(target_dtype) / NUMKONG_BITS_PER_BYTE;
+    nk_copy_bytes_(target, &converted, target_size);
+    return 1;
+}
+
+int py_object_is_scalar(PyObject *obj) {
+    if (PyFloat_Check(obj) || PyLong_Check(obj)) return 1;
+    // Check for NumPy scalar types (0D arrays or numpy.generic subclasses)
+    if (PyNumber_Check(obj)) {
+        // 0D numpy arrays and numpy scalars (e.g. np.int8(-11)) support the buffer protocol
+        // but have ndim == 0. Check if the object has an ndim attribute of 0.
+        PyObject *ndim_obj = PyObject_GetAttrString(obj, "ndim");
+        if (ndim_obj) {
+            long rank = PyLong_AsLong(ndim_obj);
+            Py_DECREF(ndim_obj);
+            if (rank == 0) return 1;
+        }
+        else { PyErr_Clear(); }
+    }
+    return 0;
+}
+
+int py_number_to_f64(PyObject *obj, nk_f64_t *value) {
+    if (PyFloat_Check(obj)) {
+        *value = PyFloat_AsDouble(obj);
+        return !PyErr_Occurred();
+    }
+    else if (PyLong_Check(obj)) {
+        *value = PyLong_AsDouble(obj);
+        return !PyErr_Occurred();
+    }
+    // Handle NumPy scalars and 0D arrays via PyNumber_Float
+    PyObject *as_float = PyNumber_Float(obj);
+    if (as_float) {
+        *value = PyFloat_AsDouble(as_float);
+        Py_DECREF(as_float);
+        return !PyErr_Occurred();
+    }
+    PyErr_Clear();
+    return 0;
+}
+
+/** Fallback: synthesize a Py_buffer from __array_interface__. */
+static int nk_get_buffer_via_array_interface(PyObject *obj, Py_buffer *buffer, nk_buffer_backing_t *backing) {
+    PyObject *iface = PyObject_GetAttrString(obj, "__array_interface__");
+    if (!iface) {
+        PyErr_Clear();
+        return 0;
+    }
+    if (!PyDict_Check(iface)) {
+        Py_DECREF(iface);
+        return 0;
+    }
+
+    // Extract data pointer from dict["data"][0].
+    PyObject *data_tuple = PyDict_GetItemString(iface, "data");
+    if (!data_tuple || !PyTuple_Check(data_tuple) || PyTuple_GET_SIZE(data_tuple) < 1) {
+        Py_DECREF(iface);
+        PyErr_SetString(PyExc_TypeError, "__array_interface__['data'] must be a tuple of (ptr, readonly)");
+        return 0;
+    }
+    void *data_ptr = PyLong_AsVoidPtr(PyTuple_GET_ITEM(data_tuple, 0));
+    if (!data_ptr && PyErr_Occurred()) {
+        Py_DECREF(iface);
+        return 0;
+    }
+
+    // The second element of the tuple, when present, marks the buffer as read-only.
+    int readonly = 0;
+    if (PyTuple_GET_SIZE(data_tuple) > 1) {
+        readonly = PyObject_IsTrue(PyTuple_GET_ITEM(data_tuple, 1));
+        if (readonly < 0) {
+            Py_DECREF(iface);
+            return 0;
+        }
+    }
+
+    // Extract shape tuple.
+    PyObject *shape_obj = PyDict_GetItemString(iface, "shape");
+    if (!shape_obj || !PyTuple_Check(shape_obj)) {
+        Py_DECREF(iface);
+        PyErr_SetString(PyExc_TypeError, "__array_interface__['shape'] must be a tuple");
+        return 0;
+    }
+    Py_ssize_t rank = PyTuple_GET_SIZE(shape_obj);
+    if (rank < 1 || rank > NUMKONG_TENSOR_MAX_RANK) {
+        Py_DECREF(iface);
+        PyErr_Format(PyExc_ValueError, "Tensor rank %zd exceeds maximum supported rank %d", rank,
+                     NUMKONG_TENSOR_MAX_RANK);
+        return 0;
+    }
+    for (Py_ssize_t i = 0; i < rank; i++) {
+        backing->shape[i] = PyLong_AsSsize_t(PyTuple_GET_ITEM(shape_obj, i));
+        if (backing->shape[i] == -1 && PyErr_Occurred()) {
+            Py_DECREF(iface);
+            return 0;
+        }
+        if (backing->shape[i] < 0) {
+            Py_DECREF(iface);
+            PyErr_Format(PyExc_ValueError, "Negative dimension %zd in __array_interface__['shape']", backing->shape[i]);
+            return 0;
+        }
+    }
+
+    // Resolve dtype: try obj.dtype.name first, then dict["typestr"].
+    nk_dtype_t dtype = nk_dtype_unknown_k;
+    PyObject *dtype_attr = PyObject_GetAttrString(obj, "dtype");
+    if (dtype_attr) {
+        PyObject *name_attr = PyObject_GetAttrString(dtype_attr, "name");
+        if (name_attr) {
+            Py_ssize_t name_len = 0;
+            char const *name_str = PyUnicode_AsUTF8AndSize(name_attr, &name_len);
+            if (name_str) dtype = py_string_to_nk_dtype(name_str, name_len);
+            Py_DECREF(name_attr);
+        }
+        else { PyErr_Clear(); }
+        Py_DECREF(dtype_attr);
+    }
+    else { PyErr_Clear(); }
+
+    if (dtype == nk_dtype_unknown_k) {
+        PyObject *typestr_obj = PyDict_GetItemString(iface, "typestr");
+        if (typestr_obj) {
+            Py_ssize_t typestr_len = 0;
+            char const *typestr = PyUnicode_AsUTF8AndSize(typestr_obj, &typestr_len);
+            if (typestr) dtype = py_string_to_nk_dtype(typestr, typestr_len);
+        }
+    }
+    if (dtype == nk_dtype_unknown_k) {
+        Py_DECREF(iface);
+        PyErr_SetString(PyExc_ValueError, "Cannot determine dtype from __array_interface__");
+        return 0;
+    }
+
+    nk_dtype_conversion_info_t const *info = nk_dtype_conversion_info(dtype);
+    if (!info) {
+        Py_DECREF(iface);
+        PyErr_SetString(PyExc_ValueError, "Unsupported dtype from __array_interface__");
+        return 0;
+    }
+    Py_ssize_t itemsize = (Py_ssize_t)info->item_size;
+
+    // Extract strides (may be None for C-contiguous arrays).
+    PyObject *strides_obj = PyDict_GetItemString(iface, "strides");
+    if (strides_obj && PyTuple_Check(strides_obj) && PyTuple_GET_SIZE(strides_obj) == rank) {
+        for (Py_ssize_t i = 0; i < rank; i++) {
+            backing->strides[i] = PyLong_AsSsize_t(PyTuple_GET_ITEM(strides_obj, i));
+            if (backing->strides[i] == -1 && PyErr_Occurred()) {
+                Py_DECREF(iface);
+                return 0;
+            }
+        }
+    }
+    else {
+        // C-contiguous: compute strides from shape x itemsize. Accumulate in nk_size_t with
+        // overflow detection so a hostile shape cannot wrap the byte stride into the buffer.
+        nk_size_t stride = (nk_size_t)itemsize;
+        for (Py_ssize_t i = rank - 1; i >= 0; i--) {
+            backing->strides[i] = (Py_ssize_t)stride;
+            if (!nk_size_mul_checked_(stride, (nk_size_t)backing->shape[i], &stride)) {
+                Py_DECREF(iface);
+                PyErr_SetString(PyExc_OverflowError, "tensor stride overflows size_t");
+                return 0;
+            }
+        }
+    }
+    Py_DECREF(iface);
+
+    // Populate the Py_buffer so callers can read shape/strides/itemsize uniformly.
+    memset(buffer, 0, sizeof(*buffer));
+    buffer->buf = data_ptr;
+    buffer->readonly = readonly;
+    buffer->itemsize = itemsize;
+    buffer->format = (char *)info->pybuffer_typestr;
+    buffer->ndim = (int)rank;
+    nk_size_t total_bytes = (nk_size_t)itemsize;
+    for (Py_ssize_t i = 0; i < rank; i++) {
+        if (!nk_size_mul_checked_(total_bytes, (nk_size_t)backing->shape[i], &total_bytes)) {
+            PyErr_SetString(PyExc_OverflowError, "tensor byte length overflows size_t");
+            return 0;
+        }
+    }
+    if (total_bytes > (nk_size_t)PY_SSIZE_T_MAX) {
+        PyErr_SetString(PyExc_OverflowError, "tensor byte length overflows Py_ssize_t");
+        return 0;
+    }
+    buffer->len = (Py_ssize_t)total_bytes;
+    buffer->shape = backing->shape;
+    buffer->strides = backing->strides;
+    buffer->obj = NULL; // Makes PyBuffer_Release a no-op.
+    return 1;
+}
+
+int nk_get_buffer(PyObject *obj, Py_buffer *buffer, int flags, nk_buffer_backing_t *backing) {
+    // Checked first, as the `__array_interface__` fallback below would blur the refusal
+    if (PyObject_TypeCheck(obj, &TensorType) && !tensor_on_host((Tensor *)obj)) return 0;
+    if (PyObject_GetBuffer(obj, buffer, flags) == 0) return 1;
+    PyErr_Clear();
+    if (nk_get_buffer_via_array_interface(obj, buffer, backing)) {
+        // The fallback bypasses the flag checks PyObject_GetBuffer would have made.
+        if ((flags & PyBUF_WRITABLE) && buffer->readonly) {
+            PyBuffer_Release(buffer);
+            PyErr_SetString(PyExc_BufferError, "Object is not writable");
+            return 0;
+        }
+        return 1;
+    }
+    if (!PyErr_Occurred())
+        PyErr_SetString(PyExc_TypeError, "argument must support buffer protocol or __array_interface__");
+    return 0;
+}
+
+int nk_get_writable_buffer(PyObject *object, Py_buffer *buffer, nk_buffer_backing_t *backing, int on_gpu) {
+    int const flags = PyBUF_WRITABLE | PyBUF_STRIDES | PyBUF_FORMAT;
+    if (!on_gpu || py_object_device(object).device_type == kDLCPU) return nk_get_buffer(object, buffer, flags, backing);
+    return tensor_export_buffer((Tensor *)object, buffer, flags) == 0;
+}
+
+int nk_buffer_logical_shape(Py_buffer *buffer, nk_dtype_t dtype, nk_buffer_backing_t *backing) {
+    nk_size_t const dimensions_per_value = nk_dimensions_per_value(dtype);
+    if (dimensions_per_value <= 1 || buffer->ndim == 0) return 1;
+    int const last = buffer->ndim - 1;
+    if (buffer->shape[last] > 1 && buffer->strides[last] != buffer->itemsize) {
+        PyErr_Format(PyExc_ValueError, "packed dtype '%s' needs a contiguous last axis", nk_dtype_python_name(dtype));
+        return 0;
+    }
+    if (buffer->shape != backing->shape)
+        memcpy(backing->shape, buffer->shape, (size_t)buffer->ndim * sizeof(Py_ssize_t));
+    backing->shape[last] *= (Py_ssize_t)dimensions_per_value;
+    buffer->shape = backing->shape;
+    return 1;
+}
+
+int parse_tensor(PyObject *tensor, Py_buffer *buffer, nk_matrix_or_vector_view_t *parsed, nk_buffer_backing_t *backing,
+                 nk_dtype_t dtype_hint) {
+    if (!nk_get_buffer(tensor, buffer, PyBUF_STRIDES | PyBUF_FORMAT, backing)) return 0;
+
+    if (buffer->ndim > NUMKONG_TENSOR_MAX_RANK) {
+        PyErr_Format(PyExc_ValueError, "Tensor rank %d exceeds maximum supported rank %d", buffer->ndim,
+                     NUMKONG_TENSOR_MAX_RANK);
+        PyBuffer_Release(buffer);
+        return 0;
+    }
+
+    parsed->data = buffer->buf;
+    if (dtype_hint != nk_dtype_unknown_k) { parsed->dtype = dtype_hint; }
+    else {
+        parsed->dtype = resolve_nk_dtype_in_py_buffer(buffer);
+        if (parsed->dtype == nk_dtype_unknown_k) {
+            PyErr_Format(PyExc_ValueError, "Unsupported '%s' dtype specifier", buffer->format);
+            PyBuffer_Release(buffer);
+            return 0;
+        }
+    }
+
+    parsed->rank = buffer->ndim;
+    if (buffer->ndim == 1) {
+        // A multi-element vector must be exactly contiguous: a `!=` (not `>`) comparison also rejects
+        // negative or zero strides (e.g. `x[::-1]`), which a signed `>` check would let walk off the buffer.
+        if (buffer->shape[0] > 1 && buffer->strides[0] != buffer->itemsize) {
+            PyErr_SetString(PyExc_ValueError, "Input vectors must be contiguous, check with `X.__array_interface__`");
+            PyBuffer_Release(buffer);
+            return 0;
+        }
+        parsed->columns = buffer->shape[0];
+        parsed->rows = 1;
+        parsed->row_stride = 0;
+    }
+    else if (buffer->ndim == 2) {
+        // Inner axis must be contiguous; the row stride is walked forward, so it must be non-negative.
+        int const inner_non_contiguous = buffer->shape[1] > 1 && buffer->strides[1] != buffer->itemsize;
+        int const row_stride_negative = buffer->shape[0] > 1 && buffer->strides[0] < 0;
+        if (inner_non_contiguous || row_stride_negative) {
+            PyErr_SetString(PyExc_ValueError, "Input vectors must be contiguous, check with `X.__array_interface__`");
+            PyBuffer_Release(buffer);
+            return 0;
+        }
+        parsed->columns = buffer->shape[1];
+        parsed->rows = buffer->shape[0];
+        parsed->row_stride = buffer->strides[0];
+    }
+    else {
+        PyErr_SetString(PyExc_ValueError, "Input tensors must be 1D or 2D");
+        PyBuffer_Release(buffer);
+        return 0;
+    }
+
+    return 1;
+}
+
+int parse_tensor_nd(PyObject *obj, Py_buffer *buffer, nk_tensor_view_t *view, nk_buffer_backing_t *backing,
+                    nk_dtype_t dtype_hint) {
+    if (!nk_get_buffer(obj, buffer, PyBUF_STRIDES | PyBUF_FORMAT, backing)) return 0;
+    if ((size_t)buffer->ndim > NUMKONG_TENSOR_MAX_RANK) {
+        PyErr_Format(PyExc_ValueError, "rank %d exceeds maximum %d", buffer->ndim, NUMKONG_TENSOR_MAX_RANK);
+        PyBuffer_Release(buffer);
+        return 0;
+    }
+    view->data = buffer->buf;
+    if (dtype_hint != nk_dtype_unknown_k) { view->dtype = dtype_hint; }
+    else {
+        view->dtype = resolve_nk_dtype_in_py_buffer(buffer);
+        if (view->dtype == nk_dtype_unknown_k) {
+            PyErr_Format(PyExc_ValueError, "Unsupported '%s' dtype specifier", buffer->format);
+            PyBuffer_Release(buffer);
+            return 0;
+        }
+    }
+    if (!nk_buffer_logical_shape(buffer, view->dtype, backing)) {
+        PyBuffer_Release(buffer);
+        return 0;
+    }
+    view->rank = (size_t)buffer->ndim;
+    view->shape = buffer->shape;
+    view->strides = buffer->strides;
+    return 1;
+}
+
+/** The `numkong.Capability` flags class, built at import, that every capability query speaks. */
+static PyObject *capability_type = NULL;
+
+int parse_capabilities_keyword(PyObject *value, nk_capability_t *capabilities) {
+    if (value == Py_None) return 1;
+    unsigned long long const bits = PyLong_AsUnsignedLongLong(value);
+    if (bits == (unsigned long long)-1 && PyErr_Occurred()) return 0;
+    *capabilities = (nk_capability_t)bits;
+    return 1;
+}
+
+int parse_dispatch_keyword(PyObject *key, PyObject *value, nk_capability_t *capabilities, nk_stream_t *stream) {
+    if (PyUnicode_CompareWithASCIIString(key, "capabilities") == 0) {
+        if (!parse_capabilities_keyword(value, capabilities)) return 0;
+        // The library drops what this CPU lacks, and a GPU capability would get host pointers
+        *capabilities &= nk_cap_cpus_k;
+        return 1;
+    }
+    if (PyUnicode_CompareWithASCIIString(key, "stream") == 0) {
+        *stream = value == Py_None ? NULL : PyLong_AsVoidPtr(value);
+        return !PyErr_Occurred();
+    }
+    PyErr_Format(PyExc_TypeError, "Got unexpected keyword argument: %S", key);
+    return 0;
+}
+
+int check_status(nk_status_t status) {
+    PyObject *type = PyExc_RuntimeError;
+    switch (status) {
+    case nk_success_k: return 1;
+    case nk_bad_alloc_k: type = PyExc_MemoryError; break;
+    case nk_device_memory_mismatch_k: type = PyExc_BufferError; break;
+    case nk_unexpected_dimensions_k:
+    case nk_misaligned_k:
+    case nk_pack_mismatch_k: type = PyExc_ValueError; break;
+    case nk_unsupported_k: type = PyExc_NotImplementedError; break;
+    default: break;
+    }
+    PyErr_SetString(type, nk_status_name(status));
+    return 0;
+}
+
+static PyStructSequence_Field workspace_fields[] = {
+    {"fastest_bytes", "The default to allocate; 0 when the call never takes scratch"},
+    {"smallest_bytes", "The least accepted; 0 when a slower path runs without scratch"},
+    {"bytes_per_slot", "Bytes per additional unit of concurrent work, or 0 for fixed scratch sizes"},
+    {NULL, NULL},
+};
+
+static PyStructSequence_Desc workspace_description = {
+    "numkong.Workspace",
+    "The scratch a call accepts: smallest_bytes, any size from fastest_bytes up, and, when\n" //
+    "bytes_per_slot is not 0, every size between them. Allocating fastest_bytes runs at full speed.",
+    workspace_fields,
+    3,
+};
+
+/** The <tt>numkong.Workspace</tt> named tuple of @c nk_workspace_t fields, built at import. */
+static PyTypeObject *WorkspaceType = NULL;
+
+PyObject *workspace_from_record(nk_workspace_t const *record) {
+    PyObject *workspace = PyStructSequence_New(WorkspaceType);
+    nk_size_t const fields[3] = {record->fastest_bytes, record->smallest_bytes, record->bytes_per_slot};
+    for (Py_ssize_t i = 0; workspace && i != 3; ++i) {
+        PyObject *bytes = PyLong_FromSize_t(fields[i]);
+        if (bytes) PyStructSequence_SetItem(workspace, i, bytes);
+        else Py_CLEAR(workspace);
+    }
+    return workspace;
+}
+
+static PyObject *capability_from_mask(nk_capability_t capabilities) {
+    PyObject *bits = PyLong_FromUnsignedLongLong((unsigned long long)capabilities);
+    if (!bits) return NULL;
+    PyObject *capability = PyObject_CallOneArg(capability_type, bits);
+    Py_DECREF(bits);
+    return capability;
+}
+
+int device_capabilities(DLDevice device, nk_capability_t *capabilities) {
+    if (device.device_type != kDLCUDA && device.device_type != kDLROCM) {
+        PyErr_Format(PyExc_ValueError, "NumKong has no kernels for DLPack device type %d", (int)device.device_type);
+        return 0;
+    }
+    nk_status_t const status = device.device_type == kDLROCM
+                                   ? nk_capabilities_enabled_rocm((nk_size_t)device.device_id, capabilities)
+                                   : nk_capabilities_enabled_cuda((nk_size_t)device.device_id, capabilities);
+    if (status == nk_success_k && *capabilities) return 1;
+    PyErr_Format(PyExc_ValueError, "NumKong has no kernels for %s device %d: %s",
+                 device.device_type == kDLROCM ? "ROCm" : "CUDA", (int)device.device_id,
+                 status == nk_success_k ? "this build lacks its capabilities" : nk_status_name(status));
+    return 0;
+}
+
+/** Counts what @p count_devices sees, zero rather than an error without its runtime or kernels. */
+static PyObject *devices_counted(nk_status_t (*count_devices)(nk_size_t *count)) {
+    nk_size_t count = 0;
+    nk_status_t const status = count_devices(&count);
+    if (status != nk_missing_gpu_k && !check_status(status)) return NULL;
+    return PyLong_FromSize_t(status == nk_success_k ? count : 0);
+}
+
+/** What @p query reports for the device numbered @p ordinal_object, raising ValueError past the
+ *  devices this process sees. */
+static PyObject *device_capabilities_reported(nk_status_t (*query)(nk_size_t ordinal, nk_capability_t *capabilities),
+                                              PyObject *ordinal_object) {
+    Py_ssize_t const ordinal = PyLong_AsSsize_t(ordinal_object);
+    if (ordinal == -1 && PyErr_Occurred()) return NULL;
+    nk_capability_t capabilities = 0;
+    nk_status_t const status = ordinal < 0 ? nk_missing_gpu_k : query((nk_size_t)ordinal, &capabilities);
+    if (status == nk_missing_gpu_k) return PyErr_Format(PyExc_ValueError, "no device %zd in this process", ordinal);
+    if (!check_status(status)) return NULL;
+    return capability_from_mask(capabilities);
+}
+
+/** What @p query reports, which needs no device. */
+static PyObject *capabilities_reported(nk_status_t (*query)(nk_capability_t *capabilities)) {
+    nk_capability_t capabilities = 0;
+    if (!check_status(query(&capabilities))) return NULL;
+    return capability_from_mask(capabilities);
+}
+
+/** The stream @p init creates on the device numbered @p ordinal_object, as an integer, raising
+ *  ValueError past the devices this process sees. */
+static PyObject *stream_created(nk_status_t (*init)(nk_size_t ordinal, nk_stream_t *stream), PyObject *ordinal_object) {
+    Py_ssize_t const ordinal = PyLong_AsSsize_t(ordinal_object);
+    if (ordinal == -1 && PyErr_Occurred()) return NULL;
+    nk_stream_t stream = NULL;
+    nk_status_t const status = ordinal < 0 ? nk_missing_gpu_k : init((nk_size_t)ordinal, &stream);
+    if (status == nk_missing_gpu_k) return PyErr_Format(PyExc_ValueError, "no device %zd in this process", ordinal);
+    if (!check_status(status)) return NULL;
+    return PyLong_FromVoidPtr(stream);
+}
+
+/** Frees @p stream_object, a stream made by a `*_stream_init` function, through @p release. */
+static PyObject *stream_freed(nk_status_t (*release)(nk_stream_t stream), PyObject *stream_object) {
+    void *const stream = PyLong_AsVoidPtr(stream_object);
+    if (PyErr_Occurred()) return NULL;
+    if (!check_status(release(stream))) return NULL;
+    Py_RETURN_NONE;
+}
+
+static char const doc_capabilities_detected_cpu[] =                                                //
+    "Get the capabilities this CPU can execute, from CPUID or HWCAP.\n\n"                          //
+    "Says nothing about whether the kernels were compiled in, which `capabilities_compiled_cpu`\n" //
+    "reports.\n\n"                                                                                 //
+    "Signature:\n"                                                                                 //
+    "  >>> def capabilities_detected_cpu() -> Capability: ...";
+
+static PyObject *api_capabilities_detected_cpu(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return capabilities_reported(nk_capabilities_detected_cpu);
+}
+
+static char const doc_capabilities_compiled_cpu[] =                                                      //
+    "Get the CPU capabilities whose kernels were compiled into this binary.\n\n"                         //
+    "Decided at build time. Independent of the hardware: a binary built with a broken probe toolchain\n" //
+    "still detects this machine's full set while containing no SIMD kernels at all, which is what\n"     //
+    "makes a scalar build hard to spot.\n\n"                                                             //
+    "Signature:\n"                                                                                       //
+    "  >>> def capabilities_compiled_cpu() -> Capability: ...";
+
+static PyObject *api_capabilities_compiled_cpu(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return capabilities_reported(nk_capabilities_compiled_cpu);
+}
+
+static char const doc_capabilities_enabled_cpu[] =                                                      //
+    "Get the CPU capabilities kernels run within, unless a call passes a narrower `capabilities=`.\n\n" //
+    "`capabilities_detected_cpu() & capabilities_compiled_cpu()`, which the library settles as it\n"    //
+    "loads, always with SERIAL.\n\n"                                                                    //
+    "Signature:\n"                                                                                      //
+    "  >>> def capabilities_enabled_cpu() -> Capability: ...";
+
+static PyObject *api_capabilities_enabled_cpu(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return capabilities_reported(nk_capabilities_enabled_cpu);
+}
+
+static char const doc_configure_thread_cpu[] =                                                       //
+    "Prepare the calling thread for kernels of `capabilities`, like Arm's FPCR or AMX tiles.\n\n"    //
+    "The library already asks for AMX tiles for the whole process as it loads; call this on every\n" //
+    "thread whose kernels need more.\n\n"                                                            //
+    "Args:\n"                                                                                        //
+    "  capabilities (Capability): The mask kernels on this thread run with.\n\n"                     //
+    "Signature:\n"                                                                                   //
+    "  >>> def configure_thread_cpu(capabilities, /) -> None: ...";
+
+static PyObject *api_configure_thread_cpu(PyObject *self, PyObject *capabilities) {
+    nk_unused_(self);
+    unsigned long long const bits = PyLong_AsUnsignedLongLong(capabilities);
+    if (bits == (unsigned long long)-1 && PyErr_Occurred()) return NULL;
+    if (!check_status(nk_configure_thread_cpu((nk_capability_t)bits))) return NULL;
+    Py_RETURN_NONE;
+}
+
+static char const doc_count_devices[] =                                          //
+    "Count the GPUs of one vendor this process sees.\n\n"                        //
+    "Returns:\n"                                                                 //
+    "  int: Zero without that runtime or without its kernels in this build.\n\n" //
+    "Signature:\n"                                                               //
+    "  >>> def count_devices_cuda() -> int: ...  # _rocm and _metal alike";
+
+static char const doc_capabilities_detected[] =                                                    //
+    "Get the capabilities one GPU can execute, from its runtime.\n\n"                              //
+    "Args:\n"                                                                                      //
+    "  ordinal (int): The device's index, as its vendor's runtime numbers them.\n\n"               //
+    "Returns:\n"                                                                                   //
+    "  Capability: One flag per capability; GPU bits sit above every member, so they print as a\n" //
+    "    number. Raises ValueError past the devices this process sees.\n\n"                        //
+    "Signature:\n"                                                                                 //
+    "  >>> def capabilities_detected_cuda(ordinal, /) -> Capability: ...  # _rocm and _metal alike";
+
+static char const doc_capabilities_compiled[] =                                  //
+    "Get the GPU capabilities this binary holds code for that one GPU runs.\n\n" //
+    "Returns:\n"                                                                 //
+    "  Capability: Raises ValueError past the devices this process sees.\n\n"    //
+    "Signature:\n"                                                               //
+    "  >>> def capabilities_compiled_cuda(ordinal, /) -> Capability: ...  # _rocm and _metal alike";
+
+static char const doc_capabilities_enabled[] =                                                        //
+    "Get the mask one GPU dispatches with: what it executes and this binary holds kernels for.\n\n"   //
+    "Pass it as `capabilities=` with a stream of that device, to `synchronize`, and to the `copy`\n"  //
+    "methods placing tensors and shape packs in unified memory. Raises ValueError past the devices\n" //
+    "this process sees.\n\n"                                                                          //
+    "Signature:\n"                                                                                    //
+    "  >>> def capabilities_enabled_cuda(ordinal, /) -> Capability: ...  # _rocm and _metal alike";
+
+static char const doc_stream_init[] =                                                               //
+    "Create a stream on one GPU, which names that device to every call taking it as `stream=`.\n\n" //
+    "Free it with the matching `*_stream_free` once `synchronize` joined its work.\n\n"             //
+    "Args:\n"                                                                                       //
+    "  ordinal (int): The device's index, as its vendor's runtime numbers them.\n\n"                //
+    "Returns:\n"                                                                                    //
+    "  int: The `cudaStream_t`, `hipStream_t` or `id<MTLCommandQueue>` pointer as an integer.\n"    //
+    "    Raises ValueError past the devices this process sees.\n\n"                                 //
+    "Signature:\n"                                                                                  //
+    "  >>> def stream_init_cuda(ordinal, /) -> int: ...  # _rocm and _metal alike";
+
+static char const doc_stream_free[] =                                                                 //
+    "Free a stream `stream_init_cuda` made, once `synchronize` joined whatever was queued on it.\n\n" //
+    "Nothing may use the stream afterwards.\n\n"                                                      //
+    "Signature:\n"                                                                                    //
+    "  >>> def stream_free_cuda(stream, /) -> None: ...  # _rocm and _metal alike";
+
+static PyObject *api_count_devices_cuda(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return devices_counted(nk_count_devices_cuda);
+}
+static PyObject *api_capabilities_detected_cuda(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_detected_cuda, ordinal);
+}
+static PyObject *api_capabilities_compiled_cuda(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_compiled_cuda, ordinal);
+}
+static PyObject *api_capabilities_enabled_cuda(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_enabled_cuda, ordinal);
+}
+static PyObject *api_cuda_stream_init(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return stream_created(nk_stream_init_cuda, ordinal);
+}
+static PyObject *api_cuda_stream_free(PyObject *self, PyObject *stream) {
+    nk_unused_(self);
+    return stream_freed(nk_stream_free_cuda, stream);
+}
+static PyObject *api_count_devices_rocm(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return devices_counted(nk_count_devices_rocm);
+}
+static PyObject *api_capabilities_detected_rocm(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_detected_rocm, ordinal);
+}
+static PyObject *api_capabilities_compiled_rocm(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_compiled_rocm, ordinal);
+}
+static PyObject *api_capabilities_enabled_rocm(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_enabled_rocm, ordinal);
+}
+static PyObject *api_rocm_stream_init(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return stream_created(nk_stream_init_rocm, ordinal);
+}
+static PyObject *api_rocm_stream_free(PyObject *self, PyObject *stream) {
+    nk_unused_(self);
+    return stream_freed(nk_stream_free_rocm, stream);
+}
+static PyObject *api_count_devices_metal(PyObject *self, PyObject *unused) {
+    nk_unused_(self), nk_unused_(unused);
+    return devices_counted(nk_count_devices_metal);
+}
+static PyObject *api_capabilities_detected_metal(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_detected_metal, ordinal);
+}
+static PyObject *api_capabilities_compiled_metal(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_compiled_metal, ordinal);
+}
+static PyObject *api_capabilities_enabled_metal(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return device_capabilities_reported(nk_capabilities_enabled_metal, ordinal);
+}
+static PyObject *api_metal_stream_init(PyObject *self, PyObject *ordinal) {
+    nk_unused_(self);
+    return stream_created(nk_stream_init_metal, ordinal);
+}
+static PyObject *api_metal_stream_free(PyObject *self, PyObject *stream) {
+    nk_unused_(self);
+    return stream_freed(nk_stream_free_metal, stream);
+}
+
+static char const doc_synchronize[] =                                                                 //
+    "Wait for everything queued on a stream of the device `capabilities` describes.\n\n"              //
+    "Args:\n"                                                                                         //
+    "  capabilities (Capability): A mask like `capabilities_enabled_cuda(0)` reports.\n"              //
+    "  stream (int, optional): A `cudaStream_t`, `hipStream_t` or `id<MTLCommandQueue>` pointer as\n" //
+    "    an integer, None for the default stream, and None on the CPU.\n\n"                           //
+    "Signature:\n"                                                                                    //
+    "  >>> def synchronize(capabilities, /, stream=None) -> None: ...";
+
+static PyObject *api_synchronize(PyObject *self, PyObject *const *args, Py_ssize_t const positional_count,
+                                 PyObject *keywords) {
+    nk_unused_(self);
+    Py_ssize_t const keywords_count = keywords ? PyTuple_GET_SIZE(keywords) : 0;
+    int const stream_named = keywords_count == 1 &&
+                             PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(keywords, 0), "stream") == 0;
+    if (positional_count < 1 || positional_count + keywords_count > 2 || (keywords_count && !stream_named)) {
+        PyErr_SetString(PyExc_TypeError, "synchronize() takes `capabilities` and an optional `stream`");
+        return NULL;
+    }
+    unsigned long long const bits = PyLong_AsUnsignedLongLong(args[0]);
+    if (bits == (unsigned long long)-1 && PyErr_Occurred()) return NULL;
+    PyObject *const stream_object = positional_count + keywords_count == 2 ? args[1] : Py_None;
+    void *const stream = stream_object == Py_None ? NULL : PyLong_AsVoidPtr(stream_object);
+    if (PyErr_Occurred()) return NULL;
+    nk_status_t status;
+    Py_BEGIN_ALLOW_THREADS;
+    status = nk_stream_synchronize_best((nk_capability_t)bits, stream);
+    Py_END_ALLOW_THREADS;
+    if (!check_status(status)) return NULL;
+    Py_RETURN_NONE;
+}
+
+static PyMethodDef nk_methods[] = {
+    // NumPy and SciPy compatible interfaces for dense vector representations. Each function can
+    // compute distances between:
+    //  - A pair of vectors
+    //  - A batch of vector pairs (two matrices of identical shape)
+    //  - A matrix of vectors and a single vector
+    {"euclidean", (PyCFunction)api_euclidean, METH_FASTCALL | METH_KEYWORDS, doc_euclidean},
+    {"sqeuclidean", (PyCFunction)api_sqeuclidean, METH_FASTCALL | METH_KEYWORDS, doc_sqeuclidean},
+    {"kld", (PyCFunction)api_kld, METH_FASTCALL | METH_KEYWORDS, doc_kld},
+    {"jsd", (PyCFunction)api_jsd, METH_FASTCALL | METH_KEYWORDS, doc_jsd},
+    {"angular", (PyCFunction)api_angular, METH_FASTCALL | METH_KEYWORDS, doc_angular},
+    {"dot", (PyCFunction)api_dot, METH_FASTCALL | METH_KEYWORDS, doc_dot},
+    {"vdot", (PyCFunction)api_vdot, METH_FASTCALL | METH_KEYWORDS, doc_vdot},
+    {"hamming", (PyCFunction)api_hamming, METH_FASTCALL | METH_KEYWORDS, doc_hamming},
+    {"jaccard", (PyCFunction)api_jaccard, METH_FASTCALL | METH_KEYWORDS, doc_jaccard},
+
+    // Aliases
+    {"inner", (PyCFunction)api_dot, METH_FASTCALL | METH_KEYWORDS, doc_dot},
+    {"kullbackleibler", (PyCFunction)api_kld, METH_FASTCALL | METH_KEYWORDS, doc_kld},
+    {"jensenshannon", (PyCFunction)api_jsd, METH_FASTCALL | METH_KEYWORDS, doc_jsd},
+
+    // Conventional `cdist` interface for pairwise distances
+    {"cdist", (PyCFunction)api_cdist, METH_FASTCALL | METH_KEYWORDS, doc_cdist},
+
+    // Exposing underlying API for USearch `CompiledMetric`
+    {"pointer_to_euclidean", (PyCFunction)api_euclidean_pointer, METH_O, doc_euclidean_pointer},
+    {"pointer_to_sqeuclidean", (PyCFunction)api_sqeuclidean_pointer, METH_O, doc_sqeuclidean_pointer},
+    {"pointer_to_angular", (PyCFunction)api_angular_pointer, METH_O, doc_angular_pointer},
+    {"pointer_to_inner", (PyCFunction)api_dot_pointer, METH_O, doc_dot_pointer},
+    {"pointer_to_dot", (PyCFunction)api_dot_pointer, METH_O, doc_dot_pointer},
+    {"pointer_to_vdot", (PyCFunction)api_vdot_pointer, METH_O, doc_vdot_pointer},
+    {"pointer_to_kullbackleibler", (PyCFunction)api_kld_pointer, METH_O, doc_kld_pointer},
+    {"pointer_to_jensenshannon", (PyCFunction)api_jsd_pointer, METH_O, doc_jsd_pointer},
+
+    // Set operations
+    {"intersect", (PyCFunction)api_intersect, METH_FASTCALL | METH_KEYWORDS, doc_intersect},
+    {"sparse_dot", (PyCFunction)api_sparse_dot, METH_FASTCALL | METH_KEYWORDS, doc_sparse_dot},
+
+    // Symmetric pairwise operations
+    {"dots_symmetric", (PyCFunction)api_dots_symmetric, METH_FASTCALL | METH_KEYWORDS, doc_dots_symmetric},
+    {"hammings_symmetric", (PyCFunction)api_hammings_symmetric, METH_FASTCALL | METH_KEYWORDS, doc_hammings_symmetric},
+    {"jaccards_symmetric", (PyCFunction)api_jaccards_symmetric, METH_FASTCALL | METH_KEYWORDS, doc_jaccards_symmetric},
+    {"angulars_symmetric", (PyCFunction)api_angulars_symmetric, METH_FASTCALL | METH_KEYWORDS, doc_angulars_symmetric},
+    {"euclideans_symmetric", (PyCFunction)api_euclideans_symmetric, METH_FASTCALL | METH_KEYWORDS,
+     doc_euclideans_symmetric},
+    {"dots_symmetric_workspace", (PyCFunction)api_dots_symmetric_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_dots_symmetric_workspace},
+    {"angulars_symmetric_workspace", (PyCFunction)api_angulars_symmetric_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_angulars_symmetric_workspace},
+    {"euclideans_symmetric_workspace", (PyCFunction)api_euclideans_symmetric_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_euclideans_symmetric_workspace},
+    {"hammings_symmetric_workspace", (PyCFunction)api_hammings_symmetric_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_hammings_symmetric_workspace},
+    {"jaccards_symmetric_workspace", (PyCFunction)api_jaccards_symmetric_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_jaccards_symmetric_workspace},
+
+    // Curved spaces
+    {"bilinear", (PyCFunction)api_bilinear, METH_FASTCALL | METH_KEYWORDS, doc_bilinear},
+    {"mahalanobis", (PyCFunction)api_mahalanobis, METH_FASTCALL | METH_KEYWORDS, doc_mahalanobis},
+
+    // Many-to-many geospatial distances, over packed points on the Earth
+    {"sqeuclideans3d", (PyCFunction)api_sqeuclideans3d, METH_FASTCALL | METH_KEYWORDS, doc_sqeuclideans3d},
+    {"haversines_pack", (PyCFunction)api_haversines_pack, METH_FASTCALL | METH_KEYWORDS, doc_haversines_pack},
+    {"vincentys_pack", (PyCFunction)api_vincentys_pack, METH_FASTCALL | METH_KEYWORDS, doc_vincentys_pack},
+    {"haversines_packed", (PyCFunction)api_haversines_packed, METH_FASTCALL | METH_KEYWORDS, doc_haversines_packed},
+    {"vincentys_packed", (PyCFunction)api_vincentys_packed, METH_FASTCALL | METH_KEYWORDS, doc_vincentys_packed},
+
+    // Tensor constructors
+    {"from_pointer", (PyCFunction)api_from_pointer, METH_FASTCALL | METH_KEYWORDS, doc_from_pointer},
+    {"from_dlpack", (PyCFunction)api_from_dlpack, METH_O, doc_from_dlpack},
+    {"empty", (PyCFunction)api_empty, METH_FASTCALL | METH_KEYWORDS, doc_empty},
+    {"zeros", (PyCFunction)api_zeros, METH_FASTCALL | METH_KEYWORDS, doc_zeros},
+    {"ones", (PyCFunction)api_ones, METH_FASTCALL | METH_KEYWORDS, doc_ones},
+    {"full", (PyCFunction)api_full, METH_FASTCALL | METH_KEYWORDS, doc_full},
+    {"iota", (PyCFunction)api_iota, METH_FASTCALL | METH_KEYWORDS, doc_iota},
+    {"diagonal", (PyCFunction)api_diagonal, METH_FASTCALL | METH_KEYWORDS, doc_diagonal},
+    {"hash", (PyCFunction)api_hash, METH_FASTCALL | METH_KEYWORDS, doc_hash},
+    {"astype", (PyCFunction)api_astype, METH_FASTCALL | METH_KEYWORDS, doc_astype},
+
+    // Tensor reductions
+    {"moments", (PyCFunction)api_moments, METH_FASTCALL | METH_KEYWORDS, doc_reduce_moments},
+    {"minmax", (PyCFunction)api_minmax, METH_FASTCALL | METH_KEYWORDS, doc_reduce_minmax},
+    {"rmsnorm", (PyCFunction)api_rmsnorm, METH_FASTCALL | METH_KEYWORDS, doc_rmsnorm},
+    {"rmscast", (PyCFunction)api_rmscast, METH_FASTCALL | METH_KEYWORDS, doc_rmscast},
+    {"sum", (PyCFunction)api_sum, METH_FASTCALL | METH_KEYWORDS, doc_reduce_sum},
+    {"norm", (PyCFunction)api_norm, METH_FASTCALL | METH_KEYWORDS, doc_reduce_norm},
+    {"min", (PyCFunction)api_min, METH_FASTCALL | METH_KEYWORDS, doc_reduce_min},
+    {"max", (PyCFunction)api_max, METH_FASTCALL | METH_KEYWORDS, doc_reduce_max},
+    {"argmin", (PyCFunction)api_argmin, METH_FASTCALL | METH_KEYWORDS, doc_reduce_argmin},
+    {"argmax", (PyCFunction)api_argmax, METH_FASTCALL | METH_KEYWORDS, doc_reduce_argmax},
+
+    // Vectorized operations
+    {"fma", (PyCFunction)api_fma, METH_FASTCALL | METH_KEYWORDS, doc_fma},
+    {"blend", (PyCFunction)api_blend, METH_FASTCALL | METH_KEYWORDS, doc_blend},
+    {"scale", (PyCFunction)api_scale, METH_FASTCALL | METH_KEYWORDS, doc_scale},
+    {"swiglu", (PyCFunction)api_swiglu, METH_FASTCALL | METH_KEYWORDS, doc_swiglu},
+    {"swiglu_gradients", (PyCFunction)api_swiglu_gradients, METH_FASTCALL | METH_KEYWORDS, doc_swiglu_gradients},
+    {"rmsnorm_gradients", (PyCFunction)api_rmsnorm_gradients, METH_FASTCALL | METH_KEYWORDS, doc_rmsnorm_gradients},
+    {"cross_entropy", (PyCFunction)api_cross_entropy, METH_FASTCALL | METH_KEYWORDS, doc_cross_entropy},
+    {"cross_entropy_gradients", (PyCFunction)api_cross_entropy_gradients, METH_FASTCALL | METH_KEYWORDS,
+     doc_cross_entropy_gradients},
+    {"add", (PyCFunction)api_add, METH_FASTCALL | METH_KEYWORDS, doc_add},
+    {"multiply", (PyCFunction)api_multiply, METH_FASTCALL | METH_KEYWORDS, doc_multiply},
+
+    // Block-scaled, OCP MX family + NVIDIA NVFP4, encode / decode / transcode, allocation-free as
+    // the caller sizes element/scale buffers with the size helpers.
+
+    // Element-wise trigonometric functions
+    {"sin", (PyCFunction)api_sin, METH_FASTCALL | METH_KEYWORDS, doc_sin},
+    {"cos", (PyCFunction)api_cos, METH_FASTCALL | METH_KEYWORDS, doc_cos},
+    {"atan", (PyCFunction)api_atan, METH_FASTCALL | METH_KEYWORDS, doc_atan},
+
+    // Many-to-many shape distances over packed point clouds
+    {"shapes_pack", (PyCFunction)api_shapes_pack, METH_FASTCALL | METH_KEYWORDS, doc_shapes_pack},
+    {"shapes_pack_normalized", (PyCFunction)api_shapes_pack_normalized, METH_FASTCALL | METH_KEYWORDS,
+     doc_shapes_pack_normalized},
+    {"rmsds_packed", (PyCFunction)api_rmsds_packed, METH_FASTCALL | METH_KEYWORDS, doc_rmsds_packed},
+    {"hausdorffs_packed", (PyCFunction)api_hausdorffs_packed, METH_FASTCALL | METH_KEYWORDS, doc_hausdorffs_packed},
+    {"chamfers_packed", (PyCFunction)api_chamfers_packed, METH_FASTCALL | METH_KEYWORDS, doc_chamfers_packed},
+    {"alignment", (PyCFunction)api_alignment, METH_FASTCALL | METH_KEYWORDS, doc_alignment},
+    {"warping", (PyCFunction)api_warping, METH_FASTCALL | METH_KEYWORDS, doc_warping},
+    {"superposition", (PyCFunction)api_superposition, METH_FASTCALL | METH_KEYWORDS, doc_superposition},
+    {"wassersteinprocrustes_packed", (PyCFunction)api_wassersteinprocrustes_packed, METH_FASTCALL | METH_KEYWORDS,
+     doc_wassersteinprocrustes_packed},
+    {"gromovwassersteins_packed", (PyCFunction)api_gromovwassersteins_packed, METH_FASTCALL | METH_KEYWORDS,
+     doc_gromovwassersteins_packed},
+    {"warpingprocrustes_packed", (PyCFunction)api_warpingprocrustes_packed, METH_FASTCALL | METH_KEYWORDS,
+     doc_warpingprocrustes_packed},
+    {"chamfers_packed_workspace", (PyCFunction)api_chamfers_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_chamfers_packed_workspace},
+    {"wassersteinprocrustes_packed_workspace", (PyCFunction)api_wassersteinprocrustes_packed_workspace,
+     METH_FASTCALL | METH_KEYWORDS, doc_wassersteinprocrustes_packed_workspace},
+    {"gromovwassersteins_packed_workspace", (PyCFunction)api_gromovwassersteins_packed_workspace,
+     METH_FASTCALL | METH_KEYWORDS, doc_gromovwassersteins_packed_workspace},
+    {"warpingprocrustes_packed_workspace", (PyCFunction)api_warpingprocrustes_packed_workspace,
+     METH_FASTCALL | METH_KEYWORDS, doc_warpingprocrustes_packed_workspace},
+
+    // Matrix multiplication with pre-packed matrices
+    {"dots_pack", (PyCFunction)api_dots_pack, METH_FASTCALL | METH_KEYWORDS, doc_dots_pack},
+    {"dots_packed", (PyCFunction)api_dots_packed, METH_FASTCALL | METH_KEYWORDS, doc_dots_packed},
+    {"dots_packed_gradients", (PyCFunction)api_dots_packed_gradients, METH_FASTCALL | METH_KEYWORDS,
+     doc_dots_packed_gradients},
+    {"hammings_pack", (PyCFunction)api_hammings_pack, METH_FASTCALL | METH_KEYWORDS, doc_hammings_pack},
+    {"hammings_packed", (PyCFunction)api_hammings_packed, METH_FASTCALL | METH_KEYWORDS, doc_hammings_packed},
+    {"jaccards_packed", (PyCFunction)api_jaccards_packed, METH_FASTCALL | METH_KEYWORDS, doc_jaccards_packed},
+    {"angulars_packed", (PyCFunction)api_angulars_packed, METH_FASTCALL | METH_KEYWORDS, doc_angulars_packed},
+    {"euclideans_packed", (PyCFunction)api_euclideans_packed, METH_FASTCALL | METH_KEYWORDS, doc_euclideans_packed},
+    {"dots_packed_workspace", (PyCFunction)api_dots_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_dots_packed_workspace},
+    {"angulars_packed_workspace", (PyCFunction)api_angulars_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_angulars_packed_workspace},
+    {"euclideans_packed_workspace", (PyCFunction)api_euclideans_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_euclideans_packed_workspace},
+    {"hammings_packed_workspace", (PyCFunction)api_hammings_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_hammings_packed_workspace},
+    {"jaccards_packed_workspace", (PyCFunction)api_jaccards_packed_workspace, METH_FASTCALL | METH_KEYWORDS,
+     doc_jaccards_packed_workspace},
+
+    // MaxSim (ColBERT late-interaction)
+    {"maxsim_pack", (PyCFunction)api_maxsim_pack, METH_FASTCALL | METH_KEYWORDS, doc_maxsim_pack},
+    {"maxsim_packed", (PyCFunction)api_maxsim_packed, METH_FASTCALL | METH_KEYWORDS, doc_maxsim_packed},
+    {"maxsim", (PyCFunction)api_maxsim, METH_FASTCALL | METH_KEYWORDS, doc_maxsim},
+    {"attention_pack", (PyCFunction)api_attention_pack, METH_FASTCALL | METH_KEYWORDS, doc_attention_pack},
+    {"attention_packed", (PyCFunction)api_attention_packed, METH_FASTCALL | METH_KEYWORDS, doc_attention_packed},
+    {"attention_packed_gradients", (PyCFunction)api_attention_packed_gradients, METH_FASTCALL | METH_KEYWORDS,
+     doc_attention_packed_gradients},
+    {"attention_rope", (PyCFunction)api_attention_rope, METH_FASTCALL | METH_KEYWORDS, doc_attention_rope},
+
+    // Capabilities of the CPU and each GPU, and GPU streams, the only calls taking a device ordinal
+    {"capabilities_detected_cpu", api_capabilities_detected_cpu, METH_NOARGS, doc_capabilities_detected_cpu},
+    {"capabilities_compiled_cpu", api_capabilities_compiled_cpu, METH_NOARGS, doc_capabilities_compiled_cpu},
+    {"capabilities_enabled_cpu", api_capabilities_enabled_cpu, METH_NOARGS, doc_capabilities_enabled_cpu},
+    {"configure_thread_cpu", api_configure_thread_cpu, METH_O, doc_configure_thread_cpu},
+    {"count_devices_cuda", api_count_devices_cuda, METH_NOARGS, doc_count_devices},
+    {"capabilities_detected_cuda", api_capabilities_detected_cuda, METH_O, doc_capabilities_detected},
+    {"capabilities_compiled_cuda", api_capabilities_compiled_cuda, METH_O, doc_capabilities_compiled},
+    {"capabilities_enabled_cuda", api_capabilities_enabled_cuda, METH_O, doc_capabilities_enabled},
+    {"stream_init_cuda", api_cuda_stream_init, METH_O, doc_stream_init},
+    {"stream_free_cuda", api_cuda_stream_free, METH_O, doc_stream_free},
+    {"count_devices_rocm", api_count_devices_rocm, METH_NOARGS, doc_count_devices},
+    {"capabilities_detected_rocm", api_capabilities_detected_rocm, METH_O, doc_capabilities_detected},
+    {"capabilities_compiled_rocm", api_capabilities_compiled_rocm, METH_O, doc_capabilities_compiled},
+    {"capabilities_enabled_rocm", api_capabilities_enabled_rocm, METH_O, doc_capabilities_enabled},
+    {"stream_init_rocm", api_rocm_stream_init, METH_O, doc_stream_init},
+    {"stream_free_rocm", api_rocm_stream_free, METH_O, doc_stream_free},
+    {"count_devices_metal", api_count_devices_metal, METH_NOARGS, doc_count_devices},
+    {"capabilities_detected_metal", api_capabilities_detected_metal, METH_O, doc_capabilities_detected},
+    {"capabilities_compiled_metal", api_capabilities_compiled_metal, METH_O, doc_capabilities_compiled},
+    {"capabilities_enabled_metal", api_capabilities_enabled_metal, METH_O, doc_capabilities_enabled},
+    {"stream_init_metal", api_metal_stream_init, METH_O, doc_stream_init},
+    {"stream_free_metal", api_metal_stream_free, METH_O, doc_stream_free},
+    {"synchronize", (PyCFunction)api_synchronize, METH_FASTCALL | METH_KEYWORDS, doc_synchronize},
+
+    // Sentinel
+    {NULL, NULL, 0, NULL}};
+
+/** Module teardown hook: release the recycled Tensor-view headers. */
+static void nk_module_free(void *unused) {
+    nk_unused_(unused);
+    nk_tensor_view_freelist_clear();
+}
+
+static char const doc_module[] =                                                                     //
+    "Portable mixed-precision BLAS-like vector math library for x86 and Arm.\n"                      //
+    "\n"                                                                                             //
+    "Performance Recommendations:\n"                                                                 //
+    " - Avoid converting to NumPy arrays. NumKong works with any tensor implementation\n"            //
+    "   compatible with the Python buffer protocol, including PyTorch and TensorFlow.\n"             //
+    " - In low-latency environments, provide the output array with the `out=` parameter\n"           //
+    "   to avoid expensive memory allocations on the hot path.\n"                                    //
+    " - On modern CPUs, when the application allows, prefer low-precision numeric types.\n"          //
+    "   Whenever possible, use 'bf16' and 'f16' over 'f32'. Consider quantizing to 'i8'\n"           //
+    "   and 'u8' for highest hardware compatibility and performance.\n"                              //
+    " - If you only need relative proximity rather than absolute distance, prefer simpler\n"         //
+    "   kernels such as squared Euclidean distance over Euclidean distance.\n"                       //
+    " - Use row-major contiguous matrix representations. Strides between rows do not have\n"         //
+    "   a significant impact on performance, but most modern HPC packages explicitly ban\n"          //
+    "   non-contiguous rows where nearby cells within a row have multi-byte gaps.\n"                 //
+    " - The CPython runtime has noticeable overhead for function calls, so consider batching\n"      //
+    "   kernel invocations. Many kernels compute 1-to-1 distances between vectors, as well as\n"     //
+    "   1-to-N and N-to-N distances between batches of vectors packed into matrices.\n"              //
+    "\n"                                                                                             //
+    "Dispatch:\n"                                                                                    //
+    " - Kernel-running functions take `capabilities=`, a `Capability` mask defaulting to\n"          //
+    "   `capabilities_enabled_cpu()`, or for packed operands to the mask that packed them.\n"        //
+    " - They also take `stream=`, a GPU stream pointer as an integer, None on the CPU.\n"            //
+    " - CUDA and ROCm tensors from `from_dlpack` run `dots_pack` and the dots, angulars and\n"       //
+    "   euclideans `_packed` and `_symmetric` functions with `capabilities_enabled_cuda(ordinal)`\n" //
+    "   of their device, into an `out=` on the same device. Every other function refuses them.\n"    //
+    "\n"                                                                                             //
+    "Example:\n"                                                                                     //
+    "  >>> import numkong\n"                                                                         //
+    "  >>> numkong.euclidean(a, b)\n"                                                                //
+    "\n"                                                                                             //
+    "Mixed-precision 1-to-N example with numeric types missing in NumPy, but present in PyTorch:\n"  //
+    "  >>> import numkong\n"                                                                         //
+    "  >>> import torch\n"                                                                           //
+    "  >>> a = torch.randn(1536, dtype=torch.bfloat16)\n"                                            //
+    "  >>> b = torch.randn((100, 1536), dtype=torch.bfloat16)\n"                                     //
+    "  >>> c = torch.zeros(100, dtype=torch.float32)\n"                                              //
+    "  >>> numkong.euclidean(a, b, dtype='bfloat16', out=c)\n";
+
+static PyModuleDef nk_module = {
+    PyModuleDef_HEAD_INIT, .m_name = "NumKong",     .m_doc = doc_module,
+    .m_size = -1,          .m_methods = nk_methods, .m_free = nk_module_free,
+};
+
+PyMODINIT_FUNC PyInit__numkong(void) {
+    PyObject *m;
+
+    if (PyType_Ready(&TensorType) < 0) return NULL;
+    if (PyType_Ready(&ScaledTensorType) < 0) return NULL;
+    if (PyType_Ready(&TensorIterType) < 0) return NULL;
+    if (PyType_Ready(&PackedMatrixType) < 0) return NULL;
+    if (PyType_Ready(&MaxSimPackedMatrixType) < 0) return NULL;
+    if (PyType_Ready(&AttentionPackedMatrixType) < 0) return NULL;
+    if (PyType_Ready(&ShapesPackedMatrixType) < 0) return NULL;
+    if (PyType_Ready(&HaversinesPackedMatrixType) < 0) return NULL;
+    if (PyType_Ready(&VincentysPackedMatrixType) < 0) return NULL;
+
+    m = PyModule_Create(&nk_module);
+    if (m == NULL) return NULL;
+
+    if (nk_dlpack_init(m) < 0) {
+        Py_DECREF(m);
+        return NULL;
+    }
+
+#ifdef Py_GIL_DISABLED
+    PyUnstable_Module_SetGIL(m, Py_MOD_GIL_NOT_USED);
+#endif
+
+    // Add version metadata
+    {
+        char version_str[64];
+        snprintf(version_str, sizeof(version_str), "%d.%d.%d", NUMKONG_VERSION_MAJOR, NUMKONG_VERSION_MINOR,
+                 NUMKONG_VERSION_PATCH);
+        PyModule_AddStringConstant(m, "__version__", version_str);
+    }
+
+    // Register Tensor type
+    Py_INCREF(&TensorType);
+    if (PyModule_AddObject(m, "Tensor", (PyObject *)&TensorType) < 0) {
+        Py_XDECREF(&TensorType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register ScaledTensor type
+    Py_INCREF(&ScaledTensorType);
+    if (PyModule_AddObject(m, "ScaledTensor", (PyObject *)&ScaledTensorType) < 0) {
+        Py_XDECREF(&ScaledTensorType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register PackedMatrix type
+    Py_INCREF(&PackedMatrixType);
+    if (PyModule_AddObject(m, "PackedMatrix", (PyObject *)&PackedMatrixType) < 0) {
+        Py_XDECREF(&PackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register MaxSimPackedMatrix type
+    Py_INCREF(&MaxSimPackedMatrixType);
+    if (PyModule_AddObject(m, "MaxSimPackedMatrix", (PyObject *)&MaxSimPackedMatrixType) < 0) {
+        Py_XDECREF(&MaxSimPackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register AttentionPackedMatrix type
+    Py_INCREF(&AttentionPackedMatrixType);
+    if (PyModule_AddObject(m, "AttentionPackedMatrix", (PyObject *)&AttentionPackedMatrixType) < 0) {
+        Py_XDECREF(&AttentionPackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register ShapesPackedMatrix type
+    Py_INCREF(&ShapesPackedMatrixType);
+    if (PyModule_AddObject(m, "ShapesPackedMatrix", (PyObject *)&ShapesPackedMatrixType) < 0) {
+        Py_XDECREF(&ShapesPackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register HaversinesPackedMatrix type
+    Py_INCREF(&HaversinesPackedMatrixType);
+    if (PyModule_AddObject(m, "HaversinesPackedMatrix", (PyObject *)&HaversinesPackedMatrixType) < 0) {
+        Py_XDECREF(&HaversinesPackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register VincentysPackedMatrix type
+    Py_INCREF(&VincentysPackedMatrixType);
+    if (PyModule_AddObject(m, "VincentysPackedMatrix", (PyObject *)&VincentysPackedMatrixType) < 0) {
+        Py_XDECREF(&VincentysPackedMatrixType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register the Capability flags, one member per CPU capability, spelled as in the C library
+    PyObject *capability_members = PyDict_New();
+    for (unsigned bit = 0; capability_members && bit != 64; ++bit) {
+        nk_capability_t const flag = (nk_capability_t)1 << bit;
+        char name[NUMKONG_CAPABILITIES_NAME_CAPACITY];
+        if ((flag & nk_cap_gpus_k) || !nk_capabilities_name(flag, name, sizeof(name))) continue;
+        for (char *letter = name; *letter; ++letter) *letter = (char)Py_TOUPPER(*letter);
+        PyObject *value = PyLong_FromUnsignedLongLong(flag);
+        if (!value || PyDict_SetItemString(capability_members, name, value) < 0) Py_CLEAR(capability_members);
+        Py_XDECREF(value);
+    }
+    PyObject *enum_module = capability_members ? PyImport_ImportModule("enum") : NULL;
+    PyObject *int_flag = enum_module ? PyObject_GetAttrString(enum_module, "IntFlag") : NULL;
+    PyObject *enum_name = int_flag ? PyUnicode_FromString("Capability") : NULL;
+    PyObject *int_flag_args = enum_name ? PyTuple_Pack(2, enum_name, capability_members) : NULL;
+    // Without `module`, the enum takes the import machinery's module name and cannot unpickle
+    PyObject *module_name = int_flag_args ? PyUnicode_FromString("numkong") : NULL;
+    PyObject *int_flag_kwargs = module_name ? PyDict_New() : NULL;
+    if (int_flag_kwargs && PyDict_SetItemString(int_flag_kwargs, "module", module_name) < 0) Py_CLEAR(int_flag_kwargs);
+    capability_type = int_flag_kwargs ? PyObject_Call(int_flag, int_flag_args, int_flag_kwargs) : NULL;
+    Py_XDECREF(int_flag_kwargs);
+    Py_XDECREF(module_name);
+    Py_XDECREF(int_flag_args);
+    Py_XDECREF(enum_name);
+    Py_XDECREF(int_flag);
+    Py_XDECREF(enum_module);
+    Py_XDECREF(capability_members);
+    Py_XINCREF(capability_type);
+    if (!capability_type || PyModule_AddObject(m, "Capability", capability_type) < 0) {
+        Py_XDECREF(capability_type);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register the Workspace record that every workspace query returns
+    WorkspaceType = PyStructSequence_NewType(&workspace_description);
+    Py_XINCREF(WorkspaceType);
+    if (!WorkspaceType || PyModule_AddObject(m, "Workspace", (PyObject *)WorkspaceType) < 0) {
+        Py_XDECREF(WorkspaceType);
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register scalar types (bfloat16, float8_e4m3, float8_e5m2)
+    if (nk_register_scalar_types(m) < 0) {
+        Py_XDECREF(m);
+        return NULL;
+    }
+
+    // Register NumPy custom dtypes (non-fatal if NumPy is not installed).
+    if (nk_register_numpy_dtypes(m) < 0) PyErr_Clear();
+
+    return m;
+}

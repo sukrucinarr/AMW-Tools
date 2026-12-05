@@ -1,0 +1,398 @@
+/**
+ *  @file include/numkong/cuda.cuh
+ *  @author Ash Vardanian
+ *  @date October 3, 2026
+ *  @brief The CUDA runtime as the library's CUDA host code drives it: the device a call runs on,
+ *      managed memory, the launches, the streams and the device producers, then the warp and
+ *      rounding primitives every CUDA kernel shares.
+ *
+ *  Only nvcc sees past the guard, and nothing here is shared with ROCm, whose twins live in
+ *  <tt>rocm.cuh</tt> under their own names, so a library holding both vendors links one body per name.
+ *
+ *  @sa include/numkong/rocm.cuh
+ */
+#ifndef NUMKONG_CUDA_CUH
+#define NUMKONG_CUDA_CUH
+
+#include "numkong/capabilities.h" // `nk_cap_cuda_k`
+
+#if NUMKONG_ARCH_CUDA_
+
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
+/** The device @p stream runs on: its own, or the current one for the null stream and while the
+ *  stream captures a graph, as @c cudaStreamGetDevice would void the capture. */
+NUMKONG_INLINE cudaError_t nk_stream_device_cuda_(nk_stream_t stream, int *device) {
+    enum cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+    if (!stream) return cudaGetDevice(device);
+    cudaError_t const status = cudaStreamIsCapturing((cudaStream_t)stream, &capture);
+    if (status != cudaSuccess) return status;
+    return capture == cudaStreamCaptureStatusNone ? cudaStreamGetDevice((cudaStream_t)stream, device)
+                                                  : cudaGetDevice(device);
+}
+
+/** Makes the stream's device current, setting @p caller to the device to restore, or to −1 when
+ *  the current one already was the stream's. */
+NUMKONG_INLINE nk_status_t nk_device_enter_cuda_(nk_stream_t stream, int *caller) {
+    int current = 0, device = 0;
+    *caller = -1;
+    if (cudaGetDevice(&current) != cudaSuccess) return nk_missing_gpu_k;
+    if (!stream) return nk_success_k;
+    if (nk_stream_device_cuda_(stream, &device) != cudaSuccess) return nk_device_memory_mismatch_k;
+    if (device == current) return nk_success_k;
+    if (cudaSetDevice(device) != cudaSuccess) return nk_missing_gpu_k;
+    *caller = current;
+    return nk_success_k;
+}
+
+NUMKONG_INLINE void nk_device_leave_cuda_(int caller) {
+    if (caller >= 0) nk_unused_(cudaSetDevice(caller));
+}
+
+/** Launches @p blocks blocks of @p threads running @p kernel on @p stream, its arguments passed by
+ *  address. The runtime's own error stays readable through @c cudaGetLastError. */
+NUMKONG_INLINE nk_status_t nk_launch_cuda_(void const *kernel, nk_size_t blocks, unsigned threads, void **arguments,
+                                           nk_size_t shared_bytes, nk_stream_t stream) {
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    dim3 grid, block;
+    grid.x = (unsigned)blocks, grid.y = 1, grid.z = 1;
+    block.x = threads, block.y = 1, block.z = 1;
+    cudaError_t const status = cudaLaunchKernel(kernel, grid, block, arguments, shared_bytes, (cudaStream_t)stream);
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+/**
+ *  @brief Launches as many blocks of @p kernel as stay resident across the current device, at most
+ *      @p blocks_wanted, passing the one argument struct at @p arguments by value.
+ *  @param[in] shared_bytes Dynamic shared memory of this launch.
+ *  @param[in] shared_ceiling Dynamic shared memory the kernel may take at any depth, or zero for
+ *      the runtime's default ceiling.
+ */
+NUMKONG_INLINE nk_status_t nk_launch_resident_cuda_(void const *kernel, unsigned threads, nk_size_t shared_bytes,
+                                                    nk_size_t shared_ceiling, nk_size_t blocks_wanted, void *arguments,
+                                                    nk_stream_t stream) {
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    int device = 0, multiprocessors = 0, per_multiprocessor = 0;
+    if (cudaGetDevice(&device) != cudaSuccess ||
+        (shared_ceiling && cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                                (int)shared_ceiling) != cudaSuccess) ||
+        cudaDeviceGetAttribute(&multiprocessors, cudaDevAttrMultiProcessorCount, device) != cudaSuccess ||
+        cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_multiprocessor, kernel, (int)threads, shared_bytes) !=
+            cudaSuccess) {
+        nk_device_leave_cuda_(caller);
+        return nk_device_code_mismatch_k;
+    }
+    nk_size_t const resident = (nk_size_t)multiprocessors * (nk_size_t)per_multiprocessor;
+    nk_size_t const blocks = resident < blocks_wanted ? resident : blocks_wanted;
+    void *launch_arguments[1];
+    launch_arguments[0] = arguments;
+    dim3 grid, block;
+    grid.x = (unsigned)blocks, grid.y = 1, grid.z = 1;
+    block.x = threads, block.y = 1, block.z = 1;
+    cudaError_t const status = blocks ? cudaLaunchKernel(kernel, grid, block, launch_arguments, shared_bytes,
+                                                         (cudaStream_t)stream)
+                                      : cudaErrorInvalidConfiguration;
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+/** Accepts @p address when the current device addresses it: managed memory, its own allocation, or
+ *  registered host memory it reads over the bus, whose device address the driver reports. */
+NUMKONG_INLINE int nk_address_accessible_cuda_(void const *address) {
+    int device = 0;
+    struct cudaPointerAttributes attributes;
+    if (cudaPointerGetAttributes(&attributes, address) != cudaSuccess || cudaGetDevice(&device) != cudaSuccess)
+        return 0;
+    if (attributes.type == cudaMemoryTypeManaged) return 1;
+    if (attributes.type == cudaMemoryTypeHost) return attributes.devicePointer != NUMKONG_NULL;
+    return attributes.type == cudaMemoryTypeDevice && attributes.device == device;
+}
+
+/** Whether the current device reaches both ends of @p bytes at @p pointer, or nothing to reach. */
+NUMKONG_INLINE int nk_memory_accessible_cuda_(void const *pointer, nk_size_t bytes) {
+    return !bytes || (nk_address_accessible_cuda_(pointer) &&
+                      nk_address_accessible_cuda_((unsigned char const *)pointer + bytes - 1));
+}
+
+/** Reads @p attribute of the stream's device into @p value. */
+NUMKONG_INLINE nk_status_t nk_device_attribute_cuda_(enum cudaDeviceAttr attribute, int *value, nk_stream_t stream) {
+    int device = 0;
+    if (nk_stream_device_cuda_(stream, &device) != cudaSuccess) return nk_device_code_mismatch_k;
+    return cudaDeviceGetAttribute(value, attribute, device) == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+/** Copies @p bytes from the device back to @p host once everything queued on @p stream is done.
+ *  Refuses a capturing stream before touching it, as the synchronization would void the capture. */
+NUMKONG_INLINE nk_status_t nk_read_cuda_(void *host, void const *device, nk_size_t bytes, nk_stream_t stream) {
+    enum cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+    if (cudaStreamIsCapturing((cudaStream_t)stream, &capture) != cudaSuccess || capture != cudaStreamCaptureStatusNone)
+        return nk_device_code_mismatch_k;
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    cudaError_t status = cudaMemcpyAsync(host, device, bytes, cudaMemcpyDeviceToHost, (cudaStream_t)stream);
+    if (status == cudaSuccess) status = cudaStreamSynchronize((cudaStream_t)stream);
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+/** Swaps @p desired into @p slot if it holds @p expected, returning what it held, for every thread
+ *  at once. */
+NUMKONG_INLINE void *nk_compare_exchange_pointer_cuda_(void **slot, void *expected, void *desired) {
+#if defined(_MSC_VER)
+    return _InterlockedCompareExchangePointer((void *volatile *)slot, desired, expected);
+#else
+    __atomic_compare_exchange_n(slot, &expected, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    return expected;
+#endif
+}
+
+/** The current device's default managed memory pool, or null where a device lacks concurrent
+ *  managed access, as on Windows, so blocks fall back to @c cudaMallocManaged. */
+NUMKONG_INLINE cudaMemPool_t nk_managed_pool_cuda_(void) {
+    cudaMemPool_t pool = NUMKONG_NULL;
+    struct cudaMemLocation location;
+    location.type = cudaMemLocationTypeDevice;
+    if (cudaGetDevice(&location.id) != cudaSuccess) return NUMKONG_NULL;
+    if (cudaMemGetDefaultMemPool(&pool, &location, cudaMemAllocationTypeManaged) != cudaSuccess)
+        cudaGetLastError(), pool = NUMKONG_NULL;
+    return pool;
+}
+
+/** Allocates @p bytes of managed memory on the device of @p stream, the current one for a null
+ *  stream, leaving the caller's current device as it was. Pool blocks are ordered on @p stream,
+ *  which is synchronized before returning so the host may touch the block at once. */
+NUMKONG_INLINE nk_status_t nk_memory_allocate_unified_cuda_(nk_size_t bytes, void **pointer, nk_stream_t stream) {
+    *pointer = NUMKONG_NULL;
+    if (!bytes) return nk_success_k;
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    cudaMemPool_t const pool = nk_managed_pool_cuda_();
+    cudaError_t allocated = pool ? cudaMallocFromPoolAsync(pointer, bytes, pool, (cudaStream_t)stream)
+                                 : cudaMallocManaged(pointer, bytes, cudaMemAttachGlobal);
+    if (pool && allocated == cudaSuccess) allocated = cudaStreamSynchronize((cudaStream_t)stream);
+    nk_device_leave_cuda_(caller);
+    if (allocated == cudaSuccess) return nk_success_k;
+    *pointer = NUMKONG_NULL;
+    return nk_bad_alloc_k;
+}
+
+/** Frees a block of @ref nk_memory_allocate_unified_cuda_ once the work queued on @p stream is done
+ *  with it, without waiting where the block came from a managed pool. */
+NUMKONG_INLINE nk_status_t nk_memory_free_unified_cuda_(void *pointer, nk_stream_t stream) {
+    if (!pointer) return nk_success_k;
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    cudaError_t const status = nk_managed_pool_cuda_() ? cudaFreeAsync(pointer, (cudaStream_t)stream)
+                                                       : cudaFree(pointer);
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_memory_mismatch_k;
+}
+
+/** Waits for everything queued on @p stream. */
+NUMKONG_INLINE nk_status_t nk_stream_synchronize_cuda_(nk_stream_t stream) {
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    cudaError_t const status = cudaStreamSynchronize((cudaStream_t)stream);
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+/** How many CUDA devices the runtime sees, or zero. */
+NUMKONG_INLINE nk_size_t nk_count_devices_cuda_(void) {
+    int count = 0;
+    return cudaGetDeviceCount(&count) == cudaSuccess ? (nk_size_t)count : 0;
+}
+
+/** The compute capability of CUDA device @p ordinal and the driver's CUDA version, like 13000. */
+NUMKONG_INLINE nk_status_t nk_architecture_cuda_(nk_size_t ordinal, int *major, int *minor, int *driver) {
+    *major = 0, *minor = 0, *driver = 0;
+    if (ordinal >= nk_count_devices_cuda_()) return nk_missing_gpu_k;
+    if (cudaDeviceGetAttribute(major, cudaDevAttrComputeCapabilityMajor, (int)ordinal) != cudaSuccess ||
+        cudaDeviceGetAttribute(minor, cudaDevAttrComputeCapabilityMinor, (int)ordinal) != cudaSuccess ||
+        cudaDriverGetVersion(driver) != cudaSuccess)
+        return nk_device_code_mismatch_k;
+    return nk_success_k;
+}
+
+/** The capabilities CUDA device @p ordinal runs, by the runtime's own ordinal. */
+NUMKONG_INLINE nk_status_t nk_capabilities_detected_cuda_(nk_size_t ordinal, nk_capability_t *capabilities) {
+    int major = 0, minor = 0, driver = 0;
+    nk_status_t const status = nk_architecture_cuda_(ordinal, &major, &minor, &driver);
+    *capabilities = 0;
+    if (status != nk_success_k) return status;
+    nk_capability_t detected = nk_cap_cuda_k;
+    if (major * 10 + minor >= 80) detected |= nk_cap_ampere_k;
+    if (major * 10 + minor >= 89) detected |= nk_cap_ada_k;
+    if (major == 9) detected |= nk_cap_hopper_k;
+    if (major == 10) detected |= nk_cap_blackwell_k;
+    if (major == 12) detected |= nk_cap_blackwellrtx_k;
+    if (major == 10 && minor == 3) detected |= nk_cap_blackwellultra_k;
+    *capabilities = detected;
+    return nk_success_k;
+}
+
+/** Creates a stream on CUDA device @p ordinal, leaving the caller's current device as it was. */
+NUMKONG_INLINE nk_status_t nk_stream_init_cuda_(nk_size_t ordinal, nk_stream_t *stream) {
+    *stream = NUMKONG_NULL;
+    if (ordinal >= nk_count_devices_cuda_()) return nk_missing_gpu_k;
+    int caller = 0;
+    cudaStream_t created = 0;
+    if (cudaGetDevice(&caller) != cudaSuccess || cudaSetDevice((int)ordinal) != cudaSuccess) return nk_missing_gpu_k;
+    cudaError_t const error = cudaStreamCreate(&created);
+    nk_unused_(cudaSetDevice(caller));
+    if (error != cudaSuccess) return nk_bad_alloc_k;
+    *stream = (nk_stream_t)created;
+    return nk_success_k;
+}
+
+/** Destroys @p stream once the work queued on it completes; a null stream is the default one. */
+NUMKONG_INLINE nk_status_t nk_stream_free_cuda_(nk_stream_t stream) {
+    if (!stream) return nk_success_k;
+    int caller = 0;
+    nk_status_t const entered = nk_device_enter_cuda_(stream, &caller);
+    if (entered != nk_success_k) return entered;
+    cudaError_t const status = cudaStreamDestroy((cudaStream_t)stream);
+    nk_device_leave_cuda_(caller);
+    return status == cudaSuccess ? nk_success_k : nk_device_code_mismatch_k;
+}
+
+NUMKONG_INLINE void *nk_allocate_unified_cuda_(nk_size_t bytes, void *handle, nk_stream_t stream) {
+    nk_unused_(handle);
+    void *pointer = NUMKONG_NULL;
+    nk_unused_(nk_memory_allocate_unified_cuda_(bytes, &pointer, stream));
+    return pointer;
+}
+
+NUMKONG_INLINE void *nk_allocate_device_cuda_(nk_size_t bytes, void *handle, nk_stream_t stream) {
+    nk_unused_(handle);
+    void *pointer = NUMKONG_NULL;
+    if (!bytes) return NUMKONG_NULL;
+    int caller = 0;
+    if (nk_device_enter_cuda_(stream, &caller) != nk_success_k) return NUMKONG_NULL;
+    if (cudaMalloc(&pointer, bytes) != cudaSuccess) pointer = NUMKONG_NULL;
+    nk_device_leave_cuda_(caller);
+    return pointer;
+}
+
+NUMKONG_INLINE void *nk_allocate_pinned_cuda_(nk_size_t bytes, void *handle, nk_stream_t stream) {
+    nk_unused_(handle);
+    void *pointer = NUMKONG_NULL;
+    if (!bytes) return NUMKONG_NULL;
+    int caller = 0;
+    if (nk_device_enter_cuda_(stream, &caller) != nk_success_k) return NUMKONG_NULL;
+    if (cudaHostAlloc(&pointer, bytes, cudaHostAllocDefault) != cudaSuccess) pointer = NUMKONG_NULL;
+    nk_device_leave_cuda_(caller);
+    return pointer;
+}
+
+NUMKONG_INLINE void nk_free_device_cuda_(void *pointer, nk_size_t bytes, void *handle, nk_stream_t stream) {
+    nk_unused_(bytes), nk_unused_(handle);
+    nk_unused_(nk_memory_free_unified_cuda_(pointer, stream));
+}
+
+NUMKONG_INLINE void nk_free_pinned_cuda_(void *pointer, nk_size_t bytes, void *handle, nk_stream_t stream) {
+    nk_unused_(bytes), nk_unused_(handle);
+    int caller = 0;
+    if (!pointer || nk_device_enter_cuda_(stream, &caller) != nk_success_k) return;
+    nk_unused_(cudaFreeHost(pointer));
+    nk_device_leave_cuda_(caller);
+}
+
+NUMKONG_INLINE nk_status_t nk_allocator_init_unified_cuda_(nk_allocator_t *allocator) {
+    allocator->allocate = nk_allocate_unified_cuda_;
+    allocator->free = nk_free_device_cuda_;
+    allocator->handle = NUMKONG_NULL;
+    return nk_success_k;
+}
+
+NUMKONG_INLINE nk_status_t nk_allocator_init_device_cuda_(nk_allocator_t *allocator) {
+    allocator->allocate = nk_allocate_device_cuda_;
+    allocator->free = nk_free_device_cuda_;
+    allocator->handle = NUMKONG_NULL;
+    return nk_success_k;
+}
+
+NUMKONG_INLINE nk_status_t nk_allocator_init_pinned_cuda_(nk_allocator_t *allocator) {
+    allocator->allocate = nk_allocate_pinned_cuda_;
+    allocator->free = nk_free_pinned_cuda_;
+    allocator->handle = NUMKONG_NULL;
+    return nk_success_k;
+}
+
+#pragma region Device Primitives
+
+/** Lanes of a warp, 32 on every NVIDIA device. */
+NUMKONG_DEVICE unsigned nk_warp_lanes_cuda_(void) { return 32; }
+
+/** Lane <tt>lane ^ offset</tt>'s @p value, from across the whole warp with <tt>shfl.sync.bfly</tt>. */
+NUMKONG_DEVICE nk_u32_t nk_shuffle_xor_u32_cuda_(nk_u32_t value, unsigned offset) {
+    return __shfl_xor_sync(0xFFFFFFFFu, value, offset);
+}
+NUMKONG_DEVICE nk_i32_t nk_shuffle_xor_i32_cuda_(nk_i32_t value, unsigned offset) {
+    return __shfl_xor_sync(0xFFFFFFFFu, value, offset);
+}
+NUMKONG_DEVICE nk_u64_t nk_shuffle_xor_u64_cuda_(nk_u64_t value, unsigned offset) {
+    return __shfl_xor_sync(0xFFFFFFFFu, (unsigned long long)value, offset);
+}
+NUMKONG_DEVICE nk_f32_t nk_shuffle_xor_f32_cuda_(nk_f32_t value, unsigned offset) {
+    return __shfl_xor_sync(0xFFFFFFFFu, value, offset);
+}
+NUMKONG_DEVICE nk_f64_t nk_shuffle_xor_f64_cuda_(nk_f64_t value, unsigned offset) {
+    return __shfl_xor_sync(0xFFFFFFFFu, value, offset);
+}
+
+/** Lane <tt>lane - offset</tt>'s @p value, a lane's own below @p offset, with <tt>shfl.sync.up</tt>. */
+NUMKONG_DEVICE nk_u64_t nk_shuffle_up_u64_cuda_(nk_u64_t value, unsigned offset) {
+    return __shfl_up_sync(0xFFFFFFFFu, (unsigned long long)value, offset);
+}
+
+/*  Arithmetic rounded one operation at a time through @c .rn instructions, which NVCC never
+ *  contracts into an FMA that would break compensated sums' error terms. */
+NUMKONG_DEVICE nk_f64_t nk_f64_add_rn_cuda_(nk_f64_t a, nk_f64_t b) { return __dadd_rn(a, b); }
+NUMKONG_DEVICE nk_f64_t nk_f64_sub_rn_cuda_(nk_f64_t a, nk_f64_t b) { return __dsub_rn(a, b); }
+NUMKONG_DEVICE nk_f64_t nk_f64_mul_rn_cuda_(nk_f64_t a, nk_f64_t b) { return __dmul_rn(a, b); }
+NUMKONG_DEVICE nk_f32_t nk_f32_mul_rn_cuda_(nk_f32_t a, nk_f32_t b) { return __fmul_rn(a, b); }
+
+/** Rounds a Dot2 sum, dropping the compensation where subtracting infinities made it NaN. */
+NUMKONG_DEVICE nk_f64_t nk_f64_compensated_sum_cuda_(nk_f64_t sum, nk_f64_t compensation) {
+    nk_f64_t const total = nk_f64_add_rn_cuda_(sum, compensation);
+    nk_u64_t const magnitude = (nk_u64_t)__double_as_longlong(total) & 0x7FFFFFFFFFFFFFFFull;
+    return magnitude > 0x7FF0000000000000ull ? sum : total;
+}
+
+/** The device twin of @c nk_f64_non_finite_term_ . */
+NUMKONG_DEVICE void nk_f64_non_finite_term_cuda_(nk_f64_t a, nk_f64_t b, nk_f64_t *sum) {
+    long long const exponent_mask = 0x7FF0000000000000LL;
+    if ((__double_as_longlong(a) & exponent_mask) == exponent_mask ||
+        (__double_as_longlong(b) & exponent_mask) == exponent_mask)
+        *sum = nk_f64_add_rn_cuda_(*sum, nk_f64_mul_rn_cuda_(a, b));
+}
+
+/** 2^x to 2⁻²² relative with @c ex2.approx.ftz , and below 2⁻¹²⁶, where that instruction flushes to
+ *  zero, through the subnormal-preserving @c exp2f ; 0 for −∞. */
+NUMKONG_DEVICE nk_f32_t nk_f32_exp2_cuda_(nk_f32_t exponent) {
+    if (exponent < -126.0f) return exp2f(exponent);
+    nk_f32_t power;
+    asm("ex2.approx.ftz.f32 %0, %1;\n" : "=f"(power) : "f"(exponent));
+    return power;
+}
+
+#pragma endregion Device Primitives
+
+#if defined(__cplusplus)
+} // extern "C"
+#endif
+
+#endif // NUMKONG_ARCH_CUDA_
+#endif // NUMKONG_CUDA_CUH

@@ -1,0 +1,29 @@
+@PACKAGE_INIT@
+
+# The libraries link the runtimes of the GPU units they carry.
+include(CMakeFindDependencyMacro)
+if (NOT "@NUMKONG_CUDA_ARCH@" STREQUAL "")
+    find_dependency(CUDAToolkit)
+    set(numkong_cuda_FOUND TRUE)
+endif ()
+if (NOT "@NUMKONG_ROCM_ARCH@" STREQUAL "")
+    find_dependency(hip)
+    set(numkong_rocm_FOUND TRUE)
+endif ()
+if (NOT "@NUMKONG_METAL_ARCH@" STREQUAL "")
+    set(numkong_metal_FOUND TRUE)
+endif ()
+
+include("${CMAKE_CURRENT_LIST_DIR}/numkongTargets.cmake")
+
+# The export defines `numkong::abi` and `numkong::types`, with `NUMKONG_INSTALL_HEADER` `numkong::header`, and with the
+# libraries `numkong::static`, `numkong::shared` and `numkong::cpp`. Flavors and GPU vendors are components, so
+# `COMPONENTS header cuda` fails at configure time where either is absent.
+foreach (numkong_flavor_ abi types cpp header static shared)
+    if (TARGET numkong::${numkong_flavor_})
+        set(numkong_${numkong_flavor_}_FOUND TRUE)
+    endif ()
+endforeach ()
+unset(numkong_flavor_)
+
+check_required_components(numkong)

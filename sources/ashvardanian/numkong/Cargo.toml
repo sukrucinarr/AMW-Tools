@@ -1,0 +1,68 @@
+[package]
+authors = ["Ash Vardanian <1983160+ashvardanian@users.noreply.github.com>"]
+categories = [
+  "mathematics",
+  "hardware-support",
+  "no-std",
+  "wasm",
+  "external-ffi-bindings",
+]
+description = "Portable mixed-precision math, linear-algebra, & retrieval library with 4000+ kernel symbols for x86, Arm, RISC-V, LoongArch, Power, & WebAssembly, covering numeric types from 4-bit integers & floats to 128-bit complex numbers"
+documentation = "https://docs.rs/numkong"
+edition = "2024"
+homepage = "https://ashvardanian.com/posts/numkong-faster-scipy"
+include = [
+  "/rust/*.rs",
+  "/build.rs",
+  # Everything CMake reads to build the archive
+  "/CMakeLists.txt",
+  "/cmake/*",
+  "/c/**",
+  "/cpp/**",
+  "/include/**",
+  "/src/**",
+  "/probes/*.c",
+  "/VERSION",
+]
+keywords = ["simd", "search", "linear-algebra", "vector"]
+license = "Apache-2.0"
+links = "numkong"
+name = "numkong"
+readme = "rust/README.md"
+repository = "https://github.com/ashvardanian/NumKong"
+rust-version = "1.100" # `core::alloc::Allocator`, which every owning container is generic over
+version = "8.0.0-rc.1"
+
+[lib]
+name = "numkong"
+path = "rust/numkong.rs"
+
+[package.metadata.docs.rs]
+features = ["parallel"] # Every feature but `cuda`, `rocm` and `metal`, which need a GPU toolkit
+rustdoc-args = ["--cfg", "docsrs"]
+
+[build-dependencies]
+cmake = "0.1"
+
+[profile.bench]
+codegen-units = 1 # May increase compilation time but optimizes further
+lto = true        # Enables Link Time Optimization for further optimizations
+opt-level = 3     # Corresponds to -O3
+rpath = false     # On some systems, setting this to false can help with optimizations
+
+[features]
+default = ["alloc"]
+alloc = []
+cuda = ["std"]
+metal = ["std"]
+rocm = ["std"]
+parallel = ["dep:forkunion", "std"]
+std = ["alloc"]
+
+[dependencies]
+# The rev USearch, UStore, UCall and UForm pin, so a crate depending on both resolves one ForkUnion source.
+forkunion = { version = "4.0.0-rc.1", git = "https://github.com/ashvardanian/ForkUnion", rev = "77e367475a12d8895ffcbd73e2ec63fde7ad4eb7", optional = true }
+
+[dev-dependencies]
+half = { version = "2.6.0" }
+rand = { version = "0.10.0" }

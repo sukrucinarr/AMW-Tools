@@ -1,0 +1,3571 @@
+//! Batched angular and Euclidean distances over pre-packed matrices.
+//!
+//! This module provides:
+//!
+//! - [`Angulars`] / [`Euclideans`]: Low-level per-scalar batched distance traits — FFI-backed
+//! - [`AngularsPackedOps`] / [`EuclideansPackedOps`]: `C = dist(A, Bᵀ)` for any [`TensorRef`]
+//! - `AngularsPackedParallelOps` / `EuclideansPackedParallelOps`: the same over a thread pool
+//! - [`SymmetricAngularsOps`] / [`SymmetricEuclideansOps`]: self-distance upper triangle
+//!
+//! The right-hand operand is a [`DotsPackedMatrix`] from the [`crate::dots`] module.
+//!
+//! File: rust/spatials.rs
+//! Author: Ash Vardanian
+//! Date: July 20, 2026
+use core::{ffi::c_void, ptr::null_mut};
+
+#[cfg(feature = "parallel")]
+use forkunion as fu;
+
+use crate::{
+    capabilities::{Capabilities, StatusCode, nk_capability_t, nk_size_t, nk_status_t},
+    tensor::{Allocator, Error, Tensor, TensorMut, TensorRef, TensorView},
+    types::{StorageElement, bf16, e2m1x2, e2m3, e3m2, e4m3, e5m2, f16, i4x2, u4x2},
+};
+
+#[cfg(feature = "parallel")]
+use crate::capabilities::WorkerStatus;
+#[cfg(feature = "parallel")]
+use crate::dots::compute_thread_rows;
+use crate::dots::{Dots, DotsPackedMatrix, validate_matrix_output, validate_packed_input, validate_symmetric_input};
+
+#[link(name = "numkong")]
+unsafe extern "C" {
+
+    // Batched angular distances
+    fn nk_angulars_packed_f32_best(
+        queries: *const f32,
+        packed: *const u8,
+        output: *mut f64,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_f32_best(
+        vectors: *const f32,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f64,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_f64_best(
+        queries: *const f64,
+        packed: *const u8,
+        output: *mut f64,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_f64_best(
+        vectors: *const f64,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f64,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_f16_best(
+        queries: *const u16,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_f16_best(
+        vectors: *const u16,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_bf16_best(
+        queries: *const u16,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_bf16_best(
+        vectors: *const u16,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_i8_best(
+        queries: *const i8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_i8_best(
+        vectors: *const i8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_u8_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_u8_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_e4m3_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_e4m3_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_e5m2_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_e5m2_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_e2m3_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_e2m3_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_e2m1_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_e2m1_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_e3m2_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_e3m2_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_i4_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_i4_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_packed_u4_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_angulars_symmetric_u4_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+
+    // Batched euclidean distances
+    fn nk_euclideans_packed_f32_best(
+        queries: *const f32,
+        packed: *const u8,
+        output: *mut f64,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_f32_best(
+        vectors: *const f32,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f64,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_f64_best(
+        queries: *const f64,
+        packed: *const u8,
+        output: *mut f64,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_f64_best(
+        vectors: *const f64,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f64,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_f16_best(
+        queries: *const u16,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_f16_best(
+        vectors: *const u16,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_bf16_best(
+        queries: *const u16,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_bf16_best(
+        vectors: *const u16,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_i8_best(
+        queries: *const i8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_i8_best(
+        vectors: *const i8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_u8_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_u8_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_e4m3_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_e4m3_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_e5m2_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_e5m2_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_e2m3_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_e2m3_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_e2m1_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_e2m1_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_e3m2_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_e3m2_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_i4_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_i4_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_packed_u4_best(
+        queries: *const u8,
+        packed: *const u8,
+        output: *mut f32,
+        rows: nk_size_t,
+        columns: nk_size_t,
+        depth: nk_size_t,
+        query_stride: nk_size_t,
+        output_stride: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+    fn nk_euclideans_symmetric_u4_best(
+        vectors: *const u8,
+        vector_count: nk_size_t,
+        depth: nk_size_t,
+        stride: nk_size_t,
+        result: *mut f32,
+        result_stride: nk_size_t,
+        rows_begin: nk_size_t,
+        rows_end: nk_size_t,
+        workspace: *mut c_void,
+        workspace_bytes: nk_size_t,
+        capabilities: nk_capability_t,
+        stream: *mut c_void,
+    ) -> nk_status_t;
+}
+
+// region: Angulars Trait
+
+/// Low-level trait for batched __angular distance__ operations.
+///
+/// Given A ∈ ℝᵐˣᵏ and packed B ∈ ℝⁿˣᵏ, computes C ∈ ℝᵐˣⁿ where:
+/// Cᵢⱼ = 1 − cos(θᵢⱼ) = 1 − (aᵢ · bⱼ) / (‖aᵢ‖ × ‖bⱼ‖)
+///
+/// Packing reuses `Dots::dots_pack` for optimal memory layout.
+///
+/// # When to use
+///
+/// Angular distance, also called cosine, is the standard similarity metric for embeddings from
+/// neural language / vision models. The accumulator is widened during the dot-product step — `f32`
+/// inputs accumulate in `f64`, `f16` / `bf16` in `f32`, `i8` / `u8` in `i32` / `u32` — then
+/// normalised back down to [`Self::SpatialResult`]. Pre-packing the corpus is the standard pattern
+/// for repeated-query retrieval.
+///
+/// # Errors
+///
+/// [`Error::KernelFailed`] when the kernel refuses to run, like on a buffer packed under
+/// other [`Capabilities`] than the current ones.
+pub trait Angulars: Dots {
+    /// Result type for angular distances.
+    type SpatialResult: StorageElement;
+
+    /// Computes angular distances between A rows and packed B columns.
+    ///
+    /// # Safety
+    /// - `a` must point to valid memory for `rows * depth` elements with given stride
+    /// - `packed` must be a buffer filled by `Dots::dots_pack`
+    /// - `c` must point to valid memory for `rows` × `columns` result elements with given stride
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error>;
+
+    /// Computes symmetric angular distance matrix.
+    ///
+    /// # Safety
+    /// - `vectors` must point to valid memory for `vector_count * depth` elements
+    /// - `result` must point to valid memory for `vector_count * vector_count` result elements
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error>;
+}
+
+/// Low-level trait for batched __euclidean distance__ operations.
+///
+/// Given A ∈ ℝᵐˣᵏ and packed B ∈ ℝⁿˣᵏ, computes C ∈ ℝᵐˣⁿ where:
+/// Cᵢⱼ = √(max(0, ‖aᵢ‖² + ‖bⱼ‖² − 2 · aᵢ · bⱼ))
+///
+/// Packing reuses `Dots::dots_pack` for optimal memory layout.
+///
+/// # When to use
+///
+/// Use for ℓ₂ distance in k-NN / clustering / metric learning. The kernel computes `‖a‖² + ‖b‖² − 2
+/// a·b` in the widened accumulator domain (`f32 × f32 → f64`, `f16 × f16 → f32`, `i8 × i8 → i32`,
+/// …) before the square-root, so numerical cancellation is bounded. Pre-pack the reference matrix
+/// once when queries are repeated against the same corpus.
+///
+/// # Errors
+///
+/// [`Error::KernelFailed`] when the kernel refuses to run, like on a buffer packed under
+/// other [`Capabilities`] than the current ones.
+pub trait Euclideans: Dots {
+    /// Result type for euclidean distances.
+    type SpatialResult: StorageElement;
+
+    /// Computes euclidean distances between A rows and packed B columns.
+    ///
+    /// # Safety
+    /// - `a` must point to valid memory for `rows * depth` elements with given stride
+    /// - `packed` must be a buffer filled by `Dots::dots_pack`
+    /// - `c` must point to valid memory for `rows` × `columns` result elements with given stride
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error>;
+
+    /// Computes symmetric euclidean distance matrix.
+    ///
+    /// # Safety
+    /// - `vectors` must point to valid memory for `vector_count * depth` elements
+    /// - `result` must point to valid memory for `vector_count * vector_count` result elements
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error>;
+}
+
+impl Angulars for f32 {
+    type SpatialResult = f64;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_f32_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_f32_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for f32 {
+    type SpatialResult = f64;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_f32_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_f32_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for f64 {
+    type SpatialResult = f64;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_f64_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_f64_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for f64 {
+    type SpatialResult = f64;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_f64_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_f64_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for f16 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_f16_best(
+                queries as *const u16,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_f16_best(
+                vectors as *const u16,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for f16 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_f16_best(
+                queries as *const u16,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_f16_best(
+                vectors as *const u16,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for bf16 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_bf16_best(
+                queries as *const u16,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_bf16_best(
+                vectors as *const u16,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for bf16 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_bf16_best(
+                queries as *const u16,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_bf16_best(
+                vectors as *const u16,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for i8 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_i8_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_i8_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for i8 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_i8_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_i8_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for u8 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_u8_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_u8_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for u8 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_u8_best(
+                queries,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_u8_best(
+                vectors,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for e4m3 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_e4m3_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_e4m3_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for e4m3 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_e4m3_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_e4m3_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for e5m2 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_e5m2_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_e5m2_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for e5m2 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_e5m2_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_e5m2_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for e2m3 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_e2m3_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_e2m3_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for e2m1x2 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_e2m1_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_e2m1_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for e2m3 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_e2m3_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_e2m3_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for e2m1x2 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_e2m1_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_e2m1_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Angulars for e3m2 {
+    type SpatialResult = f32;
+
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_e3m2_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_e3m2_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+impl Euclideans for e3m2 {
+    type SpatialResult = f32;
+
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut Self::SpatialResult,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_e3m2_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut Self::SpatialResult,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_e3m2_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+// Manual impls for 4-bit packed types: k must be multiplied by 2, storage to nibbles.
+
+impl Angulars for u4x2 {
+    type SpatialResult = f32;
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut f32,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_u4_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut f32,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_u4_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+impl Euclideans for u4x2 {
+    type SpatialResult = f32;
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut f32,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_u4_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut f32,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_u4_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+impl Angulars for i4x2 {
+    type SpatialResult = f32;
+    unsafe fn angulars_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut f32,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_packed_i4_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+    unsafe fn angulars_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut f32,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_angulars_symmetric_i4_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+impl Euclideans for i4x2 {
+    type SpatialResult = f32;
+    unsafe fn euclideans_packed(
+        queries: *const Self,
+        packed: *const u8,
+        output: *mut f32,
+        rows: usize,
+        columns: usize,
+        depth: usize,
+        query_stride: usize,
+        output_stride: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_packed_i4_best(
+                queries as *const u8,
+                packed,
+                output,
+                rows,
+                columns,
+                depth,
+                query_stride,
+                output_stride,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+    unsafe fn euclideans_symmetric(
+        vectors: *const Self,
+        vector_count: usize,
+        depth: usize,
+        stride: usize,
+        result: *mut f32,
+        result_stride: usize,
+        rows_begin: usize,
+        rows_end: usize,
+    ) -> Result<(), Error> {
+        unsafe {
+            nk_euclideans_symmetric_i4_best(
+                vectors as *const u8,
+                vector_count,
+                depth,
+                stride,
+                result,
+                result_stride,
+                rows_begin,
+                rows_end,
+                null_mut(),
+                0,
+                Capabilities::CPUS.bits(),
+                null_mut(),
+            )
+            .check()
+        }
+    }
+}
+
+// endregion: Angulars Trait
+
+// region: Tensor Spatial Distances
+
+impl<Scalar: Angulars, Alloc: Allocator + Clone, const MAX_RANK: usize> Tensor<Scalar, Alloc, MAX_RANK> {
+    /// Computes angular distances between rows of self and packed B matrix.
+    pub fn angulars_packed<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+    ) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error> {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.alloc.clone())?;
+        unsafe {
+            Scalar::angulars_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(output)
+    }
+}
+
+impl<Scalar: Euclideans, Alloc: Allocator + Clone, const MAX_RANK: usize> Tensor<Scalar, Alloc, MAX_RANK> {
+    /// Computes euclidean distances between rows of self and packed B matrix.
+    pub fn euclideans_packed<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+    ) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error> {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.alloc.clone())?;
+        unsafe {
+            Scalar::euclideans_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(output)
+    }
+}
+
+// Parallel spatial distance implementations
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+impl<Scalar: Angulars + Clone + Send + Sync, Alloc: Allocator + Clone, const MAX_RANK: usize>
+    Tensor<Scalar, Alloc, MAX_RANK>
+where
+    Scalar::SpatialResult: Send + Sync,
+{
+    /// Parallel symmetric angular distance matrix.
+    pub fn angulars_symmetric_parallel(
+        &self,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error> {
+        let (vector_count, _) = validate_symmetric_input(self)?;
+        let mut result =
+            Tensor::full_in(&[vector_count, vector_count], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.angulars_symmetric_parallel_into(&mut result, pool)?;
+        Ok(result)
+    }
+
+    /// Parallel symmetric angular distances into pre-allocated output.
+    /// Only the upper triangle is written.
+    pub fn angulars_symmetric_parallel_into<OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        output: &mut OutputTensor,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<(), Error>
+    where
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (vector_count, depth) = validate_symmetric_input(self)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, vector_count, vector_count)?;
+        let num_threads = pool.threads_count().max(1);
+        let vectors_ptr = fu::SyncConstPtr::new(self.as_ptr());
+        let result_ptr = fu::SyncMutPtr::new(output.as_mut_ptr());
+        let stride = self.stride_bytes(0) as usize;
+        let result_stride = output.stride_bytes(0) as usize;
+
+        let failure = WorkerStatus::default();
+        let failure = &failure;
+        pool.broadcast(move |thread_index, _colocation_index| {
+            if let Err(error) = crate::capabilities::configure_cpu_thread() {
+                failure.record(Err(error));
+                return;
+            }
+            let (rows_begin, rows_end) = compute_thread_rows(thread_index, num_threads, vector_count);
+            unsafe {
+                failure.record(Scalar::angulars_symmetric(
+                    vectors_ptr.as_ptr(),
+                    vector_count,
+                    depth,
+                    stride,
+                    result_ptr.as_ptr(),
+                    result_stride,
+                    rows_begin,
+                    rows_end,
+                ));
+            }
+        });
+        failure.check()
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+impl<Scalar: Euclideans + Clone + Send + Sync, Alloc: Allocator + Clone, const MAX_RANK: usize>
+    Tensor<Scalar, Alloc, MAX_RANK>
+where
+    Scalar::SpatialResult: Send + Sync,
+{
+    /// Parallel symmetric euclidean distance matrix.
+    pub fn euclideans_symmetric_parallel(
+        &self,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error> {
+        let (vector_count, _) = validate_symmetric_input(self)?;
+        let mut result =
+            Tensor::full_in(&[vector_count, vector_count], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.euclideans_symmetric_parallel_into(&mut result, pool)?;
+        Ok(result)
+    }
+
+    /// Parallel symmetric euclidean distances into pre-allocated output.
+    /// Only the upper triangle is written.
+    pub fn euclideans_symmetric_parallel_into<OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        output: &mut OutputTensor,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<(), Error>
+    where
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (vector_count, depth) = validate_symmetric_input(self)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, vector_count, vector_count)?;
+        let num_threads = pool.threads_count().max(1);
+        let vectors_ptr = fu::SyncConstPtr::new(self.as_ptr());
+        let result_ptr = fu::SyncMutPtr::new(output.as_mut_ptr());
+        let stride = self.stride_bytes(0) as usize;
+        let result_stride = output.stride_bytes(0) as usize;
+
+        let failure = WorkerStatus::default();
+        let failure = &failure;
+        pool.broadcast(move |thread_index, _colocation_index| {
+            if let Err(error) = crate::capabilities::configure_cpu_thread() {
+                failure.record(Err(error));
+                return;
+            }
+            let (rows_begin, rows_end) = compute_thread_rows(thread_index, num_threads, vector_count);
+            unsafe {
+                failure.record(Scalar::euclideans_symmetric(
+                    vectors_ptr.as_ptr(),
+                    vector_count,
+                    depth,
+                    stride,
+                    result_ptr.as_ptr(),
+                    result_stride,
+                    rows_begin,
+                    rows_end,
+                ));
+            }
+        });
+        failure.check()
+    }
+}
+
+// endregion: Tensor Spatial Distances
+
+// region: Angulars Packed Ops
+
+/// Extension trait: packed angular distances (`C = angular(A, Bᵀ)`) for any immutable tensor
+/// reference — owned [`Tensor`], borrowed [`TensorView`], or [`TensorSpan`](crate::TensorSpan).
+///
+/// Blanket-implemented for every [`TensorRef`], so an `A` operand backed by an mmap'd view can
+/// score against a pre-packed [`DotsPackedMatrix`] without first materializing an owned copy. The
+/// allocating entry point allocates its result through a clone of `self`'s allocator.
+pub trait AngularsPackedOps<Scalar: Angulars, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK> {
+    /// Angular distances: C = angular(self, packed_rightᵀ)
+    ///
+    /// self must be 2D __\[m,k\]__ with contiguous rows. packed_right contains B __\[n,k\]__
+    /// packed. Returns C __\[m,n\]__, allocated like `self`.
+    ///
+    /// Returns `Err` if:
+    /// - self is not 2D
+    /// - self has non-contiguous rows
+    /// - inner dimensions don't match
+    /// - output allocation fails
+    /// - the kernel refuses `packed_right`, like one packed under other capabilities
+    fn angulars_packed<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+    ) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        unsafe {
+            Scalar::angulars_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(output)
+    }
+
+    /// Angular distances into an existing output, avoiding allocation.
+    ///
+    /// The output may be a `&mut Tensor<...>` or `&mut TensorSpan<...>`; any writable tensor
+    /// container that implements [`TensorMut`] works. The kernel overwrites `c` entirely, so it
+    /// need not arrive pre-initialized.
+    fn angulars_packed_into<PackedAlloc, OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        output: &mut OutputTensor,
+    ) -> Result<(), Error>
+    where
+        PackedAlloc: Allocator,
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, rows, columns)?;
+        unsafe {
+            Scalar::angulars_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl<Scalar: Angulars, const MAX_RANK: usize, A: TensorRef<Scalar, MAX_RANK>> AngularsPackedOps<Scalar, MAX_RANK>
+    for A
+{
+}
+
+/// Extension trait: parallel packed angular distances for any immutable tensor reference.
+///
+/// The parallel counterpart of [`AngularsPackedOps`], blanket-implemented for every [`TensorRef`]
+/// whose scalar can cross thread boundaries.
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+pub trait AngularsPackedParallelOps<Scalar, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK>
+where
+    Scalar: Angulars + Clone + Send + Sync,
+    Scalar::SpatialResult: Send + Sync,
+{
+    /// Parallel angular distances into pre-allocated output.
+    ///
+    /// Distributes rows of A across threads; each computes its portion of C.
+    ///
+    /// # Arguments
+    /// - `packed_right` - Pre-packed B matrix from `DotsPackedMatrix::new[_transposed]`
+    /// - `c` - Pre-allocated output tensor of shape [m, n]
+    /// - `pool` - Pre-constructed thread pool
+    ///
+    /// The output may be a `&mut Tensor<...>` or a `&mut TensorSpan<...>` — any
+    /// writable tensor container that implements [`TensorMut`]. The kernel
+    /// overwrites `c` and need not see initialized memory.
+    ///
+    /// # Example
+    /// ```ignore
+    /// use numkong::{DotsPackedMatrix, Tensor};
+    /// use forkunion::ThreadPool;
+    ///
+    /// let topology = forkunion::Topology::new().unwrap();
+    /// let mut pool = ThreadPool::spawn(&topology, 4).unwrap();
+    /// let a = Tensor::<f32>::full(&[1024, 512], 1.0).unwrap();
+    /// let b = Tensor::<f32>::full(&[256, 512], 1.0).unwrap();
+    /// let b_packed = DotsPackedMatrix::new(&b).unwrap();
+    /// let mut output = Tensor::<f32>::full(&[1024, 256], 0.0).unwrap();
+    /// a.angulars_packed_parallel_into(&b_packed, &mut output, &mut pool).unwrap();
+    /// ```
+    fn angulars_packed_parallel_into<PackedAlloc, OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        output: &mut OutputTensor,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<(), Error>
+    where
+        PackedAlloc: Allocator,
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, rows, columns)?;
+
+        let queries_ptr = fu::SyncConstPtr::new(self.as_ptr());
+        let output_ptr = fu::SyncMutPtr::new(output.as_mut_ptr());
+        let packed_ptr = fu::SyncConstPtr::new(packed_right.as_ptr());
+        let query_stride = self.stride_bytes(0) as usize;
+        let output_stride = output.stride_bytes(0) as usize;
+        let num_threads = pool.threads_count().max(1);
+        let rows_per_thread = rows.div_ceil(num_threads);
+
+        let failure = WorkerStatus::default();
+        let failure = &failure;
+        pool.broadcast(move |thread_index, _colocation_index| {
+            if let Err(error) = crate::capabilities::configure_cpu_thread() {
+                failure.record(Err(error));
+                return;
+            }
+            let row_start = thread_index * rows_per_thread;
+            if row_start >= rows {
+                return;
+            }
+            let row_end = (row_start + rows_per_thread).min(rows);
+            unsafe {
+                let a_row = (queries_ptr.as_ptr() as *const u8).add(row_start * query_stride) as *const Scalar;
+                let c_row =
+                    (output_ptr.as_ptr() as *mut u8).add(row_start * output_stride) as *mut Scalar::SpatialResult;
+                failure.record(Scalar::angulars_packed(
+                    a_row,
+                    packed_ptr.as_ptr(),
+                    c_row,
+                    row_end - row_start,
+                    columns,
+                    depth,
+                    query_stride,
+                    output_stride,
+                ));
+            }
+        });
+        failure.check()
+    }
+
+    /// Parallel angular distances with allocation.
+    fn angulars_packed_parallel<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        let (rows, columns, _) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.angulars_packed_parallel_into(packed_right, &mut output, pool)?;
+        Ok(output)
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+impl<Scalar, const MAX_RANK: usize, A> AngularsPackedParallelOps<Scalar, MAX_RANK> for A
+where
+    Scalar: Angulars + Clone + Send + Sync,
+    Scalar::SpatialResult: Send + Sync,
+    A: TensorRef<Scalar, MAX_RANK>,
+{
+}
+
+// endregion: Angulars Packed Ops
+
+// region: Euclideans Packed Ops
+
+/// Extension trait: packed euclidean distances (`C = euclidean(A, Bᵀ)`) for any immutable tensor
+/// reference — owned [`Tensor`], borrowed [`TensorView`], or [`TensorSpan`](crate::TensorSpan).
+///
+/// Blanket-implemented for every [`TensorRef`], so an `A` operand backed by an mmap'd view can
+/// score against a pre-packed [`DotsPackedMatrix`] without first materializing an owned copy. The
+/// allocating entry point allocates its result through a clone of `self`'s allocator.
+pub trait EuclideansPackedOps<Scalar: Euclideans, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK> {
+    /// Euclidean distances: C = euclidean(self, packed_rightᵀ)
+    ///
+    /// self must be 2D __\[m,k\]__ with contiguous rows. packed_right contains B __\[n,k\]__
+    /// packed. Returns C __\[m,n\]__, allocated like `self`.
+    ///
+    /// Returns `Err` if:
+    /// - self is not 2D
+    /// - self has non-contiguous rows
+    /// - inner dimensions don't match
+    /// - output allocation fails
+    /// - the kernel refuses `packed_right`, like one packed under other capabilities
+    fn euclideans_packed<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+    ) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        unsafe {
+            Scalar::euclideans_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(output)
+    }
+
+    /// Euclidean distances into an existing output, avoiding allocation.
+    ///
+    /// The output may be a `&mut Tensor<...>` or `&mut TensorSpan<...>`; any writable tensor
+    /// container that implements [`TensorMut`] works. The kernel overwrites `c` entirely, so it
+    /// need not arrive pre-initialized.
+    fn euclideans_packed_into<PackedAlloc, OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        output: &mut OutputTensor,
+    ) -> Result<(), Error>
+    where
+        PackedAlloc: Allocator,
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, rows, columns)?;
+        unsafe {
+            Scalar::euclideans_packed(
+                self.as_ptr(),
+                packed_right.as_ptr(),
+                output.as_mut_ptr(),
+                rows,
+                columns,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.stride_bytes(0) as usize,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl<Scalar: Euclideans, const MAX_RANK: usize, A: TensorRef<Scalar, MAX_RANK>> EuclideansPackedOps<Scalar, MAX_RANK>
+    for A
+{
+}
+
+/// Extension trait: parallel packed euclidean distances for any immutable tensor reference.
+///
+/// The parallel counterpart of [`EuclideansPackedOps`], blanket-implemented for every [`TensorRef`]
+/// whose scalar can cross thread boundaries.
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+pub trait EuclideansPackedParallelOps<Scalar, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK>
+where
+    Scalar: Euclideans + Clone + Send + Sync,
+    Scalar::SpatialResult: Send + Sync,
+{
+    /// Parallel euclidean distances into pre-allocated output.
+    ///
+    /// Distributes rows of A across threads; each computes its portion of C.
+    ///
+    /// # Arguments
+    /// - `packed_right` - Pre-packed B matrix from `DotsPackedMatrix::new[_transposed]`
+    /// - `c` - Pre-allocated output tensor of shape [m, n]
+    /// - `pool` - Pre-constructed thread pool
+    ///
+    /// The output may be a `&mut Tensor<...>` or a `&mut TensorSpan<...>` — any
+    /// writable tensor container that implements [`TensorMut`]. The kernel
+    /// overwrites `c` and need not see initialized memory.
+    ///
+    /// # Example
+    /// ```ignore
+    /// use numkong::{DotsPackedMatrix, Tensor};
+    /// use forkunion::ThreadPool;
+    ///
+    /// let topology = forkunion::Topology::new().unwrap();
+    /// let mut pool = ThreadPool::spawn(&topology, 4).unwrap();
+    /// let a = Tensor::<f32>::full(&[1024, 512], 1.0).unwrap();
+    /// let b = Tensor::<f32>::full(&[256, 512], 1.0).unwrap();
+    /// let b_packed = DotsPackedMatrix::new(&b).unwrap();
+    /// let mut output = Tensor::<f32>::full(&[1024, 256], 0.0).unwrap();
+    /// a.euclideans_packed_parallel_into(&b_packed, &mut output, &mut pool).unwrap();
+    /// ```
+    fn euclideans_packed_parallel_into<PackedAlloc, OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        output: &mut OutputTensor,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<(), Error>
+    where
+        PackedAlloc: Allocator,
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (rows, columns, depth) = validate_packed_input(self, packed_right)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, rows, columns)?;
+
+        let queries_ptr = fu::SyncConstPtr::new(self.as_ptr());
+        let output_ptr = fu::SyncMutPtr::new(output.as_mut_ptr());
+        let packed_ptr = fu::SyncConstPtr::new(packed_right.as_ptr());
+        let query_stride = self.stride_bytes(0) as usize;
+        let output_stride = output.stride_bytes(0) as usize;
+        let num_threads = pool.threads_count().max(1);
+        let rows_per_thread = rows.div_ceil(num_threads);
+
+        let failure = WorkerStatus::default();
+        let failure = &failure;
+        pool.broadcast(move |thread_index, _colocation_index| {
+            if let Err(error) = crate::capabilities::configure_cpu_thread() {
+                failure.record(Err(error));
+                return;
+            }
+            let row_start = thread_index * rows_per_thread;
+            if row_start >= rows {
+                return;
+            }
+            let row_end = (row_start + rows_per_thread).min(rows);
+            unsafe {
+                let a_row = (queries_ptr.as_ptr() as *const u8).add(row_start * query_stride) as *const Scalar;
+                let c_row =
+                    (output_ptr.as_ptr() as *mut u8).add(row_start * output_stride) as *mut Scalar::SpatialResult;
+                failure.record(Scalar::euclideans_packed(
+                    a_row,
+                    packed_ptr.as_ptr(),
+                    c_row,
+                    row_end - row_start,
+                    columns,
+                    depth,
+                    query_stride,
+                    output_stride,
+                ));
+            }
+        });
+        failure.check()
+    }
+
+    /// Parallel euclidean distances with allocation.
+    fn euclideans_packed_parallel<PackedAlloc: Allocator>(
+        &self,
+        packed_right: &DotsPackedMatrix<Scalar, PackedAlloc>,
+        pool: &mut fu::ThreadPool,
+    ) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        let (rows, columns, _) = validate_packed_input(self, packed_right)?;
+        let mut output = Tensor::full_in(&[rows, columns], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.euclideans_packed_parallel_into(packed_right, &mut output, pool)?;
+        Ok(output)
+    }
+}
+
+#[cfg(feature = "parallel")]
+#[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+impl<Scalar, const MAX_RANK: usize, A> EuclideansPackedParallelOps<Scalar, MAX_RANK> for A
+where
+    Scalar: Euclideans + Clone + Send + Sync,
+    Scalar::SpatialResult: Send + Sync,
+    A: TensorRef<Scalar, MAX_RANK>,
+{
+}
+
+// endregion: Euclideans Packed Ops
+
+// region: TensorView
+impl<'queries, Scalar: Angulars, const MAX_RANK: usize, Alloc: Allocator>
+    TensorView<'queries, Scalar, MAX_RANK, Alloc>
+{
+    /// Computes symmetric angular distance matrix for a set of vectors.
+    pub fn angulars_symmetric(&self) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error>
+    where
+        Alloc: Clone,
+    {
+        let (vector_count, _) = validate_symmetric_input(self)?;
+        let mut result =
+            Tensor::full_in(&[vector_count, vector_count], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.angulars_symmetric_into(&mut result)?;
+        Ok(result)
+    }
+
+    /// Computes symmetric angular distances into pre-allocated output, touching only the upper
+    /// triangle of it.
+    pub fn angulars_symmetric_into<OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        output: &mut OutputTensor,
+    ) -> Result<(), Error>
+    where
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (vector_count, depth) = validate_symmetric_input(self)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, vector_count, vector_count)?;
+        unsafe {
+            Scalar::angulars_symmetric(
+                self.as_ptr(),
+                vector_count,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.as_mut_ptr(),
+                output.stride_bytes(0) as usize,
+                0,
+                vector_count,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl<'queries, Scalar: Euclideans, const MAX_RANK: usize, Alloc: Allocator>
+    TensorView<'queries, Scalar, MAX_RANK, Alloc>
+{
+    /// Computes symmetric euclidean distance matrix for a set of vectors.
+    pub fn euclideans_symmetric(&self) -> Result<Tensor<Scalar::SpatialResult, Alloc, MAX_RANK>, Error>
+    where
+        Alloc: Clone,
+    {
+        let (vector_count, _) = validate_symmetric_input(self)?;
+        let mut result =
+            Tensor::full_in(&[vector_count, vector_count], Scalar::SpatialResult::default(), self.allocator().clone())?;
+        self.euclideans_symmetric_into(&mut result)?;
+        Ok(result)
+    }
+
+    /// Computes symmetric euclidean distances into pre-allocated output, touching only the upper
+    /// triangle of it.
+    pub fn euclideans_symmetric_into<OutputTensor, const OUTPUT_MAX_RANK: usize>(
+        &self,
+        output: &mut OutputTensor,
+    ) -> Result<(), Error>
+    where
+        OutputTensor: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        let (vector_count, depth) = validate_symmetric_input(self)?;
+        validate_matrix_output::<Scalar::SpatialResult, _, OUTPUT_MAX_RANK>(output, vector_count, vector_count)?;
+        unsafe {
+            Scalar::euclideans_symmetric(
+                self.as_ptr(),
+                vector_count,
+                depth,
+                self.stride_bytes(0) as usize,
+                output.as_mut_ptr(),
+                output.stride_bytes(0) as usize,
+                0,
+                vector_count,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+// endregion: TensorView
+
+// region: Symmetric Extension Traits
+/// Extension trait: symmetric angular-distance matrix for any [`TensorRef`] implementor.
+pub trait SymmetricAngularsOps<Scalar: Angulars, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK> {
+    /// Computes the upper triangle of the symmetric angular-distance matrix of the rows
+    /// with themselves.
+    fn angulars_symmetric(&self) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        self.view().angulars_symmetric()
+    }
+
+    /// Writes the symmetric angular-distance matrix into pre-allocated output, touching only the
+    /// upper triangle of it.
+    fn angulars_symmetric_into<Out, const OUTPUT_MAX_RANK: usize>(&self, output: &mut Out) -> Result<(), Error>
+    where
+        Out: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        self.view().angulars_symmetric_into(output)
+    }
+}
+
+impl<Scalar: Angulars, const R: usize, OutputTensor: TensorRef<Scalar, R>> SymmetricAngularsOps<Scalar, R>
+    for OutputTensor
+{
+}
+
+/// Extension trait: symmetric euclidean distance matrix for any [`TensorRef`] implementor.
+///
+/// Blanket-implemented for every `TensorRef<Scalar, R>`, which means
+/// `vectors.euclideans_symmetric()` compiles whether `vectors` is an owned [`Tensor`] or a
+/// borrowed view. The kernel only writes the upper triangle, including the diagonal — the lower
+/// triangle is queries alone and callers should mirror it themselves if required.
+///
+/// Prefer this trait when working through a generic `TensorRef`; reach for the inherent
+/// [`TensorView::euclideans_symmetric`] method when you already hold a view.
+pub trait SymmetricEuclideansOps<Scalar: Euclideans, const MAX_RANK: usize>: TensorRef<Scalar, MAX_RANK> {
+    /// Computes the upper triangle of the symmetric Euclidean-distance matrix of the rows
+    /// with themselves.
+    fn euclideans_symmetric(&self) -> Result<Tensor<Scalar::SpatialResult, Self::Alloc, MAX_RANK>, Error>
+    where
+        Self::Alloc: Clone,
+    {
+        self.view().euclideans_symmetric()
+    }
+
+    /// Writes the symmetric euclidean-distance matrix into pre-allocated output, touching only the
+    /// upper triangle of it.
+    fn euclideans_symmetric_into<Out, const OUTPUT_MAX_RANK: usize>(&self, output: &mut Out) -> Result<(), Error>
+    where
+        Out: TensorMut<Scalar::SpatialResult, OUTPUT_MAX_RANK>,
+    {
+        self.view().euclideans_symmetric_into(output)
+    }
+}
+
+impl<Scalar: Euclideans, const R: usize, OutputTensor: TensorRef<Scalar, R>> SymmetricEuclideansOps<Scalar, R>
+    for OutputTensor
+{
+}
+// endregion: Symmetric Extension Traits
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{DIMS, TestableType, align_depth, assert_upper_triangle_eq, init_thread};
+    use crate::types::{FloatLike, NumberLike};
+
+    fn check_angulars_packed<Scalar: TestableType + Angulars>()
+    where
+        Scalar::SpatialResult: FloatLike + PartialEq + core::fmt::Debug,
+    {
+        init_thread();
+        let tol = Scalar::atol();
+        for &(rows, columns, depth) in DIMS {
+            let depth = align_depth::<Scalar>(depth);
+            let a = Tensor::<Scalar>::full(&[rows, depth], Scalar::one()).unwrap();
+            let b = Tensor::<Scalar>::full(&[columns, depth], Scalar::one()).unwrap();
+            let b_packed = DotsPackedMatrix::new(&b).unwrap();
+            let output = a.angulars_packed(&b_packed).unwrap();
+            assert_eq!(output.shape(), &[rows, columns], "shape @ ({rows},{columns},{depth})");
+            for (i, &v) in output.as_slice().iter().enumerate() {
+                assert!(v.to_f64().abs() <= tol, "({rows},{columns},{depth})[{i}]: {} vs 0.0 (tol={tol})", v.to_f64());
+            }
+            let mut into_tensor =
+                Tensor::<Scalar::SpatialResult>::full(&[rows, columns], Scalar::SpatialResult::default()).unwrap();
+            a.angulars_packed_into(&b_packed, &mut into_tensor).unwrap();
+            assert_eq!(output.as_slice(), into_tensor.as_slice(), "_into(Tensor) @ ({rows},{columns},{depth})");
+            let mut into_span_buf =
+                Tensor::<Scalar::SpatialResult>::full(&[rows, columns], Scalar::SpatialResult::default()).unwrap();
+            a.angulars_packed_into(&b_packed, &mut into_span_buf.span()).unwrap();
+            assert_eq!(output.as_slice(), into_span_buf.as_slice(), "_into(span) @ ({rows},{columns},{depth})");
+        }
+    }
+
+    fn check_euclideans_packed<Scalar: TestableType + Euclideans>()
+    where
+        Scalar::SpatialResult: FloatLike + PartialEq + core::fmt::Debug,
+    {
+        init_thread();
+        let tol = Scalar::atol();
+        for &(rows, columns, depth) in DIMS {
+            let depth = align_depth::<Scalar>(depth);
+            let a = Tensor::<Scalar>::full(&[rows, depth], Scalar::one()).unwrap();
+            let b = Tensor::<Scalar>::full(&[columns, depth], Scalar::one()).unwrap();
+            let b_packed = DotsPackedMatrix::new(&b).unwrap();
+            let output = a.euclideans_packed(&b_packed).unwrap();
+            assert_eq!(output.shape(), &[rows, columns], "shape @ ({rows},{columns},{depth})");
+            for (i, &v) in output.as_slice().iter().enumerate() {
+                assert!(v.to_f64().abs() <= tol, "({rows},{columns},{depth})[{i}]: {} vs 0.0 (tol={tol})", v.to_f64());
+            }
+            let mut into_tensor =
+                Tensor::<Scalar::SpatialResult>::full(&[rows, columns], Scalar::SpatialResult::default()).unwrap();
+            a.euclideans_packed_into(&b_packed, &mut into_tensor).unwrap();
+            assert_eq!(output.as_slice(), into_tensor.as_slice(), "_into(Tensor) @ ({rows},{columns},{depth})");
+            let mut into_span_buf =
+                Tensor::<Scalar::SpatialResult>::full(&[rows, columns], Scalar::SpatialResult::default()).unwrap();
+            a.euclideans_packed_into(&b_packed, &mut into_span_buf.span()).unwrap();
+            assert_eq!(output.as_slice(), into_span_buf.as_slice(), "_into(span) @ ({rows},{columns},{depth})");
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+    fn check_angulars_packed_parallel<Scalar: TestableType + Angulars + Send + Sync>()
+    where
+        Scalar::SpatialResult: PartialEq + core::fmt::Debug + Send + Sync,
+    {
+        init_thread();
+        let topology = fu::Topology::new().unwrap();
+        let mut pool = fu::ThreadPool::spawn(&topology, 4).unwrap();
+        for &(rows, columns, depth) in DIMS {
+            let a = Tensor::<Scalar>::full(&[rows, depth], Scalar::one()).unwrap();
+            let b = Tensor::<Scalar>::full(&[columns, depth], Scalar::one()).unwrap();
+            let b_packed = DotsPackedMatrix::new(&b).unwrap();
+            let serial = a.angulars_packed(&b_packed).unwrap();
+            let parallel = a.angulars_packed_parallel(&b_packed, &mut pool).unwrap();
+            assert_eq!(serial.as_slice(), parallel.as_slice(), "serial != parallel @ ({rows},{columns},{depth})");
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+    fn check_euclideans_packed_parallel<Scalar: TestableType + Euclideans + Send + Sync>()
+    where
+        Scalar::SpatialResult: PartialEq + core::fmt::Debug + Send + Sync,
+    {
+        init_thread();
+        let topology = fu::Topology::new().unwrap();
+        let mut pool = fu::ThreadPool::spawn(&topology, 4).unwrap();
+        for &(rows, columns, depth) in DIMS {
+            let a = Tensor::<Scalar>::full(&[rows, depth], Scalar::one()).unwrap();
+            let b = Tensor::<Scalar>::full(&[columns, depth], Scalar::one()).unwrap();
+            let b_packed = DotsPackedMatrix::new(&b).unwrap();
+            let serial = a.euclideans_packed(&b_packed).unwrap();
+            let parallel = a.euclideans_packed_parallel(&b_packed, &mut pool).unwrap();
+            assert_eq!(serial.as_slice(), parallel.as_slice(), "serial != parallel @ ({rows},{columns},{depth})");
+            // Exercise _parallel_into on a span.
+            let mut into_span =
+                Tensor::<Scalar::SpatialResult>::full(&[rows, columns], Scalar::SpatialResult::default()).unwrap();
+            a.euclideans_packed_parallel_into(&b_packed, &mut into_span.span(), &mut pool).unwrap();
+            assert_eq!(serial.as_slice(), into_span.as_slice(), "_parallel_into(span)");
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+    fn check_spatials_symmetric_parallel<Scalar: TestableType + Angulars + Euclideans + Send + Sync>()
+    where
+        <Scalar as Angulars>::SpatialResult: Clone + Default + Copy + PartialEq + core::fmt::Debug + Send + Sync,
+        <Scalar as Euclideans>::SpatialResult: Clone + Default + Copy + PartialEq + core::fmt::Debug + Send + Sync,
+    {
+        init_thread();
+        let topology = fu::Topology::new().unwrap();
+        let mut pool = fu::ThreadPool::spawn(&topology, 4).unwrap();
+        for &(num_vectors, _, depth) in DIMS {
+            let depth = align_depth::<Scalar>(depth);
+            let vectors = Tensor::<Scalar>::full(&[num_vectors, depth], Scalar::one()).unwrap();
+
+            // angulars
+            let serial_a = vectors.view().angulars_symmetric().unwrap();
+            let parallel_a = vectors.angulars_symmetric_parallel(&mut pool).unwrap();
+            assert_upper_triangle_eq(
+                serial_a.as_slice(),
+                parallel_a.as_slice(),
+                num_vectors,
+                "angulars_symmetric_parallel",
+            );
+            let mut into_span_a = Tensor::<<Scalar as Angulars>::SpatialResult>::full(
+                &[num_vectors, num_vectors],
+                <Scalar as Angulars>::SpatialResult::default(),
+            )
+            .unwrap();
+            vectors.angulars_symmetric_parallel_into(&mut into_span_a.span(), &mut pool).unwrap();
+            assert_upper_triangle_eq(
+                serial_a.as_slice(),
+                into_span_a.as_slice(),
+                num_vectors,
+                "angulars_symmetric_parallel_into(span)",
+            );
+
+            // euclideans
+            let serial_e = vectors.view().euclideans_symmetric().unwrap();
+            let parallel_e = vectors.euclideans_symmetric_parallel(&mut pool).unwrap();
+            assert_upper_triangle_eq(
+                serial_e.as_slice(),
+                parallel_e.as_slice(),
+                num_vectors,
+                "euclideans_symmetric_parallel",
+            );
+            let mut into_span_e = Tensor::<<Scalar as Euclideans>::SpatialResult>::full(
+                &[num_vectors, num_vectors],
+                <Scalar as Euclideans>::SpatialResult::default(),
+            )
+            .unwrap();
+            vectors.euclideans_symmetric_parallel_into(&mut into_span_e.span(), &mut pool).unwrap();
+            assert_upper_triangle_eq(
+                serial_e.as_slice(),
+                into_span_e.as_slice(),
+                num_vectors,
+                "euclideans_symmetric_parallel_into(span)",
+            );
+        }
+    }
+
+    fn check_angulars_symmetric<Scalar: TestableType + Angulars>()
+    where
+        Scalar::SpatialResult: Clone + Default + Copy + FloatLike + PartialEq + core::fmt::Debug + 'static,
+    {
+        init_thread();
+        let tolerance = Scalar::atol();
+        for &(num_vectors, _num_targets, depth) in DIMS {
+            let depth = align_depth::<Scalar>(depth);
+            let vectors = Tensor::<Scalar>::full(&[num_vectors, depth], Scalar::one()).unwrap();
+            let gram_matrix = vectors.view().angulars_symmetric().unwrap();
+            assert_eq!(gram_matrix.shape(), &[num_vectors, num_vectors]);
+            for i in 0..num_vectors {
+                for j in i..num_vectors {
+                    let value = gram_matrix.as_slice()[i * num_vectors + j];
+                    assert!(value.to_f64().abs() <= tolerance, "angular symmetric [{i},{j}]: {}", value.to_f64());
+                }
+            }
+            let mut into_tensor =
+                Tensor::<Scalar::SpatialResult>::full(&[num_vectors, num_vectors], Scalar::SpatialResult::default())
+                    .unwrap();
+            vectors.angulars_symmetric_into(&mut into_tensor).unwrap();
+            assert_upper_triangle_eq(
+                gram_matrix.as_slice(),
+                into_tensor.as_slice(),
+                num_vectors,
+                "angulars_symmetric_into(Tensor)",
+            );
+            let mut into_span_buf =
+                Tensor::<Scalar::SpatialResult>::full(&[num_vectors, num_vectors], Scalar::SpatialResult::default())
+                    .unwrap();
+            vectors.view().angulars_symmetric_into(&mut into_span_buf.span()).unwrap();
+            assert_upper_triangle_eq(
+                gram_matrix.as_slice(),
+                into_span_buf.as_slice(),
+                num_vectors,
+                "angulars_symmetric_into(span)",
+            );
+        }
+    }
+
+    fn check_euclideans_symmetric<Scalar: TestableType + Euclideans>()
+    where
+        Scalar::SpatialResult: Clone + Default + Copy + FloatLike + PartialEq + core::fmt::Debug + 'static,
+    {
+        init_thread();
+        let tolerance = Scalar::atol();
+        for &(num_vectors, _num_targets, depth) in DIMS {
+            let depth = align_depth::<Scalar>(depth);
+            let vectors = Tensor::<Scalar>::full(&[num_vectors, depth], Scalar::one()).unwrap();
+            let gram_matrix = vectors.view().euclideans_symmetric().unwrap();
+            assert_eq!(gram_matrix.shape(), &[num_vectors, num_vectors]);
+            for i in 0..num_vectors {
+                for j in i..num_vectors {
+                    let value = gram_matrix.as_slice()[i * num_vectors + j];
+                    assert!(value.to_f64().abs() <= tolerance, "euclidean symmetric [{i},{j}]: {}", value.to_f64());
+                }
+            }
+            let mut into_tensor =
+                Tensor::<Scalar::SpatialResult>::full(&[num_vectors, num_vectors], Scalar::SpatialResult::default())
+                    .unwrap();
+            vectors.euclideans_symmetric_into(&mut into_tensor).unwrap();
+            assert_upper_triangle_eq(
+                gram_matrix.as_slice(),
+                into_tensor.as_slice(),
+                num_vectors,
+                "euclideans_symmetric_into(Tensor)",
+            );
+            let mut into_span_buf =
+                Tensor::<Scalar::SpatialResult>::full(&[num_vectors, num_vectors], Scalar::SpatialResult::default())
+                    .unwrap();
+            vectors.view().euclideans_symmetric_into(&mut into_span_buf.span()).unwrap();
+            assert_upper_triangle_eq(
+                gram_matrix.as_slice(),
+                into_span_buf.as_slice(),
+                num_vectors,
+                "euclideans_symmetric_into(span)",
+            );
+        }
+    }
+
+    #[test]
+    fn angulars_packed_of_equal_rows_are_zero_across_types() {
+        check_angulars_packed::<f32>();
+        check_angulars_packed::<f64>();
+        check_angulars_packed::<f16>();
+        check_angulars_packed::<bf16>();
+        check_angulars_packed::<e4m3>();
+        check_angulars_packed::<e5m2>();
+        check_angulars_packed::<e2m3>();
+        check_angulars_packed::<e3m2>();
+        check_angulars_packed::<i8>();
+        check_angulars_packed::<u8>();
+        check_angulars_packed::<i4x2>();
+        check_angulars_packed::<u4x2>();
+    }
+
+    #[test]
+    fn euclideans_packed_of_equal_rows_are_zero_across_types() {
+        check_euclideans_packed::<f32>();
+        check_euclideans_packed::<f64>();
+        check_euclideans_packed::<f16>();
+        check_euclideans_packed::<bf16>();
+        check_euclideans_packed::<e4m3>();
+        check_euclideans_packed::<e5m2>();
+        check_euclideans_packed::<e2m3>();
+        check_euclideans_packed::<e3m2>();
+        check_euclideans_packed::<i8>();
+        check_euclideans_packed::<u8>();
+        check_euclideans_packed::<i4x2>();
+        check_euclideans_packed::<u4x2>();
+    }
+
+    /// The `AngularsPackedOps` blanket impl must route a borrowed `TensorView` / `TensorSpan`
+    /// `A` operand through the same kernel as an owned `Tensor`. Non-uniform data guards against
+    /// a routing bug hiding behind a constant fill.
+    #[test]
+    fn angulars_packed_accepts_views_and_spans() {
+        init_thread();
+        let (rows, columns, depth) = (3usize, 4usize, 5usize);
+        let a_data: Vec<f32> = (0..rows * depth).map(|i| i as f32 * 0.5 - 1.0).collect();
+        let b_data: Vec<f32> = (0..columns * depth).map(|i| i as f32 * 0.25 + 0.3).collect();
+        let mut a = Tensor::<f32>::from_slice(&a_data, &[rows, depth]).unwrap();
+        let b = Tensor::<f32>::from_slice(&b_data, &[columns, depth]).unwrap();
+        let packed = DotsPackedMatrix::new(&b).unwrap();
+
+        let expected = a.angulars_packed(&packed).unwrap();
+        assert_eq!(a.view().angulars_packed(&packed).unwrap().as_slice(), expected.as_slice(), "view A");
+        assert_eq!(a.span().angulars_packed(&packed).unwrap().as_slice(), expected.as_slice(), "span A");
+        let mut into = Tensor::<f64>::full(&[rows, columns], 0.0).unwrap();
+        a.view().angulars_packed_into(&packed, &mut into.span()).unwrap();
+        assert_eq!(into.as_slice(), expected.as_slice(), "view A into span");
+    }
+
+    /// The `EuclideansPackedOps` blanket impl must route a borrowed `TensorView` / `TensorSpan`
+    /// `A` operand through the same kernel as an owned `Tensor`.
+    #[test]
+    fn euclideans_packed_accepts_views_and_spans() {
+        init_thread();
+        let (rows, columns, depth) = (3usize, 4usize, 5usize);
+        let a_data: Vec<f32> = (0..rows * depth).map(|i| i as f32 * 0.5 - 1.0).collect();
+        let b_data: Vec<f32> = (0..columns * depth).map(|i| i as f32 * 0.25 + 0.3).collect();
+        let mut a = Tensor::<f32>::from_slice(&a_data, &[rows, depth]).unwrap();
+        let b = Tensor::<f32>::from_slice(&b_data, &[columns, depth]).unwrap();
+        let packed = DotsPackedMatrix::new(&b).unwrap();
+
+        let expected = a.euclideans_packed(&packed).unwrap();
+        assert_eq!(a.view().euclideans_packed(&packed).unwrap().as_slice(), expected.as_slice(), "view A");
+        assert_eq!(a.span().euclideans_packed(&packed).unwrap().as_slice(), expected.as_slice(), "span A");
+        let mut into = Tensor::<f64>::full(&[rows, columns], 0.0).unwrap();
+        a.view().euclideans_packed_into(&packed, &mut into.span()).unwrap();
+        assert_eq!(into.as_slice(), expected.as_slice(), "view A into span");
+    }
+
+    #[test]
+    #[cfg(feature = "parallel")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+    fn spatials_packed_parallel_match_serial() {
+        check_angulars_packed_parallel::<f32>();
+        check_euclideans_packed_parallel::<f32>();
+    }
+
+    #[test]
+    #[cfg(feature = "parallel")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "parallel")))]
+    fn spatials_symmetric_parallel_match_serial() {
+        check_spatials_symmetric_parallel::<f32>();
+    }
+
+    #[test]
+    fn angulars_symmetric_of_equal_rows_are_zero_across_types() {
+        check_angulars_symmetric::<f32>();
+        check_angulars_symmetric::<f64>();
+        check_angulars_symmetric::<f16>();
+        check_angulars_symmetric::<bf16>();
+        check_angulars_symmetric::<e4m3>();
+        check_angulars_symmetric::<e5m2>();
+        check_angulars_symmetric::<e2m3>();
+        check_angulars_symmetric::<e3m2>();
+        check_angulars_symmetric::<i8>();
+        check_angulars_symmetric::<u8>();
+        check_angulars_symmetric::<i4x2>();
+        check_angulars_symmetric::<u4x2>();
+    }
+
+    #[test]
+    fn euclideans_symmetric_of_equal_rows_are_zero_across_types() {
+        check_euclideans_symmetric::<f32>();
+        check_euclideans_symmetric::<f64>();
+        check_euclideans_symmetric::<f16>();
+        check_euclideans_symmetric::<bf16>();
+        check_euclideans_symmetric::<e4m3>();
+        check_euclideans_symmetric::<e5m2>();
+        check_euclideans_symmetric::<e2m3>();
+        check_euclideans_symmetric::<e3m2>();
+        check_euclideans_symmetric::<i8>();
+        check_euclideans_symmetric::<u8>();
+        check_euclideans_symmetric::<i4x2>();
+        check_euclideans_symmetric::<u4x2>();
+    }
+}

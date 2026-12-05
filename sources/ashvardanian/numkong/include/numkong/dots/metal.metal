@@ -1,0 +1,1771 @@
+/**
+ *  @file include/numkong/dots/metal.metal
+ *  @author Ash Vardanian
+ *  @date September 25, 2026
+ *  @brief Batched Dot Products on the SIMT cores of every Apple GPU, from Metal family 7 on.
+ *
+ *  @sa include/numkong/dots/metal.h, which embeds and launches this source
+ *  @sa include/numkong/dots/simt.cuh, the CUDA and ROCm sibling
+ *
+ *  The baseline every Apple capability stands on, under Metal 4.0 but with no @c matmul2d and no
+ *  @c simdgroup_matrix. Each of 256 threads owns a 4 × 4 grid of one 64 × 64 output tile, over
+ *  16-deep slabs of A and B widened into threadgroup memory, accumulating in @c float, or exactly
+ *  in @c int for integer codes, as the serial backends do; Apple GPUs have no F64. A tile below the
+ *  diagonal of a Gram matrix exits before any load, and a distance tile sums its rows' squares out
+ *  of the slabs it staged, as @c nk_cross_tile_f16_cuda_ does. The pack, the launch records and the
+ *  stamp of every tile's entries live here too, for the other sources to build on, while the dtype
+ *  classes and block-scale helpers they read live in <tt>types.metal</tt>.
+ *
+ *  Block-scaled tiles multiply each block's sum by its two scales and add it into a compensated
+ *  @c float pair carrying its own exponent, so blocks of any spread round once, and the tensor
+ *  scales multiply in the epilogue. Integer distances form ab − d² and a + b − 2d in 64-bit
+ *  integers before a @c float tail, as the CPU finalizers do.
+ *
+ *  Every kernel binds only its launch record, at buffer slot 0, and reads its operands through the
+ *  GPU addresses that open it, so a caller holding its own heaps may fill the record directly.
+ */
+
+/** The bytes at @p row up to @p bytes, at most a chunk of them, read one at a time so no load
+ *  passes the row's end, and zero after. */
+inline uint4 nk_tail_load_metal_(device uchar const *row, uint bytes) {
+    uint4 words = uint4(0);
+    for (uint byte = 0; byte != bytes; ++byte) words[byte / 4] |= uint(row[byte]) << (byte % 4 * 8);
+    return words;
+}
+
+/** Chunk @p chunk_index of the row at GPU address @p row_address, @p dimensions of its
+ *  @p chunk_values inside the depth: whole from a 16-byte aligned row and bytewise otherwise, since
+ *  a pack's source stride need not be value-aligned, and zero past the depth. */
+inline uint4 nk_lane_chunk_metal_(ulong row_address, uint chunk_index, uint dimensions, uint chunk_values) {
+    device uchar const *row = (device uchar const *)row_address;
+    device uint4 const *chunks = (device uint4 const *)row_address;
+    return (row_address & 15) == 0 && dimensions == chunk_values
+               ? chunks[chunk_index]
+               : nk_tail_load_metal_(row + chunk_index * 16, dimensions * 16 / chunk_values);
+}
+
+/** @p sum plus the squares of @p values, in lane order. */
+inline float nk_sumsq_f32x4_metal_(float sum, float4 values) {
+    sum += values.x * values.x;
+    sum += values.y * values.y;
+    sum += values.z * values.z;
+    sum += values.w * values.w;
+    return sum;
+}
+
+inline uint nk_sumsq_u32x4_metal_(uint sum, uint4 values) {
+    sum += values.x * values.x;
+    sum += values.y * values.y;
+    sum += values.z * values.z;
+    sum += values.w * values.w;
+    return sum;
+}
+
+/**
+ *  @brief Stamps a lane's share of a row's squares, @c nk_<input_type_name>_lane_sumsq_metal_, as
+ *      @c nk_define_lane_sumsq_simt_ stamps the share of CUDA's packs.
+ *  @param[in] value_type The dtype class of <tt>types.metal</tt> whose @c quad widens a chunk.
+ *  @param[in] norm_suffix @c f32 or @c u32, as the class's @c norm_t sums.
+ *
+ *  A lane's share of the squares of the row at GPU address @p row_address, over its 16-byte
+ *  chunks lane, lane + 32 and on, which the caller's @c simd_sum completes. Packs and the
+ *  @c apple10 row norms both run it, so a row's norm and its packed norm agree bit for bit. The
+ *  block scales and tensor scale every pack norm takes go unused.
+ */
+#define nk_define_lane_sumsq_metal_(input_type_name, value_type, norm_suffix)                                      \
+    nk::value_type::norm_t nk_##input_type_name##_lane_sumsq_metal_(ulong row_address, uint depth, uint lane,      \
+                                                                    device uchar const *, float) {                 \
+        constexpr uint chunk_values = nk::value_type::chunk_values;                                                \
+        nk::value_type::norm_t sum = 0;                                                                            \
+        for (uint chunk_index = lane; chunk_index < nk::divide_round_up(depth, chunk_values); chunk_index += 32) { \
+            uint const dimensions = min(depth - chunk_index * chunk_values, chunk_values);                         \
+            uint4 const chunk = nk_lane_chunk_metal_(row_address, chunk_index, dimensions, chunk_values);          \
+            for (uint quad = 0; quad != chunk_values / 4; ++quad)                                                  \
+                sum = nk_sumsq_##norm_suffix##x4_metal_(                                                           \
+                    sum, vec<nk::value_type::norm_t, 4>(nk::value_type::quad(chunk, quad)));                       \
+        }                                                                                                          \
+        return sum;                                                                                                \
+    }
+
+nk_define_lane_sumsq_metal_(i8, i8_t, u32)
+nk_define_lane_sumsq_metal_(u8, u8_t, u32)
+nk_define_lane_sumsq_metal_(i4, i4x2_t, u32)
+nk_define_lane_sumsq_metal_(u4, u4x2_t, u32)
+nk_define_lane_sumsq_metal_(f16, f16_t, f32)
+nk_define_lane_sumsq_metal_(bf16, bf16_t, f32)
+nk_define_lane_sumsq_metal_(e4m3, e4m3_t, f32)
+nk_define_lane_sumsq_metal_(e5m2, e5m2_t, f32)
+nk_define_lane_sumsq_metal_(e3m2, e3m2_t, f32)
+nk_define_lane_sumsq_metal_(e2m3, e2m3_t, f32)
+nk_define_lane_sumsq_metal_(e2m1, e2m1x2_t, f32)
+
+#undef nk_define_lane_sumsq_metal_
+
+/** Whether a BF16 row's F32 sum of squares @p sumsq over @p depth values keeps clear of both ends
+ *  of F32's range, from 2^-100 up, as @c nk_reduce_moments_in_range_bf16_serial_ decides, a NaN one
+ *  included. Bit tests stand in for the comparisons fast math drops. */
+inline bool nk_bf16_sumsq_in_range_metal_(float sumsq, uint depth) {
+    uint const bits = as_type<uint>(sumsq) & 0x7FFFFFFFu;
+    float const padding = 1 + (4.0f * float(depth) + 256) * as_type<float>(0x33800000u);
+    return (bits >= 0x0D800000u && as_type<uint>(sumsq * padding) < 0x7E800000u) || bits > 0x7F800000u;
+}
+
+/** Whether a cross distance of @p depth BF16 values can stand on its F32 squared norms @p a_sumsq
+ *  and @p b_sumsq, as @c nk_cross_norms_in_range_bf16_serial_ decides: each zero, NaN, or in the
+ *  window of @c nk_bf16_sumsq_in_range_metal_. */
+inline bool nk_cross_norms_in_range_bf16_metal_(float a_sumsq, float b_sumsq, uint depth) {
+    return ((as_type<uint>(a_sumsq) & 0x7FFFFFFFu) == 0 || nk_bf16_sumsq_in_range_metal_(a_sumsq, depth)) &&
+           ((as_type<uint>(b_sumsq) & 0x7FFFFFFFu) == 0 || nk_bf16_sumsq_in_range_metal_(b_sumsq, depth));
+}
+
+/** The squares of the @p depth BF16 values at GPU address @p row_address in 32-bit digits of
+ *  2^-266, each exact, rounded once to F32 on one thread. Outlined, so packs whose norms stay clear
+ *  of F32's range never carry its digits. */
+__attribute__((noinline)) float nk_bf16_sumsq_fixed_metal_(ulong row_address, uint depth) {
+    device uchar const *row = (device uchar const *)row_address;
+    ulong digits[19] = {0};
+    bool saw_nan = false, saw_infinity = false;
+    for (uint index = 0; index < depth; ++index) {
+        ulong const offset = 2ul * index;
+        uint const bits = uint(row[offset]) | uint(row[offset + 1]) << 8;
+        uint const exponent = (bits >> 7) & 0xFFu, mantissa = bits & 0x7Fu;
+        if (exponent == 0xFFu) {
+            saw_nan = saw_nan || mantissa != 0, saw_infinity = saw_infinity || mantissa == 0;
+            continue;
+        }
+        uint const significand = exponent ? 0x80u | mantissa : mantissa, shift = exponent ? 2 * (exponent - 1) : 0;
+        ulong const square = ulong(significand * significand) << (shift % 32);
+        digits[shift / 32] += square & 0xFFFFFFFFul, digits[shift / 32 + 1] += square >> 32;
+        if ((index & 0x3FFFFFFFu) == 0x3FFFFFFFu)
+            for (uint digit = 0; digit + 1 < 19; ++digit)
+                digits[digit + 1] += digits[digit] >> 32, digits[digit] &= 0xFFFFFFFFul;
+    }
+    for (uint digit = 0; digit + 1 < 19; ++digit)
+        digits[digit + 1] += digits[digit] >> 32, digits[digit] &= 0xFFFFFFFFul;
+    if (saw_nan) return as_type<float>(0x7FC00000u);
+    if (saw_infinity) return as_type<float>(0x7F800000u);
+    int top = 19;
+    while (top && !digits[top - 1]) --top;
+    if (!top) return 0;
+    int top_bit = 32 * (top - 1);
+    for (ulong rest = digits[top - 1] >> 1; rest; rest >>= 1) ++top_bit;
+    if (top_bit - 266 >= 128) return as_type<float>(0x7F800000u);
+    // The last kept bit sits 23 below the leading one, or at F32's subnormal step 2^-149.
+    int const last_exponent = max(top_bit - 266 - 23, -149), last_bit = last_exponent + 266;
+    uint rounded = 0;
+    for (int bit = top_bit; bit >= last_bit; --bit) rounded = rounded << 1 | uint(digits[bit / 32] >> (bit % 32) & 1);
+    int const guard_bit = last_bit - 1;
+    ulong const guard = digits[guard_bit / 32] >> (guard_bit % 32) & 1;
+    ulong sticky = digits[guard_bit / 32] & ((1ul << (guard_bit % 32)) - 1);
+    for (int digit = 0; digit < guard_bit / 32; ++digit) sticky |= digits[digit];
+    rounded += uint(guard & ulong(sticky != 0 || (rounded & 1)));
+    uint const result = (uint(last_exponent + 149) << 23) + rounded;
+    return as_type<float>(min(result, 0x7F800000u));
+}
+
+/** A BF16 row's F32 squared norm in lane zero: the @c simd_sum of the lanes' shares, as
+ *  @c nk_bf16_lane_sumsq_metal_ gives them, or the row's fixed-point sum when that sum nears either
+ *  end of F32's range; other lanes get the @c simd_sum. Callers publish lane zero's as is, as
+ *  another float sum may flush a subnormal. */
+float nk_bf16_sumsq_rescanned_metal_(ulong row_address, uint depth, uint lane, device uchar const *scales,
+                                     float tensor_scale) {
+    float const norm = simd_sum(nk_bf16_lane_sumsq_metal_(row_address, depth, lane, scales, tensor_scale));
+    // Only lane zero's norm is stored, so the others skip the thread-private digit scan
+    return lane != 0 || nk_bf16_sumsq_in_range_metal_(norm, depth) ? norm
+                                                                   : nk_bf16_sumsq_fixed_metal_(row_address, depth);
+}
+
+/** The launch record of a pack, laid out as the C launcher's record of the same name. It opens
+ *  with the GPU addresses of B, the packed buffer, B's block scales and its tensor scale, the last
+ *  two 0 when absent, as for every format without them. */
+struct nk_cross_pack_arguments_metal_t {
+    ulong b, b_packed, scales, tensor_scale;
+    ulong b_stride, depth_bytes, row_bytes, capability;
+    uint column_count, depth, depth_padded_values, columns_begin, columns_end;
+    ulong scales_stride;
+    uint tensor_present;
+};
+
+/** The 64-byte header every packed buffer opens with, laid out as the C header of the same name. */
+struct nk_cross_packed_buffer_header_t {
+    uint column_count, depth_dimensions, depth_padded_values, scales_stride;
+    float tensor_scale;
+    uint norms_offset, reserved[8];
+    ulong capability;
+};
+
+static_assert(sizeof(nk_cross_pack_arguments_metal_t) == 104, "mirrors the C record in dots/metal.h");
+static_assert(sizeof(nk_cross_packed_buffer_header_t) == 64, "mirrors the C header in dots/serial.h");
+
+/** The tensor scale at GPU address @p address, or 1 when absent. */
+inline float nk_cross_tensor_scale_metal_(uint present, ulong address) {
+    return present ? *(device float const *)address : 1;
+}
+
+/** Packs column @p column of B: the row zero-padded to its padded depth, its block scales of
+ *  @p block_dimensions values each padded to the stride, none for the unscaled formats that pass
+ *  0, and its 32-bit squared @p norm among the norms after every row, column 0 also writing the
+ *  header. B's stride need not be value-aligned, so values move as bytes. */
+void nk_cross_pack_column_metal_(constant nk_cross_pack_arguments_metal_t &arguments, uint column, uint lane,
+                                 uint block_dimensions, float tensor_scale, uint norm) {
+    uint const blocks = block_dimensions ? arguments.depth / block_dimensions : 0;
+    uint const stride = nk::round_up_to_multiple(blocks, 16u);
+    device uchar const *b = (device uchar const *)arguments.b;
+    device uchar const *scales = (device uchar const *)arguments.scales;
+    device uchar *b_packed = (device uchar *)arguments.b_packed;
+    if (column == 0 && lane == 0) {
+        device nk_cross_packed_buffer_header_t *header = (device nk_cross_packed_buffer_header_t *)b_packed;
+        header->column_count = arguments.column_count;
+        header->depth_dimensions = arguments.depth;
+        header->depth_padded_values = arguments.depth_padded_values;
+        header->scales_stride = stride;
+        header->tensor_scale = tensor_scale;
+        header->norms_offset = (uint)(sizeof(nk_cross_packed_buffer_header_t) +
+                                      arguments.column_count * (arguments.row_bytes + stride));
+        header->capability = arguments.capability;
+        for (uint reserved = 0; reserved != 8; ++reserved) header->reserved[reserved] = 0;
+    }
+    if (column >= arguments.columns_end) return;
+    device uchar *rows = b_packed + sizeof(nk_cross_packed_buffer_header_t);
+    device uchar const *source = b + column * arguments.b_stride;
+    device uchar *destination = rows + column * arguments.row_bytes;
+    for (ulong byte = lane; byte < arguments.row_bytes; byte += 32)
+        destination[byte] = byte < arguments.depth_bytes ? source[byte] : 0;
+    device uchar *packed_scales = rows + arguments.column_count * arguments.row_bytes;
+    for (uint byte = lane; byte < stride; byte += 32)
+        packed_scales[column * stride + byte] = byte < blocks ? scales[column * arguments.scales_stride + byte] : 0;
+    device uint *norms = (device uint *)(packed_scales + arguments.column_count * stride);
+    if (lane == 0) norms[column] = norm;
+}
+
+/*  A column's packed norm from each lane's share, as @c nk_cross_pack_norm_f32_cuda_ merges CUDA's:
+ *  F32 and U32 shares sum across the simdgroup, and block-scaled and BF16 norms come whole. */
+
+inline uint nk_cross_pack_norm_f32_metal_(float share) { return as_type<uint>(simd_sum(share)); }
+inline uint nk_cross_pack_norm_u32_metal_(uint share) { return simd_sum(share); }
+inline uint nk_cross_pack_norm_whole_metal_(float norm) { return as_type<uint>(norm); }
+
+/**
+ *  @brief Stamps the pack kernel of @p input_type_name on the Metal capability @p isa_suffix, as
+ *      @c nk_define_cross_pack_rows_cuda_ stamps CUDA's.
+ *  @param[in] compute_norm_fn A lane's share of a column's squared norm, from the row's GPU
+ *      address, its depth, the lane, its block scales and the tensor scale.
+ *  @param[in] block_dimensions Values per block scale, or 0 for the unscaled formats.
+ *
+ *  Each simdgroup packs one column, and @c nk_cross_pack_norm_<norm_value_type>_metal_ merges
+ *  its lanes' shares of the norm.
+ */
+#define nk_define_cross_pack_rows_metal_(input_type_name, isa_suffix, norm_value_type, compute_norm_fn,               \
+                                         block_dimensions)                                                            \
+    kernel void nk_dots_pack_##input_type_name##_##isa_suffix##_kernel_(                                              \
+        constant nk_cross_pack_arguments_metal_t &arguments [[buffer(0)]],                                            \
+        uint group [[threadgroup_position_in_grid]], uint simdgroup [[simdgroup_index_in_threadgroup]],               \
+        uint simdgroups [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {                    \
+        uint const column = arguments.columns_begin + group * simdgroups + simdgroup;                                 \
+        float const tensor_scale = nk_cross_tensor_scale_metal_(arguments.tensor_present, arguments.tensor_scale);    \
+        device uchar const *scales = (device uchar const *)arguments.scales + column * arguments.scales_stride;       \
+        uint const norm = column < arguments.columns_end                                                              \
+                              ? nk_cross_pack_norm_##norm_value_type##_metal_(                                        \
+                                    compute_norm_fn(arguments.b + column * arguments.b_stride, arguments.depth, lane, \
+                                                    scales, tensor_scale))                                            \
+                              : 0;                                                                                    \
+        nk_cross_pack_column_metal_(arguments, column, lane, block_dimensions, tensor_scale, norm);                   \
+    }
+
+/** Side of the output tile a threadgroup owns, depth of one staged slab, and threads per group. */
+constant uint nk_cross_tile_metal_k = 64, nk_cross_slab_metal_k = 16, nk_cross_threads_metal_k = 256;
+
+/** The launch record of every capability's tile, A and B strides in bytes and C's in results. It
+ *  opens with the GPU addresses of A, B, C, both sides' block scales and both tensor scales, the
+ *  scales 0 when absent, as for every format without them, and a tensor scale 0 when absent, as
+ *  its presence flag then says. */
+struct nk_cross_arguments_metal_t {
+    ulong a, b, c, a_scales, b_scales, a_tensor_scale, b_tensor_scale;
+    ulong a_stride, b_stride, c_stride;
+    uint rows_begin, rows_end, column_count, depth;
+
+    /** Nonzero keeps only cells on and above the diagonal, the symmetric kernels' output. */
+    uint upper_triangle;
+    ulong a_scales_stride, b_scales_stride;
+    uint a_tensor_present, b_tensor_present;
+};
+
+static_assert(sizeof(nk_cross_arguments_metal_t) == 128, "mirrors the C record in dots/metal.h");
+
+/** What a tile stores, as @c nk_cross_metric_t says on CUDA: dots, or angular or Euclidean
+ *  distances. */
+enum nk_cross_metric_metal_t { nk_cross_dot_metal_k, nk_cross_angular_metal_k, nk_cross_euclidean_metal_k };
+
+float nk_f32_angular_subnormal_metal_(float dot, float a_norm, float b_norm);
+float nk_f32_euclidean_subnormal_metal_(float dot, float a_norm, float b_norm);
+float nk_angular_rescaled_bf16_metal_(ulong a, ulong b, uint depth);
+float nk_euclidean_rescaled_bf16_metal_(ulong a, ulong b, uint depth);
+
+/** Whether a dot or either norm is subnormal, which the plain formulas would flush. */
+inline bool nk_f32_any_subnormal_metal_(uint dot_bits, uint a_bits, uint b_bits) {
+    return ((dot_bits & 0x7f800000) == 0 && (dot_bits & 0x7fffff)) ||
+           ((a_bits & 0x7f800000) == 0 && (a_bits & 0x7fffff)) || ((b_bits & 0x7f800000) == 0 && (b_bits & 0x7fffff));
+}
+
+/** An angular distance from its dot and squared norms, as @c nk_f32_angular_simt_: a NaN dot
+ *  gives NaN, two zero norms 0, and one zero norm or a zero dot 1. Bit tests stand in for the
+ *  comparisons fast math drops. */
+float nk_f32_angular_metal_(float dot, float a_norm, float b_norm) {
+    uint const dot_bits = as_type<uint>(dot), a_bits = as_type<uint>(a_norm), b_bits = as_type<uint>(b_norm);
+    if ((dot_bits & 0x7fffffff) > 0x7f800000) return dot;
+    bool const a_zero = (a_bits & 0x7fffffff) == 0, b_zero = (b_bits & 0x7fffffff) == 0;
+    if (a_zero && b_zero) return 0.0f;
+    if (a_zero || b_zero || (dot_bits & 0x7fffffff) == 0) return 1.0f;
+    if (nk_f32_any_subnormal_metal_(dot_bits, a_bits, b_bits))
+        return nk_f32_angular_subnormal_metal_(dot, a_norm, b_norm);
+    float const distance = 1.0f - dot * rsqrt(a_norm) * rsqrt(b_norm);
+    return distance < 0 ? 0.0f : distance;
+}
+
+/** A Euclidean distance from its dot and squared norms, as @c nk_f32_euclidean_simt_: a NaN dot
+ *  or squared distance gives NaN. */
+float nk_f32_euclidean_metal_(float dot, float a_norm, float b_norm) {
+    uint const dot_bits = as_type<uint>(dot), a_bits = as_type<uint>(a_norm), b_bits = as_type<uint>(b_norm);
+    if ((dot_bits & 0x7fffffff) > 0x7f800000) return dot;
+    if (nk_f32_any_subnormal_metal_(dot_bits, a_bits, b_bits))
+        return nk_f32_euclidean_subnormal_metal_(dot, a_norm, b_norm);
+    float const squared = a_norm + b_norm - 2.0f * dot;
+    return squared < 0 ? 0.0f : sqrt(squared);
+}
+
+/** A distance from an exact integer dot and squared norms, as @c nk_cross_integer_metric_simt_ in
+ *  <tt>dots/simt.cuh</tt>: ab − d² and a + b − 2d stay exact in 64 bits, so equal rows are exactly 0 apart
+ *  and only the correctly rounded F32 tail rounds. */
+float nk_cross_integer_metric_metal_(nk_cross_metric_metal_t metric, long dot, uint a_norm, uint b_norm) {
+    if (metric == nk_cross_euclidean_metal_k) {
+        long const distance_squared = long(a_norm) + long(b_norm) - 2 * dot;
+        return distance_squared > 0 ? precise::sqrt(float(distance_squared)) : 0.0f;
+    }
+    ulong const product = ulong(a_norm) * b_norm;
+    if (product == 0) return (a_norm | b_norm) != 0 ? 1.0f : 0.0f;
+    float const root = precise::sqrt(float(product));
+    if (dot <= 0) return 1.0f - precise::divide(float(dot), root);
+    ulong const dot_squared = ulong(dot) * ulong(dot);
+    return precise::divide(float(product - dot_squared), float(product) + float(dot) * root);
+}
+
+/** Where an output cell sits: off the diagonal, or on the diagonal of a Gram matrix. */
+enum nk_cross_cell_metal_t { nk_cross_cell_off_diagonal_metal_k, nk_cross_cell_diagonal_metal_k };
+
+/** Where cell @p row, @p column of C sits, the diagonal counting only for a Gram matrix. */
+inline nk_cross_cell_metal_t nk_cross_cell_metal_(constant nk_cross_arguments_metal_t &arguments, uint row,
+                                                  uint column) {
+    return arguments.upper_triangle && row == column ? nk_cross_cell_diagonal_metal_k
+                                                     : nk_cross_cell_off_diagonal_metal_k;
+}
+
+/** The 32 bits one output cell of F32 sums stores, as @c nk_cross_store_tile_f32_simt_ writes them:
+ *  the dot itself, or its distance with 0 on the diagonal of a Gram matrix. */
+uint nk_cross_output_f32_metal_(nk_cross_metric_metal_t metric, nk_cross_cell_metal_t cell, float dot, float a_norm,
+                                float b_norm) {
+    if (metric == nk_cross_dot_metal_k) return as_type<uint>(dot);
+    if (cell == nk_cross_cell_diagonal_metal_k) return 0;
+    return as_type<uint>(metric == nk_cross_angular_metal_k ? nk_f32_angular_metal_(dot, a_norm, b_norm)
+                                                            : nk_f32_euclidean_metal_(dot, a_norm, b_norm));
+}
+
+/** The 32 bits one output cell of integer sums stores, as @c nk_cross_store_tile_integer_simt_
+ *  writes them, from the @p dot its signedness widened to 64 bits. */
+uint nk_cross_output_integer_metal_(nk_cross_metric_metal_t metric, nk_cross_cell_metal_t cell, long dot, uint a_norm,
+                                    uint b_norm) {
+    if (metric == nk_cross_dot_metal_k) return uint(dot);
+    if (cell == nk_cross_cell_diagonal_metal_k) return 0;
+    return as_type<uint>(nk_cross_integer_metric_metal_(metric, dot, a_norm, b_norm));
+}
+
+/** Threadgroup memory of a @c metal tile, as @c nk_cross_tile_f16_cuda_ declares its own: a slab of
+ *  A and one of B as 32-bit values, one extra column breaking the 64-word stride that would put a
+ *  slab's stores on one bank, and the tile's row and column norms. */
+struct nk_cross_shared_metal_t {
+    uint a_slab[nk_cross_slab_metal_k][nk_cross_tile_metal_k + 1];
+    uint b_slab[nk_cross_slab_metal_k][nk_cross_tile_metal_k + 1];
+    uint norms[2][nk_cross_tile_metal_k];
+};
+
+/** The F32 squared @p norm of a tile's BF16 line @p line of operand @p operand, a row of A for 0
+ *  and a Gram matrix's column of B for 1, rescanned in fixed point when it nears F32's range. The
+ *  threads past them sum no line and keep @p norm. */
+float nk_cross_line_norm_bf16_metal_(constant nk_cross_arguments_metal_t &arguments, uint first_row, uint first_column,
+                                     uint operand, uint line, float norm) {
+    bool const summed = operand == 0 || (operand == 1 && arguments.upper_triangle);
+    if (!summed || nk_bf16_sumsq_in_range_metal_(norm, arguments.depth)) return norm;
+    uint const index = (operand ? first_column : first_row) + line;
+    if (index >= (operand ? arguments.column_count : arguments.rows_end)) return norm;
+    return nk_bf16_sumsq_fixed_metal_(
+        operand ? arguments.b + index * arguments.b_stride : arguments.a + index * arguments.a_stride, arguments.depth);
+}
+
+/** Publishes the tile's row norms and its column norms as 32-bit words, as
+ *  @c nk_cross_publish_norms_b32_simt_ does: a Gram matrix sums its columns' own, and a packed B's
+ *  come from its pack, after the rows of codes. */
+void nk_cross_publish_norms_b32_metal_(constant nk_cross_arguments_metal_t &arguments,
+                                       threadgroup nk_cross_shared_metal_t &shared, uint first_column,
+                                       uint thread_index, uint norm) {
+    constexpr uint side = nk_cross_tile_metal_k;
+    device uint const *packed_norms = (device uint const *)((device uchar const *)arguments.b +
+                                                            arguments.column_count * arguments.b_stride);
+    uint const norm_line = thread_index % side, column = first_column + norm_line;
+    if (thread_index < side) shared.norms[0][norm_line] = norm;
+    else if (thread_index < 2 * side)
+        shared.norms[1][norm_line] = arguments.upper_triangle          ? norm
+                                     : column < arguments.column_count ? packed_norms[column]
+                                                                       : 0;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+/** Folds one staged slab of float values into a thread's 4 × 4 sums and, for distances, one staged
+ *  line's squares into its norm in depth order, as @c nk_cross_fold_slab_f32_cuda_ and
+ *  @c nk_cross_accumulate_norms_f32_cuda_ do. */
+void nk_cross_fold_slab_f32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                   threadgroup nk_cross_shared_metal_t &shared, uint thread_index,
+                                   thread float (&sums)[4][4], thread float &norm) {
+    constexpr uint side = nk_cross_tile_metal_k;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k &&
+        (thread_index < side || (arguments.upper_triangle && thread_index < 2 * side)))
+        for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+            float const value = (thread_index < side ? a_slab : b_slab)[offset][thread_index % side];
+            norm += value * value;
+        }
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+        float a_values[4], b_values[4];
+        for (uint step = 0; step != 4; ++step)
+            a_values[step] = a_slab[offset][thread_row + 16 * step],
+            b_values[step] = b_slab[offset][thread_column + 16 * step];
+        for (uint row_step = 0; row_step != 4; ++row_step)
+            for (uint column_step = 0; column_step != 4; ++column_step)
+                sums[row_step][column_step] += a_values[row_step] * b_values[column_step];
+    }
+}
+
+/** Stores a thread's 4 × 4 float sums, or their distances from the published norms, as
+ *  @c nk_cross_store_tile_f32_simt_ does. */
+void nk_cross_store_tile_f32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_metal_t &shared, uint first_row, uint first_column,
+                                    uint thread_index, thread float const (&sums)[4][4]) {
+    threadgroup float (*norms)[nk_cross_tile_metal_k] = (threadgroup float (*)[nk_cross_tile_metal_k])shared.norms;
+    device uint *c = (device uint *)arguments.c;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint row_step = 0; row_step != 4; ++row_step) {
+        uint const row = first_row + thread_row + 16 * row_step;
+        if (row >= arguments.rows_end) continue;
+        for (uint column_step = 0; column_step != 4; ++column_step) {
+            uint const column = first_column + thread_column + 16 * column_step;
+            if (column >= arguments.column_count || (arguments.upper_triangle && column < row)) continue;
+            c[row * arguments.c_stride + column] = nk_cross_output_f32_metal_(
+                metric, nk_cross_cell_metal_(arguments, row, column), sums[row_step][column_step],
+                norms[0][row - first_row], norms[1][column - first_column]);
+        }
+    }
+}
+
+/** Recounts from their rows the cells of a BF16 tile's @p side × @p side outputs at @p first_row,
+ *  @p first_column whose row or column norm leaves @c nk_cross_norms_in_range_bf16_metal_, after
+ *  the tile's store wrote them, as @c nk_cross_rescan_cells_bf16_simt_ does. Every thread of the
+ *  @p threads must reach it, as each simdgroup decides for the threadgroup. */
+void nk_cross_rescan_cells_bf16_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                       threadgroup float const *row_norms, threadgroup float const *column_norms,
+                                       uint side, uint first_row, uint first_column, uint thread_index, uint lane,
+                                       uint threads) {
+    // Every simdgroup reads every norm, so all reach the same verdict with no barrier
+    bool outside = false;
+    for (uint line = lane; line < side; line += 32)
+        outside = outside || !nk_cross_norms_in_range_bf16_metal_(row_norms[line], column_norms[line], arguments.depth);
+    if (!simd_any(outside)) return;
+    // The barrier orders the store's writes before any recount overwrites them
+    threadgroup_barrier(mem_flags::mem_device);
+    device uint *c = (device uint *)arguments.c;
+    for (uint cell = thread_index; cell < side * side; cell += threads) {
+        uint const tile_row = cell / side, tile_column = cell % side;
+        uint const row = first_row + tile_row, column = first_column + tile_column;
+        if (row >= arguments.rows_end || column >= arguments.column_count ||
+            (arguments.upper_triangle && column <= row) ||
+            nk_cross_norms_in_range_bf16_metal_(row_norms[tile_row], column_norms[tile_column], arguments.depth))
+            continue;
+        ulong const a_row = arguments.a + row * arguments.a_stride, b_row = arguments.b + column * arguments.b_stride;
+        c[row * arguments.c_stride + column] = as_type<uint>(
+            metric == nk_cross_angular_metal_k ? nk_angular_rescaled_bf16_metal_(a_row, b_row, arguments.depth)
+                                               : nk_euclidean_rescaled_bf16_metal_(a_row, b_row, arguments.depth));
+    }
+}
+
+/** Folds one staged slab of int values as @c nk_cross_fold_slab_f32_metal_ does, exactly. */
+void nk_cross_fold_slab_i32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                   threadgroup nk_cross_shared_metal_t &shared, uint thread_index,
+                                   thread int (&sums)[4][4], thread uint &norm) {
+    constexpr uint side = nk_cross_tile_metal_k;
+    threadgroup int (*a_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.a_slab;
+    threadgroup int (*b_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k &&
+        (thread_index < side || (arguments.upper_triangle && thread_index < 2 * side)))
+        for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+            int const value = (thread_index < side ? a_slab : b_slab)[offset][thread_index % side];
+            norm += uint(value * value);
+        }
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+        int a_values[4], b_values[4];
+        for (uint step = 0; step != 4; ++step)
+            a_values[step] = a_slab[offset][thread_row + 16 * step],
+            b_values[step] = b_slab[offset][thread_column + 16 * step];
+        for (uint row_step = 0; row_step != 4; ++row_step)
+            for (uint column_step = 0; column_step != 4; ++column_step)
+                sums[row_step][column_step] += a_values[row_step] * b_values[column_step];
+    }
+}
+
+/** Stores a thread's 4 × 4 int sums, or their distances from the published norms, as
+ *  @c nk_cross_store_tile_integer_simt_ does. */
+void nk_cross_store_tile_i32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_metal_t &shared, uint first_row, uint first_column,
+                                    uint thread_index, thread int const (&sums)[4][4]) {
+    threadgroup uint(*norms)[nk_cross_tile_metal_k] = (threadgroup uint(*)[nk_cross_tile_metal_k])shared.norms;
+    device uint *c = (device uint *)arguments.c;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint row_step = 0; row_step != 4; ++row_step) {
+        uint const row = first_row + thread_row + 16 * row_step;
+        if (row >= arguments.rows_end) continue;
+        for (uint column_step = 0; column_step != 4; ++column_step) {
+            uint const column = first_column + thread_column + 16 * column_step;
+            if (column >= arguments.column_count || (arguments.upper_triangle && column < row)) continue;
+            c[row * arguments.c_stride + column] = nk_cross_output_integer_metal_(
+                metric, nk_cross_cell_metal_(arguments, row, column), long(sums[row_step][column_step]),
+                norms[0][row - first_row], norms[1][column - first_column]);
+        }
+    }
+}
+
+/** Folds one staged slab of uint values as @c nk_cross_fold_slab_f32_metal_ does, exactly. */
+void nk_cross_fold_slab_u32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                   threadgroup nk_cross_shared_metal_t &shared, uint thread_index,
+                                   thread uint (&sums)[4][4], thread uint &norm) {
+    constexpr uint side = nk_cross_tile_metal_k;
+    threadgroup uint(*a_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.a_slab;
+    threadgroup uint(*b_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k &&
+        (thread_index < side || (arguments.upper_triangle && thread_index < 2 * side)))
+        for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+            uint const value = (thread_index < side ? a_slab : b_slab)[offset][thread_index % side];
+            norm += value * value;
+        }
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset) {
+        uint a_values[4], b_values[4];
+        for (uint step = 0; step != 4; ++step)
+            a_values[step] = a_slab[offset][thread_row + 16 * step],
+            b_values[step] = b_slab[offset][thread_column + 16 * step];
+        for (uint row_step = 0; row_step != 4; ++row_step)
+            for (uint column_step = 0; column_step != 4; ++column_step)
+                sums[row_step][column_step] += a_values[row_step] * b_values[column_step];
+    }
+}
+
+/** Stores a thread's 4 × 4 uint sums, or their distances from the published norms, as
+ *  @c nk_cross_store_tile_integer_simt_ does. */
+void nk_cross_store_tile_u32_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_metal_t &shared, uint first_row, uint first_column,
+                                    uint thread_index, thread uint const (&sums)[4][4]) {
+    threadgroup uint(*norms)[nk_cross_tile_metal_k] = (threadgroup uint(*)[nk_cross_tile_metal_k])shared.norms;
+    device uint *c = (device uint *)arguments.c;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint row_step = 0; row_step != 4; ++row_step) {
+        uint const row = first_row + thread_row + 16 * row_step;
+        if (row >= arguments.rows_end) continue;
+        for (uint column_step = 0; column_step != 4; ++column_step) {
+            uint const column = first_column + thread_column + 16 * column_step;
+            if (column >= arguments.column_count || (arguments.upper_triangle && column < row)) continue;
+            c[row * arguments.c_stride + column] = nk_cross_output_integer_metal_(
+                metric, nk_cross_cell_metal_(arguments, row, column), long(sums[row_step][column_step]),
+                norms[0][row - first_row], norms[1][column - first_column]);
+        }
+    }
+}
+
+/**
+ *  @brief Stamps the @p metric entry of @p dtype on the Metal capability @p isa, as
+ *      @c nk_define_cross_packed_cuda_ stamps CUDA's: one kernel serving both the packed and the
+ *      symmetric calls, which declares its tile's threadgroup memory,
+ *      @c nk_cross_shared_<dtype>_<isa>_t, and runs @c nk_cross_tile_<dtype>_<isa>_.
+ *  @param[in] metric @c dot, @c angular or @c euclidean, naming both the entry and the epilogue.
+ */
+#define nk_define_cross_tile_metal_(metric, dtype, isa)                                                             \
+    kernel void nk_##metric##s_##dtype##_##isa##_kernel_(                                                           \
+        constant nk_cross_arguments_metal_t &arguments [[buffer(0)]], uint2 group [[threadgroup_position_in_grid]], \
+        uint thread_index [[thread_index_in_threadgroup]], uint simdgroup [[simdgroup_index_in_threadgroup]],       \
+        uint lane [[thread_index_in_simdgroup]]) {                                                                  \
+        threadgroup nk_cross_shared_##dtype##_##isa##_t shared;                                                     \
+        nk_cross_tile_##dtype##_##isa##_(nk_cross_##metric##_metal_k, arguments, shared, group, thread_index,       \
+                                         simdgroup, lane);                                                          \
+    }
+
+/*  Each dtype's @b [64,64] tile of C = A × Bᵀ, with B given row-major as @b [columns,depth], on the
+ *  SIMT cores, beside the threadgroup memory its entries declare: each of 256 threads owns a 4 × 4
+ *  grid of outputs strided by 16, so threadgroup reads broadcast along one axis and sweep the banks
+ *  along the other. For distances the first 64 threads sum the squares of A's rows out of each
+ *  staged slab, and for a Gram matrix the next 64 those of B's columns. */
+
+using nk_cross_shared_i8_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_i8_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                             threadgroup nk_cross_shared_i8_metal_t &shared, uint2 group, uint thread_index,
+                             uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup int (*a_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.a_slab;
+    threadgroup int (*b_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.b_slab;
+    int sums[4][4] = {};
+    uint norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_i8_load_i32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_i8_load_i32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_i32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_i32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_u8_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_u8_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                             threadgroup nk_cross_shared_u8_metal_t &shared, uint2 group, uint thread_index,
+                             uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup uint(*a_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.a_slab;
+    threadgroup uint(*b_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.b_slab;
+    uint sums[4][4] = {};
+    uint norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_u8_load_u32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_u8_load_u32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_u32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_u32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_i4_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_i4_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                             threadgroup nk_cross_shared_i4_metal_t &shared, uint2 group, uint thread_index,
+                             uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup int (*a_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.a_slab;
+    threadgroup int (*b_slab)[side + 1] = (threadgroup int (*)[side + 1]) shared.b_slab;
+    int sums[4][4] = {};
+    uint norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_i4_load_i32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_i4_load_i32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_i32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_i32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_u4_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_u4_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                             threadgroup nk_cross_shared_u4_metal_t &shared, uint2 group, uint thread_index,
+                             uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup uint(*a_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.a_slab;
+    threadgroup uint(*b_slab)[side + 1] = (threadgroup uint(*)[side + 1]) shared.b_slab;
+    uint sums[4][4] = {};
+    uint norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_u4_load_u32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_u4_load_u32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_u32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_u32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_f16_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_f16_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                              threadgroup nk_cross_shared_f16_metal_t &shared, uint2 group, uint thread_index,
+                              uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_f16_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_f16_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_bf16_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_bf16_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_bf16_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_bf16_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_bf16_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k) {
+        norm = nk_cross_line_norm_bf16_metal_(arguments, first_row, first_column, thread_index / side,
+                                              thread_index % side, norm);
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    }
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_rescan_cells_bf16_metal_(metric, arguments, (threadgroup float const *)shared.norms[0],
+                                          (threadgroup float const *)shared.norms[1], side, first_row, first_column,
+                                          thread_index, lane, nk_cross_threads_metal_k);
+}
+
+using nk_cross_shared_e4m3_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_e4m3_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_e4m3_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_e4m3_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_e4m3_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_e5m2_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_e5m2_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_e5m2_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_e5m2_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_e5m2_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_e3m2_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_e3m2_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_e3m2_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_e3m2_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_e3m2_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_e2m3_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_e2m3_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_e2m3_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_e2m3_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_e2m3_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+using nk_cross_shared_e2m1_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_e2m1_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                               threadgroup nk_cross_shared_e2m1_metal_t &shared, uint2 group, uint thread_index,
+                               uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return; // below the diagonal, group-uniform
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    float sums[4][4] = {};
+    float norm = 0;
+    for (uint slab = 0; slab < arguments.depth; slab += slab_depth) {
+        for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+            uint const line = element / slab_depth, offset = element % slab_depth, index = slab + offset;
+            uint const row = first_row + line, column = first_column + line;
+            bool const inside = index < arguments.depth;
+            a_slab[offset][line] = inside && row < arguments.rows_end
+                                       ? nk_e2m1_load_f32_metal_(a + row * arguments.a_stride, index)
+                                       : 0;
+            b_slab[offset][line] = inside && column < arguments.column_count
+                                       ? nk_e2m1_load_f32_metal_(b + column * arguments.b_stride, index)
+                                       : 0;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        nk_cross_fold_slab_f32_metal_(metric, arguments, shared, thread_index, sums, norm);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_publish_norms_b32_metal_(arguments, shared, first_column, thread_index, as_type<uint>(norm));
+    nk_cross_store_tile_f32_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums);
+}
+
+#pragma region Kernels
+
+nk_define_cross_pack_rows_metal_(i8, metal, u32, nk_i8_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(u8, metal, u32, nk_u8_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(i4, metal, u32, nk_i4_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(u4, metal, u32, nk_u4_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(f16, metal, f32, nk_f16_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(bf16, metal, whole, nk_bf16_sumsq_rescanned_metal_, 0)
+nk_define_cross_pack_rows_metal_(e4m3, metal, f32, nk_e4m3_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(e5m2, metal, f32, nk_e5m2_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(e3m2, metal, f32, nk_e3m2_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(e2m3, metal, f32, nk_e2m3_lane_sumsq_metal_, 0)
+nk_define_cross_pack_rows_metal_(e2m1, metal, f32, nk_e2m1_lane_sumsq_metal_, 0)
+
+nk_define_cross_tile_metal_(dot, i8, metal)
+nk_define_cross_tile_metal_(dot, u8, metal)
+nk_define_cross_tile_metal_(dot, i4, metal)
+nk_define_cross_tile_metal_(dot, u4, metal)
+nk_define_cross_tile_metal_(dot, f16, metal)
+nk_define_cross_tile_metal_(dot, bf16, metal)
+nk_define_cross_tile_metal_(dot, e4m3, metal)
+nk_define_cross_tile_metal_(dot, e5m2, metal)
+nk_define_cross_tile_metal_(dot, e3m2, metal)
+nk_define_cross_tile_metal_(dot, e2m3, metal)
+nk_define_cross_tile_metal_(dot, e2m1, metal)
+
+#pragma endregion Kernels
+
+#pragma clang fp contract(off) reassociate(off)
+
+uint nk_cross_tensor_product_metal_(float a, float b) {
+    int a_exponent, b_exponent;
+    float const a_mantissa = nk_cross_float_mantissa_metal_(a, a_exponent);
+    float const b_mantissa = nk_cross_float_mantissa_metal_(b, b_exponent);
+    float const product = a_mantissa * b_mantissa;
+    return nk_cross_scaled_bits_metal_(float2(product, isfinite(product) ? fma(a_mantissa, b_mantissa, -product) : 0),
+                                       a_exponent + b_exponent);
+}
+
+float nk_f32_angular_subnormal_metal_(float dot, float a_norm, float b_norm) {
+    uint const a_bits = as_type<uint>(a_norm), b_bits = as_type<uint>(b_norm);
+    int a_exponent, b_exponent, dot_exponent;
+    float const a_mantissa = nk_cross_float_mantissa_metal_(a_norm, a_exponent);
+    float const b_mantissa = nk_cross_float_mantissa_metal_(b_norm, b_exponent);
+    float const a_inverse = (a_bits & 0x7f800000) == 0 ? ldexp(rsqrt(ldexp(a_mantissa, a_exponent + 24)), 12)
+                                                       : rsqrt(a_norm);
+    float const b_inverse = (b_bits & 0x7f800000) == 0 ? ldexp(rsqrt(ldexp(b_mantissa, b_exponent + 24)), 12)
+                                                       : rsqrt(b_norm);
+    nk_cross_scaled_sum_metal_t state;
+    state.sum = float2(nk_cross_float_mantissa_metal_(dot, dot_exponent), 0);
+    state.exponent = dot_exponent;
+    float const normalized = nk_cross_scaled_dot_metal_(state, nk_cross_tensor_product_metal_(a_inverse, b_inverse));
+    float const distance = 1 - normalized;
+    return distance < 0 ? 0.0f : distance;
+}
+
+float nk_f32_euclidean_subnormal_metal_(float dot, float a_norm, float b_norm) {
+    int a_exponent, b_exponent;
+    float const a_mantissa = nk_cross_float_mantissa_metal_(a_norm, a_exponent);
+    float const b_mantissa = nk_cross_float_mantissa_metal_(b_norm, b_exponent);
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    nk_cross_scaled_add_metal_(state, a_mantissa, a_exponent);
+    nk_cross_scaled_add_metal_(state, b_mantissa, b_exponent);
+    float const rounded_norms = as_type<float>(nk_cross_scaled_bits_metal_(state.sum, state.exponent));
+    float const doubled_dot = as_type<float>(nk_cross_tensor_product_metal_(dot, 2));
+    state = {float2(0), 0};
+    float const rounded_mantissa = nk_cross_float_mantissa_metal_(rounded_norms, a_exponent);
+    float const doubled_mantissa = nk_cross_float_mantissa_metal_(doubled_dot, b_exponent);
+    nk_cross_scaled_add_metal_(state, rounded_mantissa, a_exponent);
+    nk_cross_scaled_add_metal_(state, -doubled_mantissa, b_exponent);
+    uint const squared_bits = nk_cross_scaled_bits_metal_(state.sum, state.exponent);
+    float const squared = as_type<float>(squared_bits);
+    if ((squared_bits & 0x7fffffff) > 0x7f800000) return squared;
+    if ((squared_bits & 0x80000000) || (squared_bits & 0x7fffffff) == 0) return 0;
+    if ((squared_bits & 0x7f800000) != 0) return sqrt(squared);
+    int exponent;
+    float const mantissa = nk_cross_float_mantissa_metal_(squared, exponent);
+    return ldexp(sqrt(ldexp(mantissa, exponent & 1)), exponent >> 1);
+}
+
+/** Angular distance between the @p depth BF16 values at GPU addresses @p a and @p b, as
+ *  @c nk_angular_rescaled_bf16_simt_ recounts it: each row divided by its largest value's power of
+ *  two before the dot and norms, 0 for two zero rows, 1 for one, and NaN for a NaN or an infinity.
+ *  Bit tests stand in for the comparisons fast math drops. */
+__attribute__((noinline)) float nk_angular_rescaled_bf16_metal_(ulong a, ulong b, uint depth) {
+    device uchar const *a_values = (device uchar const *)a, *b_values = (device uchar const *)b;
+    uint a_largest = 0, b_largest = 0;
+    bool infinite = false;
+    for (uint i = 0; i != depth; ++i) {
+        uint const a_bits = as_type<uint>(nk_bf16_load_f32_metal_(a_values, i)) & 0x7FFFFFFFu;
+        uint const b_bits = as_type<uint>(nk_bf16_load_f32_metal_(b_values, i)) & 0x7FFFFFFFu;
+        if (a_bits > 0x7F800000u || b_bits > 0x7F800000u) return as_type<float>(0x7FC00000u);
+        infinite = infinite || a_bits == 0x7F800000u || b_bits == 0x7F800000u;
+        a_largest = max(a_largest, a_bits), b_largest = max(b_largest, b_bits);
+    }
+    if (infinite) return as_type<float>(0x7FC00000u);
+    if (a_largest == 0 && b_largest == 0) return 0;
+    if (a_largest == 0 || b_largest == 0) return 1;
+    uint a_unit = a_largest & 0x7F800000u, b_unit = b_largest & 0x7F800000u;
+    // Clamped to normal powers of two, whose exact inverses come from the bits and stay normal
+    a_unit = a_unit == 0 ? 0x00800000u : a_unit == 0x7F000000u ? 0x7E800000u : a_unit;
+    b_unit = b_unit == 0 ? 0x00800000u : b_unit == 0x7F000000u ? 0x7E800000u : b_unit;
+    float const a_inverse = as_type<float>(0x7F000000u - a_unit), b_inverse = as_type<float>(0x7F000000u - b_unit);
+    float dot = 0, a_sumsq = 0, b_sumsq = 0;
+    for (uint i = 0; i != depth; ++i) {
+        float const a_scaled = nk_bf16_load_f32_metal_(a_values, i) * a_inverse;
+        float const b_scaled = nk_bf16_load_f32_metal_(b_values, i) * b_inverse;
+        dot = fma(a_scaled, b_scaled, dot);
+        a_sumsq = fma(a_scaled, a_scaled, a_sumsq), b_sumsq = fma(b_scaled, b_scaled, b_sumsq);
+    }
+    if (dot == 0) return 1;
+    float const angular = 1 - dot * rsqrt(a_sumsq) * rsqrt(b_sumsq);
+    return angular < 0 ? 0.0f : angular;
+}
+
+/** Euclidean distance between the @p depth BF16 values at GPU addresses @p a and @p b, as
+ *  @c nk_euclidean_rescaled_bf16_simt_ recounts it: each difference and the residual its rounding
+ *  drops divided by the largest difference's power of two, their squares and cross term added
+ *  through Dot2, and +Inf only past the overflow midpoint by the sum's error bound. Bit tests stand
+ *  in for the comparisons fast math drops. */
+__attribute__((noinline)) float nk_euclidean_rescaled_bf16_metal_(ulong a, ulong b, uint depth) {
+    device uchar const *a_values = (device uchar const *)a, *b_values = (device uchar const *)b;
+    uint largest = 0;
+    bool infinite = false;
+    for (uint i = 0; i != depth; ++i) {
+        float const difference = nk_bf16_load_f32_metal_(a_values, i) - nk_bf16_load_f32_metal_(b_values, i);
+        uint const bits = as_type<uint>(difference) & 0x7FFFFFFFu;
+        if (bits > 0x7F800000u) return as_type<float>(0x7FC00000u);
+        // A difference of finite values past the range bounds the distance past it too
+        if (bits == 0x7F800000u) infinite = true;
+        else largest = max(largest, bits);
+    }
+    if (infinite) return as_type<float>(0x7F800000u);
+    if (largest == 0) return 0;
+    uint unit = largest & 0x7F800000u;
+    // Clamped to normal powers of two, whose exact inverses come from the bits and stay normal
+    unit = unit == 0 ? 0x00800000u : unit == 0x7F000000u ? 0x7E800000u : unit;
+    float const scale = as_type<float>(unit), inverse = as_type<float>(0x7F000000u - unit);
+    float sum = 0, compensation = 0;
+    for (uint i = 0; i != depth; ++i) {
+        float const a_value = nk_bf16_load_f32_metal_(a_values, i), b_value = nk_bf16_load_f32_metal_(b_values, i);
+        // Fast2Sum, larger operand first, recovers the residual a rounded difference drops
+        float const difference = a_value - b_value;
+        float const residual = fabs(a_value) >= fabs(b_value) ? (a_value - difference) - b_value
+                                                              : a_value - (difference + b_value);
+        float const rescaled = difference * inverse, rescaled_residual = residual * inverse;
+        float const multiplicands[3] = {rescaled, 2 * rescaled, rescaled_residual};
+        float const multipliers[3] = {rescaled, rescaled_residual, rescaled_residual};
+        for (uint term = 0; term != 3; ++term) {
+            float const product = multiplicands[term] * multipliers[term];
+            float const product_error = fma(multiplicands[term], multipliers[term], -product);
+            float const running_sum = sum + product, recovered_product = running_sum - sum;
+            compensation += (sum - (running_sum - recovered_product)) + (product - recovered_product) + product_error;
+            sum = running_sum;
+        }
+        // Fast2Sum folds the compensation back, so its own rounding grows with n rather than n²
+        float const renormalized = sum + compensation;
+        compensation -= renormalized - sum, sum = renormalized;
+    }
+    float const distance = sqrt(sum) * scale;
+    if (as_type<uint>(distance) < 0x7F000000u) return distance;
+    // The sum strays at most 16n × 2^-48 of itself, so only an excess past twice that overflows
+    float const grow = 0x1p127f * inverse, factor = grow * grow;
+    float const excess = (sum - 0x1.fffffep1f * factor) + compensation;
+    if (excess >= 0x1p-48f * factor + float(depth) * 0x1p-43f * sum) return as_type<float>(0x7F800000u);
+    return as_type<uint>(distance) < 0x7F800000u ? distance : 0x1.fffffep127f;
+}
+
+/** The compensated F32 pair @p squares plus the square of @p value. */
+inline float2 nk_cross_square_add_metal_(float2 squares, float value) {
+    float const term = value * value, sum = squares.x + term, split = sum - squares.x;
+    float const error = (squares.x - (sum - split)) + (term - split) + squares.y;
+    return float2(sum + error, error - ((sum + error) - sum));
+}
+
+/** Adds a block's compensated @p squares times its scale, @p scale times 2 to the power of
+ *  @p exponent, into @p state. */
+inline void nk_cross_scaled_squares_add_metal_(thread nk_cross_scaled_sum_metal_t &state, float2 squares, float scale,
+                                               int exponent) {
+    float const product = squares.x * scale;
+    nk_cross_scaled_add_metal_(state, product, exponent);
+    if (isfinite(product)) nk_cross_scaled_add_metal_(state, fma(squares.x, scale, -product), exponent);
+    nk_cross_scaled_add_metal_(state, squares.y * scale, exponent);
+}
+
+/** The norm in @p state times the square of the tensor scale @p tensor, rounded once. */
+inline float nk_cross_scaled_tensor_norm_metal_(nk_cross_scaled_sum_metal_t state, float tensor) {
+    int exponent;
+    float const mantissa = nk_cross_float_mantissa_metal_(tensor, exponent);
+    for (uint step = 0; step != 2; ++step) {
+        float const product = state.sum.x * mantissa;
+        float const error = isfinite(product) ? fma(state.sum.x, mantissa, -product) + state.sum.y * mantissa : 0;
+        float const rounded = product + error;
+        state.sum = float2(rounded, error - (rounded - product));
+    }
+    state.exponent += 2 * exponent;
+    return as_type<float>(nk_cross_scaled_bits_metal_(state.sum, state.exponent));
+}
+
+/*  Each block-scaled dtype's squared norm of one row of @p depth values, with its block scales at
+ *  @p scales and tensor scale @p tensor, as @c nk_cross_scaled_norm_mxfp4_simt_ finds it: each
+ *  block's squares sum in a compensated pair, scaled into one sum that rounds once. */
+
+float nk_cross_scaled_norm_mxfp8e4m3_metal_(ulong row_address, uint depth, uint, device uchar const *scales,
+                                            float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 32;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e4m3_load_f32_metal_(row, dimension));
+        int exponent;
+        float const scale = nk_cross_block_scale_ue8m0_metal_(scales[block], scales[block], exponent);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+float nk_cross_scaled_norm_mxfp8e5m2_metal_(ulong row_address, uint depth, uint, device uchar const *scales,
+                                            float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 32;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e5m2_load_f32_metal_(row, dimension));
+        int exponent;
+        float const scale = nk_cross_block_scale_ue8m0_metal_(scales[block], scales[block], exponent);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+float nk_cross_scaled_norm_mxfp6e2m3_metal_(ulong row_address, uint depth, uint, device uchar const *scales,
+                                            float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 32;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e2m3_load_f32_metal_(row, dimension));
+        int exponent;
+        float const scale = nk_cross_block_scale_ue8m0_metal_(scales[block], scales[block], exponent);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+float nk_cross_scaled_norm_mxfp6e3m2_metal_(ulong row_address, uint depth, uint, device uchar const *scales,
+                                            float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 32;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e3m2_load_f32_metal_(row, dimension));
+        int exponent;
+        float const scale = nk_cross_block_scale_ue8m0_metal_(scales[block], scales[block], exponent);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+float nk_cross_scaled_norm_mxfp4_metal_(ulong row_address, uint depth, uint, device uchar const *scales, float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 32;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e2m1_load_f32_metal_(row, dimension));
+        int exponent;
+        float const scale = nk_cross_block_scale_ue8m0_metal_(scales[block], scales[block], exponent);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+float nk_cross_scaled_norm_nvfp4_metal_(ulong row_address, uint depth, uint, device uchar const *scales, float tensor) {
+    device uchar const *row = (device uchar const *)row_address;
+    constexpr uint block_dimensions = 16;
+    nk_cross_scaled_sum_metal_t state = {float2(0), 0};
+    for (uint block = 0; block != depth / block_dimensions; ++block) {
+        float2 squares = float2(0);
+        for (uint dimension = block * block_dimensions; dimension != (block + 1) * block_dimensions; ++dimension)
+            squares = nk_cross_square_add_metal_(squares, nk_e2m1_load_f32_metal_(row, dimension));
+        int const exponent = 0;
+        float const scale = nk_cross_block_scale_ue4m3_metal_(scales[block], scales[block]);
+        nk_cross_scaled_squares_add_metal_(state, squares, scale, exponent);
+    }
+    return nk_cross_scaled_tensor_norm_metal_(state, tensor);
+}
+
+/** The squared norm a block-scaled pack stores for @p column of B, after its rows and scales. */
+inline float nk_cross_scaled_packed_norm_metal_(constant nk_cross_arguments_metal_t &arguments, uint column,
+                                                uint block_dimensions) {
+    uint const stride = nk::round_up_to_multiple(arguments.depth / block_dimensions, 16u);
+    device uchar const *b = (device uchar const *)arguments.b;
+    return ((device float const *)(b + arguments.column_count * (arguments.b_stride + stride)))[column];
+}
+
+/*  Each block-scaled dtype's tile norms, @p side on a side and flat in @p norms, rows of A first:
+ *  the first @p side threads each sum one row of A, and one column of B for a Gram matrix, while a
+ *  packed B's come from its pack. The closing barrier publishes them. */
+
+void nk_cross_scaled_norms_mxfp8e4m3_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group,
+                                            uint thread_index, float a_tensor, float b_tensor, uint side,
+                                            threadgroup float *norms) {
+    constexpr uint block_dimensions = 32;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_mxfp8e4m3_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_mxfp8e4m3_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+void nk_cross_scaled_norms_mxfp8e5m2_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group,
+                                            uint thread_index, float a_tensor, float b_tensor, uint side,
+                                            threadgroup float *norms) {
+    constexpr uint block_dimensions = 32;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_mxfp8e5m2_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_mxfp8e5m2_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+void nk_cross_scaled_norms_mxfp6e2m3_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group,
+                                            uint thread_index, float a_tensor, float b_tensor, uint side,
+                                            threadgroup float *norms) {
+    constexpr uint block_dimensions = 32;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_mxfp6e2m3_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_mxfp6e2m3_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+void nk_cross_scaled_norms_mxfp6e3m2_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group,
+                                            uint thread_index, float a_tensor, float b_tensor, uint side,
+                                            threadgroup float *norms) {
+    constexpr uint block_dimensions = 32;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_mxfp6e3m2_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_mxfp6e3m2_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+void nk_cross_scaled_norms_mxfp4_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group, uint thread_index,
+                                        float a_tensor, float b_tensor, uint side, threadgroup float *norms) {
+    constexpr uint block_dimensions = 32;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_mxfp4_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_mxfp4_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+void nk_cross_scaled_norms_nvfp4_metal_(constant nk_cross_arguments_metal_t &arguments, uint2 group, uint thread_index,
+                                        float a_tensor, float b_tensor, uint side, threadgroup float *norms) {
+    constexpr uint block_dimensions = 16;
+    if (thread_index < side) {
+        device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+        device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+        uint const row = arguments.rows_begin + group.y * side + thread_index, column = group.x * side + thread_index;
+        norms[thread_index] = row < arguments.rows_end ? nk_cross_scaled_norm_nvfp4_metal_(
+                                                             arguments.a + row * arguments.a_stride, arguments.depth, 0,
+                                                             a_scales + row * arguments.a_scales_stride, a_tensor)
+                                                       : 0;
+        norms[side + thread_index] = column >= arguments.column_count ? 0
+                                     : arguments.upper_triangle
+                                         ? nk_cross_scaled_norm_nvfp4_metal_(
+                                               arguments.b + column * arguments.b_stride, arguments.depth, 0,
+                                               b_scales + column * arguments.b_scales_stride, b_tensor)
+                                         : nk_cross_scaled_packed_norm_metal_(arguments, column, block_dimensions);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+/** Folds one staged slab into a thread's 4 × 4 block dots. */
+void nk_cross_fold_dots_metal_(threadgroup nk_cross_shared_metal_t &shared, uint thread_index,
+                               thread float (&dots)[4][4]) {
+    constexpr uint side = nk_cross_tile_metal_k;
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint offset = 0; offset != nk_cross_slab_metal_k; ++offset)
+        for (uint row_step = 0; row_step != 4; ++row_step)
+            for (uint column_step = 0; column_step != 4; ++column_step)
+                dots[row_step][column_step] += a_slab[offset][thread_row + 16 * row_step] *
+                                               b_slab[offset][thread_column + 16 * column_step];
+}
+
+/** Adds a thread's 4 × 4 dots of block @p block into its sums, times their UE8M0 block scales. */
+void nk_cross_accumulate_scaled_ue8m0_metal_(constant nk_cross_arguments_metal_t &arguments, uint first_row,
+                                             uint first_column, uint thread_index, uint block,
+                                             thread float const (&dots)[4][4],
+                                             thread nk_cross_scaled_sum_metal_t (&sums)[4][4]) {
+    device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+    device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint row_step = 0; row_step != 4; ++row_step)
+        for (uint column_step = 0; column_step != 4; ++column_step) {
+            uint const row = first_row + thread_row + 16 * row_step,
+                       column = first_column + thread_column + 16 * column_step;
+            if (row < arguments.rows_end && column < arguments.column_count)
+                nk_cross_scaled_block_add_ue8m0_metal_(sums[row_step][column_step], dots[row_step][column_step],
+                                                       a_scales[row * arguments.a_scales_stride + block],
+                                                       b_scales[column * arguments.b_scales_stride + block]);
+        }
+}
+
+/** Adds a thread's 4 × 4 dots into its sums, their UE4M3 block scales applied as they staged. */
+void nk_cross_accumulate_scaled_ue4m3_metal_(constant nk_cross_arguments_metal_t &arguments, uint first_row,
+                                             uint first_column, uint thread_index, thread float const (&dots)[4][4],
+                                             thread nk_cross_scaled_sum_metal_t (&sums)[4][4]) {
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint row_step = 0; row_step != 4; ++row_step)
+        for (uint column_step = 0; column_step != 4; ++column_step) {
+            uint const row = first_row + thread_row + 16 * row_step,
+                       column = first_column + thread_column + 16 * column_step;
+            if (row < arguments.rows_end && column < arguments.column_count)
+                nk_cross_scaled_block_add_ue4m3_metal_(sums[row_step][column_step], dots[row_step][column_step], 0x38,
+                                                       0x38);
+        }
+}
+
+/** Stores a thread's 4 × 4 scaled sums times the tensor scales' @p tensor_product, or their
+ *  distances from the tile's norms. */
+void nk_cross_scaled_store_tile_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                       threadgroup nk_cross_shared_metal_t &shared, uint first_row, uint first_column,
+                                       uint thread_index, thread nk_cross_scaled_sum_metal_t const (&sums)[4][4],
+                                       uint tensor_product) {
+    threadgroup float (*norms)[nk_cross_tile_metal_k] = (threadgroup float (*)[nk_cross_tile_metal_k])shared.norms;
+    device uint *c = (device uint *)arguments.c;
+    uint const thread_column = thread_index & 15, thread_row = thread_index >> 4;
+    for (uint output = 0; output != 16; ++output) {
+        uint const row_step = output / 4, column_step = output % 4;
+        uint const row = first_row + thread_row + 16 * row_step,
+                   column = first_column + thread_column + 16 * column_step;
+        if (row >= arguments.rows_end || column >= arguments.column_count || (arguments.upper_triangle && column < row))
+            continue;
+        c[row * arguments.c_stride + column] = nk_cross_output_f32_metal_(
+            metric, nk_cross_cell_metal_(arguments, row, column),
+            nk_cross_scaled_dot_metal_(sums[row_step][column_step], tensor_product), norms[0][row - first_row],
+            norms[1][column - first_column]);
+    }
+}
+
+nk_define_cross_pack_rows_metal_(mxfp8e4m3, metal, whole, nk_cross_scaled_norm_mxfp8e4m3_metal_, 32)
+nk_define_cross_pack_rows_metal_(mxfp8e5m2, metal, whole, nk_cross_scaled_norm_mxfp8e5m2_metal_, 32)
+nk_define_cross_pack_rows_metal_(mxfp6e2m3, metal, whole, nk_cross_scaled_norm_mxfp6e2m3_metal_, 32)
+nk_define_cross_pack_rows_metal_(mxfp6e3m2, metal, whole, nk_cross_scaled_norm_mxfp6e3m2_metal_, 32)
+nk_define_cross_pack_rows_metal_(mxfp4, metal, whole, nk_cross_scaled_norm_mxfp4_metal_, 32)
+nk_define_cross_pack_rows_metal_(nvfp4, metal, whole, nk_cross_scaled_norm_nvfp4_metal_, 16)
+
+/*  Each block-scaled dtype's @b [64,64] tile on the SIMT cores, each block's sums scaled into
+ *  compensated pairs; a distance tile's norms run sequentially per row, after the diagonal exit. */
+
+using nk_cross_shared_mxfp8e4m3_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_mxfp8e4m3_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_mxfp8e4m3_metal_t &shared, uint2 group,
+                                    uint thread_index, uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 32;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_mxfp8e4m3_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                               (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] = row < arguments.rows_end
+                                           ? nk_e4m3_load_f32_metal_(a + row * arguments.a_stride, dimension)
+                                           : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e4m3_load_f32_metal_(b + column * arguments.b_stride, dimension)
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue8m0_metal_(arguments, first_row, first_column, thread_index, block, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+using nk_cross_shared_mxfp8e5m2_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_mxfp8e5m2_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_mxfp8e5m2_metal_t &shared, uint2 group,
+                                    uint thread_index, uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 32;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_mxfp8e5m2_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                               (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] = row < arguments.rows_end
+                                           ? nk_e5m2_load_f32_metal_(a + row * arguments.a_stride, dimension)
+                                           : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e5m2_load_f32_metal_(b + column * arguments.b_stride, dimension)
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue8m0_metal_(arguments, first_row, first_column, thread_index, block, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+using nk_cross_shared_mxfp6e2m3_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_mxfp6e2m3_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_mxfp6e2m3_metal_t &shared, uint2 group,
+                                    uint thread_index, uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 32;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_mxfp6e2m3_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                               (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] = row < arguments.rows_end
+                                           ? nk_e2m3_load_f32_metal_(a + row * arguments.a_stride, dimension)
+                                           : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e2m3_load_f32_metal_(b + column * arguments.b_stride, dimension)
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue8m0_metal_(arguments, first_row, first_column, thread_index, block, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+using nk_cross_shared_mxfp6e3m2_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_mxfp6e3m2_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                    threadgroup nk_cross_shared_mxfp6e3m2_metal_t &shared, uint2 group,
+                                    uint thread_index, uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 32;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_mxfp6e3m2_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                               (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] = row < arguments.rows_end
+                                           ? nk_e3m2_load_f32_metal_(a + row * arguments.a_stride, dimension)
+                                           : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e3m2_load_f32_metal_(b + column * arguments.b_stride, dimension)
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue8m0_metal_(arguments, first_row, first_column, thread_index, block, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+using nk_cross_shared_mxfp4_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_mxfp4_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                threadgroup nk_cross_shared_mxfp4_metal_t &shared, uint2 group, uint thread_index,
+                                uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 32;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_mxfp4_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                           (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] = row < arguments.rows_end
+                                           ? nk_e2m1_load_f32_metal_(a + row * arguments.a_stride, dimension)
+                                           : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e2m1_load_f32_metal_(b + column * arguments.b_stride, dimension)
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue8m0_metal_(arguments, first_row, first_column, thread_index, block, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+using nk_cross_shared_nvfp4_metal_t = nk_cross_shared_metal_t;
+void nk_cross_tile_nvfp4_metal_(nk_cross_metric_metal_t metric, constant nk_cross_arguments_metal_t &arguments,
+                                threadgroup nk_cross_shared_nvfp4_metal_t &shared, uint2 group, uint thread_index,
+                                uint simdgroup, uint lane) {
+    constexpr uint side = nk_cross_tile_metal_k, slab_depth = nk_cross_slab_metal_k, block_dimensions = 16;
+    uint const first_row = arguments.rows_begin + group.y * side, first_column = group.x * side;
+    if (arguments.upper_triangle && first_column + side <= first_row) return;
+    device uchar const *a = (device uchar const *)arguments.a;
+    device uchar const *b = (device uchar const *)arguments.b;
+    device uchar const *a_scales = (device uchar const *)arguments.a_scales;
+    device uchar const *b_scales = (device uchar const *)arguments.b_scales;
+    float const a_tensor = nk_cross_tensor_scale_metal_(arguments.a_tensor_present, arguments.a_tensor_scale);
+    float const b_tensor = nk_cross_tensor_scale_metal_(arguments.b_tensor_present, arguments.b_tensor_scale);
+    threadgroup float (*a_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.a_slab;
+    threadgroup float (*b_slab)[side + 1] = (threadgroup float (*)[side + 1]) shared.b_slab;
+    if (metric != nk_cross_dot_metal_k)
+        nk_cross_scaled_norms_nvfp4_metal_(arguments, group, thread_index, a_tensor, b_tensor, side,
+                                           (threadgroup float *)shared.norms);
+    nk_cross_scaled_sum_metal_t sums[4][4] = {};
+    for (uint block = 0; block != arguments.depth / block_dimensions; ++block) {
+        float dots[4][4] = {};
+        for (uint slab = 0; slab != block_dimensions; slab += slab_depth) {
+            for (uint element = thread_index; element < side * slab_depth; element += nk_cross_threads_metal_k) {
+                uint const line = element / slab_depth, offset = element % slab_depth;
+                uint const row = first_row + line, column = first_column + line;
+                uint const dimension = block * block_dimensions + slab + offset;
+                a_slab[offset][line] =
+                    row < arguments.rows_end
+                        ? nk_e2m1_load_f32_metal_(a + row * arguments.a_stride, dimension) *
+                              as_type<float>(nk_e4m3_to_f32_metal_(a_scales[row * arguments.a_scales_stride + block]))
+                        : 0;
+                b_slab[offset][line] = column < arguments.column_count
+                                           ? nk_e2m1_load_f32_metal_(b + column * arguments.b_stride, dimension) *
+                                                 as_type<float>(nk_e4m3_to_f32_metal_(
+                                                     b_scales[column * arguments.b_scales_stride + block]))
+                                           : 0;
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            nk_cross_fold_dots_metal_(shared, thread_index, dots);
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        nk_cross_accumulate_scaled_ue4m3_metal_(arguments, first_row, first_column, thread_index, dots, sums);
+    }
+    nk_cross_scaled_store_tile_metal_(metric, arguments, shared, first_row, first_column, thread_index, sums,
+                                      nk_cross_tensor_product_metal_(a_tensor, b_tensor));
+}
+
+nk_define_cross_tile_metal_(dot, mxfp8e4m3, metal)
+nk_define_cross_tile_metal_(dot, mxfp8e5m2, metal)
+nk_define_cross_tile_metal_(dot, mxfp6e2m3, metal)
+nk_define_cross_tile_metal_(dot, mxfp6e3m2, metal)
+nk_define_cross_tile_metal_(dot, mxfp4, metal)
+nk_define_cross_tile_metal_(dot, nvfp4, metal)

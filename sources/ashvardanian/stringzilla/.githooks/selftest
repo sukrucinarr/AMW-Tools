@@ -1,0 +1,229 @@
+#!/bin/sh
+# Checks these hooks: every `example()` of the `.star` files under the Python runner, and under `starlark-hooks` when
+# it is on PATH; the modes and paths only a real repository exercises; and that the four shared files still hash to
+# the `shared_sha256` that project.star pins. Run it after touching any check:
+#
+#     .githooks/selftest
+#
+# The cases judge throwaway repositories under $TMPDIR, while the `hooks` revision reads this checkout.
+set -u
+hooks_directory=$(cd "$(dirname "$0")" && pwd -P)
+export HOOKS_SOURCE_REPO="${HOOKS_SOURCE_REPO:-$(cd "$hooks_directory/.." && pwd -P)}"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/selftest.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+repository="$scratch/repository"
+failed=0
+
+setting() { sed -n "s/^    $1 = \"\(.*\)\",\$/\1/p" "$hooks_directory/project.star" | head -n 1; }
+fail() { echo "FAIL  $*"; failed=1; return 1; }
+prefix=$(setting project_include_prefix)
+
+# The four shared files, in the order the pin hashes them.
+if command -v sha256sum > /dev/null 2>&1; then hash_command=sha256sum; else hash_command="shasum -a 256"; fi
+shared_files="pre-commit commit-msg selftest shared.star"
+shared_hash_of() { (cd "$1" && cat $shared_files 2> /dev/null) | $hash_command | cut -d' ' -f1; }
+shared_hash=$(shared_hash_of "$hooks_directory")
+
+# With `--siblings`, runs no case: compares this checkout with each sibling project checked out beside it, as
+# `../NumKong-v8/`. The four shared hook files compare by their hash. So do the source regions the projects share,
+# read with each project's prefix and name as one: the `Shared Core` region of `cpp/<prefix>/types.hpp`, the `Calls`
+# and `Receivers` regions of `golang/types.go`, and every region named from `Shared VRAM` in the GPU runtime and the
+# vendor device headers, while the vendored DLPack and Arrow C interface headers and the shared arena model compare
+# byte for byte. Any difference exits nonzero. `--siblings --sync` copies the shared hook files over each sibling's
+# and pins their hash in its project.star instead.
+if [ "${1:-}" = --siblings ]; then
+    export LC_ALL=C
+    checkout=$HOOKS_SOURCE_REPO
+    project_name=$(setting project_name)
+    project_lower=$(printf '%s' "$project_name" | tr '[:upper:]' '[:lower:]')
+    sibling_pattern=$(sed -n 's/^    sibling_projects = \[\(.*\)\],$/\1/p' "$hooks_directory/project.star" | tr -d '" ' | tr ',' '|')
+    # Projects that must all carry every compared source region and vendored header: between two of them, an absent
+    # region is a difference, and so is a vendored header one of them holds and the other lacks.
+    strict_region_projects='usearch|uform|ustore'
+    differing_count=0
+    # Prints one `path|opener|closer` line per compared source region: the fixed ones, then every region whose name
+    # starts with `Shared VRAM` in either project's copy of each GPU file, or `Shared VRAM` itself while neither has
+    # one, and last the vendored headers and the shared model, whose opener is empty.
+    source_regions() { # source_regions <sibling-root> <sibling-lowercase-name>
+        printf '%s\n' "cpp/@name@/types.hpp|#pragma region Shared Core|#pragma endregion Shared Core" \
+            "golang/types.go|// region: Calls|// endregion: Calls" "golang/types.go|// region: Receivers|// endregion: Receivers"
+        for source_path in include/@name@/utilities/vram_device.hpp include/@name@/utilities/vram_nvidia_device.hpp \
+            include/@name@/utilities/vram_amd_device.hpp include/@name@/utilities/vram_apple_device.hpp src/lib.hpp; do
+            region_names=$(cat "$checkout/$(printf '%s' "$source_path" | sed "s/@name@/$project_lower/g")" \
+                "$1/$(printf '%s' "$source_path" | sed "s/@name@/$2/g")" 2> /dev/null |
+                sed -n 's/^#pragma region \(Shared VRAM.*\)$/\1/p' | sort -u)
+            printf '%s\n' "${region_names:-Shared VRAM}" |
+                awk -v path="$source_path" '{ print path "|#pragma region " $0 "|#pragma endregion " $0 }'
+        done
+        printf '%s\n' "c/@name@/arrow_abi.h||" "python/dlpack.h||" "verification/arena_lifetime.pml||"
+    }
+    # Succeeds when the file holds the opener line, or exists at all when the opener is empty, as a vendored file.
+    carries_region() { # carries_region <opener> <file>
+        if [ -z "$1" ]; then [ -f "$2" ]; else grep -qxF "$1" "$2" 2> /dev/null; fi
+    }
+    # Prints a source region, or a whole vendored file when the opener is empty, with the project's lowercase,
+    # uppercase and checkout names replaced by placeholders, so a vendored file naming no project compares byte for byte.
+    source_region_text() { # source_region_text <opener> <closer> <file> <project-name>
+        lower=$(printf '%s' "$4" | tr '[:upper:]' '[:lower:]')
+        { if [ -z "$1" ]; then cat "$3"; else awk -v opener="$1" -v closer="$2" \
+            '$0 == opener { inside = 1 } inside { print } $0 == closer { exit }' "$3"; fi; } |
+            sed -e "s/$4/@Name@/g" -e "s/$lower/@name@/g" -e "s/$(printf '%s' "$lower" | tr '[:lower:]' '[:upper:]')/@NAME@/g"
+    }
+    for sibling_root in "$checkout"/../*/; do
+        sibling_root=${sibling_root%/}
+        sibling_checkout=$(basename "$sibling_root")
+        sibling_name=${sibling_checkout%-v*}
+        sibling_lower=$(printf '%s' "$sibling_name" | tr '[:upper:]' '[:lower:]')
+        printf '%s\n' "$sibling_lower" | grep -qxE "$sibling_pattern" || continue
+        sibling_hooks=$sibling_root/.githooks
+        if [ "${2:-}" = --sync ]; then
+            for file in $shared_files; do cp "$hooks_directory/$file" "$sibling_hooks/$file"; done
+            sed "s/^    shared_sha256 = .*/    shared_sha256 = \"$shared_hash\",/" "$sibling_hooks/project.star" > "$scratch/pinned" &&
+                cat "$scratch/pinned" > "$sibling_hooks/project.star"
+            printf 'shared hook files against %s: synced\n' "$sibling_checkout"
+            continue
+        fi
+        verdict=identical
+        if [ "$(shared_hash_of "$sibling_hooks")" != "$shared_hash" ]; then
+            verdict="differ in"
+            for file in $shared_files; do cmp -s "$hooks_directory/$file" "$sibling_hooks/$file" || verdict="$verdict $file"; done
+            differing_count=$((differing_count + 1))
+        fi
+        printf 'shared hook files against %s: %s\n' "$sibling_checkout" "$verdict"
+        source_regions "$sibling_root" "$sibling_lower" > "$scratch/regions"
+        while IFS='|' read -r source_path opener closer; do
+            own_path=$checkout/$(printf '%s' "$source_path" | sed "s/@name@/$project_lower/g")
+            sibling_path=$sibling_root/$(printf '%s' "$source_path" | sed "s/@name@/$sibling_lower/g")
+            region_label=${opener#* region* }
+            if ! carries_region "$opener" "$own_path" || ! carries_region "$opener" "$sibling_path"; then
+                verdict=absent
+                if printf '%s\n' "$project_lower" "$sibling_lower" | grep -cxE "$strict_region_projects" | grep -qx 2 &&
+                    { [ -n "$opener" ] || [ -f "$own_path" ] || [ -f "$sibling_path" ]; }; then
+                    verdict="absent, though both must carry it"
+                    differing_count=$((differing_count + 1))
+                fi
+            else
+                source_region_text "$opener" "$closer" "$own_path" "$project_name" > "$scratch/own"
+                source_region_text "$opener" "$closer" "$sibling_path" "$sibling_name" > "$scratch/sibling"
+                differing_lines=$(diff "$scratch/own" "$scratch/sibling" | grep -c '^[<>]')
+                verdict=identical
+                [ "$differing_lines" -eq 0 ] || { verdict="$differing_lines lines differ"; differing_count=$((differing_count + 1)); }
+            fi
+            printf '%s: %s against %s: %s\n' "$(printf '%s' "$source_path" | sed "s/@name@/$project_lower/g")" \
+                "${region_label:-whole file}" "$sibling_checkout" "$verdict"
+        done < "$scratch/regions"
+    done
+    [ "${2:-}" = --sync ] && exit 0
+    printf '%d comparisons differ\n' "$differing_count"
+    [ "$differing_count" -eq 0 ]
+    exit
+fi
+
+[ "$shared_hash" = "$(setting shared_sha256)" ] ||
+    fail "pre-commit, commit-msg, selftest and shared.star hash to $shared_hash; pin it as shared_sha256 in project.star"
+
+HOOKS_RUNNER=python3 "$hooks_directory/pre-commit" --selftest || failed=1
+if command -v starlark-hooks > /dev/null 2>&1; then
+    starlark-hooks "$hooks_directory/pre-commit" --selftest || failed=1
+fi
+
+# A fresh repository for each case, with one empty commit unless the case wants none.
+fresh() { # fresh [empty]
+    rm -rf "$repository"
+    git init --quiet "$repository"
+    git -C "$repository" config user.email selftest@example.invalid
+    git -C "$repository" config user.name Selftest
+    [ "${1:-}" = empty ] || git -C "$repository" commit --quiet --allow-empty -m "Chore: Seed the selftest"
+}
+
+# Writes stdin to a path of the repository behind the file header every C-family source carries, and stages it.
+put() { # put <relative-path> <<< body
+    mkdir -p "$(dirname "$repository/$1")"
+    {
+        printf '/**\n *  @file %s\n *  @author Selftest\n *  @date January 1, 2026\n' "$1"
+        printf ' *  @brief One staged fixture for one rule.\n *\n *  The case under test follows.\n */\n#pragma once\n\n'
+        cat
+    } > "$repository/$1"
+    git -C "$repository" add -- "$1"
+}
+
+seal() { git -C "$repository" commit --quiet -m "Chore: Seed the case"; }
+
+# Runs the hook in the repository and fails unless it denies with exactly the checks named, sorted, one per verdict.
+expect() { # expect <label> "<check> ..." [<hook argument>...]
+    label=$1 wanted=$2
+    shift 2
+    denied=$(cd "$repository" && "$hooks_directory/pre-commit" --verdicts-json "$@" 2> /dev/null | tr '{' '\n' |
+        sed -n 's/^"check": "\([a-z0-9_]*\)".*"warn": false.*/\1/p' | sort | tr '\n' ' ')
+    [ "$denied" = "${wanted:+$wanted }" ] || fail "$label: denied ${denied:-nothing}, expected ${wanted:-nothing}"
+}
+
+UNDIRECTED_PARAM='/**
+ *  @brief Probes a value.
+ *  @param value The value.
+ */
+int probe(int value);'
+
+# Whole-file mode reads committed lines, past a continued directive and into the members of an aligned struct.
+fresh
+printf '/** Maps a key -> a value. */\nint probe(void);\n' | put "include/$prefix/probe.h"
+printf '#if defined(PROBE_A) || \\\n    defined(PROBE_B)\n#endif\nextern "C" {\n\n/** Maps a key -> a value. */\nint probe_c(void);\n}\n' |
+    put "include/$prefix/probe_c.h"
+printf 'struct alignas(64) probe_t {\n\n    /** Maps a key -> a value. */\n    int field;\n};\n' | put "include/$prefix/probe.hpp"
+seal
+expect "--all-lines over committed headers" "ascii_arrows ascii_arrows ascii_arrows" \
+    --all-lines "include/$prefix/probe.h" "include/$prefix/probe_c.h" "include/$prefix/probe.hpp"
+if [ "$(setting project_name)" = NumKong ]; then
+    fresh
+    put include/numkong/probe/serial.h << 'CASE'
+#if NUMKONG_TARGET_SERIAL
+
+NUMKONG_INLINE nk_f32_t nk_probe_row_serial_(void const *a, nk_size_t i, nk_size_t stride_bytes) {
+    char const *row = (char const *)a + i * stride_bytes;
+    return *(nk_f32_t const *)row;
+}
+
+#endif // NUMKONG_TARGET_SERIAL
+CASE
+    seal
+    expect "--all-lines audit of an unchanged char pointer line" kernels_address_bytes_as_nk_byte_t \
+        --all-lines include/numkong/probe/serial.h
+fi
+
+# Changed-lines mode judges the lines a path changed since HEAD, staged or not.
+fresh
+printf 'cff-version: 1.2.0\nversion: 1.0.0\n' > "$repository/CITATION.cff"
+git -C "$repository" add CITATION.cff
+expect "--changed-lines over a versioned citation" citation_unversioned --changed-lines CITATION.cff
+
+# A first commit has no HEAD, and the staged tree is judged against the empty one, by either runner.
+fresh empty
+printf '%s\n' "$UNDIRECTED_PARAM" | put "include/$prefix/probe.h"
+expect "first commit" param_has_direction
+(export HOOKS_RUNNER=python3 && expect "first commit under HOOKS_RUNNER=python3" param_has_direction) || failed=1
+
+# clang-format judges the staged lines against the repository's .clang-format.
+command -v clang-format > /dev/null 2>&1 || fail "clang-format is not on PATH, and the clang-format case needs it"
+fresh
+printf 'BasedOnStyle: LLVM\nColumnLimit: 120\n' > "$repository/.clang-format"
+printf 'int  probe( void );\n' | put "include/$prefix/probe.h"
+expect "clang-format on the staged lines" clang_format_on_changed_lines
+
+# Latin-1 bytes reach the checks as bytes, in a path with spaces that git quotes.
+fresh
+printf '/**\n *  @brief Probes a caf\351 value.\n *  @param value The value.\n */\nint probe(int value);\n' | put "include/with spaces/probe.h"
+expect "Latin-1 bytes in a path with spaces" param_has_direction
+
+# A real `git commit` runs pre-commit and commit-msg from core.hooksPath.
+fresh
+git -C "$repository" config core.hooksPath "$hooks_directory"
+printf '%s\n' "$UNDIRECTED_PARAM" | put "include/$prefix/probe.h"
+! git -C "$repository" commit --quiet -m "Add: Probe" > /dev/null 2>&1 || fail "git commit took a change pre-commit denies"
+git -C "$repository" rm --quiet --cached -- "include/$prefix/probe.h"
+printf 'Plain notes.\n' > "$repository/notes.txt"
+git -C "$repository" add notes.txt
+! git -C "$repository" commit --quiet -m "added notes" > /dev/null 2>&1 || fail "git commit took a message commit-msg denies"
+git -C "$repository" commit --quiet -m "Add: Plain notes" > /dev/null 2>&1 || fail "git commit refused a clean change"
+
+[ "$failed" -eq 0 ] && echo "selftest: the shared files, every example and the real-git cases pass"
+exit "$failed"

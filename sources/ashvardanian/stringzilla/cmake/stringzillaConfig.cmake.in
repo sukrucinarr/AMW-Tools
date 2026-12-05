@@ -1,0 +1,31 @@
+@PACKAGE_INIT@
+
+# The libraries link the runtimes of the GPU units they carry.
+include(CMakeFindDependencyMacro)
+if (NOT "@STRINGZILLA_CUDA_ARCH@" STREQUAL "")
+    find_dependency(CUDAToolkit)
+    set(stringzilla_cuda_FOUND TRUE)
+endif ()
+if (NOT "@STRINGZILLA_ROCM_ARCH@" STREQUAL "")
+    find_dependency(hip)
+    set(stringzilla_rocm_FOUND TRUE)
+endif ()
+if (NOT "@STRINGZILLA_METAL_ARCH@" STREQUAL "")
+    set(stringzilla_metal_FOUND TRUE)
+endif ()
+
+include("${CMAKE_CURRENT_LIST_DIR}/stringzillaTargets.cmake")
+
+# The export defines `stringzilla::abi` and `stringzilla::types`, `stringzilla::header` where STRINGZILLA_INSTALL_HEADER
+# installed the kernel tree, and with the libraries `stringzilla::static`, `stringzilla::shared` and `stringzilla::cpp`. Flavors as components, so
+# `check_required_components` accepts `COMPONENTS shared` and rejects only what is absent.
+foreach (stringzilla_flavor_ abi types cpp header static shared)
+    if (TARGET stringzilla::${stringzilla_flavor_})
+        set(stringzilla_${stringzilla_flavor_}_FOUND TRUE)
+    endif ()
+endforeach ()
+unset(stringzilla_flavor_)
+
+# No `stringzilla_VERSION` here: `find_package` sets it from the version file before loading this one, and
+# `configure_package_config_file` never defines `PACKAGE_VERSION`, so assigning it here overwrote it with nothing.
+check_required_components(stringzilla)

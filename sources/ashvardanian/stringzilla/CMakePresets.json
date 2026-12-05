@@ -1,0 +1,471 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 4, "minor": 3, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "description": "Ninja, a build tree named after the preset, and a compilation database. No compiler is pinned: CC/CXX pick it, or a preset inherits `clang`.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER_LAUNCHER": "$env{CMAKE_C_COMPILER_LAUNCHER}",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "$env{CMAKE_CXX_COMPILER_LAUNCHER}",
+        "CMAKE_CUDA_COMPILER_LAUNCHER": "$env{CMAKE_CUDA_COMPILER_LAUNCHER}",
+        "STRINGZILLA_BUILD_TEST": "ON",
+        "STRINGZILLA_BUILD_BENCH": "ON",
+        "STRINGZILLA_WERROR": "ON"
+      }
+    },
+    {
+      "name": "features_empty",
+      "hidden": true,
+      "description": "An empty list: the library keeps its entry points, and every dispatch point answers `sz_unsupported_k`.",
+      "cacheVariables": {
+        "STRINGZILLA_FAMILIES": ""
+      }
+    },
+    {
+      "name": "features_minimal",
+      "hidden": true,
+      "description": "Search, comparison, hashing and rune decoding, the smallest build serving byte strings.",
+      "cacheVariables": {
+        "STRINGZILLA_FAMILIES": "find;compare;hash;utf8_runes"
+      }
+    },
+    {
+      "name": "features_default",
+      "hidden": true,
+      "description": "The list every package ships, the option's own default: every family.",
+      "cacheVariables": {
+        "STRINGZILLA_FAMILIES": "find;compare;hash;cipher;intersect;levenshtein;ngrams;regex;sort;strings;subdocuments;substrings;utf8_graphemes;utf8_linebreaks;utf8_norm;utf8_runes;utf8_sentences;utf8_tokens;utf8_uncased;utf8_uncased_fold;utf8_wordbreaks"
+      }
+    },
+    {
+      "name": "features_full",
+      "hidden": true,
+      "description": "Every family, for the development, sanitizer and benchmark trees.",
+      "cacheVariables": {
+        "STRINGZILLA_FAMILIES": "find;compare;hash;cipher;intersect;levenshtein;ngrams;regex;sort;strings;subdocuments;substrings;utf8_graphemes;utf8_linebreaks;utf8_norm;utf8_runes;utf8_sentences;utf8_tokens;utf8_uncased;utf8_uncased_fold;utf8_wordbreaks"
+      }
+    },
+    {
+      "name": "darwin",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    { "name": "linux", "hidden": true, "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } },
+    {
+      "name": "windows",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "cross",
+      "hidden": true,
+      "description": "Static binaries run under the toolchain file's QEMU emulator; the benchmarks stay host-only.",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "STRINGZILLA_BUILD_BENCH": "OFF"
+      }
+    },
+
+    {
+      "name": "debug",
+      "inherits": "base",
+      "displayName": "Debug, no CUDA",
+      "description": "Sanitized host build for iterating on kernels and tests.",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "STRINGZILLA_BUILD_SANITIZERS": "address"
+      }
+    },
+    {
+      "name": "check",
+      "inherits": "base",
+      "displayName": "Clang with warnings as errors, no CUDA",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O0 -g0 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O0 -g0 -DNDEBUG"
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "base",
+      "displayName": "Release, no CUDA"
+    },
+    {
+      "name": "release_shared",
+      "inherits": "base",
+      "displayName": "Release, the libraries alone: static for the Go binding, shared for C#, Java and packaging",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_TEST": "OFF",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_LIBRARIES": "ON"
+      }
+    },
+    {
+      "name": "swift",
+      "inherits": "base",
+      "displayName": "Release, the XCFramework or artifact bundle SwiftPM links",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_TEST": "OFF",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_LIBRARIES": "OFF",
+        "STRINGZILLA_BUILD_SWIFT": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "26.0"
+      }
+    },
+    {
+      "name": "cuda",
+      "inherits": ["base", "linux"],
+      "displayName": "Release with CUDA",
+      "description": "NVCC over Clang, and Clang for the C and C++ sources too - the three must agree, so CC, CXX and CUDAHOSTCXX name one Clang. Clang mangles a C++20 requires-clause into the symbol name and GCC does not, so a build that compiled .cpp with GCC and .cu with NVCC-over-Clang would give the tree's constrained engine entry points two different symbols and fail to link. GCC also miscompiles the engines' return-by-value in the large benchmark translation units, handing the caller the kernel timing where the status belongs, which is why measured numbers come from here, with STRINGZILLA_BUILD_BENCH switched on. Each toolkit supports a range of Clang versions and parses that Clang's own headers, so the version that fits belongs in CMakeUserPresets.json; Clang additionally reads its standard library from the newest GCC installed, which -Xcompiler=--gcc-install-dir=<path> redirects when that one is ahead of the toolkit too.",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_CUDA_ARCH": "all"
+      }
+    },
+    {
+      "name": "rocm",
+      "inherits": ["base", "linux"],
+      "displayName": "Release with ROCm",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_ROCM_ARCH": "all"
+      }
+    },
+    {
+      "name": "metal",
+      "inherits": ["base", "darwin"],
+      "displayName": "Release with Metal",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_METAL_ARCH": "all"
+      }
+    },
+
+    { "name": "linux_arm64", "inherits": "cross", "toolchainFile": "${sourceDir}/cmake/toolchain-aarch64-llvm.cmake" },
+    {
+      "name": "linux_riscv64",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-riscv64-llvm.cmake"
+    },
+    {
+      "name": "linux_x86_64",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-x86_64-llvm.cmake"
+    },
+    {
+      "name": "linux_loongarch64",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-loongarch64-gnu.cmake"
+    },
+    {
+      "name": "linux_ppc64le",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-ppc64le-gnu.cmake"
+    },
+    {
+      "name": "wasm32_wasi",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32-wasi.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "STRINGZILLA_BUILD_LIBRARIES": "OFF" }
+    },
+    {
+      "name": "wasm32_wasi_threads",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32-wasi-threads.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "STRINGZILLA_BUILD_LIBRARIES": "OFF" }
+    },
+    {
+      "name": "wasm32_emscripten",
+      "inherits": "base",
+      "displayName": "WebAssembly 32-bit under Emscripten - compile only",
+      "description": "The minimal module: one thread, SIMD128. Emscripten's own toolchain reads the processor from EMSCRIPTEN_SYSTEM_PROCESSOR.",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": {
+        "EMSCRIPTEN_SYSTEM_PROCESSOR": "wasm32",
+        "STRINGZILLA_MARCH": "v128",
+        "STRINGZILLA_BUILD_TEST": "OFF",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_LIBRARIES": "OFF"
+      }
+    },
+    {
+      "name": "wasm64_emscripten",
+      "inherits": "wasm32_emscripten",
+      "displayName": "WebAssembly 64-bit under Emscripten - compile only",
+      "description": "The extended module: Memory64, threads and Relaxed SIMD, the flags Emscripten's toolchain reads as it loads.",
+      "cacheVariables": {
+        "EMSCRIPTEN_SYSTEM_PROCESSOR": "wasm64",
+        "STRINGZILLA_MARCH": "v128relaxed",
+        "CMAKE_C_FLAGS": "--target=wasm64 -pthread",
+        "CMAKE_CXX_FLAGS": "--target=wasm64 -pthread"
+      }
+    },
+    {
+      "name": "android_arm64",
+      "inherits": "base",
+      "displayName": "Android ARM64 - compile only",
+      "description": "The NDK's own toolchain, from ANDROID_NDK_ROOT.",
+      "toolchainFile": "$env{ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-28",
+        "STRINGZILLA_BUILD_TEST": "OFF",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_LIBRARIES": "ON"
+      }
+    },
+    {
+      "name": "msvc2026_x64",
+      "inherits": ["base", "windows"],
+      "displayName": "Windows x64 - Visual Studio 2026",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "cacheVariables": { "STRINGZILLA_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "msvc_cuda",
+      "inherits": ["base", "windows"],
+      "displayName": "Windows CUDA - MSVC and Ninja",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_SHARED": "ON",
+        "STRINGZILLA_CUDA_ARCH": "native"
+      }
+    },
+    {
+      "name": "msvc2026_arm64",
+      "inherits": ["base", "windows"],
+      "displayName": "Windows ARM64 - Visual Studio 2026",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "ARM64",
+      "cacheVariables": { "STRINGZILLA_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "machine",
+      "hidden": true,
+      "inherits": ["base", "linux"],
+      "description": "Libraries for one machine: its CPU floor, every kernel-library capability spelled as 1 or 0, and its one GPU code.",
+      "cacheVariables": {
+        "STRINGZILLA_BUILD_TEST": "OFF",
+        "STRINGZILLA_BUILD_BENCH": "OFF",
+        "STRINGZILLA_BUILD_LIBRARIES": "ON",
+        "STRINGZILLA_MULTIVERSIONED": "OFF"
+      }
+    },
+    {
+      "name": "xeon4_hopper",
+      "inherits": "machine",
+      "displayName": "Xeon 4 with Hopper - compile only",
+      "cacheVariables": {
+        "STRINGZILLA_MARCH": "sapphirerapids",
+        "STRINGZILLA_CUDA_ARCH": "90a",
+        "STRINGZILLA_TARGET_WESTMERE": "1",
+        "STRINGZILLA_TARGET_GOLDMONT": "1",
+        "STRINGZILLA_TARGET_HASWELL": "1",
+        "STRINGZILLA_TARGET_SKYLAKE": "1",
+        "STRINGZILLA_TARGET_ICELAKE": "1"
+      }
+    },
+    {
+      "name": "xeon6_blackwell",
+      "inherits": "machine",
+      "displayName": "Xeon 6 with Blackwell - compile only",
+      "cacheVariables": {
+        "STRINGZILLA_MARCH": "graniterapids",
+        "STRINGZILLA_CUDA_ARCH": "100f",
+        "STRINGZILLA_TARGET_WESTMERE": "1",
+        "STRINGZILLA_TARGET_GOLDMONT": "1",
+        "STRINGZILLA_TARGET_HASWELL": "1",
+        "STRINGZILLA_TARGET_SKYLAKE": "1",
+        "STRINGZILLA_TARGET_ICELAKE": "1"
+      }
+    },
+    {
+      "name": "grace_hopper",
+      "inherits": "machine",
+      "displayName": "Grace with Hopper - compile only",
+      "description": "Grace's 128-bit SVE gains nothing over NEON, so every SVE capability is off.",
+      "cacheVariables": {
+        "STRINGZILLA_MARCH": "grace",
+        "STRINGZILLA_CUDA_ARCH": "90a",
+        "STRINGZILLA_TARGET_NEON": "1",
+        "STRINGZILLA_TARGET_NEONAES": "1",
+        "STRINGZILLA_TARGET_NEONSHA": "1",
+        "STRINGZILLA_TARGET_SVE": "0",
+        "STRINGZILLA_TARGET_SVE2": "0",
+        "STRINGZILLA_TARGET_SVE2AES": "0"
+      }
+    },
+    {
+      "name": "vera_rubin",
+      "inherits": "machine",
+      "displayName": "Vera with Rubin - compile only",
+      "description": "Olympus cores need Clang 22 or GCC 15 and CUDA 13.5 names no Rubin code, so it compiles 100f; WFET is on, as no compiler macro reports it, and SVE off, as on Grace.",
+      "cacheVariables": {
+        "STRINGZILLA_MARCH": "olympus",
+        "STRINGZILLA_CUDA_ARCH": "100f",
+        "STRINGZILLA_TARGET_NEON": "1",
+        "STRINGZILLA_TARGET_NEONAES": "1",
+        "STRINGZILLA_TARGET_NEONSHA": "1",
+        "STRINGZILLA_TARGET_SVE": "0",
+        "STRINGZILLA_TARGET_SVE2": "0",
+        "STRINGZILLA_TARGET_SVE2AES": "0"
+      }
+    },
+    {
+      "name": "venice_mi450",
+      "inherits": "machine",
+      "displayName": "EPYC Venice with MI450 - compile only",
+      "description": "Clang 22 names no Zen 6 core, so it compiles at znver5 and spells the rows GCC 16's znver6 implies; gfx1250 covers MI450X and MI455X.",
+      "cacheVariables": {
+        "STRINGZILLA_MARCH": "znver5",
+        "STRINGZILLA_ROCM_ARCH": "gfx1250",
+        "STRINGZILLA_TARGET_WESTMERE": "1",
+        "STRINGZILLA_TARGET_GOLDMONT": "1",
+        "STRINGZILLA_TARGET_HASWELL": "1",
+        "STRINGZILLA_TARGET_SKYLAKE": "1",
+        "STRINGZILLA_TARGET_ICELAKE": "1"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "check", "configurePreset": "check" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "release_shared", "configurePreset": "release_shared" },
+    { "name": "swift", "configurePreset": "swift", "configuration": "Release" },
+    { "name": "cuda", "configurePreset": "cuda" },
+    { "name": "rocm", "configurePreset": "rocm", "targets": ["stringzilla_test"] },
+    { "name": "metal", "configurePreset": "metal", "targets": ["stringzilla_test", "stringzilla_shared"] },
+    { "name": "linux_arm64", "configurePreset": "linux_arm64" },
+    { "name": "linux_riscv64", "configurePreset": "linux_riscv64" },
+    { "name": "linux_x86_64", "configurePreset": "linux_x86_64" },
+    { "name": "linux_loongarch64", "configurePreset": "linux_loongarch64" },
+    { "name": "linux_ppc64le", "configurePreset": "linux_ppc64le" },
+    { "name": "wasm32_wasi", "configurePreset": "wasm32_wasi", "targets": ["stringzilla_test"] },
+    { "name": "wasm32_wasi_threads", "configurePreset": "wasm32_wasi_threads", "targets": ["stringzilla_test"] },
+    { "name": "wasm32_emscripten", "configurePreset": "wasm32_emscripten" },
+    { "name": "wasm64_emscripten", "configurePreset": "wasm64_emscripten" },
+    { "name": "android_arm64", "configurePreset": "android_arm64" },
+    { "name": "msvc2026_x64", "configurePreset": "msvc2026_x64", "configuration": "Release" },
+    { "name": "msvc_cuda", "configurePreset": "msvc_cuda" },
+    { "name": "msvc2026_arm64", "configurePreset": "msvc2026_arm64", "configuration": "Release" },
+    { "name": "xeon4_hopper", "configurePreset": "xeon4_hopper" },
+    { "name": "xeon6_blackwell", "configurePreset": "xeon6_blackwell" },
+    { "name": "grace_hopper", "configurePreset": "grace_hopper" },
+    { "name": "vera_rubin", "configurePreset": "vera_rubin" },
+    { "name": "venice_mi450", "configurePreset": "venice_mi450" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "description": "The benchmarks register as tests too, but need the StringWars datasets; only the test suites run here.",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" },
+      "filter": { "include": { "name": "^stringzilla_.*test" } }
+    },
+    {
+      "name": "emulated",
+      "hidden": true,
+      "inherits": "base",
+      "environment": { "STRINGZILLA_IN_QEMU": "1", "STRINGZILLA_SCALE": "0.05" }
+    },
+    { "name": "debug", "inherits": "base", "configurePreset": "debug" },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "cuda", "inherits": "base", "configurePreset": "cuda" },
+    {
+      "name": "rocm",
+      "inherits": "base",
+      "configurePreset": "rocm",
+      "filter": { "include": { "name": "^stringzilla_test$" } }
+    },
+    {
+      "name": "metal",
+      "inherits": "base",
+      "configurePreset": "metal",
+      "filter": { "include": { "name": "^stringzilla_test$" } }
+    },
+    { "name": "linux_arm64", "inherits": "emulated", "configurePreset": "linux_arm64" },
+    { "name": "linux_riscv64", "inherits": "emulated", "configurePreset": "linux_riscv64" },
+    { "name": "linux_x86_64", "inherits": "emulated", "configurePreset": "linux_x86_64" },
+    { "name": "linux_loongarch64", "inherits": "emulated", "configurePreset": "linux_loongarch64" },
+    { "name": "linux_ppc64le", "inherits": "emulated", "configurePreset": "linux_ppc64le" },
+    {
+      "name": "wasm32_wasi",
+      "inherits": "emulated",
+      "configurePreset": "wasm32_wasi",
+      "filter": { "include": { "name": "^stringzilla_test$" } },
+      "environment": { "STRINGZILLA_FILTER": "utf8" }
+    },
+    {
+      "name": "wasm32_wasi_threads",
+      "inherits": "emulated",
+      "configurePreset": "wasm32_wasi_threads",
+      "filter": { "include": { "name": "^stringzilla_test$" } },
+      "environment": { "STRINGZILLA_FILTER": "utf8" }
+    },
+    { "name": "msvc2026_x64", "inherits": "base", "configurePreset": "msvc2026_x64", "configuration": "Release" },
+    { "name": "msvc_cuda", "inherits": "base", "configurePreset": "msvc_cuda" },
+    { "name": "msvc2026_arm64", "inherits": "base", "configurePreset": "msvc2026_arm64", "configuration": "Release" }
+  ],
+  "workflowPresets": [
+    {
+      "name": "cuda",
+      "steps": [
+        { "type": "configure", "name": "cuda" },
+        { "type": "build", "name": "cuda" }
+      ]
+    },
+    {
+      "name": "rocm",
+      "steps": [
+        { "type": "configure", "name": "rocm" },
+        { "type": "build", "name": "rocm" },
+        { "type": "test", "name": "rocm" }
+      ]
+    },
+    {
+      "name": "metal",
+      "steps": [
+        { "type": "configure", "name": "metal" },
+        { "type": "build", "name": "metal" },
+        { "type": "test", "name": "metal" }
+      ]
+    },
+    {
+      "name": "debug",
+      "steps": [
+        { "type": "configure", "name": "debug" },
+        { "type": "build", "name": "debug" },
+        { "type": "test", "name": "debug" }
+      ]
+    },
+    {
+      "name": "release",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" },
+        { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "wasm32_wasi",
+      "steps": [
+        { "type": "configure", "name": "wasm32_wasi" },
+        { "type": "build", "name": "wasm32_wasi" },
+        { "type": "test", "name": "wasm32_wasi" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "name": "stringzilla",
+  "version": "6.0.0-rc.1",
+  "description": "Search, hash, sort, and fuzzy-match strings faster via SWAR, SIMD, and GPGPU",
+  "author": "Ash Vardanian",
+  "license": "Apache-2.0",
+  "main": "javascript/stringzilla.js",
+  "types": "javascript/stringzilla.d.ts",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ashvardanian/StringZilla.git"
+  },
+  "homepage": "https://ashvardanian.com/posts/stringzilla/",
+  "bugs": {
+    "url": "https://github.com/ashvardanian/StringZilla/issues"
+  },
+  "keywords": [
+    "simd",
+    "search",
+    "string",
+    "performance",
+    "hash",
+    "sort",
+    "gpu",
+    "cuda",
+    "fuzzy-search",
+    "native-addon"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "files": [
+    "CMakeLists.txt",
+    "cmake/",
+    "c/",
+    "cpp/",
+    "include/",
+    "src/",
+    "probes/*.c",
+    "javascript/stringzilla.js",
+    "javascript/stringzilla.d.ts",
+    "javascript/stringzilla.c",
+    "javascript/stage-prebuild.cjs",
+    "VERSION",
+    "LICENSE",
+    "README.md"
+  ],
+  "dependencies": {
+    "cmake-js": "^8.0.0",
+    "node-gyp-build": "^4.8.4"
+  },
+  "optionalDependencies": {
+    "@stringzilla/darwin-arm64": "6.0.0-rc.1",
+    "@stringzilla/darwin-x64": "6.0.0-rc.1",
+    "@stringzilla/linux-arm64": "6.0.0-rc.1",
+    "@stringzilla/linux-x64": "6.0.0-rc.1",
+    "@stringzilla/win32-arm64": "6.0.0-rc.1",
+    "@stringzilla/win32-x64": "6.0.0-rc.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  },
+  "scripts": {
+    "install": "node -e \"require('@stringzilla/' + process.platform + '-' + process.arch)\" || node-gyp-build-test || npm run prebuild",
+    "build-native": "cmake-js compile --out build_node --CDSTRINGZILLA_BUILD_NODE=ON --CDCMAKE_OSX_DEPLOYMENT_TARGET=26.0 --target stringzilla_node",
+    "prebuild": "npm run build-native && node javascript/stage-prebuild.cjs build_node",
+    "prebuild-arm64": "cmake-js compile --out build_node_arm64 --arch arm64 --CDSTRINGZILLA_BUILD_NODE=ON --CDCMAKE_OSX_DEPLOYMENT_TARGET=26.0 --target stringzilla_node && node javascript/stage-prebuild.cjs build_node_arm64 arm64",
+    "prebuild-x64": "cmake-js compile --out build_node_x64 --arch x64 --CDSTRINGZILLA_BUILD_NODE=ON --CDCMAKE_OSX_DEPLOYMENT_TARGET=26.0 --target stringzilla_node && node javascript/stage-prebuild.cjs build_node_x64 x64",
+    "test": "node --test ./test/main.js"
+  }
+}

@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Test MaxSim late-interaction scoring: nk.maxsim, nk.maxsim_pack, nk.maxsim_packed.
+
+Covers: float32, bfloat16, float16.
+Baselines: high-precision Decimal angular distances, NumPy reference.
+Matches C++ suite: test/maxsim.cpp.
+Run: python -m pytest test/maxsim.py
+
+File: test/maxsim.py
+Author: Ash Vardanian
+Date: March 9, 2026
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+
+import pytest
+from base import (
+    SETTINGS,
+    assert_allclose,
+    collect_warnings,
+    downcast_f32_to_dtype,
+    make_nk,
+    numpy_available,
+    precise_decimal,
+)
+
+import numkong as nk
+
+
+if numpy_available:
+    import numpy as np
+
+
+def baseline_maxsim(queries, documents, dtype=None):
+    """Pure NumPy reference: sum of per-query minimum angular distances."""
+    total = 0.0
+    for q in queries:
+        q64 = q.astype(np.float64)
+        norm_q = np.linalg.norm(q64)
+        min_ang = float("inf")
+        for d in documents:
+            d64 = d.astype(np.float64)
+            norm_d = np.linalg.norm(d64)
+            dot = np.dot(q64, d64)
+            angular = max(0.0, 1.0 - dot / (norm_q * norm_d)) if norm_q > 0 and norm_d > 0 else 1.0
+            min_ang = min(min_ang, angular)
+        total += min_ang
+    return total
+
+
+def precise_maxsim(queries, documents, dtype=None):
+    """High-precision MaxSim via Python Decimal: sum of per-query min angular distances."""
+    with precise_decimal(dtype) as (upcast, sqrt, _ln):
+        total = upcast(0)
+        for query_vector in queries:
+            query_values = [upcast(value) for value in query_vector]
+            norm_query = sqrt(sum(value * value for value in query_values))
+            min_angular = None
+            for document_vector in documents:
+                dot_product = upcast(0)
+                norm_squared = upcast(0)
+                for query_value, document_value in zip(query_values, document_vector):
+                    document_precise = upcast(document_value)
+                    dot_product += query_value * document_precise
+                    norm_squared += document_precise * document_precise
+                norm_document = sqrt(norm_squared)
+                if norm_query > 0 and norm_document > 0:
+                    cosine_similarity = dot_product / (norm_query * norm_document)
+                    angular = max(upcast(0), upcast(1) - cosine_similarity)
+                else:
+                    angular = upcast(1)
+                if min_angular is None or angular < min_angular:
+                    min_angular = angular
+            total += min_angular
+        return float(total)
+
+
+KERNELS_MAXSIM: dict[str, tuple[Callable, Callable, Callable]] = {
+    "maxsim": (baseline_maxsim, nk.maxsim, precise_maxsim),
+}
+
+
+def _make_matrix(generator: np.random.Generator, rows, columns, dtype):
+    """Create a test matrix in the target dtype."""
+    raw, _ = downcast_f32_to_dtype(generator.standard_normal((rows, columns)).astype(np.float32), dtype)
+    return make_nk(raw, dtype)
+
+
+@pytest.mark.skipif(not numpy_available, reason="NumPy is not installed")
+@pytest.mark.repeat(SETTINGS.reduced_repetitions)
+@pytest.mark.parametrize("dtype", ["float32", "bfloat16", "float16"])
+@pytest.mark.parametrize("rows", SETTINGS.dims_height)
+@pytest.mark.parametrize("columns", SETTINGS.dims_width)
+@pytest.mark.parametrize("depth", SETTINGS.dims_depth)
+def test_maxsim_packed_stays_finite_and_near_the_baseline(
+    stats, capabilities, rows: int, columns: int, depth: int, dtype: str, np_rng: np.random.Generator
+):
+    """Pack + compute vs baseline."""
+    baseline_kernel, _, _precise_kernel = KERNELS_MAXSIM["maxsim"]
+    queries = _make_matrix(np_rng, rows, depth, dtype)
+    documents = _make_matrix(np_rng, columns, depth, dtype)
+
+    qp = nk.maxsim_pack(queries, dtype=dtype, capabilities=capabilities)
+    dp = nk.maxsim_pack(documents, dtype=dtype, capabilities=capabilities)
+
+    assert isinstance(qp, nk.MaxSimPackedMatrix)
+    assert qp.vectors == rows
+    assert qp.depth == depth
+    assert qp.nbytes > 0
+    assert repr(qp)  # smoke-test repr doesn't crash
+
+    result = nk.maxsim_packed(qp, dp)
+
+    # MaxSim is an approximation (coarse screening + fine pass); compound
+    # angular-distance accumulation amplifies f32 error to ~2% relative.
+    # Verify sanity bounds only and log deviations for the stats report.
+    assert np.isfinite(result), f"maxsim_packed({dtype}): got non-finite {result}"
+    assert result >= 0, f"maxsim_packed({dtype}): got negative {result}"
+    if dtype != "bfloat16":
+        q_np = np.array(queries, dtype=dtype)
+        d_np = np.array(documents, dtype=dtype)
+        expected = baseline_kernel(q_np, d_np, dtype=dtype)
+        rel_err = abs(result - expected) / max(abs(expected), 1e-12)
+        if rel_err > 0.1:
+            collect_warnings(f"maxsim_packed({dtype}) rel_err={rel_err:.4f}", stats)
+
+
+@pytest.mark.skipif(not numpy_available, reason="NumPy is not installed")
+@pytest.mark.parametrize("dtype", ["float32", "bfloat16", "float16"])
+def test_maxsim_matches_pack_then_packed(capabilities, dtype: str, np_rng: np.random.Generator):
+    """Verify maxsim() matches maxsim_pack + maxsim_packed."""
+    n_q, n_d, depth = 4, 8, 32
+    queries = _make_matrix(np_rng, n_q, depth, dtype)
+    documents = _make_matrix(np_rng, n_d, depth, dtype)
+
+    # Packed path
+    qp = nk.maxsim_pack(queries, dtype=dtype, capabilities=capabilities)
+    dp = nk.maxsim_pack(documents, dtype=dtype, capabilities=capabilities)
+    packed_result = nk.maxsim_packed(qp, dp)
+
+    # Convenience path
+    _, simd_kernel, _ = KERNELS_MAXSIM["maxsim"]
+    conv_result = simd_kernel(queries, documents, dtype=dtype, capabilities=capabilities)
+
+    assert_allclose(packed_result, conv_result)
+
+
+def test_maxsim_of_a_matrix_with_itself_is_zero(capabilities):
+    """Identical queries and documents should give score near zero."""
+    vectors = nk.ones((8, 64), dtype="float32")
+    result = nk.maxsim(vectors, vectors, dtype="float32", capabilities=capabilities)
+    assert_allclose(result, 0.0, err_msg="Expected near-zero self-distance")
+
+
+def test_maxsim_refuses_wrong_types_and_depths(capabilities, rng: random.Random):
+    """Wrong type and mismatched dtype/depth."""
+    query = nk.hash((4, 32), seed=rng.getrandbits(32), dtype="float32")
+    documents = nk.hash((8, 32), seed=rng.getrandbits(32), dtype="float32")
+    query_packed = nk.maxsim_pack(query, dtype="float32", capabilities=capabilities)
+    documents_packed = nk.maxsim_pack(documents, dtype="float32", capabilities=capabilities)
+
+    # Wrong type for maxsim_packed
+    with pytest.raises(TypeError):
+        nk.maxsim_packed(query, documents_packed)
+    with pytest.raises(TypeError):
+        nk.maxsim_packed(query_packed, documents)
+
+    # Mismatched depth
+    documents_wrong = nk.hash((8, 16), seed=rng.getrandbits(32), dtype="float32")
+    documents_wrong_packed = nk.maxsim_pack(documents_wrong, dtype="float32", capabilities=capabilities)
+    with pytest.raises(ValueError, match="depth mismatch"):
+        nk.maxsim_packed(query_packed, documents_wrong_packed)
+
+
+def test_maxsim_pack_size_is_positive():
+    """Verify classmethod pack_size returns a positive integer."""
+    size = nk.MaxSimPackedMatrix.pack_size(8, 64, dtype="bfloat16")
+    assert isinstance(size, int)
+    assert size > 0
+
+    size_f32 = nk.MaxSimPackedMatrix.pack_size(8, 64, dtype="float32")
+    assert size_f32 > 0

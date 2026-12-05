@@ -1,0 +1,497 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 4, "minor": 3, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "description": "Ninja, a flat build_<preset> directory, and a compilation database. Select the compiler through a preset, CC/CXX, or CMakeUserPresets.json.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build_${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER_LAUNCHER": "$env{CMAKE_C_COMPILER_LAUNCHER}",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "$env{CMAKE_CXX_COMPILER_LAUNCHER}",
+        "CMAKE_CUDA_COMPILER_LAUNCHER": "$env{CMAKE_CUDA_COMPILER_LAUNCHER}",
+        "CMAKE_HIP_COMPILER_LAUNCHER": "$env{CMAKE_HIP_COMPILER_LAUNCHER}",
+        "NUMKONG_BUILD_TEST": "ON"
+      }
+    },
+    {
+      "name": "features_empty",
+      "hidden": true,
+      "description": "Every list empty: the library keeps its entry points and the always compiled scalar and cast families, and every other dispatch point answers `nk_unsupported_k`.",
+      "cacheVariables": {
+        "NUMKONG_FAMILIES": "",
+        "NUMKONG_DTYPES": ""
+      }
+    },
+    {
+      "name": "features_minimal",
+      "hidden": true,
+      "description": "The dense dot products and distances over the common dtypes, the smallest build serving vector search.",
+      "cacheVariables": {
+        "NUMKONG_FAMILIES": "dot;dots;reduce;spatial;spatials",
+        "NUMKONG_DTYPES": "f32;f16;bf16;i8;u8"
+      }
+    },
+    {
+      "name": "features_lean",
+      "hidden": true,
+      "description": "Every family over every dtype but the minifloats, their block scales and the nibbles.",
+      "cacheVariables": {
+        "NUMKONG_FAMILIES": "alignments;dot;dots;spatials;sets;maxsim;spatial;curved;set;sparse;probability;attention;geospatial;shapes;each;reduce;trigonometry",
+        "NUMKONG_DTYPES": "f64;f32;f16;bf16;e4m3;e5m2;f64c;f32c;f16c;bf16c;i64;i32;i16;i8;u64;u32;u16;u8;u1"
+      }
+    },
+    {
+      "name": "features_default",
+      "hidden": true,
+      "description": "The lists every package ships, the options' own defaults: every family and dtype.",
+      "cacheVariables": {
+        "NUMKONG_FAMILIES": "alignments;dot;dots;spatials;sets;maxsim;spatial;curved;set;sparse;probability;attention;geospatial;shapes;each;reduce;trigonometry",
+        "NUMKONG_DTYPES": "f64;f32;f16;bf16;e4m3;e5m2;e2m3;e3m2;f64c;f32c;f16c;bf16c;i64;i32;i16;i8;u64;u32;u16;u8;i4;u4;u1;e2m1;ue8m0;ue4m3"
+      }
+    },
+    {
+      "name": "features_full",
+      "hidden": true,
+      "description": "Every family and dtype, for the development, sanitizer and benchmark trees.",
+      "cacheVariables": {
+        "NUMKONG_FAMILIES": "alignments;dot;dots;spatials;sets;maxsim;spatial;curved;set;sparse;probability;attention;geospatial;shapes;each;reduce;trigonometry",
+        "NUMKONG_DTYPES": "f64;f32;f16;bf16;e4m3;e5m2;e2m3;e3m2;f64c;f32c;f16c;bf16c;i64;i32;i16;i8;u64;u32;u16;u8;i4;u4;u1;e2m1;ue8m0;ue4m3"
+      }
+    },
+    {
+      "name": "darwin",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    { "name": "linux", "hidden": true, "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" } },
+    {
+      "name": "windows",
+      "hidden": true,
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "debug",
+      "inherits": "base",
+      "displayName": "Debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "NUMKONG_BUILD_SANITIZERS": "address" }
+    },
+    {
+      "name": "check",
+      "inherits": "base",
+      "displayName": "Clang with warnings as errors, fastest compile cycle",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O0 -g0 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O0 -g0 -DNDEBUG",
+        "NUMKONG_WERROR": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "base",
+      "displayName": "Release",
+      "cacheVariables": { "NUMKONG_BUILD_BENCH": "ON", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "release_shared",
+      "inherits": "base",
+      "displayName": "Release - libraries only",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_BENCH": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "swift",
+      "inherits": "base",
+      "displayName": "Swift - XCFramework or artifact bundle",
+      "cacheVariables": {
+        "NUMKONG_BUILD_TEST": "OFF",
+        "NUMKONG_BUILD_LIBRARIES": "OFF",
+        "NUMKONG_BUILD_SWIFT": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "26.0"
+      }
+    },
+    {
+      "name": "msvc2026_x64",
+      "inherits": ["base", "windows"],
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "cacheVariables": { "NUMKONG_BUILD_LIBRARIES": "ON" },
+      "displayName": "Windows x64 - Visual Studio 2026"
+    },
+    {
+      "name": "msvc_cuda",
+      "inherits": ["base", "windows"],
+      "displayName": "Windows CUDA - MSVC and Ninja",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "NUMKONG_CUDA_ARCH": "native",
+        "NUMKONG_BUILD_LIBRARIES": "ON"
+      }
+    },
+    {
+      "name": "msvc2026_arm64",
+      "inherits": ["base", "windows"],
+      "generator": "Visual Studio 18 2026",
+      "architecture": "ARM64",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" },
+      "displayName": "Windows ARM64 - Visual Studio 2026"
+    },
+    {
+      "name": "cross",
+      "hidden": true,
+      "description": "Tests run under the toolchain file's QEMU emulator.",
+      "inherits": "base",
+      "cacheVariables": { "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    { "name": "linux_arm64", "inherits": "cross", "toolchainFile": "${sourceDir}/cmake/toolchain-aarch64-gnu.cmake" },
+    {
+      "name": "linux_arm64_llvm",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-aarch64-llvm.cmake"
+    },
+    {
+      "name": "linux_loongarch64",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-loongarch64-gnu.cmake"
+    },
+    {
+      "name": "linux_ppc64le",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-ppc64le-gnu.cmake"
+    },
+    {
+      "name": "linux_riscv64",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-riscv64-gnu.cmake"
+    },
+    {
+      "name": "linux_riscv64_llvm",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-riscv64-llvm.cmake"
+    },
+    {
+      "name": "linux_x86_64_llvm",
+      "inherits": "cross",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-x86_64-llvm.cmake"
+    },
+    {
+      "name": "linux_armv7",
+      "inherits": "cross",
+      "displayName": "Linux ARMv7 - compile only",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-armv7-gnu.cmake",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF" }
+    },
+    {
+      "name": "android_arm64",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-android-arm64.cmake",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "android_armv7",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-android-armv7.cmake",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "wasm32_emscripten",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32-emscripten.cmake",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "wasm64_emscripten",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-wasm64-emscripten.cmake",
+      "cacheVariables": { "NUMKONG_BUILD_TEST": "OFF", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    { "name": "wasm32_wasi", "inherits": "base", "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32-wasi.cmake" },
+    {
+      "name": "wasm32_wasi_threads",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-wasm32-wasi-threads.cmake"
+    },
+    {
+      "name": "cuda",
+      "inherits": ["base", "linux"],
+      "displayName": "CUDA - tests",
+      "description": "NVCC over Clang, and Clang for the C and C++ sources too, so host objects and bitcode come from one compiler: CC, CXX and CUDAHOSTCXX name one Clang. Each toolkit supports a range of Clang versions, so the version that fits belongs in CMakeUserPresets.json.",
+      "cacheVariables": {
+        "NUMKONG_CUDA_ARCH": "all",
+        "NUMKONG_BUILD_LIBRARIES": "ON"
+      }
+    },
+    {
+      "name": "rocm",
+      "inherits": ["base", "linux"],
+      "displayName": "ROCm - tests",
+      "cacheVariables": { "NUMKONG_ROCM_ARCH": "all", "NUMKONG_BUILD_LIBRARIES": "ON" }
+    },
+    {
+      "name": "metal",
+      "inherits": ["base", "darwin"],
+      "displayName": "Metal - tests",
+      "cacheVariables": { "NUMKONG_BUILD_LIBRARIES": "ON", "NUMKONG_METAL_ARCH": "all" }
+    },
+    {
+      "name": "machine",
+      "hidden": true,
+      "inherits": ["base", "linux"],
+      "description": "Libraries for one machine: its CPU floor, every kernel-library capability spelled as 1 or 0, and its one GPU code.",
+      "cacheVariables": {
+        "NUMKONG_BUILD_TEST": "OFF",
+        "NUMKONG_BUILD_LIBRARIES": "ON",
+        "NUMKONG_MULTIVERSIONED": "OFF"
+      }
+    },
+    {
+      "name": "xeon4_hopper",
+      "inherits": "machine",
+      "displayName": "Xeon 4 with Hopper - compile only",
+      "cacheVariables": {
+        "NUMKONG_MARCH": "sapphirerapids",
+        "NUMKONG_CUDA_ARCH": "90a",
+        "NUMKONG_TARGET_HASWELL": "1",
+        "NUMKONG_TARGET_SKYLAKE": "1",
+        "NUMKONG_TARGET_ICELAKE": "1",
+        "NUMKONG_TARGET_GENOA": "1",
+        "NUMKONG_TARGET_SAPPHIRE": "1",
+        "NUMKONG_TARGET_SAPPHIREAMX": "1",
+        "NUMKONG_TARGET_GRANITEAMX": "0",
+        "NUMKONG_TARGET_DIAMOND": "0",
+        "NUMKONG_TARGET_DIAMONDAMX": "0",
+        "NUMKONG_TARGET_TURIN": "0",
+        "NUMKONG_TARGET_ALDER": "1",
+        "NUMKONG_TARGET_SIERRA": "0"
+      }
+    },
+    {
+      "name": "xeon6_blackwell",
+      "inherits": "machine",
+      "displayName": "Xeon 6 with Blackwell - compile only",
+      "cacheVariables": {
+        "NUMKONG_MARCH": "graniterapids",
+        "NUMKONG_CUDA_ARCH": "100f",
+        "NUMKONG_TARGET_HASWELL": "1",
+        "NUMKONG_TARGET_SKYLAKE": "1",
+        "NUMKONG_TARGET_ICELAKE": "1",
+        "NUMKONG_TARGET_GENOA": "1",
+        "NUMKONG_TARGET_SAPPHIRE": "1",
+        "NUMKONG_TARGET_SAPPHIREAMX": "1",
+        "NUMKONG_TARGET_GRANITEAMX": "1",
+        "NUMKONG_TARGET_DIAMOND": "0",
+        "NUMKONG_TARGET_DIAMONDAMX": "0",
+        "NUMKONG_TARGET_TURIN": "0",
+        "NUMKONG_TARGET_ALDER": "1",
+        "NUMKONG_TARGET_SIERRA": "0"
+      }
+    },
+    {
+      "name": "grace_hopper",
+      "inherits": "machine",
+      "displayName": "Grace with Hopper - compile only",
+      "description": "Grace's 128-bit SVE gains nothing over NEON, so every SVE capability is off.",
+      "cacheVariables": {
+        "NUMKONG_MARCH": "grace",
+        "NUMKONG_CUDA_ARCH": "90a",
+        "NUMKONG_TARGET_NEON": "1",
+        "NUMKONG_TARGET_NEONHALF": "1",
+        "NUMKONG_TARGET_NEONSDOT": "1",
+        "NUMKONG_TARGET_NEONBFDOT": "1",
+        "NUMKONG_TARGET_NEONFHM": "1",
+        "NUMKONG_TARGET_SVE": "0",
+        "NUMKONG_TARGET_SVEHALF": "0",
+        "NUMKONG_TARGET_SVEBFDOT": "0",
+        "NUMKONG_TARGET_SVESDOT": "0",
+        "NUMKONG_TARGET_SVE2": "0",
+        "NUMKONG_TARGET_NEONFP8": "0",
+        "NUMKONG_TARGET_SME": "0",
+        "NUMKONG_TARGET_SMEF64": "0",
+        "NUMKONG_TARGET_SMEBI32": "0"
+      }
+    },
+    {
+      "name": "vera_rubin",
+      "inherits": "machine",
+      "displayName": "Vera with Rubin - compile only",
+      "description": "Olympus cores need Clang 22 or GCC 15 and CUDA 13.5 names no Rubin code, so it compiles 100f; WFET is on, as no compiler macro reports it, and SVE off, as on Grace.",
+      "cacheVariables": {
+        "NUMKONG_MARCH": "olympus",
+        "NUMKONG_CUDA_ARCH": "100f",
+        "NUMKONG_TARGET_NEON": "1",
+        "NUMKONG_TARGET_NEONHALF": "1",
+        "NUMKONG_TARGET_NEONSDOT": "1",
+        "NUMKONG_TARGET_NEONBFDOT": "1",
+        "NUMKONG_TARGET_NEONFHM": "1",
+        "NUMKONG_TARGET_SVE": "0",
+        "NUMKONG_TARGET_SVEHALF": "0",
+        "NUMKONG_TARGET_SVEBFDOT": "0",
+        "NUMKONG_TARGET_SVESDOT": "0",
+        "NUMKONG_TARGET_SVE2": "0",
+        "NUMKONG_TARGET_NEONFP8": "1",
+        "NUMKONG_TARGET_SME": "0",
+        "NUMKONG_TARGET_SMEF64": "0",
+        "NUMKONG_TARGET_SMEBI32": "0"
+      }
+    },
+    {
+      "name": "venice_mi450",
+      "inherits": "machine",
+      "displayName": "EPYC Venice with MI450 - compile only",
+      "description": "Clang 22 names no Zen 6 core, so it compiles at znver5 and spells the rows GCC 16's znver6 implies; gfx1250 covers MI450X and MI455X.",
+      "cacheVariables": {
+        "NUMKONG_MARCH": "znver5",
+        "NUMKONG_ROCM_ARCH": "gfx1250",
+        "NUMKONG_TARGET_HASWELL": "1",
+        "NUMKONG_TARGET_SKYLAKE": "1",
+        "NUMKONG_TARGET_ICELAKE": "1",
+        "NUMKONG_TARGET_GENOA": "1",
+        "NUMKONG_TARGET_SAPPHIRE": "1",
+        "NUMKONG_TARGET_SAPPHIREAMX": "0",
+        "NUMKONG_TARGET_GRANITEAMX": "0",
+        "NUMKONG_TARGET_DIAMOND": "0",
+        "NUMKONG_TARGET_DIAMONDAMX": "0",
+        "NUMKONG_TARGET_TURIN": "1",
+        "NUMKONG_TARGET_ALDER": "1",
+        "NUMKONG_TARGET_SIERRA": "1"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug", "configurePreset": "debug" },
+    { "name": "check", "configurePreset": "check" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "release_shared", "configurePreset": "release_shared" },
+    { "name": "swift", "configurePreset": "swift", "configuration": "Release" },
+    { "name": "msvc2026_x64", "configurePreset": "msvc2026_x64", "configuration": "Release" },
+    { "name": "msvc_cuda", "configurePreset": "msvc_cuda" },
+    { "name": "msvc2026_arm64", "configurePreset": "msvc2026_arm64", "configuration": "Release" },
+    { "name": "linux_arm64", "configurePreset": "linux_arm64" },
+    { "name": "linux_arm64_llvm", "configurePreset": "linux_arm64_llvm" },
+    { "name": "linux_loongarch64", "configurePreset": "linux_loongarch64" },
+    { "name": "linux_ppc64le", "configurePreset": "linux_ppc64le" },
+    { "name": "linux_riscv64", "configurePreset": "linux_riscv64" },
+    { "name": "linux_riscv64_llvm", "configurePreset": "linux_riscv64_llvm" },
+    { "name": "linux_x86_64_llvm", "configurePreset": "linux_x86_64_llvm" },
+    { "name": "linux_armv7", "configurePreset": "linux_armv7" },
+    { "name": "android_arm64", "configurePreset": "android_arm64" },
+    { "name": "android_armv7", "configurePreset": "android_armv7" },
+    { "name": "wasm32_emscripten", "configurePreset": "wasm32_emscripten" },
+    { "name": "wasm64_emscripten", "configurePreset": "wasm64_emscripten" },
+    { "name": "wasm32_wasi", "configurePreset": "wasm32_wasi" },
+    { "name": "wasm32_wasi_threads", "configurePreset": "wasm32_wasi_threads" },
+    { "name": "cuda", "configurePreset": "cuda" },
+    { "name": "rocm", "configurePreset": "rocm" },
+    { "name": "metal", "configurePreset": "metal", "targets": ["numkong_cpu_test", "numkong_cpu_shared_test"] },
+    { "name": "xeon4_hopper", "configurePreset": "xeon4_hopper" },
+    { "name": "xeon6_blackwell", "configurePreset": "xeon6_blackwell" },
+    { "name": "grace_hopper", "configurePreset": "grace_hopper" },
+    { "name": "vera_rubin", "configurePreset": "vera_rubin" },
+    { "name": "venice_mi450", "configurePreset": "venice_mi450" }
+  ],
+  "testPresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" },
+      "environment": { "NUMKONG_TIME_LIMIT": "200ms" }
+    },
+    {
+      "name": "emulated",
+      "hidden": true,
+      "inherits": "base",
+      "environment": { "NUMKONG_IN_QEMU": "1", "NUMKONG_TIME_LIMIT": "100ms" }
+    },
+    {
+      "name": "debug",
+      "inherits": "base",
+      "configurePreset": "debug",
+      "description": "Unoptimized kernels under ASan take hours at the default shapes, and small ones reach every assert.",
+      "environment": {
+        "NUMKONG_TIME_LIMIT": "50ms",
+        "NUMKONG_DIMS": "256",
+        "NUMKONG_DIMS_HEIGHT": "64",
+        "NUMKONG_DIMS_WIDTH": "32",
+        "NUMKONG_DIMS_DEPTH": "128"
+      }
+    },
+    { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "msvc2026_x64", "inherits": "base", "configurePreset": "msvc2026_x64", "configuration": "Release" },
+    { "name": "msvc_cuda", "inherits": "base", "configurePreset": "msvc_cuda" },
+    { "name": "linux_arm64", "inherits": "emulated", "configurePreset": "linux_arm64" },
+    { "name": "linux_arm64_llvm", "inherits": "emulated", "configurePreset": "linux_arm64_llvm" },
+    { "name": "linux_loongarch64", "inherits": "emulated", "configurePreset": "linux_loongarch64" },
+    { "name": "linux_ppc64le", "inherits": "emulated", "configurePreset": "linux_ppc64le" },
+    { "name": "linux_riscv64", "inherits": "emulated", "configurePreset": "linux_riscv64" },
+    { "name": "linux_riscv64_llvm", "inherits": "emulated", "configurePreset": "linux_riscv64_llvm" },
+    { "name": "linux_x86_64_llvm", "inherits": "emulated", "configurePreset": "linux_x86_64_llvm" },
+    { "name": "wasm32_wasi", "inherits": "emulated", "configurePreset": "wasm32_wasi" },
+    { "name": "wasm32_wasi_threads", "inherits": "emulated", "configurePreset": "wasm32_wasi_threads" },
+    {
+      "name": "cuda",
+      "inherits": "base",
+      "configurePreset": "cuda",
+      "filter": { "include": { "name": "^numkong_cpu(_shared)?_test$" } }
+    },
+    {
+      "name": "rocm",
+      "inherits": "base",
+      "configurePreset": "rocm",
+      "filter": { "include": { "name": "^numkong_cpu(_shared)?_test$" } }
+    },
+    {
+      "name": "metal",
+      "inherits": "base",
+      "configurePreset": "metal",
+      "filter": { "include": { "name": "^numkong_cpu(_shared)?_test$" } }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "debug",
+      "steps": [
+        { "type": "configure", "name": "debug" },
+        { "type": "build", "name": "debug" },
+        { "type": "test", "name": "debug" }
+      ]
+    },
+    {
+      "name": "release",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" },
+        { "type": "test", "name": "release" }
+      ]
+    },
+    {
+      "name": "cuda",
+      "steps": [
+        { "type": "configure", "name": "cuda" },
+        { "type": "build", "name": "cuda" },
+        { "type": "test", "name": "cuda" }
+      ]
+    },
+    {
+      "name": "rocm",
+      "steps": [
+        { "type": "configure", "name": "rocm" },
+        { "type": "build", "name": "rocm" },
+        { "type": "test", "name": "rocm" }
+      ]
+    },
+    {
+      "name": "metal",
+      "steps": [
+        { "type": "configure", "name": "metal" },
+        { "type": "build", "name": "metal" },
+        { "type": "test", "name": "metal" }
+      ]
+    }
+  ]
+}

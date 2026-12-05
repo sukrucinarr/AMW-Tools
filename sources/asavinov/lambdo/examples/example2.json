@@ -1,0 +1,34 @@
+{
+  "id": "Example 2",
+  "tables": [
+    {
+      "id": "Source table",
+      "function": "pandas:read_csv",
+      "inputs": [],
+      "model": {
+        "filepath_or_buffer": "./examples/^GSPC.csv",
+        "nrows": 1000
+      },
+      "columns": [
+        {
+          "id": "Date",
+          "function": "pandas.core.tools.datetimes:to_datetime",
+          "window": "one",
+          "inputs": "Date",
+          "model": {"format": "%Y-%m-%d"}
+        }
+      ],
+
+      "column_filter": {"exclude": ["Adj Close"]}
+    },
+    {
+      "id": "Sink table",
+      "function": "pandas:DataFrame.to_csv",
+      "inputs": ["Source table"],
+      "model": {
+        "path_or_buf": "./examples/example2-out.csv",
+        "index": false
+      }
+    }
+  ]
+}
