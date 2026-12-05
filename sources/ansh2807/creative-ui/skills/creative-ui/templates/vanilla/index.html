@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Creative UI starter</title>
+<script>document.documentElement.classList.replace("no-js", "js")</script>
+<style>
+  /* ============ token floor ============ */
+  :root{
+    --s-1:.25rem;--s-2:.5rem;--s-3:.75rem;--s-4:1rem;--s-5:1.5rem;--s-6:2rem;
+    --s-7:3rem;--s-8:4rem;--s-9:6rem;--s-10:8rem;
+    --gutter:clamp(1.25rem,4vw,4rem);
+    --section:clamp(4rem,10vw,9rem);
+    --measure:64ch;
+
+    --font-display:"Satoshi","Cabinet Grotesk",system-ui,-apple-system,sans-serif;
+    --font-text:system-ui,-apple-system,"Segoe UI",sans-serif;
+    --t-sm:.9375rem;--t-base:1.0625rem;
+    --t-lg:clamp(1.15rem,1.6vw,1.4rem);
+    --t-xl:clamp(1.75rem,3vw,2.5rem);
+    --t-2xl:clamp(2.4rem,6.2vw,5.2rem);
+    --track-tight:-.03em;--leading-tight:1.02;--leading-body:1.55;
+
+    --bg:#fbfaf8;--surface:#fff;--ink:#14100c;--ink-2:#6b6259;
+    --line:#e7e2da;--accent:#1b3cf0;
+
+    --r-sm:6px;--r-md:14px;--r-lg:24px;--r-full:999px;
+    --shadow-1:0 1px 2px rgb(20 16 12/.06);
+    --shadow-2:0 18px 44px -18px rgb(20 16 12/.24);
+
+    --d-micro:140ms;--d-ui:260ms;--d-enter:560ms;--d-beat:900ms;
+    --e-out:cubic-bezier(.22,1,.36,1);
+    --e-inout:cubic-bezier(.65,0,.35,1);
+    --lift:-3px;
+  }
+  @media (prefers-reduced-motion:reduce){
+    :root{--d-micro:1ms;--d-ui:1ms;--d-enter:1ms;--d-beat:1ms}
+    *,*::before,*::after{
+      animation-duration:.01ms!important;animation-iteration-count:1!important;
+      transition-duration:.01ms!important;scroll-behavior:auto!important}
+  }
+
+  /* ============ base ============ */
+  *,*::before,*::after{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--font-text);font-size:var(--t-base);line-height:var(--leading-body);
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+    /* No CSS transition on background/color here: the ground shift is a GSAP
+       tween, and a CSS transition on the same property animates toward every
+       frame GSAP writes, so the colour crawls seconds behind the scroll. One
+       owner per property. */
+  }
+  h1,h2,h3{font-family:var(--font-display);font-weight:600;
+    letter-spacing:var(--track-tight);line-height:var(--leading-tight);margin:0}
+  p{margin:0;max-width:var(--measure)}
+  img{max-width:100%;height:auto;display:block}
+  a{color:inherit}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px}
+
+  .wrap{width:100%;max-width:1440px;margin-inline:auto;padding-inline:var(--gutter)}
+  .section{padding-block:var(--section)}
+  .eyebrow{font-size:var(--t-sm);letter-spacing:.08em;text-transform:uppercase;
+    color:var(--ink-2);margin:0 0 var(--s-5)}
+
+  /* ============ progress ============ */
+  .progress{position:fixed;inset:0 0 auto 0;height:2px;background:var(--accent);
+    transform:scaleX(0);transform-origin:left center;z-index:60}
+
+  /* ============ header ============ */
+  .header{position:fixed;inset:0 0 auto 0;z-index:50;padding:var(--s-4) 0;
+    mix-blend-mode:difference;color:#fff}
+  .header__row{display:flex;align-items:center;justify-content:space-between;gap:var(--s-5)}
+  .header__mark{font-family:var(--font-display);font-weight:600;letter-spacing:-.02em}
+  .header__nav{display:flex;gap:var(--s-5);font-size:var(--t-sm)}
+  .header__nav a{text-decoration:none;opacity:.75;transition:opacity var(--d-micro) var(--e-out)}
+  .header__nav a:hover{opacity:1}
+  @media (max-width:640px){.header__nav{display:none}}
+
+  /* ============ hero ============ */
+  .hero{min-height:100svh;display:grid;align-content:center;padding-block:var(--s-10) var(--s-9)}
+  .hero__title{font-size:var(--t-2xl);max-width:16ch}
+  .line{display:block;overflow:hidden}
+  .line > span{display:block}
+  .js .line > span{transform:translateY(110%)}
+  .hero__sub{margin-top:var(--s-6);font-size:var(--t-lg);color:var(--ink-2);max-width:48ch}
+  .hero__actions{margin-top:var(--s-7);display:flex;gap:var(--s-3);flex-wrap:wrap}
+
+  .btn{display:inline-flex;align-items:center;gap:var(--s-2);
+    padding:var(--s-3) var(--s-5);min-height:48px;border-radius:var(--r-full);
+    font:inherit;font-size:var(--t-sm);text-decoration:none;cursor:pointer;
+    border:1px solid transparent;
+    transition:transform var(--d-micro) var(--e-out),
+               background-color var(--d-micro) var(--e-out),
+               box-shadow var(--d-micro) var(--e-out)}
+  .btn--primary{background:var(--ink);color:var(--bg)}
+  .btn--ghost{border-color:var(--line);color:var(--ink)}
+  .btn:hover{transform:translateY(var(--lift));box-shadow:var(--shadow-2)}
+
+  /* ============ reveal ============ */
+  .js [data-reveal]{opacity:0}
+
+  /* ============ split ============ */
+  .split{display:grid;gap:var(--s-8);grid-template-columns:1fr}
+  @media (min-width:900px){.split{grid-template-columns:5fr 6fr;gap:var(--s-9);align-items:start}}
+  .split__lead{font-size:var(--t-xl);max-width:18ch}
+
+  /* ============ stage (pin) ============ */
+  .stage{position:relative;height:100svh;display:grid;place-items:center;overflow:hidden}
+  .beat{grid-area:1/1;text-align:center;max-width:22ch}
+  .beat h3{font-size:var(--t-xl);margin-bottom:var(--s-4)}
+  .beat p{color:var(--ink-2);margin-inline:auto}
+
+  /* ============ rail ============ */
+  .rail{overflow:hidden}
+  .rail__track{display:flex;gap:var(--s-5);width:max-content;padding-inline:var(--gutter)}
+  .rail__panel{width:min(78vw,420px);aspect-ratio:4/5;border-radius:var(--r-lg);
+    background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-1);
+    padding:var(--s-6);display:flex;flex-direction:column;justify-content:flex-end}
+  .rail__panel h3{font-size:var(--t-lg)}
+  .rail__panel p{color:var(--ink-2);font-size:var(--t-sm);margin-top:var(--s-2)}
+
+  /* ============ mask panel ============ */
+  .panel{border-radius:var(--r-lg);overflow:hidden;background:var(--surface);
+    border:1px solid var(--line);padding:var(--s-8);clip-path:inset(0 0 0 0)}
+
+  /* ============ cards ============ */
+  /* Explicit column count, not auto-fit: three cards in an auto-fit grid that
+     resolves to two columns leaves an orphan cell, and a half-empty row reads
+     as a mistake. Fill the row or change the count. */
+  .grid{display:grid;gap:var(--s-5);grid-template-columns:1fr;margin-top:var(--s-8)}
+  @media (min-width:760px){.grid{grid-template-columns:repeat(3,1fr)}}
+  /* Cards keep their own ink: the ground shift moves body colour, and inherited
+     cream text on a white card is invisible. */
+  .card{background:var(--surface);color:var(--ink);border:1px solid var(--line);
+    border-radius:var(--r-md);padding:var(--s-6);box-shadow:var(--shadow-1)}
+  .card h3{font-size:var(--t-lg);margin-bottom:var(--s-2)}
+  .card p{color:var(--ink-2);font-size:var(--t-sm)}
+
+  /* ============ close ============ */
+  .close{text-align:center;padding-block:var(--s-10)}
+  .close h2{font-size:var(--t-2xl);max-width:14ch;margin-inline:auto}
+  footer{border-top:1px solid var(--line);padding-block:var(--s-6);
+    font-size:var(--t-sm);color:var(--ink-2)}
+</style>
+</head>
+<body>
+
+<div class="progress" aria-hidden="true"></div>
+
+<header class="header">
+  <div class="wrap header__row">
+    <span class="header__mark">Studio</span>
+    <nav class="header__nav" aria-label="Primary">
+      <a href="#work">Work</a><a href="#process">Process</a><a href="#contact">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 01 hero — kinetic type -->
+  <section class="hero wrap">
+    <h1 class="hero__title">
+      <span class="line"><span>We build the</span></span>
+      <span class="line"><span>part people</span></span>
+      <span class="line"><span>remember.</span></span>
+    </h1>
+    <p class="hero__sub" data-reveal>
+      Interfaces with a point of view — designed to be used, built to be fast,
+      and finished to the last state.
+    </p>
+    <div class="hero__actions" data-reveal>
+      <a class="btn btn--primary" href="#contact">Start a project</a>
+      <a class="btn btn--ghost" href="#work">See the work</a>
+    </div>
+  </section>
+
+  <!-- 02 problem — ground shift -->
+  <section class="section wrap" id="process" data-ground="#0f1a17" data-ink="#f2efe9">
+    <div class="split">
+      <div>
+        <p class="eyebrow">The problem</p>
+        <h2 class="split__lead" data-reveal>Most sites are assembled, not designed.</h2>
+      </div>
+      <div data-reveal>
+        <p>
+          A template gets you a page. It does not get you a reason for anyone to
+          stay on it. The difference is not effects — it is whether every
+          decision on the page was made by someone, on purpose, for this
+          audience.
+        </p>
+      </div>
+    </div>
+
+    <div class="grid">
+      <article class="card" data-reveal><h3>Craft</h3><p>Spacing, type and colour that hold at every width.</p></article>
+      <article class="card" data-reveal><h3>Intent</h3><p>Motion that explains something, or it does not ship.</p></article>
+      <article class="card" data-reveal><h3>Speed</h3><p>Fast first paint. No effect worth a blank screen.</p></article>
+    </div>
+  </section>
+
+  <!-- 03 product — pin + advance -->
+  <section class="stage" aria-label="How it works">
+    <div class="beat" data-beat><h3>One idea</h3><p>Everything on the page serves a single organising thought.</p></div>
+    <div class="beat" data-beat><h3>One system</h3><p>Type, colour and spacing come from one scale, not from taste per section.</p></div>
+    <div class="beat" data-beat><h3>One moment</h3><p>And exactly one thing people will describe to someone else.</p></div>
+  </section>
+
+  <!-- 04 proof — horizontal rail -->
+  <section class="rail section" id="work" aria-label="Selected work">
+    <div class="wrap"><p class="eyebrow">Selected work</p></div>
+    <div class="rail__track">
+      <article class="rail__panel"><h3>Northbound</h3><p>Brand and product site for a logistics platform.</p></article>
+      <article class="rail__panel"><h3>Ferro</h3><p>Direct-to-consumer launch, built in five weeks.</p></article>
+      <article class="rail__panel"><h3>Ounce</h3><p>Editorial commerce for a small-batch roaster.</p></article>
+      <article class="rail__panel"><h3>Palm</h3><p>Booking flow rebuilt around one screen.</p></article>
+    </div>
+  </section>
+
+  <!-- 05 how — mask reveal -->
+  <section class="section wrap">
+    <div class="panel" data-mask>
+      <p class="eyebrow">How we work</p>
+      <h2 class="split__lead">Read the room, then build the thing.</h2>
+      <p style="margin-top:var(--s-5)">
+        We start with what the page has to achieve and who is arriving at it.
+        The look follows from that, which is why none of these projects resemble
+        each other.
+      </p>
+    </div>
+  </section>
+
+  <!-- 06 close — static, deliberately still -->
+  <section class="close wrap" id="contact">
+    <h2 data-reveal>Let's make the memorable part.</h2>
+    <div class="hero__actions" style="justify-content:center" data-reveal>
+      <a class="btn btn--primary" href="mailto:hello@example.com">Start a project</a>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">© 2026 Studio — built with creative-ui</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.min.js"></script>
+<script>
+(function () {
+  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /* Reduced motion: show everything, wire nothing. A complete page, instantly. */
+  if (reduce || !window.gsap) {
+    document.querySelectorAll("[data-reveal]").forEach(function (el) { el.style.opacity = 1; });
+    document.querySelectorAll(".line > span").forEach(function (el) { el.style.transform = "none"; });
+    return;
+  }
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  /* ---- smooth scroll, sharing one ticker with the timeline engine ---- */
+  var lenis = null;
+  if (window.Lenis) {
+    lenis = new Lenis({ lerp: 0.1 });
+    lenis.on("scroll", ScrollTrigger.update);
+    gsap.ticker.add(function (t) { lenis.raf(t * 1000); });
+    gsap.ticker.lagSmoothing(0);
+  }
+
+  /* ---- 01 hero: lines rise out of their masks ----
+     The rest position comes from CSS (translateY(110%)) so the page is correct
+     with JS off. GSAP parses that computed transform into PIXELS, so it must be
+     handed both units explicitly: zeroing yPercent alone leaves the parsed
+     93px behind and the lines never come back into their masks. */
+  gsap.timeline({ defaults: { ease: "expo.out" } })
+    .fromTo(".hero__title .line > span",
+      { yPercent: 110, y: 0 },
+      { yPercent: 0, y: 0, duration: 1, stagger: 0.08 })
+    .to(".hero__sub", { opacity: 1, y: 0, duration: 0.6, startAt: { y: 12 } }, "-=0.5")
+    .to(".hero__actions", { opacity: 1, y: 0, duration: 0.6, startAt: { y: 12 } }, "<0.08");
+
+  /* ---- generic reveals below the fold ---- */
+  gsap.utils.toArray("[data-reveal]").forEach(function (el) {
+    if (el.closest(".hero")) return;
+    gsap.fromTo(el, { opacity: 0, y: 24 }, {
+      opacity: 1, y: 0, duration: 0.6, ease: "power3.out",
+      scrollTrigger: { trigger: el, start: "top 85%", once: true }
+    });
+  });
+
+  /* ---- 02 ground shift ---- */
+  var bodyBg = getComputedStyle(document.body).backgroundColor;
+  var bodyInk = getComputedStyle(document.body).color;
+  document.querySelectorAll("[data-ground]").forEach(function (sec) {
+    ScrollTrigger.create({
+      trigger: sec, start: "top 55%", end: "bottom 55%",
+      onToggle: function (self) {
+        gsap.to(document.body, {
+          backgroundColor: self.isActive ? sec.dataset.ground : bodyBg,
+          color: self.isActive ? sec.dataset.ink : bodyInk,
+          duration: 0.7, ease: "power2.inOut", overwrite: "auto"
+        });
+      }
+    });
+  });
+
+  /* ---- 03 pinned stage, three beats ---- */
+  var beats = gsap.utils.toArray("[data-beat]");
+  gsap.set(beats, { autoAlpha: 0, y: 16 });
+  gsap.set(beats[0], { autoAlpha: 1, y: 0 });
+  var stage = gsap.timeline({
+    scrollTrigger: { trigger: ".stage", start: "top top", end: "+=260%", scrub: 0.6, pin: true }
+  });
+  beats.forEach(function (b, i) {
+    if (i === 0) return;
+    stage.to(beats[i - 1], { autoAlpha: 0, y: -16, duration: 0.4 }, "+=0.5")
+         .to(b, { autoAlpha: 1, y: 0, duration: 0.4 }, "<");
+  });
+
+  /* ---- 04 horizontal rail ---- */
+  var track = document.querySelector(".rail__track");
+  if (track) {
+    var mm = gsap.matchMedia();
+    mm.add("(min-width: 760px)", function () {
+      var distance = function () { return track.scrollWidth - window.innerWidth + 32; };
+      gsap.to(track, {
+        x: function () { return -distance(); },
+        ease: "none",
+        scrollTrigger: {
+          trigger: ".rail", pin: true, scrub: 1, invalidateOnRefresh: true,
+          end: function () { return "+=" + distance(); }
+        }
+      });
+    });
+  }
+
+  /* ---- 05 mask reveal ---- */
+  gsap.from("[data-mask]", {
+    clipPath: "inset(0 0 100% 0)", duration: 0.9, ease: "expo.out",
+    scrollTrigger: { trigger: "[data-mask]", start: "top 78%", once: true }
+  });
+
+  /* ---- progress bar ---- */
+  gsap.to(".progress", {
+    scaleX: 1, ease: "none",
+    scrollTrigger: { trigger: document.body, start: "top top", end: "bottom bottom", scrub: true }
+  });
+
+  /* ---- anchors ---- */
+  document.querySelectorAll('a[href^="#"]').forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      var t = document.querySelector(a.getAttribute("href"));
+      if (!t) return;
+      e.preventDefault();
+      lenis ? lenis.scrollTo(t, { offset: -64 }) : t.scrollIntoView();
+    });
+  });
+
+  /* ---- re-measure once everything that changes height has settled ---- */
+  window.addEventListener("load", function () { ScrollTrigger.refresh(); });
+  if (document.fonts) document.fonts.ready.then(function () { ScrollTrigger.refresh(); });
+})();
+</script>
+</body>
+</html>
