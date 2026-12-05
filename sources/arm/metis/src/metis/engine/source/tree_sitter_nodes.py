@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def _node_text(node, source: bytes) -> str:
+    start = node.start_byte
+    end = node.end_byte
+    try:
+        return source[start:end].decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+
+
+def _node_kind(node) -> str:
+    return str(node.type or "")
+
+
+def _node_children(node) -> list[Any]:
+    return node.children
+
+
+def _node_child_by_field_name(node, name: str):
+    return node.child_by_field_name(name)
+
+
+def _identifier_from_node(node, source: bytes) -> str:
+    if node is None:
+        return ""
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if _node_kind(current) in {"identifier", "field_identifier"}:
+            ident = _node_text(current, source).strip()
+            if ident:
+                return ident
+        for child in reversed(_node_children(current)):
+            stack.append(child)
+    return ""
+
+
+def _node_line(node: Any) -> int:
+    return int(node.start_point.row) + 1
+
+
+def _node_end_line(node: Any) -> int:
+    return int(node.end_point.row) + 1

@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Bebas+Neue&family=IBM+Plex+Sans:wght@300;400;500&display=swap"
+        rel="stylesheet">
+    <style>
+        :root {
+            --bg: #080808;
+            --surface: #0f0f0f;
+            --border: #1e1e1e;
+            --border-bright: #2e2e2e;
+            --text: #ffffff;
+            --text-secondary: #d1d5dc;
+            --text-dim: #9f9fa9;
+            --text-dimmer: #555;
+            --accent: #e8ff47;
+            --green: #44ff88;
+            --mono: 'IBM Plex Mono', monospace;
+            --display: 'Bebas Neue', sans-serif;
+            --sans: 'IBM Plex Sans', sans-serif;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            width: 1280px;
+            height: 640px;
+            overflow: hidden;
+            background: var(--bg);
+        }
+
+        body {
+            position: relative;
+            color: var(--text);
+            font-family: var(--mono);
+        }
+
+        .scanlines {
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0, 0, 0, 0.035) 2px, rgba(0, 0, 0, 0.035) 4px);
+            pointer-events: none;
+            z-index: 12;
+        }
+
+        .hero-grid {
+            position: absolute;
+            inset: 0;
+            background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);
+            background-size: 56px 56px;
+            opacity: 0.38;
+        }
+
+        .hero-glow {
+            position: absolute;
+            width: 900px;
+            height: 900px;
+            top: -430px;
+            left: 120px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(232, 255, 71, 0.10) 0%, transparent 70%);
+        }
+
+        .frame {
+            position: absolute;
+            inset: 54px 86px;
+            border: 1px solid rgba(46, 46, 46, 0.75);
+            padding: 34px 44px;
+        }
+
+        .hero-content {
+            display: flex;
+            align-items: center;
+            gap: 34px;
+            height: 100%;
+        }
+
+        .hero-left {
+            flex: 1;
+            min-width: 0;
+            padding: 6px 0;
+        }
+
+        .hero-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            color: var(--accent);
+            font-size: 18px;
+            letter-spacing: 0.12rem;
+            text-transform: uppercase;
+            margin-bottom: 16px;
+        }
+
+        .hero-tag::before {
+            content: '';
+            width: 22px;
+            height: 1px;
+            background: var(--accent);
+        }
+
+        .hero-headline {
+            font-family: var(--display);
+            font-size: 116px;
+            line-height: 0.86;
+            letter-spacing: 0.18rem;
+            margin-bottom: 10px;
+        }
+
+        .hero-headline .ctrl {
+            color: var(--accent);
+        }
+
+        .hero-headline .shft {
+            color: var(--text-dim);
+            font-size: 0.7em;
+            margin-left: 10px;
+        }
+
+        .hero-headline .sheen {
+            display: inline-block;
+            background-size: 210% 100%;
+            background-position: 36% 50%;
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.04);
+        }
+
+        .hero-headline .ctrl.sheen {
+            background-image: linear-gradient(108deg, #d9ec4a 0%, var(--accent) 42%, #f1ff8d 50%, var(--accent) 58%, #d9ec4a 100%);
+        }
+
+        .hero-headline .shft.sheen {
+            background-image: linear-gradient(108deg, #848692 0%, var(--text-dim) 44%, #b5b8c6 50%, var(--text-dim) 56%, #848692 100%);
+        }
+
+        .hero-sub {
+            font-family: var(--display);
+            font-size: 54px;
+            line-height: 0.95;
+            letter-spacing: 0.06rem;
+            color: var(--text-secondary);
+            margin-bottom: 18px;
+        }
+
+        .hero-desc {
+            max-width: 648px;
+            color: var(--text-secondary);
+            font-family: var(--sans);
+            font-size: 22px;
+            line-height: 1.52;
+        }
+
+        .hero-terminal {
+            width: 314px;
+            flex-shrink: 0;
+            align-self: stretch;
+            display: flex;
+            align-items: center;
+        }
+
+        .terminal {
+            width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+        }
+
+        .terminal-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            height: 46px;
+            padding: 0 18px;
+            border-bottom: 1px solid var(--border);
+            background: #111;
+        }
+
+        .dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+        }
+
+        .dot-r {
+            background: #ff5f57;
+        }
+
+        .dot-y {
+            background: #febc2e;
+        }
+
+        .dot-g {
+            background: #28c840;
+        }
+
+        .terminal-body {
+            padding: 14px 16px;
+            font-size: 15px;
+            line-height: 1.72;
+            color: var(--text);
+            white-space: nowrap;
+        }
+
+        .t-dim {
+            color: var(--text-dimmer);
+        }
+
+        .t-green {
+            color: var(--green);
+        }
+
+        .t-prompt {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: var(--accent);
+        }
+
+        .t-prompt::before {
+            content: '$ ';
+            color: var(--accent);
+        }
+
+        .line-gap {
+            margin-top: 8px;
+        }
+
+        .cursor {
+            display: inline-block;
+            width: 8px;
+            height: 17px;
+            margin-left: 3px;
+            vertical-align: -2px;
+            background: var(--accent);
+        }
+
+        .bottom-line {
+            position: absolute;
+            left: 132px;
+            right: 132px;
+            bottom: 74px;
+            height: 3px;
+            background: linear-gradient(90deg, rgba(232, 255, 71, 0) 0%, rgba(232, 255, 71, 1) 52%, rgba(232, 255, 71, 0) 100%);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="hero-grid"></div>
+    <div class="hero-glow"></div>
+
+    <div class="frame">
+        <div class="hero-content">
+            <section class="hero-left">
+                <div class="hero-tag">dotfiles for AI coding agents</div>
+                <h1 class="hero-headline"><span class="ctrl sheen">ctrl</span><span class="shft sheen">+shft</span></h1>
+                <p class="hero-sub">ctrl defines the rules.<br>shft executes them.</p>
+                <p class="hero-desc">Every developer using Claude Code or Copilot hits the same walls. Context degrades
+                    mid-task. Instructions drift between machines. Secrets leak into the conversation.</p>
+            </section>
+
+            <aside class="hero-terminal">
+                <div class="terminal">
+                    <div class="terminal-bar">
+                        <span class="dot dot-r"></span>
+                        <span class="dot dot-y"></span>
+                        <span class="dot dot-g"></span>
+                    </div>
+                    <div class="terminal-body">
+                        <div class="t-dim"># bootstrap in two commands</div>
+                        <div class="t-prompt">git clone github.com/arndvs/ctrlshft.git ~/dotfiles</div>
+                        <div class="t-green">✓ cloned</div>
+                        <div class="t-prompt line-gap">bash ~/dotfiles/bin/bootstrap.sh</div>
+                        <div class="t-green">✓ CLAUDE.md symlinked</div>
+                        <div class="t-green">✓ skills/ → ~/.claude/skills/</div>
+                        <div class="t-green">✓ agents/ → ~/.claude/agents/</div>
+                        <div class="t-green">✓ secrets/ created from templates</div>
+                        <div class="t-green">✓ shell integration wired</div>
+                        <div class="t-dim line-gap"># ready <span class="cursor"></span></div>
+                    </div>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <div class="bottom-line"></div>
+    <div class="scanlines"></div>
+</body>
+
+</html>

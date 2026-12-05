@@ -1,0 +1,19 @@
+name: "Agent: Implement Issue"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  implement:
+    if: github.event.label.name == 'agent:implement'
+    uses: arndvs/ctrlshft-hub/.github/workflows/reusable-implement-issue.yml@main
+    with:
+      issue-number: ${{ github.event.issue.number }}
+      issue-title: ${{ github.event.issue.title }}
+    secrets: inherit

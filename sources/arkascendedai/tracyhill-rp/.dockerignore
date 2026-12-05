@@ -1,0 +1,15 @@
+# Paths are matched from the build-context root, so every pattern that should also catch nested folders carries
+# `**/`: a bare `data` or `dist` matches only at the root, and a development tree's
+# apps/api/data/v2/session.secret must never reach the image.
+**/node_modules
+**/dist
+**/data
+.git
+# Every .env sibling: the runtime never reads these
+# files (Compose passes .env through env_file), and a backup copy such as
+# .env.bak would carry secrets into the image layers. .env.example is excluded
+# too; it is documentation, not an input.
+**/.env*
+*.md
+# TLS material is mounted at run time.
+certs

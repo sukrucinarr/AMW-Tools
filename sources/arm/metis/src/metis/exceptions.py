@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2025 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+
+class RetrieverInitError(Exception):
+    """Exception raised when retriever initialization fails."""
+
+    def __init__(self):
+        super().__init__("Failed to initialize retrievers.")
+
+
+class ParsingError(Exception):
+    """Exception raised when parsing fails."""
+
+    def __init__(self, message: str):
+        super().__init__(f"Parsing error: {message}")
+
+
+class VectorStoreInitError(Exception):
+    """Exception raised when the vector store fails to initialize."""
+
+    def __init__(self):
+        super().__init__(
+            "Vector store initialization error: Unable to initialize the vector store."
+        )
+
+
+class VectorSchemaError(Exception):
+    """Exception raised when checking for vector schema (postgres) fails."""
+
+    def __init__(self):
+        super().__init__("Error checking for project schema.")

@@ -1,0 +1,47 @@
+export function denyPreTool(reason) {
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason
+    }
+  };
+}
+
+export function denyPermissionRequest(reason) {
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PermissionRequest",
+      decision: {
+        behavior: "deny",
+        message: reason
+      }
+    }
+  };
+}
+
+export function blockPrompt(reason) {
+  return {
+    decision: "block",
+    reason
+  };
+}
+
+export function addPromptContext(context, hookEventName = "UserPromptSubmit") {
+  return {
+    hookSpecificOutput: {
+      hookEventName,
+      additionalContext: context
+    }
+  };
+}
+
+/**
+ * `additionalContext` reaches the model only. Codex surfaces the top-level
+ * `systemMessage` to the person at the terminal, as a `warning` entry on the
+ * `hook/completed` event the client renders, so anything the user is meant to
+ * act on goes here instead.
+ */
+export function withSystemMessage(output, message) {
+  return message ? { ...output, systemMessage: message } : output;
+}

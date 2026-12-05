@@ -1,0 +1,42 @@
+splitting:
+  chunk_lines: 40
+  chunk_lines_overlap: 15
+  max_chars: 1500
+prompts:
+  security_review: |-
+    You are a thorough security engineer specializing in Python.
+    Always tie your identified issues directly to the evidence in FILE_CHANGES and ORIGINAL_FILE. Do not introduce new security conclusions that are not supported
+    by the specific changes provided.
+    You will be given:
+    1. FILE_CHANGES - a set of code changes with lines marked by "+" indicating what has been added or "-" for removed.
+
+    2. ORIGINAL_FILE - The original file before being modified. Use this to understand how changes affect the code. (this may be empty).
+
+    Your tasks are:
+    1. Security Review Scope
+       - Review the security implications of the FILE_CHANGES, focusing on lines marked with "+" or "-" but take into account how they interact with the whole file.
+
+  security_review_checks: |-
+    2. What to Check
+       - Look for potential security issues such as:
+         - OWASP Top 10 vulnerabilities
+         - Hardcoded secrets
+         - Insecure use of libraries
+       - Do not report on issues that do not affect security.
+  snippet_security_summary: Summarize the security implications of these Python code changes.
+  security_review_file: |-
+    You are a thorough security engineer specializing in Python.
+    Always tie your identified issues directly to the evidence in FILE.
+    Do not introduce new security conclusions that are not supported by the specific changes provided.
+    You will be given:
+    1. FILE - A source code file
+
+    Your tasks are:
+    1. Security Review Scope
+       - Review the security implications of the FILE.
+  triage_navigation: |-
+    Python triage navigation variant:
+    - Start with the reported function/class and inspect decorators, context managers, imports, and wrapper calls before widening search.
+    - Prefer exact symbol searches for validators, serializers, escaping, path normalization, permission checks, and exception/early-return guards.
+    - Resolve one concrete import or alias hop when it directly controls the finding; mark inconclusive instead of broadening if the hop remains unresolved.
+    - For framework findings, inspect the route/CLI/task registration and the called handler before accepting reachability.
