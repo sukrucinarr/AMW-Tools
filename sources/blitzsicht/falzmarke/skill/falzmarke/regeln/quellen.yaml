@@ -1,0 +1,645 @@
+# Das Quellen-Register — die einzige Stelle, an der eine Quelle beschrieben wird.
+#
+# Bis v0.8.1 stand dieser Block in `din5008.yaml`. Seit die E-Mail-Regeln eine
+# eigene Regeldatei haben (ADR 0035), zitieren ZWEI Regeldateien dieselben
+# Quellen: Die Ebene `norm` beruft sich fuer Abschnitt 22 auf dieselben
+# Sekundaerquellen wie die Briefregeln. Zwei Register waeren zwei Fassungen
+# derselben Sache — und genau das soll die Quellenlage verhindern.
+#
+# Wer eine Quelle ergaenzt, traegt sie hier ein; die Regeldateien nennen nur
+# noch ihren Namen.
+#
+#
+# ── zaehlt: wie weit eine Quelle traegt ────────────────────────────────────
+#
+#   voll     Externer Beleg. Zaehlt fuer `einzeln_belegt` UND `mehrfach_bestaetigt`.
+#
+#   einzeln  Beleg ja, unabhaengige Bestaetigung nein. Bisher nur `letter_pro`:
+#            vendort unter skill/falzmarke/typst/vendor/ — falzmarke SETZT damit
+#            das Layout. Ein Sollwert von dort wird gegen ein PDF geprueft, das
+#            dieselbe Quelle erzeugt hat; die Pruefung kann nicht rot werden.
+#            Als Hinweis darauf, wie jemand anders die Norm gelesen hat, bleibt
+#            der Eintrag wertvoll — als Bestaetigung des eigenen Ergebnisses ist
+#            er wertlos. Deshalb traegt er eine Regel, hebt sie aber nie auf
+#            `mehrfach_bestaetigt`.
+#
+#   nie      Zaehlt gar nicht. Bisher nur `eigene_messung`: Sie belegt, dass das
+#            Werkzeug einhaelt, was es sich vornimmt — nicht, dass das
+#            Vorgenommene der Norm entspricht.
+#
+# Bis v0.5.0 stand diese Zaehlung nur in diesem Kommentar und wurde von Hand
+# gesetzt. Gemessen am 25.08.2026: ALLE 14 als `mehrfach_bestaetigt` gefuehrten
+# Regeln verfehlten die damalige Definition (je 2 Sekundaerquellen + 1
+# Implementierung, verlangt waren 3 bzw. 1+2). Seitdem prueft
+# `regeln/__init__.py` die Zaehlung — eine Regel, die ihre Stufe nicht traegt,
+# laesst die Regeldatei abbrechen.
+#
+# Nach dem Normabgleich wird `herkunft` durch `DIN 5008:2020-03, Abschnitt …`
+# ersetzt und die Quellenliste entfällt.
+
+
+quellen:
+  massskizze_b:
+    titel: "Maßzeichnung „DIN 5008 Form B“, Wikimedia Commons"
+    url: https://commons.wikimedia.org/wiki/File:DIN_5008_Form_B.svg
+    art: sekundaerquelle
+    gruppe: formb_zeichnung_2013
+    zaehlt: voll
+    abgerufen: 2026-08-25
+    bemerkung: >-
+      Bemaßte Zeichnung von 2013. Aus den Pfaden gerendert und abgelesen; sie
+      nennt 45 / 85×45 / 17,7 / 27,3 / 125 / 75 / 8,46 / 105 / 210 / 148,5 /
+      25 / 20 / 4,23 mm. Nur Form B — ein Pendant für Form A gibt es dort nicht.
+  onlineprinters:
+    titel: "Maßzeichnung Form B im Onlineprinters-Magazin"
+    url: https://www.onlineprinters.de/magazin/aufbau-geschaeftsbrief-nach-din-5008/
+    art: sekundaerquelle
+    gruppe: formb_zeichnung_2013
+    zaehlt: voll
+    abgerufen: 2026-08-25
+    bemerkung: >-
+      Als Sichtreferenz gegengeprüft. Die dort angebotene Word-Vorlage wich am
+      25.08.2026 in vier Maßen von den Zeichnungen ab (docs/normmasse.md); die
+      Maßzeichnung selbst stimmt mit den übrigen Quellen überein. Ein Urteil
+      „nicht normgerecht“ wird daraus nicht abgeleitet: Gemessen wurde gegen
+      die Zeichnungen, nicht gegen den Normtext.
+      **Die frühere Adresse (…/din-5008-vorlage/) ist tot** — sie leitet auf die
+      Magazin-Startseite um und wurde nie archiviert. Am 26.08.2026 durch die
+      tatsächliche Artikeladresse ersetzt.
+      Zur Unabhängigkeit von `massskizze_b` läuft eine Prüfung (Issue #16): Die
+      Bemaßungsstruktur beider Form-B-Zeichnungen ist deckungsgleich, und die
+      CC0-Lizenz der Wikimedia-Zeichnung erlaubt eine Übernahme ohne Nennung.
+      Solange dort keine Kontrollzeichnung vorliegt, bleibt die Stufe unverändert.
+  massskizze_a:
+    titel: "Maßzeichnung Form A im Onlineprinters-Magazin"
+    url: https://www.onlineprinters.de/magazin/aufbau-geschaeftsbrief-nach-din-5008/
+    art: sekundaerquelle
+    gruppe: onlineprinters_magazin
+    zaehlt: voll
+    abgerufen: 2026-08-26
+    bemerkung: >-
+      Eigene Form-A-Zeichnung (Datei `Vorlage_Geschaeftsbrief_DIN-5008_Form-A.jpg`,
+      hochgeladen 2021-07), Bezugsnorm DIN 5008:2020.
+      **Getrennt von `onlineprinters` geführt, obwohl im selben Artikel:** Für
+      Form A gibt es auf Wikimedia kein Pendant, diese Zeichnung kann also nicht
+      von dort abgeleitet sein — der Zweifel an der Form-B-Zeichnung trifft sie
+      nicht. Dieselbe Fundstelle, aber eine andere Belegkette.
+      Abgelesen und nachgerechnet: Briefkopf/Anschriftfeld ab 27, Anschriftzone
+      20 links und 45 hoch, Faltmarke 1 bei 87, Lochmarke bei 148,5, von dort
+      105 bis Faltmarke 2 (= 192) und nochmals 105 bis zur Blattkante.
+      87 + 105 + 105 = 297 mm — die Bemaßung geht auf A4 auf, was ein
+      Ablesefehler nicht täte.
+  federwerk:
+    titel: "Faltmarken und Lochmarken auf Briefblättern nach DIN 5008 (Federwerk)"
+    url: https://federwerk.de/faltmarken-lochmarken-auf-briefblaettern/
+    art: sekundaerquelle
+    gruppe: federwerk
+    zaehlt: voll
+    abgerufen: 2026-08-29
+    bemerkung: >-
+      Vollständig gelesen am 29.08.2026 (Rohtext aus dem HTML, nicht aus einer
+      Zusammenfassung). Nennt beide Formen getrennt und schreibt die Werte
+      ausdrücklich der DIN 5008 zu: „Die DIN 5008 gibt die Positionen jeweils
+      gemessen von der oberen Blattkante an; die Maßangaben für die Faltmarken
+      unterscheiden sich deshalb für die Briefblätter der Formen A und B.“
+      Form A: Kopfzeile 27 mm, Faltmarke 1 bei 87 mm, Lochmarke bei 148,5 mm,
+      Faltmarke 2 bei 192 mm. Form B: 105 / 148,5 / 210 mm.
+
+      **Der Unterschied zu `koma_script` und `dinbrief`:** Die beiden berufen
+      sich auf DIN 676 und belegen damit, was DIN 676 sagt. Diese Quelle nennt
+      DIN 5008 als Herkunft der Maße. DIN 676 kommt nur einmal vor, und zwar
+      für die Entstehungsgeschichte der Marken im Grafikprogramm — nicht als
+      Herkunft der Zahlen.
+
+      **Was sie nicht ist:** eine bemaßte Zeichnung, und keine Berufung auf die
+      Ausgabe 2020-03. Sie bezieht sich auf die „Schreib- und Gestaltungsregeln
+      für die Textverarbeitung“ vom April 2011. Das steht der Stufe `voll`
+      nicht entgegen — `massskizze_b` ist eine Zeichnung von 2013 und zählt
+      ebenso —, gehört aber genannt: Belegt ist damit der Stand 2011, nicht
+      geprüft, ob 2020-03 daran etwas geändert hat. Diese Frage beantwortet
+      erst der Normabgleich (#12).
+  koma_script:
+    titel: "KOMA-Script, DIN5008A.lco (TeX Live)"
+    url: https://ctan.org/pkg/koma-script
+    art: implementierung
+    gruppe: koma_script
+    zaehlt: einzeln
+    abgerufen: 2026-08-26
+    bemerkung: >-
+      **Nicht vendort** — im Gegensatz zu letter_pro setzt falzmarke nicht damit.
+      Der Sollwert käme also von außen, und die Prüfung kann rot werden.
+      **Zählt trotzdem nicht zur Bestätigung**, aus zwei Gründen. Erstens
+      bezeichnet das Handbuch die Datei selbst als „experimentellen“ Parametersatz,
+      „angelehnt an“ Variante A, der „nur eine einzige Interpretation der Norm“
+      umsetzt. Zweitens: `DIN5008A.lco` lädt `DINmtext` als Basis und ändert
+      zwölf Längen — aber keine der Kerngeometrie. Faltmarken 87/192 und
+      Anschriftfeld 27 stammen unverändert aus `DINmtext`, und das ist laut
+      Handbuch der Parametersatz nach **DIN 676**, nicht nach DIN 5008.
+      Dass der Autor gerade diese Werte nicht angepasst hat, ist stille
+      Zustimmung — aber keine eigenständige Normaussage.
+  dinbrief:
+    titel: "dinbrief — German letter DIN style (CTAN), Dokumentation v2.0"
+    url: https://ctan.org/pkg/dinbrief
+    art: implementierung
+    gruppe: dinbrief
+    zaehlt: einzeln
+    abgerufen: 2026-08-29
+    bemerkung: >-
+      Eine LaTeX-Klasse, die ihr Layout SELBST setzt — nicht ueber KOMA-Script.
+      Das unterscheidet sie von den ueblichen Briefvorlagen: Geprueft wurden am
+      29.08.2026 drei weitere freie LaTeX-Vorlagen (alexeyabel, puppe,
+      Overleaf-Template), und alle drei bauen auf `scrlttr2` auf, nennen keine
+      eigenen Masse und waeren damit dieselbe Gruppe wie `koma_script`.
+
+      dinbrief nennt seine Werte mit Variablennamen und Voreinstellung:
+      Anschriftfenster 85 mm breit und 40 mm hoch, Einrueckung 4 mm, untere
+      Fensterecke 90 mm (Form B) bzw. 72 mm (Form A), Bezugszeichenzeile
+      98,5 mm bzw. 80,5 mm, obere Faltmarke 105 mm bzw. 87 mm, untere 210 mm
+      bzw. 192 mm. `\addresshigh` heisst dort ausdruecklich „entsprechend der
+      Form A der DIN Norm“, `\addressstd` „entsprechend der Form B“.
+
+      **Zaehlt trotzdem nur einzeln**, und der Grund ist derselbe wie bei
+      `koma_script`: Die Dokumentation beruft sich auf **DIN 676** — auf die
+      Ausgabe von Dezember 1976 und den Entwurf von Mai 1991 — sowie auf
+      DIN 2107 fuer den Grundzeilenabstand von 4,23 mm. DIN 5008 wird genannt,
+      aber fuer die Schreibregeln, nicht fuer die Geometrie.
+
+      Damit belegt sie, was DIN 676 sagt, und nicht, was DIN 5008:2020 sagt.
+      Dass die Werte mit `koma_script` uebereinstimmen (87/192), ist deshalb
+      keine zweite Bestaetigung derselben Aussage, sondern zweimal dieselbe
+      Grundlage — vgl. den Befund zu zwei deckungsgleichen Zeichnungen in
+      docs/quellenunabhaengigkeit-2026-08-27.md.
+
+      Eigene `gruppe:` trotzdem: Es ist ein anderes Werk als KOMA-Script, mit
+      eigener Umsetzung und eigenen Variablennamen. Wer die Stufe spaeter
+      anhebt, muss die Frage nach DIN 676 gegen DIN 5008 beantworten, nicht die
+      nach der Unabhaengigkeit der beiden Implementierungen.
+  wikipedia:
+    titel: "DIN 5008 in der deutschsprachigen Wikipedia"
+    url: https://de.wikipedia.org/wiki/DIN_5008
+    art: sekundaerquelle
+    gruppe: wikipedia
+    zaehlt: voll
+    abgerufen: 2026-08-25
+    bemerkung: >-
+      Nennt ausdrücklich: Anschriftfeld 32 mm (Form A) bzw. 50 mm (Form B)
+      unter der Oberkante — gemeint ist die Oberkante der Zusatz- und
+      Vermerkzone, nicht die des Briefkopfs; unsere 27 bzw. 45 mm liegen 5 mm
+      höher, weil sie die Rücksendeangabe einschließen (#345) —,
+      Fluchtlinie 25 mm, A4, Datumsformate, die
+      Abkürzungsschreibung mit Leerzeichen sowie den Aufbau des Anschriftfelds
+      — 9 Zeilen, davon 3 für die Zusatz- und Vermerkzone und 6 für die
+      Anschriftzone, ohne Leerzeilen dazwischen (nachgetragen mit #344; die
+      Aufzählung hatte diese Passage bis zum 22.09.2026 nicht geführt).
+      Die übrigen Detailmaße stehen dort nicht — die Quelle trägt weniger,
+      als ihre Nennung vermuten lässt.
+      Eigene Gruppe: Der Artikeltext ist ein anderes Werk als die Zeichnung
+      auf Commons. Dass beide unter der Wikimedia Foundation liegen und der
+      Artikel die Zeichnung einbinden könnte, ist NICHT geprüft — zwei
+      Regeln (geometrie.seitenformat, geometrie.seitenraender) stützen ihre
+      Stufe auf genau dieses Paar. Siehe docs/quellenunabhaengigkeit-2026-08-27.md.
+  natusch:
+    titel: "Der Briefbogen: Abmessungen laut DIN 5008, Version 2020 (arbeiten-im-sekretariat.de)"
+    url: https://www.arbeiten-im-sekretariat.de/blog/2016/08/09/din-5008-briefbogen-abmessungen/
+    art: sekundaerquelle
+    gruppe: natusch
+    zaehlt: voll
+    abgerufen: 2026-09-25
+    bemerkung: >-
+      Vollständig gelesen am 25.09.2026 (Rohtext aus dem HTML). Eine Tabelle
+      „Element / Abstand von oben / Abstand von linker Blattkante / Abstand von
+      rechter Blattkante“, ausdrücklich zur Fassung März 2020: „Wie genau sieht
+      nun ein DIN-gerechter Briefbogen laut aktueller Version der DIN 5008
+      (März 2020) aus?“
+
+      Trägt zwei Werte, die sonst keine Quelle hergibt. Informationsblock:
+      „Höhe ist variable, mind. 40 mm, max. Breite: 75 mm“. Zu den Marken:
+      „keine Vorgaben, die Falzmarken sollen aber im sogenannten Heftrand
+      liegen, das sind die ersten 20 mm von der linken Blattkante aus“ — also
+      ein Beleg für die Heftrandgrenze und zugleich die ausdrückliche Aussage,
+      dass die Norm zur Gestalt der Marken nichts vorgibt.
+
+      Betreiberin laut Impressum: Cordula Natusch, Redaktion Natusch,
+      Wolfenbüttel. Eigene Gruppe, weil es ein eigenes Werk ist; ob die Werte
+      von einer der übrigen Quellen stammen, ist NICHT geprüft. Dafür spricht
+      die eigenwillige Darstellung: Falzmarke 2 der Form A steht dort als
+      „105 mm von der unteren Blattkante“ statt als 192 mm von oben — dasselbe
+      Maß, anders gerechnet.
+
+      **Was sie nicht ist:** eine bemaßte Zeichnung. Zu Schriftgrößen sagt sie
+      nichts.
+  weka_sekretaria:
+    titel: "Die Briefvorlage nach DIN 5008 — mit Musterbrief zum Herunterladen (sekretaria.de)"
+    url: https://www.sekretaria.de/bueroorganisation/korrespondenz/din-5008/briefvorlage-din-5008-musterbrief/
+    art: sekundaerquelle
+    gruppe: weka_sekretaria
+    zaehlt: voll
+    abgerufen: 2026-09-25
+    bemerkung: >-
+      Vollständig gelesen am 25.09.2026. Fließtext mit Maßangaben, betrieben von
+      der WEKA-Gruppe (Impressum von sekretaria.de führt auf WEKA).
+
+      Trägt die Höhe des Informationsblocks wörtlich: „Die Höhe des
+      Informationsblocks liegt bei mindestens 40 mm.“ Zur Zusatz- und
+      Vermerkzone: „Geforderte Schriftgröße ist mindestens 8 pt.“
+
+      Zu den Marken sagt sie dasselbe wie `natusch`, nur ausführlicher: „Wie die
+      Marken konkret auszusehen haben, dazu macht die DIN 5008 keine Angaben.
+      Meist handelt es sich dabei um kurze, schmale Striche … Die einzige
+      Vorgabe, die in der DIN noch genannt wird, ist, dass die Marken im
+      sogenannten Heftrand des Briefbogens untergebracht sein sollen, der die
+      ersten 20 mm von der linken Blattkante aus umfasst.“
+
+      Eigene Gruppe: anderer Träger als `natusch`, andere Darstellungsform
+      (Fließtext gegen Tabelle) und andere Schwerpunkte. Unabhängigkeit der
+      beiden ist damit plausibel, aber NICHT geprüft — wie bei
+      `geometrie.seitenformat` und `geometrie.form_a.masse`.
+  manager_institut:
+    titel: "DIN 5008 für Geschäftsbriefe: 45 mal 85 Millimeter, die über den Fensterumschlag entscheiden"
+    url: https://www.manager-institut.de/din-5008-fuer-geschaeftsbriefe-45-mal-85-millimeter-die-ueber-den-fensterumschlag-entscheiden/
+    art: sekundaerquelle
+    gruppe: manager_institut
+    zaehlt: voll
+    abgerufen: 2026-09-25
+    bemerkung: >-
+      Vollständig gelesen am 25.09.2026. Blogbeitrag von Oliver Haberger vom
+      08.09.2026; Herausgeberin ist die MANAGER INSTITUT Bildung für die
+      Wirtschaft GmbH, München (Impressum). Beruft sich ausdrücklich auf die
+      geltende Fassung: „Die aktuelle Fassung heißt DIN 5008:2020-03.“
+
+      Trägt die Schriftgrößen in beiden Richtungen: „Im Fließtext sollte die
+      Schrift nicht kleiner als 10 Punkt sein; 11 oder 12 Punkt sind üblich.“
+      und „Im Anschriftfeld sind 8 Punkt die absolute Untergrenze.“
+
+      Der Beitrag kennt Unterschiede zwischen den Ausgaben — er nennt den
+      Wechsel von „Faltmarken“ zu „Falzmarken“ und den von „sollten“ zu
+      „können“ — und spricht damit nicht bloß eine ältere Fassung nach.
+
+      **Grenzen:** jung (08.09.2026) und ohne Quellenangaben; woher die Werte
+      stammen, steht nicht dabei. Zur Höhe des Informationsblocks sagt er
+      nichts. Die Zeilenzahl des Anschriftfelds gibt er mit elf an (5 + 6), die
+      Wikipedia mit neun (3 + 6) — dieselbe Abweichung zeigt die
+      Onlineprinters-Zeichnung, die oben fünf Zeilen führt. Eigene Gruppe;
+      Unabhängigkeit NICHT geprüft.
+  letter_pro:
+    titel: "typst-letter-pro v3.0.0"
+    url: https://github.com/Sematre/typst-letter-pro
+    art: implementierung
+    gruppe: letter_pro
+    zaehlt: einzeln
+    abgerufen: 2026-08-25
+    bemerkung: >-
+      Vendort unter skill/falzmarke/typst/vendor/, prüfsummengesichert. Die
+      Werte sind dort direkt nachlesbar (folding-mark-1-pos usw.).
+      **Zählt nicht zur Bestätigung**: falzmarke setzt das Layout mit dieser
+      Datei. Ein Sollwert von hier würde gegen ein PDF geprüft, das dieselbe
+      Quelle erzeugt hat — die Prüfung könnte nicht rot werden.
+  eigene_messung:
+    titel: "Messung am gerenderten PDF"
+    url: docs/normmasse.md
+    art: eigene_messung
+    gruppe: eigene_messung
+    zaehlt: nie
+    abgerufen: 2026-08-25
+    bemerkung: >-
+      **Keine unabhängige Quelle.** Sie belegt, dass das Werkzeug einhält, was
+      es sich vornimmt — nicht, dass das Vorgenommene der Norm entspricht.
+      Zählt deshalb nie zur Bestätigung.
+
+
+  # ── Primaerquellen: der Vorschriftentext selbst ──────────────────────────
+  #
+  # Diese Eintraege unterscheiden sich der Art nach von allen darueber. Eine
+  # Sekundaerquelle ist ein Referat ueber einen Text, den wir nicht haben —
+  # deshalb verlangt `mehrfach_bestaetigt` dort zwei unabhaengige davon. Ein
+  # RFC und ein Gesetz sind der Text. Es gibt nichts zu bestaetigen; es gibt
+  # nur nachzulesen. Dafuer steht die Herkunftsstufe `primaerquelle`.
+  #
+  # Genau diese Lage entsteht nach dem Normabgleich auch fuer die DIN-Regeln.
+  #
+  # `gruppe`: je Vorschrift eine eigene. Zwei Paragrafen desselben Gesetzes
+  # sind zwei Aussagen, keine zwei Ansichten einer Aussage.
+
+  microsoft_grenzen:
+    titel: "Exchange Online limits — Microsoft Learn"
+    url: https://learn.microsoft.com/en-us/office365/servicedescriptions/exchange-online-service-description/exchange-online-limits
+    art: primaerquelle
+    gruppe: microsoft_365
+    zaehlt: voll
+    abgerufen: 2026-08-29
+    bemerkung: >-
+      Der Hersteller über das eigene Produkt — für die Frage, was ein
+      Microsoft-Postfach annimmt, die Primärquelle. Am 29.08.2026 im Volltext
+      gelesen. Genannt sind: Standard 35 MB beim Senden und 36 MB beim
+      Empfangen für Microsoft-Postfächer, einstellbar zwischen 1 und 150 MB;
+      10 MB als Standard einer lokalen Exchange-Server-Organisation
+      (Fußnote 4); 33 MB für Outlook auf iOS und Android.
+      Ausdrücklich zur Kodierung: „Messages that are routed outside of the
+      Microsoft datacenters are subject to an additional 33% translation
+      encoding increase.“ Die Grenzen gelten also der Nachricht, nicht der
+      Datei — das ist der Satz, auf dem `KODIERUNGSAUFSCHLAG` steht.
+      Keine Aussage über die DIN 5008; die Quelle trägt nur Regeln der Ebene
+      `praxis`.
+
+  gmail_grenzen:
+    titel: "Dateien an Gmail-Nachrichten anhängen — Google-Hilfe"
+    url: https://support.google.com/mail/answer/6584
+    art: primaerquelle
+    gruppe: google_workspace
+    zaehlt: voll
+    abgerufen: 2026-08-29
+    bemerkung: >-
+      „For personal Gmail accounts, the limit is 25 MB.“ Für Geschäfts- und
+      Schulkonten setzt die Grenze der Workspace-Administrator; die Seite nennt
+      dafür keinen Wert. **Sie unterscheidet nicht zwischen Dateigröße und
+      Nachrichtengröße** — nachgesehen am 29.08.2026, die Seite sagt dazu
+      nichts. Der Kodierungsaufschlag ist deshalb aus der Microsoft-Quelle
+      belegt, nicht aus dieser.
+  rfc5322:
+    titel: "RFC 5322 — Internet Message Format"
+    url: https://www.rfc-editor.org/rfc/rfc5322
+    art: primaerquelle
+    gruppe: rfc5322
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  leitweg_id_202:
+    titel: "Format-Spezifikation Leitweg-ID, Version 2.0.2"
+    url: https://leitweg-id.de/wp-content/uploads/2021/08/Leitweg-ID-Formatspezifikation-v2-0-2.pdf
+    art: primaerquelle
+    gruppe: leitweg_id_202
+    zaehlt: voll
+    abgerufen: 2026-09-13
+    bemerkung: >-
+      Frei zugänglich. Gelesen wurden die Abschnitte 2.1 bis 2.5 (Bestandteile,
+      Grob- und Feinadressierung, Prüfziffer, Trennzeichen). Das Beispiel
+      `04011000-1234512345-06` aus Abschnitt 2.4 steht in den Tests.
+
+  rfc3501:
+    titel: "RFC 3501 — Internet Message Access Protocol, Version 4rev1"
+    url: https://www.rfc-editor.org/rfc/rfc3501
+    art: primaerquelle
+    gruppe: rfc3501
+    zaehlt: voll
+    abgerufen: 2026-11-04
+    bemerkung: >-
+      Abschnitt 2.3.1.1: Die UID bildet nur zusammen mit dem Wert, den der
+      Antwortcode UIDVALIDITY nennt, einen eindeutigen Schlüssel. Auf diesen
+      Abschnitt stützt sich `aufraeumen --uid` (#495).
+  rfc6154:
+    titel: "RFC 6154 — IMAP LIST Extension for Special-Use Mailboxes"
+    url: https://www.rfc-editor.org/rfc/rfc6154
+    art: primaerquelle
+    gruppe: rfc6154
+    zaehlt: voll
+    abgerufen: 2026-10-28
+  rfc6531:
+    titel: "RFC 6531 — SMTP Extension for Internationalized Email"
+    url: https://www.rfc-editor.org/rfc/rfc6531
+    art: primaerquelle
+    gruppe: rfc6531
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  rfc2045:
+    titel: "RFC 2045 — MIME Part One: Format of Internet Message Bodies"
+    url: https://www.rfc-editor.org/rfc/rfc2045
+    art: primaerquelle
+    gruppe: rfc2045
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  rfc2046:
+    titel: "RFC 2046 — MIME Part Two: Media Types"
+    url: https://www.rfc-editor.org/rfc/rfc2046
+    art: primaerquelle
+    gruppe: rfc2046
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  rfc3676:
+    titel: "RFC 3676 — The Text/Plain Format and DelSp Parameters"
+    url: https://www.rfc-editor.org/rfc/rfc3676
+    art: primaerquelle
+    gruppe: rfc3676
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  rfc2047:
+    titel: "RFC 2047 — MIME Part Three: Message Header Extensions for Non-ASCII Text"
+    url: https://www.rfc-editor.org/rfc/rfc2047
+    art: primaerquelle
+    gruppe: rfc2047
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  rfc2231:
+    titel: "RFC 2231 — MIME Parameter Value and Encoded Word Extensions"
+    url: https://www.rfc-editor.org/rfc/rfc2231
+    art: primaerquelle
+    gruppe: rfc2231
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  rfc7763:
+    titel: "RFC 7763 — The text/markdown Media Type"
+    url: https://www.rfc-editor.org/rfc/rfc7763
+    art: primaerquelle
+    gruppe: rfc7763
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  # ── Umsatzsteuerrecht: E-Rechnung (#113) ─────────────────────────────────
+  #
+  # Je Paragraf eine Quelle, wie bei den Geschäftsbrief-Vorschriften darunter.
+  # Keine dieser Quellen belegt heute eine Regel — sie tragen die Fundstellen
+  # des Abschnitts „E-Rechnung“ in docs/recht.md, und `test_fundstellen.py`
+  # verlangt, dass jede Gesetzes-URL im Fließtext hier steht.
+
+  ustg_14:
+    titel: "§ 14 UStG — Ausstellung von Rechnungen (Definition elektronische Rechnung)"
+    url: https://www.gesetze-im-internet.de/ustg_1980/__14.html
+    art: primaerquelle
+    gruppe: ustg_14
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  ustg_19:
+    titel: "§ 19 UStG — Besteuerung der Kleinunternehmer"
+    url: https://www.gesetze-im-internet.de/ustg_1980/__19.html
+    art: primaerquelle
+    gruppe: ustg_19
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  ustg_27:
+    titel: "§ 27 UStG — Allgemeine Übergangsvorschriften (Absatz 38: Fristen der E-Rechnung)"
+    url: https://www.gesetze-im-internet.de/ustg_1980/__27.html
+    art: primaerquelle
+    gruppe: ustg_27
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  ustdv_33:
+    titel: "§ 33 UStDV — Rechnungen über Kleinbeträge (bis 250 Euro)"
+    url: https://www.gesetze-im-internet.de/ustdv_1980/__33.html
+    art: primaerquelle
+    gruppe: ustdv_33
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  ustdv_34:
+    titel: "§ 34 UStDV — Fahrausweise als Rechnungen"
+    url: https://www.gesetze-im-internet.de/ustdv_1980/__34.html
+    art: primaerquelle
+    gruppe: ustdv_34
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  ustdv_34a:
+    titel: "§ 34a UStDV — Rechnungen von Kleinunternehmern"
+    url: https://www.gesetze-im-internet.de/ustdv_1980/__34a.html
+    art: primaerquelle
+    gruppe: ustdv_34a
+    zaehlt: voll
+    abgerufen: 2026-09-11
+
+  hgb_37a:
+    titel: "§ 37a HGB — Angaben auf Geschäftsbriefen (eingetragener Kaufmann)"
+    url: https://www.gesetze-im-internet.de/hgb/__37a.html
+    art: primaerquelle
+    gruppe: hgb_37a
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  hgb_125:
+    titel: "§ 125 HGB — Angaben auf Geschäftsbriefen (OHG und KG)"
+    url: https://www.gesetze-im-internet.de/hgb/__125.html
+    art: primaerquelle
+    gruppe: hgb_125
+    zaehlt: voll
+    abgerufen: 2026-08-28
+    bemerkung: >-
+      Bis Ende 2023 stand das in § 125a HGB. Das MoPeG hat die Vorschrift zum
+      1. Januar 2024 aufgehoben und den Inhalt nach § 125 HGB ueberfuehrt. Die
+      alte Nummer stand hier noch, als es sie nicht mehr gab — deshalb das
+      Abrufdatum an jedem Eintrag.
+
+  gmbhg_35a:
+    titel: "§ 35a GmbHG — Angaben auf Geschäftsbriefen"
+    url: https://www.gesetze-im-internet.de/gmbhg/__35a.html
+    art: primaerquelle
+    gruppe: gmbhg_35a
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  aktg_80:
+    titel: "§ 80 AktG — Angaben auf Geschäftsbriefen"
+    url: https://www.gesetze-im-internet.de/aktg/__80.html
+    art: primaerquelle
+    gruppe: aktg_80
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  geng_25a:
+    titel: "§ 25a GenG — Angaben auf Geschäftsbriefen"
+    url: https://www.gesetze-im-internet.de/geng/__25a.html
+    art: primaerquelle
+    gruppe: geng_25a
+    zaehlt: voll
+    abgerufen: 2026-08-28
+
+  uwg_7:
+    titel: "§ 7 UWG — Unzumutbare Belästigungen"
+    url: https://www.gesetze-im-internet.de/uwg_2004/__7.html
+    art: primaerquelle
+    gruppe: uwg_7
+    zaehlt: voll
+    abgerufen: 2026-08-28
+    bemerkung: >-
+      Der Grund, warum falzmarke keine Werbemails erzeugt (ADR 0035). Werbung
+      per E-Mail setzt eine Einwilligung voraus, deren Nachweis der Versender
+      fuehren muss — ein Werkzeug, das nichts versendet und niemanden kennt,
+      kann ihn nicht fuehren.
+
+  mopeg:
+    titel: >-
+      Artikel 51 MoPeG — Änderung des Handelsgesetzbuchs
+      (Personengesellschaftsrechtsmodernisierungsgesetz, ausgefertigt am 10.08.2021)
+    url: https://www.buzer.de/51_MoPeG.htm
+    art: primaerquelle
+    gruppe: mopeg
+    zaehlt: voll
+    abgerufen: 2026-08-29
+    bemerkung: >-
+      Das Aenderungsgesetz, das § 125a HGB zum 1. Januar 2024 aufgehoben und den
+      Inhalt nach § 125 HGB ueberfuehrt hat. Deshalb steht in docs/recht.md
+      keine Fundstelle zu § 125a: Die amtliche Sammlung fuehrt nur geltendes
+      Recht, und ein Verweis ginge ins Leere.
+
+      Nicht bei gesetze-im-internet.de, aus demselben Grund wie beim EHUG — dort
+      stehen konsolidierte Fassungen, und ein Aenderungsgesetz hat keine eigene
+      Seite. Bis zum 29.08.2026 zeigte der Link im Text auf `hgb/__125.html`,
+      also auf das GEAENDERTE Gesetz: Wer nachschlagen wollte, was das MoPeG
+      anordnet, fand dort nichts darueber.
+
+      Nachgeschlagen am 29.08.2026: Artikel 51 Nummer 16 b) ersetzt die Angabe
+      „§ 125a Abs. 1 Satz 2“ durch „§ 125 Absatz 1 Satz 2“; Geltung ab
+      01.01.2024, abweichend siehe Artikel 137.
+
+  ehug:
+    titel: >-
+      EHUG — Gesetz über elektronische Handelsregister und Genossenschaftsregister
+      sowie das Unternehmensregister, ausgefertigt am 10.11.2006
+    url: https://www.buzer.de/gesetz/7443/index.htm
+    art: primaerquelle
+    gruppe: ehug
+    zaehlt: voll
+    abgerufen: 2026-08-28
+    bemerkung: >-
+      Seit dem Inkrafttreten am 1. Januar 2007 gelten die Vorschriften ueber
+      Geschaeftsbriefe „gleichviel welcher Form“; eine geschaeftliche E-Mail ist
+      damit erfasst. Nicht bei gesetze-im-internet.de: Dort stehen nur
+      konsolidierte Fassungen, und ein Aenderungsgesetz hat dort keine Seite.
+
+  unicode_noncharacters:
+    titel: "Unicode FAQ — Private-Use Characters, Noncharacters & Sentinels"
+    url: https://www.unicode.org/faq/private_use.html
+    art: primaerquelle
+    gruppe: unicode
+    zaehlt: voll
+    abgerufen: 2026-10-25
+    bemerkung: >-
+      Belegt die Liste der Nichtzeichen in `zeichen.py`, nicht die Regel: 66
+      Codepunkte, nämlich U+FDD0–FDEF, U+FFFE/FFFF und die beiden letzten
+      Stellen jeder der 16 weiteren Ebenen. Entscheidend ist der Satz „The set
+      of noncharacters is formally immutable“ — die Liste altert nicht und darf
+      deshalb wörtlich im Code stehen. Dass ein Nichtzeichen in einem deutschen
+      Geschäftsbrief ein Defekt ist, sagt diese Quelle nicht; das ist der eigene
+      Datenvertrag (ADR 0052).
+
+  unicode_tr44:
+    titel: "UAX #44 — Unicode Character Database"
+    url: https://www.unicode.org/reports/tr44/
+    art: primaerquelle
+    gruppe: unicode
+    zaehlt: voll
+    abgerufen: 2026-10-25
+    bemerkung: >-
+      Belegt die Kategorien, über die `zeichen.py` prüft, statt eine zweite
+      Codepunkt-Liste zu führen: `Cc` als „control“, `Co` als „private-use“,
+      `Cn` als „reserved“ (Tabelle 3). Die abgeleitete Eigenschaft
+      `Default_Ignorable_Code_Point` ist dort hergeleitet als
+      „Other_Default_Ignorable_Code_Point + Cf (Format characters) +
+      Variation_Selector − White_Space − …“ — genau der Zuschnitt der
+      Fehlerklasse, ohne dass die Liste von Hand gepflegt wird.
+
+      Dieselbe Quelle nennt den Grund, warum die Kategorie `Cn` NICHT geprüft
+      wird: Sie ist der Standardwert für alles Unzugewiesene (Tabelle 4). In
+      einer älteren Python-Fassung träfe sie auch ein neues, gültiges Zeichen —
+      ein Fehlalarm, der mit dem Alter des Interpreters kommt, nicht mit dem
+      Text. Die Nichtzeichen stehen deshalb wörtlich da, belegt aus
+      `unicode_noncharacters`.
+
+      Zweite Seite derselben Organisation wie `unicode_noncharacters`, deshalb
+      dieselbe `gruppe`: zusammen sind sie EIN Beleg, nicht zwei.

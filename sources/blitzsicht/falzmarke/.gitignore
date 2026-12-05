@@ -1,0 +1,91 @@
+# Echte Absenderdaten gehören nie ins öffentliche Repo
+skill/typst/profiles.local/
+profiles.local/
+
+# Erzeugte Briefe
+briefe/
+*.pdf
+*.png
+# Ausgenommen: alles, was die README zeigt. Ohne diese Zeilen sind die
+# Bildverweise im Repo tot, obwohl die Dateien lokal daliegen.
+!docs/renders/*.png
+!docs/assets/**/*.png
+# Das Verzeichnis zeigt es neben dem Plugin (#454).
+!skill/.claude-plugin/icon.png
+# Ausgenommen: die Anlage der Beispielmail. Ohne sie bricht
+# examples/email/email-mahnung.md mit FileNotFoundError ab — beim Test wie bei
+# jedem, der das Beispiel nachvollzieht. Die Datei ist eingefroren, nicht
+# erzeugt: ein neuer Renderlauf liefert andere Bytes und laesst das Golden
+# tests/golden/email/email-mahnung.eml auffliegen. Genau so ist es gemeint.
+!examples/email/anlagen/*.pdf
+
+# Aus demselben Grund: das Logo der Beispielsignatur. `*.png` oben haette es
+# still verschluckt — der Golden tests/golden/email/email-logo.eml laege dann
+# im Repo, das Bild darin nicht, und in einem frischen Klon (also in der CI)
+# braeche das Beispiel ab. Aufgefallen beim Stagen, nicht beim Testen: lokal
+# lag die Datei ja da.
+!examples/email/profiles/assets/*.png
+
+# Dieselbe Falle bei den Rechnungs-Goldens (#119): `*.pdf` oben wuerde die
+# eingefrorenen PDF-Goldens verschlucken, ohne dass `git add` einen Fehler
+# meldet. Ohne diese Ausnahme fehlen sie in jedem frischen Klon, und
+# `test_zu_jedem_beispiel_ein_pdf_golden` faellt dort, wo lokal nichts
+# auffiel, weil die Datei ja auf der Platte lag.
+!tests/golden/rechnung/*.pdf
+
+# Die Videoausgaben gehoeren ins Repo: das README bindet demo.gif direkt ein,
+# und tests/test_tape.py prueft demo.ascii gegen einen echten CLI-Lauf. Sie
+# fallen unter keine Regel oben — der Hinweis steht hier, damit niemand spaeter
+# ein pauschales *.mp4 ergaenzt und das GIF im README still totlegt.
+#   docs/renders/demo.gif  demo.mp4  demo.ascii
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+bau/
+
+# macOS legt das in jedem Ordner an, den der Finder je gesehen hat.
+.DS_Store
+
+# Node liegt nur im Video-Ordner und gehoert nicht ins Repo.
+node_modules/
+
+# Der Film holt seine Schriften und Bilder aus dem Repo; public/ ist eine Kopie
+# davon und wird von  gebaut. Nicht einchecken — sonst lägen
+# 1,6 MB doppelt im Repo, und das Briefbild fiele als *.png sogar still unter
+# die Regel oben. Wer es committet haette, haette einen Ordner im Repo, aus dem
+# sich der Film trotzdem nicht bauen laesst.
+docs/marke/video/erklaerfilm/public/
+
+# Handoffs und Sitzungsnotizen gehören nicht in dieses Repository.
+# Dieses Repo ist oeffentlich; ein Handoff traegt Kundennamen, interne Pfade
+# und Betriebsdetails. Der Ordner entsteht trotzdem immer wieder lokal, weil
+# Sitzungswerkzeuge ihn anlegen — ohne diese Zeile waere er beim naechsten
+# `git add .` mit veroeffentlicht.
+thoughts/
+
+# Wheels reisen im Skill-Paket mit, nicht im Repository (#122).
+# 32,6 MB je typst-Fassung, die niemand je wieder aus der Historie bekaeme —
+# scripts/skill_packen.sh laedt sie beim Packen. tests/test_skillpaket.py
+# haelt beides fest: dass hier keines liegt und dass diese Zeile es abfaengt.
+skill/vendor/*.whl
+paket/
+falzmarke.skill
+falzmarke.skill.sha256
+falzmarke-offline.skill
+falzmarke-offline.skill.sha256
+falzmarke-chatgpt-plugin.zip
+falzmarke-chatgpt-plugin.zip.sha256
+# Die Entwurfsbrücke, wie release.yml sie an der Wurzel packt.
+entwurfsbruecke-*.xpi
+entwurfsbruecke-*.xpi.sha256
+/updates.json
+.gstack/
+# Gepackter Stand für Vercel, entsteht mit mcp-dienst/packen.sh
+mcp-dienst/_skill/
+mcp-dienst/.vercel/
