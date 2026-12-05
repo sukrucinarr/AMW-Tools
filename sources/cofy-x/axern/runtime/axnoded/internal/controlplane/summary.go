@@ -1,0 +1,215 @@
+package controlplane
+
+import (
+	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/nodeinventory"
+	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
+	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func BuildNodeSummary(snapshot nodeinventory.NodeInventorySnapshot) *nodev1.NodeSummary {
+	summary := &nodev1.NodeSummary{
+		CollectedAt:      timestamppb.New(snapshot.Node.CollectedAt),
+		WorkspaceStorage: cloneWorkspaceStorage(snapshot.Node.WorkspaceStorage),
+		Pools: &nodev1.PoolsSummary{
+			RuntimeSlots: &nodev1.PoolState{
+				Using:       int32(snapshot.Pools.RuntimeSlots.Using),
+				Idle:        int32(snapshot.Pools.RuntimeSlots.Idle),
+				Capacity:    int32(snapshot.Pools.RuntimeSlots.Capacity),
+				Unavailable: int32(snapshot.Pools.RuntimeSlots.Unavailable),
+			},
+		},
+		Diagnostics: &nodev1.NodeDiagnostics{
+			CgroupPool: &nodev1.PoolState{
+				Using:       int32(snapshot.Pools.Cgroup.Using),
+				Idle:        int32(snapshot.Pools.Cgroup.Idle),
+				Capacity:    int32(snapshot.Pools.Cgroup.Capacity),
+				Unavailable: int32(snapshot.Pools.Cgroup.Unavailable),
+			},
+			InterfacePool: &nodev1.PoolState{
+				Using:       int32(snapshot.Pools.Interface.Using),
+				Idle:        int32(snapshot.Pools.Interface.Idle),
+				Capacity:    int32(snapshot.Pools.Interface.Capacity),
+				Unavailable: int32(snapshot.Pools.Interface.Unavailable),
+			},
+			Memory: &nodev1.NodeMemoryDiagnostics{
+				LocalCommitmentBytes:     snapshot.Node.MemoryBudget.LocalCommitmentBytes,
+				CleanupDebtBytes:         snapshot.Node.MemoryBudget.CleanupDebtBytes,
+				InternalCurrentBytes:     snapshot.Node.MemoryBudget.InternalCurrentBytes,
+				RetiringCgroupCount:      int32(snapshot.Node.MemoryBudget.RetiringCgroupCount),
+				OldestRetiringAgeSeconds: snapshot.Node.MemoryBudget.OldestRetiringAgeSeconds,
+			},
+			Storage: make([]*nodev1.NodeStorageSummary, 0, len(snapshot.Storage)),
+		},
+		Components: &nodev1.ComponentsSummary{
+			Axnoded: &nodev1.AxnodedSummary{
+				State:                componentStateFromString(snapshot.Components.Axnoded.Status),
+				Ready:                snapshot.Components.Axnoded.Ready,
+				RunningContainers:    int32(snapshot.Components.Axnoded.RunningContainers),
+				RunningAllocationIds: append([]string(nil), snapshot.Components.Axnoded.RunningAllocationIDs...),
+				ActiveAllocationIds:  append([]string(nil), snapshot.Components.Axnoded.ActiveAllocationIDs...),
+			},
+			Imagemgr: &nodev1.ImagemgrSummary{
+				State:              componentStateFromString(snapshot.Components.Imagemgr.Status),
+				Reachable:          snapshot.Components.Imagemgr.Reachable,
+				MountedImageCount:  int32(snapshot.Components.Imagemgr.MountedImageCount),
+				ImportedImageCount: int32(snapshot.Components.Imagemgr.ImportedImageCount),
+			},
+			Bpfnet: &nodev1.BpfNetSummary{
+				State:   componentStateFromString(snapshot.Components.BPFNet.Status),
+				Enabled: snapshot.Components.BPFNet.Enabled,
+				Ready:   snapshot.Components.BPFNet.Ready,
+				Mode:    snapshot.Components.BPFNet.Mode,
+			},
+		},
+		Locality:           make([]*nodev1.LocalitySummary, 0, len(snapshot.Heat.Locality)),
+		NodeState:          nodeStateFromString(snapshot.Node.State),
+		Labels:             cloneNodeLabels(snapshot.Node.Labels),
+		CapabilitySnapshot: cloneCapabilitySnapshot(snapshot.Node.CapabilitySnapshot),
+		Capacity: &commonv1.ResourceQuantity{
+			CpuMilli: snapshot.Node.Capacity.CpuMilli, MemoryBytes: snapshot.Node.Capacity.MemoryBytes,
+			EphemeralStorageBytes: snapshot.Node.Capacity.EphemeralStorageBytes,
+		},
+		Allocatable: &commonv1.ResourceQuantity{
+			CpuMilli: snapshot.Node.Allocatable.CpuMilli, MemoryBytes: snapshot.Node.Allocatable.MemoryBytes,
+			EphemeralStorageBytes: snapshot.Node.Allocatable.EphemeralStorageBytes,
+		},
+		MemoryBudget: &nodev1.NodeMemoryBudget{
+			SourceAllocatableBytes:   snapshot.Node.MemoryBudget.SourceAllocatableBytes,
+			DelegatedRootLimitBytes:  snapshot.Node.MemoryBudget.DelegatedRootLimitBytes,
+			DelegatedRootLimitFinite: snapshot.Node.MemoryBudget.DelegatedRootLimitFinite,
+			SystemReserveBytes:       snapshot.Node.MemoryBudget.SystemReserveBytes,
+			CapacityIdentity:         snapshot.Node.MemoryBudget.CapacityIdentity,
+			Mode:                     memoryBudgetModeToProto(snapshot.Node.MemoryBudget.Mode),
+			SystemReserveExhausted:   snapshot.Node.MemoryBudget.SystemReserveExhausted,
+		},
+	}
+	if !snapshot.Node.MemoryBudget.SampledAt.IsZero() {
+		summary.MemoryBudget.SampledAt = timestamppb.New(snapshot.Node.MemoryBudget.SampledAt)
+	}
+	for _, entry := range snapshot.Heat.Locality {
+		summary.Locality = append(summary.Locality, &nodev1.LocalitySummary{
+			Key:                      entry.Key,
+			RootfsType:               rootfsTypeToProto(entry.RootfsType),
+			MountType:                mountTypeToProto(entry.MountType),
+			Mounted:                  entry.Mounted,
+			RetainedEnvironmentCount: int32(entry.RetainedEnvironmentCount),
+			RetainedRootfsCount:      int32(entry.RetainedRootfsCount),
+			RunningContainerCount:    int32(entry.RunningContainerCount),
+		})
+	}
+	for _, entry := range snapshot.Storage {
+		summary.Diagnostics.Storage = append(summary.Diagnostics.Storage, &nodev1.NodeStorageSummary{
+			Target:                      entry.Target,
+			CapacityBytes:               entry.CapacityBytes,
+			UsedBytes:                   entry.UsedBytes,
+			AvailableBytes:              entry.AvailableBytes,
+			InodesTotal:                 entry.InodesTotal,
+			InodesUsed:                  entry.InodesUsed,
+			InodesAvailable:             entry.InodesAvailable,
+			Collected:                   entry.Collected,
+			Error:                       entry.Error,
+			SystemReserveBytes:          entry.SystemReserveBytes,
+			ChargedBytes:                entry.ChargedBytes,
+			AllocatableBytes:            entry.AllocatableBytes,
+			ActiveAllocations:           entry.ActiveAllocations,
+			FilesystemType:              entry.FilesystemType,
+			MountIdentity:               entry.MountIdentity,
+			AllocationUsedBytes:         entry.AllocationUsedBytes,
+			UnlinkedBackingUsageUnknown: entry.UnlinkedBackingUsageUnknown,
+		})
+	}
+	return summary
+}
+
+func memoryBudgetModeToProto(mode string) nodev1.NodeMemoryBudgetMode {
+	switch mode {
+	case "cgroup_v2":
+		return nodev1.NodeMemoryBudgetMode_NODE_MEMORY_BUDGET_MODE_CGROUP_V2
+	case "disabled_dev":
+		return nodev1.NodeMemoryBudgetMode_NODE_MEMORY_BUDGET_MODE_DISABLED_DEV
+	default:
+		return nodev1.NodeMemoryBudgetMode_NODE_MEMORY_BUDGET_MODE_UNSPECIFIED
+	}
+}
+
+func cloneCapabilitySnapshot(in *capabilityv1.CapabilitySnapshot) *capabilityv1.CapabilitySnapshot {
+	if in == nil {
+		return nil
+	}
+	return proto.Clone(in).(*capabilityv1.CapabilitySnapshot)
+}
+
+func nodeStateFromString(state string) nodev1.NodeState {
+	switch state {
+	case "ready":
+		return nodev1.NodeState_NODE_STATE_READY
+	case "draining":
+		return nodev1.NodeState_NODE_STATE_DRAINING
+	case "disabled":
+		return nodev1.NodeState_NODE_STATE_DISABLED
+	default:
+		return nodev1.NodeState_NODE_STATE_UNSPECIFIED
+	}
+}
+
+func cloneNodeLabels(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+func componentStateFromString(status string) nodev1.ComponentState {
+	switch status {
+	case nodeinventory.StatusReady:
+		return nodev1.ComponentState_COMPONENT_STATE_READY
+	case nodeinventory.StatusWarming:
+		return nodev1.ComponentState_COMPONENT_STATE_WARMING
+	case nodeinventory.StatusDegraded:
+		return nodev1.ComponentState_COMPONENT_STATE_DEGRADED
+	case nodeinventory.StatusError:
+		return nodev1.ComponentState_COMPONENT_STATE_ERROR
+	case nodeinventory.StatusDisabled:
+		return nodev1.ComponentState_COMPONENT_STATE_DISABLED
+	default:
+		return nodev1.ComponentState_COMPONENT_STATE_UNSPECIFIED
+	}
+}
+
+func rootfsTypeToProto(rootfsType string) nodev1.RootfsType {
+	switch rootfsType {
+	case "local":
+		return nodev1.RootfsType_ROOTFS_TYPE_LOCAL
+	case "image":
+		return nodev1.RootfsType_ROOTFS_TYPE_IMAGE
+	default:
+		return nodev1.RootfsType_ROOTFS_TYPE_UNSPECIFIED
+	}
+}
+
+func mountTypeToProto(mountType string) nodev1.MountType {
+	switch mountType {
+	case "local":
+		return nodev1.MountType_MOUNT_TYPE_LOCAL
+	case "oci":
+		return nodev1.MountType_MOUNT_TYPE_OCI
+	case "erofs":
+		return nodev1.MountType_MOUNT_TYPE_EROFS
+	default:
+		return nodev1.MountType_MOUNT_TYPE_UNSPECIFIED
+	}
+}
+
+func cloneWorkspaceStorage(in *nodev1.WorkspaceStorage) *nodev1.WorkspaceStorage {
+	if in == nil {
+		return nil
+	}
+	return proto.Clone(in).(*nodev1.WorkspaceStorage)
+}

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export K8S_ENV_NAME=kind
+export K8S_GATEWAY_LOCAL_SSH_PORT="${K8S_GATEWAY_LOCAL_SSH_PORT:-25023}"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+configure_kind_proxy
+
+require_cmd kind
+require_cmd kubectl
+require_cmd curl
+require_cmd docker
+begin_env_lock kind
+trap 'end_env_lock kind' EXIT
+
+ensure_state_dirs
+ensure_local_images
+bash "${AXERN_ROOT}/scripts/dev-env/registry-up.sh" >/dev/null
+ensure_kind_cluster
+
+export KUBECONFIG="$(k8s_kubeconfig_file)"
+
+AXERN_SKIP_LOCAL_IMAGES_BUILD=1 \
+  AXERN_LOCAL_RUNTIME_NODE="${AXERN_LOCAL_RUNTIME_NODE:-${K8S_CLUSTER_NAME}-worker}" \
+  bash "${AXERN_ROOT}/scripts/dev-env/k8s-up.sh"
+echo "kind_up_ok=true"
+echo "kubeconfig=$(k8s_kubeconfig_file)"
+echo "axern_config=$(axern_config_file)"
+emit_registry_status

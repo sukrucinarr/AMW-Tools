@@ -1,0 +1,292 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
+	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	sdkobs "github.com/cofy-x/axern/lib/go/observability"
+	"go.opentelemetry.io/otel/attribute"
+)
+
+func (a *App) observeNodes(_ context.Context, observe sdkobs.Int64GaugeObserver) error {
+	counts := map[string]int64{
+		"ready":     0,
+		"stale":     0,
+		"not_ready": 0,
+		"retired":   0,
+	}
+	now := a.now()
+	for _, record := range a.registry.Snapshot().Records {
+		state := a.nodeState(record, now)
+		counts[state]++
+	}
+	for state, count := range counts {
+		observe(count, attribute.String(sdkobs.AttrState, state))
+	}
+	return nil
+}
+
+func (a *App) observeResourcePolicy(_ context.Context, observe sdkobs.Float64GaugeObserver) error {
+	observe(a.resourcePolicy.CPUOvercommitRatio,
+		attribute.String(sdkobs.AttrResource, "cpu_milli"),
+		attribute.String(sdkobs.AttrState, "overcommit_ratio"),
+	)
+	return nil
+}
+
+func (a *App) observeNodeResources(ctx context.Context, observe sdkobs.Int64GaugeObserver) error {
+	charged, err := a.activeChargedResources(ctx)
+	if err != nil {
+		return err
+	}
+	for _, record := range a.readyNodeRecords() {
+		nodeCharged := charged[record.NodeID]
+		summary := record.Summary
+		cpuCapacity := summary.GetCapacity().GetCpuMilli()
+		cpuAllocatable := summary.GetAllocatable().GetCpuMilli()
+		memoryCapacity := summary.GetCapacity().GetMemoryBytes()
+		memoryAllocatable := summary.GetAllocatable().GetMemoryBytes()
+		ephemeralStorageCapacity := summary.GetCapacity().GetEphemeralStorageBytes()
+		ephemeralStorageAllocatable := summary.GetAllocatable().GetEphemeralStorageBytes()
+		effective := a.resourcePolicy.EffectiveAllocatable(summary.GetAllocatable())
+		observeNodeResource(observe, nodeResourceObservation{
+			nodeID:               record.NodeID,
+			resource:             "cpu_milli",
+			capacity:             cpuCapacity,
+			allocatable:          cpuAllocatable,
+			effectiveAllocatable: effective.CPUMilli,
+			charged:              nodeCharged.cpuMilli,
+		})
+		observeNodeResource(observe, nodeResourceObservation{
+			nodeID:               record.NodeID,
+			resource:             "memory_bytes",
+			capacity:             memoryCapacity,
+			allocatable:          memoryAllocatable,
+			effectiveAllocatable: effective.MemoryBytes,
+			charged:              nodeCharged.memoryBytes,
+		})
+		observeNodeResource(observe, nodeResourceObservation{
+			nodeID: record.NodeID, resource: "ephemeral_storage_bytes",
+			capacity: ephemeralStorageCapacity, allocatable: ephemeralStorageAllocatable,
+			effectiveAllocatable: effective.EphemeralStorageBytes, charged: nodeCharged.ephemeralStorageBytes,
+		})
+		if runtimeCapacity, known := nodekernel.RuntimeSlotCapacity(summary); known {
+			observeNodeResource(observe, nodeResourceObservation{
+				nodeID:               record.NodeID,
+				resource:             "runtime_slots",
+				capacity:             runtimeCapacity,
+				allocatable:          runtimeCapacity,
+				effectiveAllocatable: runtimeCapacity,
+				charged:              nodeCharged.instances,
+			})
+		}
+	}
+	return nil
+}
+
+func (a *App) observeNodePools(_ context.Context, observe sdkobs.Int64GaugeObserver) error {
+	for _, record := range a.readyNodeRecords() {
+		cgroup := record.Summary.GetDiagnostics().GetCgroupPool()
+		if cgroup != nil {
+			observeNodePool(observe, record.NodeID, "cgroup", int64(cgroup.GetIdle()), int64(cgroup.GetUsing()), int64(cgroup.GetCapacity()), int64(cgroup.GetUnavailable()))
+		}
+		iface := record.Summary.GetDiagnostics().GetInterfacePool()
+		if iface != nil {
+			observeNodePool(observe, record.NodeID, "interface", int64(iface.GetIdle()), int64(iface.GetUsing()), int64(iface.GetCapacity()), int64(iface.GetUnavailable()))
+		}
+	}
+	return nil
+}
+
+func (a *App) observeNodeStorage(_ context.Context, observe sdkobs.Int64GaugeObserver) error {
+	for _, record := range a.readyNodeRecords() {
+		for _, storage := range record.Summary.GetDiagnostics().GetStorage() {
+			observeNodeStorage(observe, record.NodeID, storage)
+		}
+	}
+	return nil
+}
+
+func (a *App) observeNodeBPFNet(_ context.Context, observe sdkobs.Int64GaugeObserver) error {
+	for _, record := range a.readyNodeRecords() {
+		observeNodeBPFNet(observe, record.NodeID, record.Summary.GetComponents().GetBpfnet())
+	}
+	return nil
+}
+
+func (a *App) observeNodeImages(_ context.Context, observe sdkobs.Int64GaugeObserver) error {
+	for _, record := range a.readyNodeRecords() {
+		imagemgr := record.Summary.GetComponents().GetImagemgr()
+		observe(int64(imagemgr.GetImportedImageCount()),
+			attribute.String(sdkobs.AttrNodeID, record.NodeID),
+			attribute.String(sdkobs.AttrState, "imported"),
+			attribute.String(sdkobs.AttrSource, "imagemgr"),
+		)
+		observe(int64(imagemgr.GetMountedImageCount()),
+			attribute.String(sdkobs.AttrNodeID, record.NodeID),
+			attribute.String(sdkobs.AttrState, "mounted"),
+			attribute.String(sdkobs.AttrSource, "imagemgr"),
+		)
+	}
+	return nil
+}
+
+func (a *App) readyNodeRecords() []*nodekernel.Record {
+	now := a.now()
+	records := make([]*nodekernel.Record, 0)
+	for _, record := range a.registry.Snapshot().Records {
+		if a.nodeState(record, now) == "ready" {
+			records = append(records, record)
+		}
+	}
+	return records
+}
+
+func (a *App) nodeState(record *nodekernel.Record, now time.Time) string {
+	if record == nil {
+		return "not_ready"
+	}
+	if !record.Active() {
+		return "retired"
+	}
+	heartbeatFresh := nodekernel.HeartbeatFresh(record.LastHeartbeatAt, now, a.heartbeatFreshnessWindow)
+	summaryFresh := nodekernel.SummaryFresh(record.Summary, now, a.summaryFreshnessWindow)
+	if !heartbeatFresh || !summaryFresh {
+		return "stale"
+	}
+	if axnodedReadySummary(record.Summary) {
+		return "ready"
+	}
+	return "not_ready"
+}
+
+func axnodedReadySummary(summary *nodev1.NodeSummary) bool {
+	if summary == nil || summary.GetComponents() == nil || summary.GetComponents().GetAxnoded() == nil {
+		return false
+	}
+	axnoded := summary.GetComponents().GetAxnoded()
+	return axnoded.GetReady() && axnoded.GetState() == nodev1.ComponentState_COMPONENT_STATE_READY
+}
+
+type nodeChargedResources struct {
+	cpuMilli              int64
+	memoryBytes           int64
+	ephemeralStorageBytes int64
+	instances             int64
+}
+
+type nodeResourceObservation struct {
+	nodeID               string
+	resource             string
+	capacity             int64
+	allocatable          int64
+	effectiveAllocatable int64
+	charged              int64
+}
+
+func (a *App) activeChargedResources(ctx context.Context) (map[string]nodeChargedResources, error) {
+	rows, err := a.db.Pool().Query(ctx, `
+		SELECT node_id, COALESCE(sum(cpu_request_milli), 0), COALESCE(sum(sandbox_memory_request_bytes), 0), COALESCE(sum(ephemeral_storage_request_bytes), 0), COUNT(*)
+		FROM allocations
+		WHERE lifecycle_state <> 'ALLOCATION_LIFECYCLE_STATE_RELEASED'
+		GROUP BY node_id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query charged resources: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]nodeChargedResources{}
+	for rows.Next() {
+		var nodeID string
+		var charged nodeChargedResources
+		if err := rows.Scan(&nodeID, &charged.cpuMilli, &charged.memoryBytes, &charged.ephemeralStorageBytes, &charged.instances); err != nil {
+			return nil, err
+		}
+		out[nodeID] = charged
+	}
+	return out, rows.Err()
+}
+
+func observeNodeResource(observe sdkobs.Int64GaugeObserver, observation nodeResourceObservation) {
+	observe(observation.capacity, nodeResourceAttrs(observation.nodeID, observation.resource, "capacity")...)
+	observe(observation.allocatable, nodeResourceAttrs(observation.nodeID, observation.resource, "allocatable")...)
+	observe(observation.effectiveAllocatable, nodeResourceAttrs(observation.nodeID, observation.resource, "effective_allocatable")...)
+	observe(observation.charged, nodeResourceAttrs(observation.nodeID, observation.resource, "charged")...)
+	observe(maxInt64(observation.effectiveAllocatable-observation.charged, 0), nodeResourceAttrs(observation.nodeID, observation.resource, "available")...)
+}
+
+func observeNodePool(observe sdkobs.Int64GaugeObserver, nodeID, resource string, idle, using, capacity, unavailable int64) {
+	observe(idle, nodeResourceAttrs(nodeID, resource, "idle")...)
+	observe(using, nodeResourceAttrs(nodeID, resource, "using")...)
+	observe(capacity, nodeResourceAttrs(nodeID, resource, "capacity")...)
+	observe(unavailable, nodeResourceAttrs(nodeID, resource, "unavailable")...)
+}
+
+func observeNodeStorage(observe sdkobs.Int64GaugeObserver, nodeID string, storage *nodev1.NodeStorageSummary) {
+	if storage == nil || storage.GetTarget() == "" {
+		return
+	}
+	observe(boolToInt64(storage.GetCollected()), nodeStorageAttrs(nodeID, storage.GetTarget(), "collected")...)
+	if !storage.GetCollected() {
+		return
+	}
+	observe(storage.GetCapacityBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "capacity")...)
+	observe(storage.GetUsedBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "used")...)
+	observe(storage.GetAvailableBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "available")...)
+	observe(storage.GetInodesTotal(), nodeStorageAttrs(nodeID, storage.GetTarget(), "inodes_total")...)
+	observe(storage.GetInodesUsed(), nodeStorageAttrs(nodeID, storage.GetTarget(), "inodes_used")...)
+	observe(storage.GetInodesAvailable(), nodeStorageAttrs(nodeID, storage.GetTarget(), "inodes_available")...)
+	observe(storage.GetSystemReserveBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "system_reserve")...)
+	observe(storage.GetChargedBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "charged")...)
+	observe(storage.GetAllocatableBytes(), nodeStorageAttrs(nodeID, storage.GetTarget(), "allocatable")...)
+	observe(storage.GetActiveAllocations(), nodeStorageAttrs(nodeID, storage.GetTarget(), "active_allocations")...)
+}
+
+func observeNodeBPFNet(observe sdkobs.Int64GaugeObserver, nodeID string, bpfnet *nodev1.BpfNetSummary) {
+	if bpfnet == nil {
+		return
+	}
+	observe(boolToInt64(bpfnet.GetEnabled()), nodeBPFNetAttrs(nodeID, "enabled")...)
+	observe(boolToInt64(bpfnet.GetReady()), nodeBPFNetAttrs(nodeID, "ready")...)
+}
+
+func nodeResourceAttrs(nodeID, resource, state string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(sdkobs.AttrNodeID, nodeID),
+		attribute.String(sdkobs.AttrResource, resource),
+		attribute.String(sdkobs.AttrState, state),
+	}
+}
+
+func nodeStorageAttrs(nodeID, storage, state string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(sdkobs.AttrNodeID, nodeID),
+		attribute.String(sdkobs.AttrStorage, storage),
+		attribute.String(sdkobs.AttrState, state),
+	}
+}
+
+func nodeBPFNetAttrs(nodeID, state string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(sdkobs.AttrNodeID, nodeID),
+		attribute.String(sdkobs.AttrState, state),
+	}
+}
+
+func boolToInt64(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}

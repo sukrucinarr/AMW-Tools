@@ -1,0 +1,280 @@
+# Axern Devbox Workflow
+
+Axern's repo-local devbox is the default Linux workspace for source development on the node runtime stack. It is started by `scripts/devbox/devbox.sh` through root Make targets and does not depend on the private Runx devbox CLI.
+
+The devbox image includes Go, Node.js, pnpm, Python, uv, Postgres, Docker CLI, `runsc`, SSH, and the filesystem/network/debug tools used by runtime development.
+
+## Start
+
+Build the image once:
+
+```bash
+make devbox-image-build
+```
+
+Start the devbox container:
+
+```bash
+make devbox-up
+```
+
+`make devbox-up` starts `sshd`, mounts the repository at the same host path, mounts the host Docker socket, and writes a managed `Host axern-devbox` block to `~/.ssh/config`. It prints a VS Code Remote-SSH command such as:
+
+```bash
+code --remote ssh-remote+axern-devbox /path/to/axern
+```
+
+Enter without SSH when needed:
+
+```bash
+make devbox-shell
+```
+
+Check or stop the container:
+
+```bash
+make devbox-status
+make devbox-down
+```
+
+## Standalone Stack
+
+The recommended daily workflow is to run the Axern services directly inside the devbox, without Docker Compose:
+
+```bash
+make devbox-stack-up
+make devbox-stack-status
+```
+
+This starts repo-local Postgres plus:
+
+- `controld`
+- `tunneld`
+- `imagemgr`
+- `egressd`
+- `axnoded`
+- `node-tunneld`
+- `gatewayd`
+
+State and logs live under `.dev/stack`:
+
+- Postgres data: `.dev/stack/postgres`
+- Logs: `.dev/stack/logs`
+- Pid files: `.dev/stack/pids`
+- Dev-only helper binaries: `.dev/stack/bin`
+
+For critical runtime log meanings, see [Runtime Logs](./runtime-logs.md).
+
+Common operations from the host:
+
+```bash
+make devbox-stack-status
+make devbox-stack-logs SERVICE=gatewayd
+make devbox-stack-logs SERVICE=all
+make devbox-stack-down
+make devbox-stack-reset
+```
+
+When already attached to the devbox through VS Code Remote-SSH or `make devbox-shell`, use the inner equivalents:
+
+```bash
+make dev-stack-status
+make dev-stack-logs SERVICE=gatewayd
+make dev-stack-logs SERVICE=all
+make dev-stack-down
+```
+
+## Restart After Edits
+
+For most source edits, restart only the affected service:
+
+```bash
+make devbox-stack-restart SERVICE=gatewayd
+make devbox-stack-restart SERVICE=axnoded
+make devbox-stack-restart SERVICE=imagemgr
+make devbox-stack-restart SERVICE=egressd
+make devbox-stack-restart SERVICE=tunneld
+make devbox-stack-restart SERVICE=controld
+```
+
+Restart behavior is dependency-aware:
+
+- `gatewayd`: restarts only `gatewayd`.
+- `axnoded`: restarts `axnoded` and `node-tunneld`.
+- `egressd`: restarts `egressd`, `axnoded`, and `node-tunneld`.
+- `imagemgr`: restarts `imagemgr`, `axnoded`, and `node-tunneld`.
+- `tunneld`: rebuilds `tunnel-agent`, then restarts `tunneld` and `node-tunneld`.
+- `controld`: runs migrations, then restarts `controld` plus services that depend on the control plane.
+- `postgres`: restarts the full stack while keeping Postgres data.
+
+Inside the devbox, use `make dev-stack-restart SERVICE=<name>`.
+
+## Single-Service Debugging
+
+For focused debugging, prepare the `.dev` workspace and launch only the service you want:
+
+```bash
+make node-dev-prepare
+make postgres-dev-up
+make controld-dev-run
+make gatewayd-dev-run
+make imagemgr-dev-run
+make egressd-dev-run
+make axnoded-dev-run
+```
+
+Stop the standalone stack before switching to single-service debugging:
+
+```bash
+make dev-stack-down
+```
+
+The full stack and the debug launch targets use the same local ports and sockets, so running both at once causes port or socket conflicts.
+
+Standalone Delve DAP helpers are also available for terminal-driven debugging:
+
+```bash
+make axnoded-debug-server
+make imagemgr-debug-server
+```
+
+These start external Delve DAP servers on:
+
+- `axnoded`: `127.0.0.1:43001`
+- `imagemgr`: `127.0.0.1:43002`
+
+The checked-in VS Code configuration uses these targets:
+
+- `.vscode/tasks.json` exposes stack up/status/restart and debug preparation.
+
+Use these from a VS Code Remote-SSH window attached to `axern-devbox`, so tasks run inside the Linux devbox. `axnoded` and `imagemgr` use the Go extension's `asRoot` launch mode, so VS Code starts Delve through passwordless `sudo` instead of connecting to a separately launched DAP port.
+
+Accept the workspace extension recommendations in `.vscode/extensions.json` inside the Remote-SSH window. The Go debug configuration schema is contributed by `golang.go`; enable that extension on the remote side before launching the Go daemons.
+
+A practical manual debug startup order is:
+
+1. `Controld: Debug daemon`
+2. `Gatewayd: Debug daemon`
+3. `Imagemgr: Debug daemon`
+4. `Axnoded: Debug daemon`
+
+`Axnoded: Debug daemon` registers `axern-dev-node` with the standalone `controld` at `127.0.0.1:24000` by default. Product CLI commands use `gatewayd`'s control edge at `127.0.0.1:25000`, so workloads can be placed after the four debug services are running.
+
+## Gateway Run Smoke
+
+After the standalone stack is running, load or publish an explicit workload image, then verify the public gateway, control plane, placement, node lifecycle, runsc sandbox, and output path with one foreground Run. Run this from a devbox shell or VS Code Remote-SSH terminal:
+
+```bash
+make axern-dev-build
+
+axern run python:3.12-slim -- \
+  python -c 'print("axern gateway run smoke")'
+```
+
+Use `axern run --detach`, `axern run get`, and `axern run logs --follow` when a smoke needs a longer-lived Allocation for terminal, SSH, or Tunnel validation. There is no `/svc` gateway route or Service lifecycle.
+
+## Standalone CLI Helpers
+
+The devbox exports standalone defaults for both `docker exec` and VS Code Remote-SSH shells:
+
+```bash
+AXERN_ENDPOINT=127.0.0.1:25000
+AXERN_PROXY_MODE=direct
+AXERN_TLS_CA_CERT=$AXERN_DEV_WORKSPACE/.dev/certs/ca.crt
+AXERN_TLS_CERT=$AXERN_DEV_WORKSPACE/.dev/certs/client.crt
+AXERN_TLS_KEY=$AXERN_DEV_WORKSPACE/.dev/certs/client.key
+AXNODED_SOCKET=$AXERN_DEV_WORKSPACE/.dev/run/axnoded.sock
+IMAGEMGR_SOCKET=$AXERN_DEV_WORKSPACE/.dev/run/imagemgr.sock
+```
+
+So direct CLI development commands work without extra flags:
+
+```bash
+go -C apps/cli run . environment list
+go -C runtime/axnoded run ./axctl node check
+```
+
+When the standalone services are running, repo-local Make wrappers remain available as shorter stable aliases:
+
+```bash
+make axern-dev ARGS='svc list'
+make axctl-dev ARGS='node check'
+```
+
+`axern-dev` runs `apps/cli`; `axctl-dev` runs `runtime/axnoded/axctl`.
+
+From the host, the matching devbox wrappers execute the same commands inside the running container:
+
+```bash
+make devbox-axern ARGS='svc list'
+make devbox-axctl ARGS='node check'
+```
+
+For repeated manual use, build repo-local binaries:
+
+```bash
+make axern-dev-build
+make axctl-dev-build
+```
+
+These binaries are written to the repo-local `bin/` directory, which the devbox adds to `PATH` as `$AXERN_DEV_WORKSPACE/bin`.
+
+## Image Build Network Defaults
+
+Image builds use upstream Ubuntu and language package sources by default, with no automatically detected host proxy:
+
+```bash
+make devbox-image-build
+```
+
+Use an explicit regional mirror or proxy when the local network needs one:
+
+```bash
+DEVBOX_APT_MIRROR_SOURCE=aliyun \
+DEVBOX_BUILD_PROXY=http://host.docker.internal:8080 \
+GOPROXY=https://goproxy.cn,direct \
+NPM_CONFIG_REGISTRY=https://registry.npmmirror.com \
+make devbox-image-build
+```
+
+`DEVBOX_BUILD_PROXY` must be an explicit URL reachable from the Docker build container. The repository does not probe or select a host proxy. `GOPROXY` and `NPM_CONFIG_REGISTRY` apply to both the image build and the running devbox.
+
+The devbox wrapper does not set runtime proxy variables inside the container. This keeps VS Code Remote-SSH server downloads, extension installation, and normal shell use independent of host proxy latency. If registry or package downloads inside the running devbox need a proxy, set it in that shell:
+
+```bash
+export HTTP_PROXY=http://host.docker.internal:8080
+export HTTPS_PROXY=http://host.docker.internal:8080
+export NO_PROXY=localhost,127.0.0.1,::1,host.docker.internal,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local
+```
+
+The standalone stack preserves those proxy variables when it starts root-owned runtime daemons through `sudo`.
+
+Select another supported mirror explicitly when needed:
+
+```bash
+DEVBOX_APT_MIRROR_SOURCE=ustc make devbox-image-build
+```
+
+## SSH Customization
+
+Override the host SSH port:
+
+```bash
+DEVBOX_SSH_PORT=23022 make devbox-up
+```
+
+Override the SSH alias:
+
+```bash
+DEVBOX_SSH_CONFIG_HOST=axern-devbox-arm64 make devbox-up
+```
+
+The generated SSH config block is managed by the devbox wrapper and does not rewrite unrelated entries in `~/.ssh/config`.
+
+## Docker Verification
+
+The standalone stack does not require Docker Compose, but the devbox still mounts the host Docker socket for verification flows that intentionally test image and container behavior:
+
+```bash
+make axnoded-verify-docker
+```

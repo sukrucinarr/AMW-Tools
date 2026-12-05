@@ -1,0 +1,216 @@
+package nodekernel
+
+import (
+	"sort"
+	"sync"
+	"time"
+
+	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+type Registry struct {
+	mu    sync.RWMutex
+	nodes map[string]*Record
+}
+
+type Record struct {
+	NodeID          string
+	NodeTarget      string
+	Summary         *nodev1.NodeSummary
+	Lifecycle       LifecycleStatus
+	AdmittedAt      time.Time
+	LastHeartbeatAt time.Time
+	RetiredAt       time.Time
+	RetiredReason   string
+	// ReportedCapabilityChanges contains only changes committed by the
+	// report operation that returned this record. It is transient observability
+	// data and is never part of the registry's durable node state.
+	ReportedCapabilityChanges []CapabilityChange
+}
+
+type CapabilityChange struct {
+	Key        *capabilityv1.CapabilityKey
+	NewState   capabilityv1.CapabilityState
+	ReasonCode capabilityv1.CapabilityReasonCode
+}
+
+type LifecycleStatus string
+
+const (
+	LifecycleActive  LifecycleStatus = "active"
+	LifecycleRevoked LifecycleStatus = "revoked"
+	LifecycleRetired LifecycleStatus = "retired"
+)
+
+func (r *Record) Active() bool {
+	return r != nil && r.Lifecycle == LifecycleActive
+}
+
+type Snapshot struct {
+	Records []*Record
+}
+
+func NewRegistry() *Registry {
+	return &Registry{
+		nodes: make(map[string]*Record),
+	}
+}
+
+func (r *Registry) Report(nodeID string, nodeTarget string, summary *nodev1.NodeSummary, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	record := r.upsertLocked(nodeID, now)
+	record.NodeTarget = nodeTarget
+	record.Summary = CloneNodeSummary(summary)
+	record.LastHeartbeatAt = now
+}
+
+// SyncLifecycle applies the persistent lifecycle state without replacing fresher
+// process-local heartbeat and summary data. It lets every controld replica
+// converge after administrative revocation or retirement.
+func (r *Registry) SyncLifecycle(nodeID string, lifecycle LifecycleStatus, retiredAt time.Time, reason string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	record := r.nodes[nodeID]
+	if record == nil {
+		record = &Record{NodeID: nodeID}
+		r.nodes[nodeID] = record
+	}
+	if record.Lifecycle == LifecycleRetired && lifecycle != LifecycleRetired || record.Lifecycle == LifecycleRevoked && lifecycle == LifecycleActive {
+		return
+	}
+	record.Lifecycle = lifecycle
+	record.RetiredAt = retiredAt
+	record.RetiredReason = reason
+}
+
+func (r *Registry) Get(nodeID string) (*Record, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	record, ok := r.nodes[nodeID]
+	if !ok || record == nil {
+		return nil, false
+	}
+	return cloneRecord(record), true
+}
+
+func (r *Registry) Replace(records []*Record) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.nodes = make(map[string]*Record, len(records))
+	for _, record := range records {
+		if record == nil {
+			continue
+		}
+		r.nodes[record.NodeID] = cloneRecord(record)
+	}
+}
+
+func (r *Registry) Snapshot() Snapshot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := Snapshot{
+		Records: make([]*Record, 0, len(r.nodes)),
+	}
+	for _, record := range r.nodes {
+		if record == nil {
+			continue
+		}
+		out.Records = append(out.Records, cloneRecord(record))
+	}
+	sort.Slice(out.Records, func(i, j int) bool {
+		return out.Records[i].NodeID < out.Records[j].NodeID
+	})
+	return out
+}
+
+func (r *Registry) DebugNodes(now time.Time, heartbeatWindow, summaryWindow time.Duration) []DebugNode {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]DebugNode, 0, len(r.nodes))
+	for _, record := range r.nodes {
+		if record == nil {
+			continue
+		}
+		heartbeatFresh := HeartbeatFresh(record.LastHeartbeatAt, now, heartbeatWindow)
+		summaryFresh := SummaryFresh(record.Summary, now, summaryWindow)
+		freshnessState := ClassifyFreshnessState(heartbeatFresh, summaryFresh)
+		if !record.Active() {
+			heartbeatFresh = false
+			summaryFresh = false
+			freshnessState = string(record.Lifecycle)
+		}
+		out = append(out, DebugNode{
+			NodeID:           record.NodeID,
+			NodeTarget:       record.NodeTarget,
+			Fresh:            heartbeatFresh && summaryFresh,
+			HeartbeatFresh:   heartbeatFresh,
+			SummaryFresh:     summaryFresh,
+			Lifecycle:        record.Lifecycle,
+			FreshnessState:   freshnessState,
+			HeartbeatAgeSecs: HeartbeatAgeSecs(record.LastHeartbeatAt, now),
+			SummaryAgeSecs:   SummaryAgeSecs(record.Summary, now),
+			AdmittedAt:       record.AdmittedAt,
+			LastHeartbeatAt:  record.LastHeartbeatAt,
+			CollectedAt:      SummaryCollectedAt(record.Summary),
+			RetiredAt:        record.RetiredAt,
+			RetiredReason:    record.RetiredReason,
+			Summary:          CloneNodeSummary(record.Summary),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].NodeID < out[j].NodeID
+	})
+	return out
+}
+
+func (r *Registry) upsertLocked(nodeID string, now time.Time) *Record {
+	record, ok := r.nodes[nodeID]
+	if !ok {
+		record = &Record{
+			NodeID:          nodeID,
+			Lifecycle:       LifecycleActive,
+			AdmittedAt:      now,
+			LastHeartbeatAt: now,
+		}
+		r.nodes[nodeID] = record
+		return record
+	}
+	if record.AdmittedAt.IsZero() {
+		record.AdmittedAt = now
+	}
+	return record
+}
+
+func cloneRecord(in *Record) *Record {
+	if in == nil {
+		return nil
+	}
+	return &Record{
+		NodeID:          in.NodeID,
+		NodeTarget:      in.NodeTarget,
+		Summary:         CloneNodeSummary(in.Summary),
+		Lifecycle:       in.Lifecycle,
+		AdmittedAt:      in.AdmittedAt,
+		LastHeartbeatAt: in.LastHeartbeatAt,
+		RetiredAt:       in.RetiredAt,
+		RetiredReason:   in.RetiredReason,
+	}
+}
+
+func CloneNodeSummary(in *nodev1.NodeSummary) *nodev1.NodeSummary {
+	if in == nil {
+		return nil
+	}
+	return proto.Clone(in).(*nodev1.NodeSummary)
+}

@@ -1,0 +1,75 @@
+# Runtime Logs
+
+Use this document to understand the critical runtime stack logs and what each one means. It is environment-neutral: compose, kind, Helm, and future cloud deployments should all map their log collection commands back to these same components and node-local paths.
+
+For local compose and kind commands, see [Local Troubleshooting](../../deploy/local/troubleshooting.md).
+
+## Core Logs
+
+| Component | Log or stream | What to look for |
+| --- | --- | --- |
+| `controld` | process stdout/stderr | node observation ingest, heartbeat freshness, placement rejections, allocation dispatch, Run/Allocation state, gateway and tunnel target resolution |
+| `axnoded` | `/var/log/axnoded/axnoded.log` | control-plane report failures, lifecycle RPCs, sandbox create/delete, OCI bundle generation, runtime command failures, cgroup setup, network setup |
+| `node-tunneld` | `/var/log/axnoded/node-tunneld.log` | node-local tunnel agent restarts, Allocation authority validation, machine-only tunnel socket access, relay connection failures |
+| `imagemgr` | `/var/lib/imagemgr/logs/imagemgr.log` | OCI image import, `/oci_mount`, extraction, overlay mounts and lease cleanup |
+| `egressd` | process stdout/stderr | policy prepare/delete fencing, persistent recovery, orphan reconciliation, enforcement health |
+| `gatewayd` | process stdout/stderr | gateway route resolution, upstream connection failures, HTTP proxying, terminal and SSH forwarding |
+| `tunneld` | process stdout/stderr | relay selection, peer/session pairing, relay drain behavior |
+| `controld-migrate` | job/process stdout/stderr | Postgres schema migration failures |
+| `postgres` | process stdout/stderr | database startup, readiness, connection failures |
+
+## Node-Local Paths
+
+These paths are inside the node runtime environment, such as the compose `node` container, a kind `node-all-in-one` pod, or a future node-runtime host.
+
+| Path                                | Meaning                                                      |
+| ----------------------------------- | ------------------------------------------------------------ |
+| `/var/lib/axnoded/node-config.toml`     | generated axnoded config used by node-all-in-one deployments |
+| `/shared/run/axnoded.sock`          | root-only axnoded operator socket used by `axctl`            |
+| `/shared/run/axnoded-tunnel.sock`   | machine-only Allocation tunnel socket for `node-tunneld`     |
+| `/run/imagemgr/imagemgr.sock`       | axnoded-to-imagemgr image rootfs API socket                  |
+| `/run/egressd/egressd.sock`         | axnoded-to-egressd policy lifecycle API socket               |
+| `/var/lib/axnoded`                  | axnoded runtime state, store, rootfs, filestore              |
+| `/var/lib/imagemgr`                 | imagemgr state, logs, OCI cache and mount records    |
+| `/var/lib/egressd`                  | egressd authoritative prepared policy records                |
+| `/var/log/axnoded/axnoded.log`      | axnoded daemon log                                           |
+| `/var/log/axnoded/node-tunneld.log` | node-tunneld supervisor log                                  |
+
+## Config Fields To Check
+
+The generated config is root-only and does not contain bootstrap tokens. Keep the separate enrollment-token file and node identity bundles out of logs and issue reports. Inspect `/var/lib/axnoded/node-config.toml` when socket paths, node identity, runsc configuration, or image-manager settings look wrong.
+
+| Field                                  | Why it matters                                              |
+| -------------------------------------- | ----------------------------------------------------------- |
+| `plugin.control_plane_target`          | where axnoded registers and reports node state              |
+| `plugin.control_plane_node_id`         | node identity shown in `controld` node summaries            |
+| `plugin.control_plane_node_target`     | internal node address used by gateway/control-plane routing |
+| `plugin.network.nat_backend`           | `iptables` or `ebpf` network path                           |
+| `plugin.runtime.image_manager_socket`  | socket for image-backed rootfs requests                     |
+| `plugin.runtime.runsc.binary`         | gVisor runtime binary path                                  |
+
+## Symptom Map
+
+| Symptom                            | Primary log chain                                                                                                             |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Environment is not healthy         | `controld-migrate`, `postgres`, `controld`, node entrypoint logs                                                              |
+| Workload is not scheduled          | `controld` -> `axnoded`                                                                                                       |
+| Sandbox creation fails             | `controld` -> `/var/log/axnoded/axnoded.log` -> `runsc` errors                                                                |
+| Writable rootfs or workspace fails | `controld` -> `/var/log/axnoded/axnoded.log` -> `runsc` and node-local filestore errors                                       |
+| Image or rootfs fails              | `/var/log/axnoded/axnoded.log` -> `/var/lib/imagemgr/logs/imagemgr.log` -> `/var/lib/imagemgr/daemons/<daemon-id>/daemon.log` |
+| Gateway HTTP or terminal fails     | `gatewayd` -> `controld` -> `/var/log/axnoded/axnoded.log`                                                                    |
+| Tunnel fails                       | `tunneld` -> `controld` -> `/var/log/axnoded/node-tunneld.log` -> `/var/log/axnoded/axnoded.log`                              |
+
+## Ownership Map
+
+| Component      | Owns                                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `controld`     | node observation, placement, allocation dispatch, gateway/tunnel resolution                                          |
+| `axnoded`      | node lifecycle, sandbox creation, runtime bundle, allocation-local writable storage, cgroup/network, root-only operator and separate machine tunnel socket |
+| `egressd`      | node-local egress policy persistence, recovery, reconciliation, and host enforcement                                 |
+| `imagemgr`     | OCI import, image-backed rootfs orchestration, overlay mounts and lease cleanup                                 |
+| `gatewayd`     | Allocation-bound process, file, archive, terminal, SSH, Tunnel, and sandbox forwarding after target resolution       |
+| `tunneld`      | relay-side tunnel session pairing                                                                                    |
+| `node-tunneld` | node-local tunnel agent launch and exact Allocation validation                                                       |
+
+For architecture context, see [Runtime Architecture](../architecture/runtime-architecture.md) and [Runtime Stack](../../.x/runtime-stack.md).

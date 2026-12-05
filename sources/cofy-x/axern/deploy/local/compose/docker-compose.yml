@@ -1,0 +1,253 @@
+volumes:
+  node-imagemgr-state:
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    environment:
+      POSTGRES_DB: axern
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      - "${COMPOSE_STATE_DIR}/postgres:/var/lib/postgresql/data"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d axern"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  controld-migrate:
+    image: ${CONTROLD_IMAGE}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/usr/local/bin/controld-migrate"]
+    command:
+      - -postgres-dsn
+      - postgres://postgres:postgres@postgres:5432/axern?sslmode=disable
+      - up
+
+  controld-access-bootstrap:
+    image: ${CONTROLD_IMAGE}
+    depends_on:
+      controld-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    entrypoint: ["/usr/local/bin/controld-access-bootstrap"]
+    command:
+      - -postgres-dsn
+      - postgres://postgres:postgres@postgres:5432/axern?sslmode=disable
+      - -principal-name
+      - local-admin
+      - -display-name
+      - Local Administrator
+      - -credential-label
+      - local-client
+      - -certificate
+      - /certs/client.crt
+      - -ssh-public-key
+      - /ssh/gateway_client_ed25519.pub
+      - -node-id
+      - ${AXNODED_CONTROL_PLANE_NODE_ID:-node-compose-local}
+      - -enrollment-token-file
+      - /run/secrets/enrollment-token
+    volumes:
+      - "${COMPOSE_STATE_DIR}/certs/client.crt:/certs/client.crt:ro"
+      - "${COMPOSE_STATE_DIR}/ssh/gateway_client_ed25519.pub:/ssh/gateway_client_ed25519.pub:ro"
+      - "${COMPOSE_STATE_DIR}/enrollment-token:/run/secrets/enrollment-token:ro"
+
+  dns-fixture:
+    image: ${NODE_ALL_IN_ONE_IMAGE}
+    restart: unless-stopped
+    entrypoint: ["/usr/local/libexec/axnoded/dns-fixture"]
+    command: ["-listen", "0.0.0.0:53"]
+    healthcheck:
+      test: ["CMD", "/usr/local/libexec/axnoded/dns-fixture", "-check", "127.0.0.1:53"]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
+  controld:
+    image: ${CONTROLD_IMAGE}
+    depends_on:
+      controld-migrate:
+        condition: service_completed_successfully
+      controld-access-bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CONTROLD_POSTGRES_DSN: postgres://postgres:postgres@postgres:5432/axern?sslmode=disable
+      AXERN_SECRETS_MASTER_KEY: ${AXERN_SECRETS_MASTER_KEY}
+      CONTROLD_TLS_CA_CERT: /certs/ca.crt
+      AXERN_WORKLOAD_CLUSTER: axern.local
+      CONTROLD_WORKLOAD_BUNDLE: /certs/controld.pem
+      CONTROLD_WORKLOAD_SIGNER_BUNDLE: /signer/signer.pem
+      HTTP_PROXY: ${CONTAINER_HTTP_PROXY}
+      HTTPS_PROXY: ${CONTAINER_HTTPS_PROXY}
+      NO_PROXY: ${CONTAINER_NO_PROXY}
+      http_proxy: ${CONTAINER_HTTP_PROXY}
+      https_proxy: ${CONTAINER_HTTPS_PROXY}
+      no_proxy: ${CONTAINER_NO_PROXY}
+      CONTROLD_INSECURE_REGISTRIES: ${CONTROLD_INSECURE_REGISTRIES}
+      AXERN_OTEL_ENABLED: ${AXERN_OTEL_ENABLED}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES}
+    command:
+      - -enrollment-address
+      - 0.0.0.0:24002
+      - -grpc-address
+      - 0.0.0.0:24000
+      - -http-address
+      - 0.0.0.0:24001
+      - -heartbeat-freshness-window
+      - 15s
+      - -summary-freshness-window
+      - 15s
+      - -postgres-dsn
+      - postgres://postgres:postgres@postgres:5432/axern?sslmode=disable
+      - -tls-ca-cert
+      - /certs/ca.crt
+      - -tunnel-relays
+      - default,127.0.0.1:${GATEWAY_CONTROL_PORT},tunneld:24100,1,false
+    ports:
+      - "127.0.0.1:${CONTROLD_HTTP_PORT}:24001"
+    volumes:
+      - "${COMPOSE_STATE_DIR}/certs/private/signer.pem:/signer/signer.pem:ro"
+      - "${COMPOSE_STATE_DIR}/certs/ca.crt:/certs/ca.crt:ro"
+      - "${COMPOSE_STATE_DIR}/certs/controld.pem:/certs/controld.pem:ro"
+
+  tunneld:
+    image: ${TUNNELD_IMAGE}
+    user: "${TUNNELD_RUNTIME_UID:-65532}:${TUNNELD_RUNTIME_GID:-65534}"
+    depends_on:
+      - controld
+    restart: unless-stopped
+    command:
+      - -listen
+      - 0.0.0.0:24100
+      - -control-target
+      - controld:24000
+      - -tls-ca-cert
+      - /certs/ca.crt
+      - -workload-bundle
+      - /certs/tunneld.pem
+      - -relay-id
+      - default
+      - -relay-tls-cert
+      - /certs/tunneld.pem
+      - -relay-tls-key
+      - /certs/tunneld.pem
+    volumes:
+      - "${COMPOSE_STATE_DIR}/certs/ca.crt:/certs/ca.crt:ro"
+      - "${COMPOSE_STATE_DIR}/certs/tunneld.pem:/certs/tunneld.pem:ro"
+
+  node:
+    image: ${NODE_ALL_IN_ONE_IMAGE}
+    privileged: true
+    restart: unless-stopped
+    depends_on:
+      controld:
+        condition: service_started
+      dns-fixture:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      AXNODED_SOCKET: /shared/run/axnoded.sock
+      AXNODED_TUNNEL_SOCKET: /shared/run/axnoded-tunnel.sock
+      IMAGEMGR_SOCKET: /run/imagemgr/imagemgr.sock
+      EGRESSD_SOCKET: /run/egressd/egressd.sock
+      AXERN_SANDBOXD_BINARY: /usr/local/libexec/axnoded/axern-sandboxd
+      AXNODED_GRPC_ADDRESS: 0.0.0.0:24010
+      AXNODED_HTTP_ADDRESS: 0.0.0.0:23001
+      AXNODED_CONTROL_PLANE_TARGET: controld:24000
+      AXNODED_CONTROL_PLANE_NODE_ID: ${AXNODED_CONTROL_PLANE_NODE_ID:-node-compose-local}
+      AXNODED_CONTROL_PLANE_NODE_TARGET: node:24010
+      AXNODED_ENROLLMENT_TOKEN_FILE: /bootstrap/enrollment-token
+      AXNODED_CONTROL_PLANE_HEARTBEAT_INTERVAL: 1s
+      AXNODED_CONTROL_PLANE_TLS_CA_CERT: /certs/ca.crt
+      AXERN_WORKLOAD_CLUSTER: axern.local
+      AXNODED_CONTROL_PLANE_ENROLLMENT_TARGET: controld:24002
+      AXNODED_DNS_NAMESERVERS: ${AXNODED_DNS_NAMESERVERS:-}
+      # Local Compose runs inside the Docker VM without a production cgroup
+      # delegation contract. Linux hard-limit qualification uses dedicated
+      # privileged gates instead of claiming enforcement here.
+      AXNODED_CGROUP_ENFORCEMENT: disabled_dev
+      AXNODED_MEMORY_SYSTEM_RESERVE_BYTES: "0"
+      IMAGEMGR_INSECURE_REGISTRIES: ${IMAGEMGR_INSECURE_REGISTRIES}
+      AXNODED_ROOTFS_SNAPSHOT_REPOSITORY: host.docker.internal:5001/axern/rootfs-snapshots
+      AXERN_OTEL_ENABLED: ${AXERN_OTEL_ENABLED}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES},axern.node_id=${AXNODED_CONTROL_PLANE_NODE_ID:-node-compose-local}
+    volumes:
+      - "${COMPOSE_STATE_DIR}/run:/shared/run"
+      - "${COMPOSE_STATE_DIR}/enrollment-token:/bootstrap/enrollment-token:ro"
+      - "${COMPOSE_STATE_DIR}/certs/ca.crt:/certs/ca.crt:ro"
+      - "${COMPOSE_STATE_DIR}/axnoded:/var/lib/axnoded"
+      - "node-imagemgr-state:/var/lib/imagemgr"
+      - "${COMPOSE_STATE_DIR}/egressd:/var/lib/egressd"
+
+  gatewayd:
+    image: ${GATEWAYD_IMAGE}
+    depends_on:
+      - controld
+      - node
+    restart: unless-stopped
+    environment:
+      GATEWAYD_CONTROL_TARGET: controld:24000
+      GATEWAYD_CONTROL_EDGE_ADDRESS: 0.0.0.0:25000
+      GATEWAYD_CONTROL_EDGE_TLS_CA_CERT: /certs/ca.crt
+      GATEWAYD_CONTROL_EDGE_TLS_CERT: /certs/gatewayd.pem
+      GATEWAYD_CONTROL_EDGE_TLS_KEY: /certs/gatewayd.pem
+      GATEWAYD_TUNNEL_RELAY_TARGET: tunneld:24100
+      GATEWAYD_TUNNEL_RELAY_TLS_CA_CERT: /certs/ca.crt
+      GATEWAYD_HTTP_ADDRESS: 0.0.0.0:25080
+      GATEWAYD_SSH_ENABLED: "true"
+      GATEWAYD_SSH_ADDRESS: 0.0.0.0:25022
+      GATEWAYD_SSH_HOST_KEY: /ssh/gateway_host_ed25519
+      GATEWAYD_TLS_CA_CERT: /certs/ca.crt
+      AXERN_WORKLOAD_CLUSTER: axern.local
+      GATEWAYD_WORKLOAD_BUNDLE: /certs/gatewayd.pem
+      AXERN_OTEL_ENABLED: ${AXERN_OTEL_ENABLED}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES}
+    command:
+      - -control-target
+      - controld:24000
+      - -control-edge-address
+      - 0.0.0.0:25000
+      - -control-edge-tls-ca-cert
+      - /certs/ca.crt
+      - -control-edge-tls-cert
+      - /certs/gatewayd.pem
+      - -control-edge-tls-key
+      - /certs/gatewayd.pem
+      - -tunnel-relay-target
+      - tunneld:24100
+      - -tunnel-relay-tls-ca-cert
+      - /certs/ca.crt
+      - -http-address
+      - 0.0.0.0:25080
+      - -ssh-enabled
+      - -ssh-address
+      - 0.0.0.0:25022
+      - -ssh-host-key
+      - /ssh/gateway_host_ed25519
+      - -tls-ca-cert
+      - /certs/ca.crt
+    ports:
+      - "127.0.0.1:${GATEWAY_CONTROL_PORT}:25000"
+      - "127.0.0.1:${GATEWAY_HTTP_PORT}:25080"
+      - "127.0.0.1:${GATEWAY_SSH_PORT}:25022"
+    volumes:
+      - "${COMPOSE_STATE_DIR}/certs/ca.crt:/certs/ca.crt:ro"
+      - "${COMPOSE_STATE_DIR}/certs/gatewayd.pem:/certs/gatewayd.pem:ro"
+      - "${COMPOSE_STATE_DIR}/ssh:/ssh:ro"

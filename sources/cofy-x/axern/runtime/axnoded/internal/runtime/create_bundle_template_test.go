@@ -1,0 +1,127 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/cofy-x/axern/runtime/axnoded/config"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/runtime/contract"
+	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
+	spec "github.com/opencontainers/runtime-spec/specs-go"
+)
+
+func TestRunscCreateContainerUsesBundleTemplateCarrier(t *testing.T) {
+	rootDir := t.TempDir()
+	loader := &trackingBundleLoader{rootDir: rootDir}
+	handler, err := NewRunscServiceHandler(config.Config{RootDir: rootDir}, config.RuntimeInstanceConfig{
+		Binary: writeFakeOCIRuntimeBinary(t, rootDir, "runsc"),
+	}, loader)
+	if err != nil {
+		t.Fatalf("NewRunscServiceHandler() error = %v", err)
+	}
+	disableSandboxReadyWait(t, handler)
+	handler.ignoreCgroups = true
+
+	carrier := &templateCarrierSpy{}
+	profile := runtimeoci.DefaultExecutionProfile()
+	profile.Baseline.NoFileLimit = 2097152
+	templateSource := &runtimeoci.TemplateOptions{Request: newLocalCreateRequest(t)}
+	for idx := 0; idx < 2; idx++ {
+		_, err := handler.PrepareContainer(context.Background(), newLocalCreateRequest(t), contract.HandlerOptions{
+			ContainerID:           fmt.Sprintf("runsc-template-%d", idx),
+			RootfsType:            contract.StartupRootfsTypeLocal,
+			BundleTemplateCarrier: carrier,
+			BundleTemplateSource:  templateSource,
+			ExecutionProfile:      &profile,
+		})
+		if err != nil {
+			t.Fatalf("PrepareContainer(%d) error = %v", idx, err)
+		}
+	}
+
+	if loader.prepareCalls != 1 {
+		t.Fatalf("prepare calls = %d, want 1", loader.prepareCalls)
+	}
+	if loader.materializeCalls != 2 {
+		t.Fatalf("materialize calls = %d, want 2", loader.materializeCalls)
+	}
+	if loader.generateCalls != 0 {
+		t.Fatalf("generate calls = %d, want 0", loader.generateCalls)
+	}
+	if loader.lastTemplateExecutionProfile == nil || loader.lastTemplateExecutionProfile.Baseline.NoFileLimit != 2097152 {
+		t.Fatalf("template execution profile = %#v, want nofile limit 2097152", loader.lastTemplateExecutionProfile)
+	}
+	if loader.lastLoadExecutionProfile == nil || loader.lastLoadExecutionProfile.Baseline.NoFileLimit != 2097152 {
+		t.Fatalf("load execution profile = %#v, want nofile limit 2097152", loader.lastLoadExecutionProfile)
+	}
+}
+
+type templateCarrierSpy struct {
+	template *runtimeoci.BundleTemplate
+}
+
+func (s *templateCarrierSpy) LoadOrPrepareBundleTemplate(prepare func() (*runtimeoci.BundleTemplate, error)) (*runtimeoci.BundleTemplate, bool, error) {
+	if s.template != nil {
+		return s.template, true, nil
+	}
+	template, err := prepare()
+	if err != nil {
+		return nil, false, err
+	}
+	s.template = template
+	return template, false, nil
+}
+
+func (s *templateCarrierSpy) ClearBundleTemplate() {
+	s.template = nil
+}
+
+type trackingBundleLoader struct {
+	rootDir                      string
+	prepareCalls                 int
+	materializeCalls             int
+	generateCalls                int
+	lastTemplateExecutionProfile *runtimeoci.ExecutionProfile
+	lastLoadExecutionProfile     *runtimeoci.ExecutionProfile
+}
+
+func (*trackingBundleLoader) ConfigurationDigest() (string, error) { return "test-loader", nil }
+
+func (l *trackingBundleLoader) PrepareBundleTemplate(options runtimeoci.TemplateOptions) (*runtimeoci.BundleTemplate, error) {
+	l.prepareCalls++
+	l.lastTemplateExecutionProfile = options.ExecutionProfile
+	return &runtimeoci.BundleTemplate{}, nil
+}
+
+func (l *trackingBundleLoader) MaterializeBundle(template *runtimeoci.BundleTemplate, options runtimeoci.LoadOptions) (string, *spec.Spec, error) {
+	l.materializeCalls++
+	l.lastLoadExecutionProfile = options.ExecutionProfile
+	bundleDir := filepath.Join(l.rootDir, "containers", options.ContainerID)
+	if err := os.MkdirAll(bundleDir, 0755); err != nil {
+		return "", nil, err
+	}
+	rootfsDir := options.Request.GetRootfs().GetRootDir()
+	ociSpec := &spec.Spec{
+		Annotations: map[string]string{"loader": "tracking"},
+		Process:     &spec.Process{},
+		Root:        &spec.Root{Path: rootfsDir, Readonly: true},
+		Linux:       &spec.Linux{},
+	}
+	data, err := json.Marshal(ociSpec)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, config.ContainerSpecFile), data, 0644); err != nil {
+		return "", nil, err
+	}
+	return bundleDir, ociSpec, nil
+}
+
+func (l *trackingBundleLoader) Generate(options runtimeoci.LoadOptions) (string, *spec.Spec, error) {
+	l.generateCalls++
+	return "", nil, fmt.Errorf("unexpected fallback generate")
+}

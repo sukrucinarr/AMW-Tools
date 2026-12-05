@@ -1,0 +1,71 @@
+package allocation
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/cofy-x/axern/lib/go/networkpolicy"
+	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
+	"github.com/cofy-x/axern/runtime/axnoded/internal/container"
+	runtimeoci "github.com/cofy-x/axern/runtime/axnoded/internal/runtime/oci"
+	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func (h *Controller) prepareEgressPolicy(ctx context.Context, request *runtime.StartRequest, resource container.OccupiedResource) (bool, error) {
+	policy := request.GetNetwork().GetEgressPolicy()
+	if request == nil || policy == nil {
+		return false, nil
+	}
+	if h.egress == nil {
+		return false, fmt.Errorf("egressd is required for a sandbox network policy")
+	}
+	sandboxIP := strings.TrimSpace(containerIPFromResource(resource))
+	if sandboxIP == "" {
+		return false, fmt.Errorf("sandbox network policy requires an allocated interface IP")
+	}
+	var upstreams []string
+	if networkpolicy.RequiresDNSUpstreams(policy) {
+		dnsConfig := h.config.PluginConfig.RuntimeConfig.DNS
+		var err error
+		upstreams, err = runtimeoci.ResolveRuntimeDNSNameservers(runtimeoci.RuntimeDNSConfig{
+			Nameservers: append([]string(nil), dnsConfig.Nameservers...), SearchDomains: append([]string(nil), dnsConfig.SearchDomains...), Options: append([]string(nil), dnsConfig.Options...),
+		})
+		if err != nil {
+			return false, fmt.Errorf("resolve trusted egress DNS upstreams: %w", err)
+		}
+	}
+	prepared, err := h.egress.Prepare(ctx, request.GetAllocationID(), sandboxIP, policy, upstreams)
+	if err != nil {
+		// The RPC may have crossed the dataplane boundary before transport or
+		// persistence failure became visible. Treat ownership as uncertain and
+		// require Delete before releasing this source IP.
+		return true, fmt.Errorf("prepare egress policy: %w", err)
+	}
+	if prepared == nil || prepared.GetAllocationID() != request.GetAllocationID() || prepared.GetSandboxIp() != sandboxIP || !proto.Equal(prepared.GetPolicy(), policy) {
+		return true, fmt.Errorf("egressd returned a policy outside the allocation binding")
+	}
+	return true, nil
+}
+
+func (h *Controller) allocationHasEgressPolicy(allocationID string) bool {
+	for _, dependency := range h.CapabilityRequirements(allocationID) {
+		switch dependency.GetKey().GetPlatform() {
+		case capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_DNS_POLICY_ENFORCEMENT,
+			capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_STRICT_EGRESS_ENFORCEMENT:
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Controller) deleteEgressPolicy(ctx context.Context, allocationID string) error {
+	if h.egress == nil {
+		return nil
+	}
+	if err := h.egress.Delete(ctx, allocationID); err != nil {
+		return fmt.Errorf("delete egress policy: %w", err)
+	}
+	return nil
+}

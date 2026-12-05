@@ -1,0 +1,167 @@
+package pgadmin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	allocationkernel "github.com/cofy-x/axern/control/controld/internal/kernel/allocation"
+	pgallocation "github.com/cofy-x/axern/control/controld/internal/postgres/allocation"
+	pgtunnel "github.com/cofy-x/axern/control/controld/internal/postgres/tunnel"
+	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
+	runv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/run/v1"
+	tunnelv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/tunnel/v1"
+	"github.com/cofy-x/axern/sdk/go/runstate"
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
+)
+
+type lockedLifecycleRetry struct {
+	Item            allocationkernel.LifecycleRetryItem
+	AllocationState string
+}
+
+func lockLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) (*lockedLifecycleRetry, error) {
+	// Lock the Allocation and its queue row before reading the clearance view.
+	// A release committing while we wait can publish a snapshot and retain
+	// the same queue row. Read the committed Run result after taking the locks.
+	var state string
+	err := tx.QueryRow(ctx, `
+		SELECT a.lifecycle_state
+		FROM allocations a
+		JOIN allocation_reconcile_queue q ON q.allocation_id = a.allocation_id
+		WHERE a.allocation_id = $1
+		FOR UPDATE OF a, q
+	`, strings.TrimSpace(allocationID)).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, grpcstatus.Errorf(codes.NotFound, "allocation lifecycle retry %q not found", allocationID)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock allocation lifecycle retry: %w", err)
+	}
+	item, err := loadLifecycleRetry(ctx, tx, allocationID, now)
+	if err != nil {
+		return nil, err
+	}
+	item.AgeSeconds = int64(now.Sub(item.CreatedAt).Seconds())
+	return &lockedLifecycleRetry{Item: *item, AllocationState: state}, nil
+}
+
+func loadLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) (*allocationkernel.LifecycleRetryItem, error) {
+	item, ok, err := pgallocation.LoadLifecycleRetry(ctx, tx, allocationID, now)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, grpcstatus.Errorf(codes.NotFound, "allocation lifecycle retry %q not found", allocationID)
+	}
+	return item, nil
+}
+
+func failRunLifecycleRetry(ctx context.Context, tx pgx.Tx, item allocationkernel.LifecycleRetryItem, message string, now time.Time) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE allocations
+		SET lifecycle_state = $2, updated_at = $3
+		WHERE allocation_id = $1 AND run_id = $4
+	`, item.AllocationID, commonv1.AllocationLifecycleState_ALLOCATION_LIFECYCLE_STATE_RELEASING.String(), now.UTC(), item.RunID); err != nil {
+		return fmt.Errorf("fail run allocation: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE runs
+		SET status = $2, diagnostic_code = $3, message = $4, version = version + 1, updated_at = $5
+		WHERE run_id = $1 AND status <> ALL($6::text[])
+	`, item.RunID, runv1.RunStatus_RUN_STATUS_FAILED.String(), commonv1.WorkloadDiagnosticCode_WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR.String(), strings.TrimSpace(message), now.UTC(), runstate.TerminalNames())
+	if err != nil {
+		return fmt.Errorf("fail run lifecycle retry: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return grpcstatus.Errorf(codes.FailedPrecondition, "run allocation lifecycle retry %q cannot be failed because the run is already terminal", item.AllocationID)
+	}
+	if err := pgallocation.RevokeExecutionAccessGrants(ctx, tx, item.AllocationID); err != nil {
+		return err
+	}
+	if err := pgtunnel.RevokeActiveForAllocationsTx(ctx, tx, pgtunnel.RevokeActiveForAllocationsRequest{
+		AllocationIDs: []string{item.AllocationID},
+		Reason:        "admin failed run allocation lifecycle retry",
+		ReasonCode:    tunnelv1.TunnelSessionEventReasonCode_TUNNEL_SESSION_EVENT_REASON_CODE_ALLOCATION_ENDED,
+		Now:           now,
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE allocation_reconcile_queue
+		SET reconcile_attempts = 0, next_run_at = $2,
+			last_error = '', claim_owner = '', claim_expires_at = NULL, updated_at = $2
+		WHERE allocation_id = $1
+	`, item.AllocationID, now.UTC()); err != nil {
+		return fmt.Errorf("schedule cleanup after failed allocation create: %w", err)
+	}
+	return nil
+}
+
+func deleteLifecycleRetry(ctx context.Context, tx pgx.Tx, allocationID string) error {
+	tag, err := tx.Exec(ctx, `
+		DELETE FROM allocation_reconcile_queue
+		WHERE allocation_id = $1
+	`, strings.TrimSpace(allocationID))
+	if err != nil {
+		return fmt.Errorf("delete allocation lifecycle retry: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return grpcstatus.Errorf(codes.NotFound, "allocation lifecycle retry %q not found", allocationID)
+	}
+	return nil
+}
+
+func requireNoActiveAllocationCleanupState(ctx context.Context, tx pgx.Tx, allocationID string, now time.Time) error {
+	var activeAccessGrants int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM allocation_access_grants
+		WHERE allocation_id = $1 AND revoked = FALSE AND expires_at > $2
+	`, strings.TrimSpace(allocationID), now.UTC()).Scan(&activeAccessGrants); err != nil {
+		return fmt.Errorf("count active allocation access grants: %w", err)
+	}
+	if activeAccessGrants > 0 {
+		return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q has active allocation access grants", allocationID)
+	}
+	var activeTunnels int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM tunnel_sessions
+		WHERE allocation_id = $1
+		  AND status IN ($2, $3, $4)
+	`, strings.TrimSpace(allocationID),
+		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_PENDING.String(),
+		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_RUNNING.String(),
+		tunnelv1.TunnelSessionStatus_TUNNEL_SESSION_STATUS_DEGRADED.String()).Scan(&activeTunnels); err != nil {
+		return fmt.Errorf("count active allocation tunnels: %w", err)
+	}
+	if activeTunnels > 0 {
+		return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q has active tunnel sessions", allocationID)
+	}
+	return nil
+}
+
+func requireRunConvergedForClear(ctx context.Context, tx pgx.Tx, item allocationkernel.LifecycleRetryItem) error {
+	var status string
+	err := tx.QueryRow(ctx, `
+		SELECT status
+		FROM runs
+		WHERE run_id = $1
+		FOR UPDATE
+	`, strings.TrimSpace(item.RunID)).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock run owner for lifecycle retry clear: %w", err)
+	}
+	if runstate.IsTerminal(runv1.RunStatus(runv1.RunStatus_value[status])) {
+		return nil
+	}
+	return grpcstatus.Errorf(codes.FailedPrecondition, "allocation lifecycle retry %q cannot be cleared while run status is %s", item.AllocationID, status)
+}

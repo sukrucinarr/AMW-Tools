@@ -1,0 +1,427 @@
+package placement
+
+import (
+	"testing"
+	"time"
+
+	nodekernel "github.com/cofy-x/axern/control/controld/internal/kernel/node"
+	placementkernel "github.com/cofy-x/axern/control/controld/internal/kernel/placement"
+	resourcekernel "github.com/cofy-x/axern/control/controld/internal/kernel/resource"
+	"github.com/cofy-x/axern/control/controld/internal/testutil/controldtest"
+	nodev1 "github.com/cofy-x/axern/internal/proto/gen/axern/private/control/node/v1"
+	capabilityv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1"
+	commonv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func TestHasWarmRuntimeSlotUsesAggregateContract(t *testing.T) {
+	pools := &nodev1.PoolsSummary{
+		RuntimeSlots: &nodev1.PoolState{Idle: 4},
+	}
+	if !hasWarmRuntimeSlot(pools) {
+		t.Fatal("hasWarmRuntimeSlot() = false, want aggregate idle slot to be authoritative")
+	}
+}
+
+func TestPlanReturnsRejectedCandidatesWithExplicitReasons(t *testing.T) {
+	engine := NewEngine(Config{
+		HeartbeatFreshnessWindow: 15 * time.Second,
+		SummaryFreshnessWindow:   15 * time.Second,
+	})
+	base := time.Date(2026, 4, 21, 12, 0, 0, 0, time.UTC)
+
+	snapshot := nodekernel.Snapshot{
+		Records: []*nodekernel.Record{
+			record("stale-heartbeat", []string{"runsc"}, readySummary(base.Add(10*time.Second)), base),
+			record("stale-summary", []string{"runsc"}, readySummary(base), base.Add(20*time.Second)),
+			record("eligible", []string{"runsc"}, readySummary(base.Add(20*time.Second)), base.Add(20*time.Second)),
+		},
+	}
+
+	eligible, rejected := engine.Plan(snapshot, &placementkernel.Request{
+		RootfsKey:  "local:/tmp/rootfs",
+		RootfsType: nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType:  nodev1.MountType_MOUNT_TYPE_LOCAL,
+	}, base.Add(20*time.Second))
+	if len(eligible) != 1 || eligible[0].GetNodeID() != "eligible" {
+		t.Fatalf("unexpected eligible candidates: %#v", eligible)
+	}
+	if len(rejected) != 2 {
+		t.Fatalf("expected 2 rejected candidates, got %d", len(rejected))
+	}
+	assertRejectedReasons(t, rejected[0], "stale-heartbeat", placementkernel.RejectionReasonStaleHeartbeat)
+	assertRejectedReasons(t, rejected[1], "stale-summary",
+		placementkernel.RejectionReasonStaleSummary,
+		placementkernel.RejectionReasonNetworkUnsupported,
+		placementkernel.RejectionReasonNodeMemoryBudgetUnavailable,
+	)
+}
+
+func TestPlanComponentGatingByMountType(t *testing.T) {
+	engine := NewEngine(Config{})
+	now := time.Date(2026, 4, 21, 13, 0, 0, 0, time.UTC)
+
+	localOnly := readySummary(now)
+	localOnly.Components.Imagemgr.State = nodev1.ComponentState_COMPONENT_STATE_DISABLED
+	localOnly.Components.Imagemgr.Reachable = false
+
+	snapshot := nodekernel.Snapshot{
+		Records: []*nodekernel.Record{
+			record("local-node", []string{"runsc"}, localOnly, now),
+			record("remote-node", []string{"runsc"}, readySummary(now), now),
+		},
+	}
+
+	eligible, rejected := engine.Plan(snapshot, &placementkernel.Request{
+		RootfsKey:  "image:repo/app:oci",
+		RootfsType: nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:  nodev1.MountType_MOUNT_TYPE_OCI,
+	}, now)
+	if len(eligible) != 1 || eligible[0].GetNodeID() != "remote-node" {
+		t.Fatalf("expected only remote node to be eligible for oci: %#v %#v", eligible, rejected)
+	}
+	assertRejectedReasons(t, rejected[0], "local-node", placementkernel.RejectionReasonImagemgrUnavailable)
+
+}
+
+func TestEROFSLocalityRequiresObservedCompatibility(t *testing.T) {
+	now := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
+	rootfsKey := "sha256:erofs-image"
+	summary := readySummary(now)
+	summary.Locality = []*nodev1.LocalitySummary{{Key: rootfsKey, RootfsType: nodev1.RootfsType_ROOTFS_TYPE_IMAGE, MountType: nodev1.MountType_MOUNT_TYPE_EROFS, Mounted: true}}
+	record := record("node-erofs", []string{"runsc"}, summary, now)
+	request := &placementkernel.Request{RootfsKey: rootfsKey, RootfsType: nodev1.RootfsType_ROOTFS_TYPE_IMAGE, MountType: nodev1.MountType_MOUNT_TYPE_OCI}
+
+	eligible, rejected := NewEngine(Config{}).Plan(nodekernel.Snapshot{Records: []*nodekernel.Record{record}}, request, now)
+	if len(eligible) != 0 || len(rejected) != 1 {
+		t.Fatalf("without EROFS evidence eligible=%#v rejected=%#v", eligible, rejected)
+	}
+	assertRejectedReasons(t, rejected[0], "node-erofs", placementkernel.RejectionReasonCapabilityUnsupported)
+
+	erofs := availableCapabilitySnapshot(now, capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_ROOTFS_LOWER_EROFS).GetObservations()[0]
+	summary.CapabilitySnapshot.Observations = append(summary.CapabilitySnapshot.Observations, erofs)
+	eligible, rejected = NewEngine(Config{}).Plan(nodekernel.Snapshot{Records: []*nodekernel.Record{record}}, request, now)
+	if len(eligible) != 1 || len(rejected) != 0 {
+		t.Fatalf("with EROFS evidence eligible=%#v rejected=%#v", eligible, rejected)
+	}
+	candidateRequest, err := requestForCandidate(request, record, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidateRequest.GetMountType() != nodev1.MountType_MOUNT_TYPE_EROFS || !containsPlatform(candidateRequest.GetCapabilityRequirements(), capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_ROOTFS_LOWER_EROFS) {
+		t.Fatalf("candidate request = %#v, want EROFS dependency", candidateRequest)
+	}
+}
+
+func TestPlanSortsByFixedTuple(t *testing.T) {
+	engine := NewEngine(Config{})
+	now := time.Date(2026, 4, 21, 15, 0, 0, 0, time.UTC)
+
+	hot := readySummary(now)
+	hot.Locality = []*nodev1.LocalitySummary{{
+		Key:                      "image:repo/app:latest",
+		RootfsType:               nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:                nodev1.MountType_MOUNT_TYPE_OCI,
+		Mounted:                  true,
+		RetainedRootfsCount:      2,
+		RetainedEnvironmentCount: 1,
+	}}
+	warm := readySummary(now)
+	warm.Locality = []*nodev1.LocalitySummary{{
+		Key:                      "image:repo/app:latest",
+		RootfsType:               nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:                nodev1.MountType_MOUNT_TYPE_OCI,
+		Mounted:                  false,
+		RetainedRootfsCount:      1,
+		RetainedEnvironmentCount: 1,
+	}}
+
+	eligible, _ := engine.Plan(nodekernel.Snapshot{
+		Records: []*nodekernel.Record{
+			record("node-hot", []string{"runsc"}, hot, now),
+			record("node-warm", []string{"runsc"}, warm, now),
+		},
+	}, &placementkernel.Request{
+		RootfsKey:  "image:repo/app:latest",
+		RootfsType: nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:  nodev1.MountType_MOUNT_TYPE_OCI,
+	}, now)
+	if len(eligible) != 2 || eligible[0].GetNodeID() != "node-hot" || eligible[1].GetNodeID() != "node-warm" {
+		t.Fatalf("unexpected candidate order: %#v", eligible)
+	}
+	if eligible[0].GetState() != placementkernel.CandidateStateEligible {
+		t.Fatalf("expected eligible state, got %#v", eligible[0])
+	}
+}
+
+func TestPlanRejectsSelectorCapabilityAndResourceAdmission(t *testing.T) {
+	engine := NewEngine(Config{})
+	now := time.Date(2026, 4, 21, 16, 0, 0, 0, time.UTC)
+
+	restricted := readySummary(now)
+	restricted.Labels = map[string]string{"zone": "us-east-1"}
+	restricted.CapabilitySnapshot = nil
+	restricted.NodeState = nodev1.NodeState_NODE_STATE_DRAINING
+	restricted.Allocatable = &commonv1.ResourceQuantity{
+		CpuMilli:    1000,
+		MemoryBytes: 1024,
+	}
+	setTestMemoryCapacity(restricted, 1024)
+
+	eligible, rejected := engine.Plan(nodekernel.Snapshot{
+		Records: []*nodekernel.Record{
+			record("node-a", []string{"runsc"}, restricted, now),
+		},
+	}, &placementkernel.Request{
+		RootfsKey:                       "image:repo/app:latest",
+		RootfsType:                      nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:                       nodev1.MountType_MOUNT_TYPE_OCI,
+		RequestedCpuMilli:               200,
+		RequestedMemoryBytes:            256,
+		Network:                         "bridge",
+		ExtensionCapabilityRequirements: []*capabilityv1.ExtensionCapabilityRequirement{{Capability: &capabilityv1.ExtensionCapability{Name: "example.com/gpu"}}},
+		NodeSelector:                    map[string]string{"zone": "us-west-1"},
+	}, now)
+	if len(eligible) != 0 {
+		t.Fatalf("expected no eligible candidates, got %#v", eligible)
+	}
+	assertRejectedReasons(t, rejected[0], "node-a",
+		placementkernel.RejectionReasonNodeDraining,
+		placementkernel.RejectionReasonNodeSelectorMismatch,
+		placementkernel.RejectionReasonNetworkUnsupported,
+		placementkernel.RejectionReasonCapabilityUnsupported,
+	)
+}
+
+func TestPlanRejectsInsufficientMemory(t *testing.T) {
+	engine := NewEngine(Config{})
+	now := time.Date(2026, 4, 21, 17, 0, 0, 0, time.UTC)
+
+	summary := readySummary(now)
+	summary.Allocatable = &commonv1.ResourceQuantity{
+		CpuMilli:    4000,
+		MemoryBytes: 2048,
+	}
+	setTestMemoryCapacity(summary, 2048)
+
+	eligible, rejected := engine.Plan(nodekernel.Snapshot{
+		Records: []*nodekernel.Record{
+			record("node-mem", []string{"runsc"}, summary, now),
+		},
+	}, &placementkernel.Request{
+		RootfsKey:            "image:repo/app:latest",
+		RootfsType:           nodev1.RootfsType_ROOTFS_TYPE_IMAGE,
+		MountType:            nodev1.MountType_MOUNT_TYPE_OCI,
+		RequestedMemoryBytes: 2049,
+	}, now)
+	if len(eligible) != 0 {
+		t.Fatalf("expected no eligible candidates, got %#v", eligible)
+	}
+	assertRejectedReasons(t, rejected[0], "node-mem", placementkernel.RejectionReasonInsufficientMemory)
+}
+
+func TestPlanIgnoresNodeLocalCommitmentForDurableAllocationAccounting(t *testing.T) {
+	now := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
+	summary := readySummary(now)
+	summary.Allocatable = &commonv1.ResourceQuantity{CpuMilli: 4000, MemoryBytes: 2048}
+	setTestMemoryCapacity(summary, 2048)
+	summary.Diagnostics.Memory.LocalCommitmentBytes = 256
+
+	eligible, rejected := NewEngine(Config{}).Plan(nodekernel.Snapshot{Records: []*nodekernel.Record{
+		record("node-memory-ledger", []string{"runsc"}, summary, now),
+	}}, &placementkernel.Request{
+		RootfsKey: "local:/tmp/rootfs", RootfsType: nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType: nodev1.MountType_MOUNT_TYPE_LOCAL, RequestedMemoryBytes: 512,
+	}, now)
+	if len(eligible) != 1 || len(rejected) != 0 {
+		t.Fatalf("eligible=%#v rejected=%#v, want registry prefilter to defer charge accounting to PostgreSQL", eligible, rejected)
+	}
+}
+
+func TestPlanDoesNotTreatRetiringMemoryAsAllocationCharge(t *testing.T) {
+	now := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
+	summary := readySummary(now)
+	summary.Diagnostics.Memory.LocalCommitmentBytes = 15 << 30
+	summary.Diagnostics.Memory.CleanupDebtBytes = 15 << 30
+	summary.Diagnostics.Memory.RetiringCgroupCount = 1
+	eligible, rejected := NewEngine(Config{}).Plan(nodekernel.Snapshot{Records: []*nodekernel.Record{
+		record("node-retiring", []string{"runsc"}, summary, now),
+	}}, &placementkernel.Request{
+		RootfsKey: "local:/tmp/rootfs", RootfsType: nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType: nodev1.MountType_MOUNT_TYPE_LOCAL, RequestedMemoryBytes: 2 << 30,
+	}, now)
+	if len(eligible) != 1 || len(rejected) != 0 {
+		t.Fatalf("eligible=%#v rejected=%#v", eligible, rejected)
+	}
+}
+
+func TestPlanCPUOvercommitPolicy(t *testing.T) {
+	engine := NewEngine(Config{ResourcePolicy: resourcekernel.AdmissionPolicy{CPUOvercommitRatio: 2}})
+	now := time.Date(2026, 5, 8, 12, 0, 0, 0, time.UTC)
+	summary := readySummary(now)
+	summary.Allocatable = &commonv1.ResourceQuantity{CpuMilli: 1000, MemoryBytes: 1 << 30}
+	setTestMemoryCapacity(summary, 1<<30)
+
+	snapshot := nodekernel.Snapshot{Records: []*nodekernel.Record{
+		record("node-cpu", []string{"runsc"}, summary, now),
+	}}
+	eligible, rejected := engine.Plan(snapshot, &placementkernel.Request{
+		RootfsKey:         "local:/tmp/rootfs",
+		RootfsType:        nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType:         nodev1.MountType_MOUNT_TYPE_LOCAL,
+		RequestedCpuMilli: 400,
+	}, now)
+	if len(eligible) != 1 || eligible[0].GetNodeID() != "node-cpu" || len(rejected) != 0 {
+		t.Fatalf("expected node-cpu eligible, got eligible=%#v rejected=%#v", eligible, rejected)
+	}
+
+	eligible, rejected = engine.Plan(snapshot, &placementkernel.Request{
+		RootfsKey:         "local:/tmp/rootfs",
+		RootfsType:        nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType:         nodev1.MountType_MOUNT_TYPE_LOCAL,
+		RequestedCpuMilli: 2100,
+	}, now)
+	if len(eligible) != 0 || len(rejected) != 1 {
+		t.Fatalf("expected node-cpu rejected, got eligible=%#v rejected=%#v", eligible, rejected)
+	}
+	assertRejectedReasons(t, rejected[0], "node-cpu", placementkernel.RejectionReasonInsufficientCPU)
+}
+
+func TestPlanMemoryDoesNotOvercommit(t *testing.T) {
+	engine := NewEngine(Config{ResourcePolicy: resourcekernel.AdmissionPolicy{CPUOvercommitRatio: 2}})
+	now := time.Date(2026, 5, 8, 12, 30, 0, 0, time.UTC)
+	summary := readySummary(now)
+	summary.Allocatable = &commonv1.ResourceQuantity{CpuMilli: 1000, MemoryBytes: 1 << 30}
+	setTestMemoryCapacity(summary, 1<<30)
+
+	snapshot := nodekernel.Snapshot{Records: []*nodekernel.Record{
+		record("node-mem-overcommit", []string{"runsc"}, summary, now),
+	}}
+	eligible, rejected := engine.Plan(snapshot, &placementkernel.Request{
+		RootfsKey:            "local:/tmp/rootfs",
+		RootfsType:           nodev1.RootfsType_ROOTFS_TYPE_LOCAL,
+		MountType:            nodev1.MountType_MOUNT_TYPE_LOCAL,
+		RequestedMemoryBytes: (1 << 30) + 1,
+	}, now)
+	if len(eligible) != 0 || len(rejected) != 1 {
+		t.Fatalf("expected node rejected for memory, got eligible=%#v rejected=%#v", eligible, rejected)
+	}
+	assertRejectedReasons(t, rejected[0], "node-mem-overcommit", placementkernel.RejectionReasonInsufficientMemory)
+}
+
+func TestPlanRejectsRetiredNodeAsNonRetryable(t *testing.T) {
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
+	retired := record("node-retired", []string{"runsc"}, readySummary(now), now)
+	retired.Lifecycle = nodekernel.LifecycleRetired
+	eligible, rejected := NewEngine(Config{}).Plan(nodekernel.Snapshot{Records: []*nodekernel.Record{retired}}, &placementkernel.Request{MountType: nodev1.MountType_MOUNT_TYPE_LOCAL}, now)
+	if len(eligible) != 0 || len(rejected) != 1 {
+		t.Fatalf("eligible=%#v rejected=%#v", eligible, rejected)
+	}
+	assertRejectedReasons(t, rejected[0], "node-retired", placementkernel.RejectionReasonNodeRetired)
+}
+
+func record(nodeID string, runtimes []string, summary *nodev1.NodeSummary, updatedAt time.Time) *nodekernel.Record {
+	return &nodekernel.Record{
+		NodeID:          nodeID,
+		Lifecycle:       nodekernel.LifecycleActive,
+		Summary:         summary,
+		AdmittedAt:      updatedAt,
+		LastHeartbeatAt: updatedAt,
+	}
+}
+
+func assertRejectedReasons(t *testing.T, candidate *placementkernel.Evaluation, nodeID string, want ...placementkernel.RejectionReason) {
+	t.Helper()
+	if candidate.GetNodeID() != nodeID {
+		t.Fatalf("candidate node_id = %q, want %q", candidate.GetNodeID(), nodeID)
+	}
+	if candidate.GetState() != placementkernel.CandidateStateRejected {
+		t.Fatalf("candidate state = %v, want rejected", candidate.GetState())
+	}
+	got := candidate.GetRejectionReasons()
+	if len(got) != len(want) {
+		t.Fatalf("candidate %q rejection reasons = %#v, want %#v", nodeID, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("candidate %q rejection reasons = %#v, want %#v", nodeID, got, want)
+		}
+	}
+}
+
+func readySummary(collectedAt time.Time) *nodev1.NodeSummary {
+	return &nodev1.NodeSummary{
+		CollectedAt: timestamppb.New(collectedAt),
+		NodeState:   nodev1.NodeState_NODE_STATE_READY,
+		CapabilitySnapshot: availableCapabilitySnapshot(collectedAt,
+			capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_NETWORK_BRIDGE,
+			capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_NETWORK_BRIDGE,
+			capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_RUNSC_EPHEMERAL_STORAGE_HARD_LIMIT,
+			capabilityv1.PlatformCapability_PLATFORM_CAPABILITY_RUNSC_EPHEMERAL_STORAGE_HARD_LIMIT,
+		),
+		Allocatable: &commonv1.ResourceQuantity{
+			CpuMilli:    8000,
+			MemoryBytes: 16 << 30,
+		},
+		Capacity: &commonv1.ResourceQuantity{
+			CpuMilli:    8000,
+			MemoryBytes: 20 << 30,
+		},
+		MemoryBudget: &nodev1.NodeMemoryBudget{
+			SourceAllocatableBytes: 17 << 30,
+			SystemReserveBytes:     1 << 30,
+			CapacityIdentity:       "test-boot:test-mount:test-root",
+			Mode:                   nodev1.NodeMemoryBudgetMode_NODE_MEMORY_BUDGET_MODE_CGROUP_V2,
+			SampledAt:              timestamppb.New(collectedAt),
+		},
+		Pools: &nodev1.PoolsSummary{
+			RuntimeSlots: &nodev1.PoolState{Idle: 8, Capacity: 8},
+		},
+		Diagnostics: &nodev1.NodeDiagnostics{
+			Memory:        &nodev1.NodeMemoryDiagnostics{},
+			CgroupPool:    &nodev1.PoolState{Idle: 1, Capacity: 8},
+			InterfacePool: &nodev1.PoolState{Idle: 1, Capacity: 8},
+		},
+		Components: &nodev1.ComponentsSummary{
+			Axnoded: &nodev1.AxnodedSummary{
+				State: nodev1.ComponentState_COMPONENT_STATE_READY,
+				Ready: true,
+			},
+			Imagemgr: &nodev1.ImagemgrSummary{
+				State:     nodev1.ComponentState_COMPONENT_STATE_READY,
+				Reachable: true,
+			},
+			Bpfnet: &nodev1.BpfNetSummary{
+				State:   nodev1.ComponentState_COMPONENT_STATE_READY,
+				Enabled: true,
+				Ready:   true,
+			},
+		},
+	}
+}
+
+func setTestMemoryCapacity(summary *nodev1.NodeSummary, effective int64) {
+	if effective <= 0 {
+		panic("test memory capacity must be positive")
+	}
+	reserve := max(int64(1), effective/4)
+	physical := effective + reserve
+	if summary.Allocatable == nil {
+		summary.Allocatable = &commonv1.ResourceQuantity{}
+	}
+	if summary.Capacity == nil {
+		summary.Capacity = &commonv1.ResourceQuantity{}
+	}
+	summary.Allocatable.MemoryBytes = effective
+	summary.Capacity.MemoryBytes = physical
+	summary.MemoryBudget = &nodev1.NodeMemoryBudget{
+		SourceAllocatableBytes: physical, SystemReserveBytes: reserve,
+		CapacityIdentity: "test-boot:test-mount:test-root",
+		Mode:             nodev1.NodeMemoryBudgetMode_NODE_MEMORY_BUDGET_MODE_CGROUP_V2,
+		SampledAt:        summary.GetCollectedAt(),
+	}
+}
+
+func availableCapabilitySnapshot(observedAt time.Time, platforms ...capabilityv1.PlatformCapability) *capabilityv1.CapabilitySnapshot {
+	return controldtest.AvailableCapabilitySnapshot(observedAt, platforms...)
+}

@@ -1,0 +1,290 @@
+global:
+  imageRegistry: ""
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+scheduling:
+  platform:
+    nodeSelector: {}
+    tolerations: []
+    topologySpread:
+      enabled: false
+      whenUnsatisfiable: ScheduleAnyway
+  observability:
+    nodeSelector: {}
+    tolerations: []
+    topologySpread:
+      enabled: false
+      whenUnsatisfiable: ScheduleAnyway
+  runtime:
+    nodeSelector: {}
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      - key: node-role.kubernetes.io/master
+        operator: Exists
+        effect: NoSchedule
+    topologySpread:
+      enabled: false
+      whenUnsatisfiable: ScheduleAnyway
+
+proxyEnv:
+  NO_PROXY: ""
+
+observability:
+  enabled: false
+  # Operator-owned backends require qualified, digest-pinned image references.
+  resourceAttributes: deployment.environment=kubernetes
+  metricExportIntervalMilliseconds: 15000
+  otlp:
+    endpoint: ""
+    insecure: false
+  collector:
+    replicas: 1
+    image:
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: ""
+    service:
+      type: ClusterIP
+      grpcNodePort: 30317
+      httpNodePort: 30318
+    persistence:
+      enabled: true
+      existingClaim: ""
+      size: 20Gi
+      storageClassName: ""
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "2"
+        memory: 1Gi
+  prometheus:
+    replicas: 1
+    image:
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: ""
+    retention: 15d
+    scrapeInterval: 10s
+    kubernetesDiscovery:
+      enabled: false
+    additionalScrapeConfigs: []
+    persistence:
+      enabled: true
+      existingClaim: ""
+      size: 50Gi
+      storageClassName: ""
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi
+  tempo:
+    replicas: 1
+    image:
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: ""
+    retention: 168h
+    persistence:
+      enabled: true
+      existingClaim: ""
+      size: 50Gi
+      storageClassName: ""
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi
+  loki:
+    replicas: 1
+    image:
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: ""
+    retention: 168h
+    persistence:
+      enabled: true
+      existingClaim: ""
+      size: 50Gi
+      storageClassName: ""
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi
+  grafana:
+    replicas: 1
+    image:
+      repository: ""
+      tag: ""
+      digest: ""
+      pullPolicy: ""
+    admin:
+      existingSecret: ""
+      userKey: username
+      passwordKey: password
+      user: admin
+      password: ""
+    service:
+      type: ClusterIP
+      uiNodePort: 30301
+    persistence:
+      enabled: true
+      existingClaim: ""
+      size: 20Gi
+      storageClassName: ""
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+
+pki:
+  trustDomain: axern.local
+  secretName: axern-pki
+  signerSecretName: axern-pki-signer
+
+auth:
+  bootstrap:
+    principalName: platform-admin
+    displayName: Platform Administrator
+    credentialLabel: bootstrap-admin
+
+secrets:
+  existingSecret: ""
+  secretName: controld-secrets
+  secretsMasterKey: ""
+
+postgres:
+  enabled: true
+  existingSecret: ""
+  secretName: axern-postgres
+  passwordKey: password
+  dsnKey: dsn
+  image:
+    repository: ghcr.io/cofy-x/axern/postgres
+    tag: v0.13.0
+    pullPolicy: ""
+  database: axern
+  username: postgres
+  password: ""
+  dsn: ""
+  persistence:
+    enabled: false
+    existingClaim: ""
+    size: 20Gi
+    storageClassName: ""
+
+controld:
+  replicas: 1
+  image:
+    repository: ghcr.io/cofy-x/axern/controld
+    tag: v0.13.0
+    digest: ""
+    pullPolicy: ""
+  heartbeatFreshnessWindow: 15s
+  summaryFreshnessWindow: 15s
+  postgresMaxConnections: 48
+  reconcileTimeout: 30s
+  retention:
+    enabled: true
+
+tunneld:
+  replicas: 1
+  relayID: default
+  drain: false
+  image:
+    repository: ghcr.io/cofy-x/axern/tunneld
+    tag: v0.13.0
+    digest: ""
+    pullPolicy: ""
+
+node:
+  image:
+    repository: ghcr.io/cofy-x/axern/node-all-in-one
+    tag: v0.13.0
+    digest: ""
+    pullPolicy: ""
+  privileged: true
+  heartbeatInterval: 1s
+  # Tokens are projected only onto their explicitly selected Kubernetes Node.
+  # No runtime pod receives another Node identity\'s enrollment token.
+  enrollment:
+    existingSecret: ""
+    nodes: [] # Explicit records: {nodeName: worker-a, nodeID: independently-assigned-id}
+  runtime:
+    idleRetentionTTL: 5m
+    idleRetentionMax: 8
+    # Optional platform-owned OCI repository. Nodes advertise rootfs snapshot
+    # capability only when this push target is configured.
+    rootfsSnapshotRepository: ""
+  # Required for production. Set this from the environment's memory
+  # qualification receipt; the chart intentionally has no default.
+  memorySystemReserveBytes: ""
+  resourceSource: kubernetes
+  network:
+    # Dedicated per-node sandbox CIDR. Deployments must validate it against
+    # VPC, node, Pod, and Service networks before installation.
+    ipRange: 198.18.0.1/16
+    natBackend: ebpf
+    ebpf:
+      pinPath: /sys/fs/bpf/axern/bpfnet
+      snatMapSize: 262144
+      snatGcInterval: 1s
+      snatTcpIdleTimeout: 5m
+      snatTcpClosingTimeout: 2s
+      snatDatagramIdleTimeout: 10s
+      uplinkDevices: []
+  serviceAccount:
+    create: true
+    name: ""
+  rbac:
+    create: true
+  state:
+    hostPathRoot: /var/lib/axern/node
+  sysctls:
+    userMaxUserNamespaces: 15000
+  registryAuth:
+    existingSecret: ""
+    dockerConfigKey: .dockerconfigjson
+  registryMirrorURL: ""
+
+gatewayd:
+  replicas: 1
+  image:
+    repository: ghcr.io/cofy-x/axern/gatewayd
+    tag: v0.13.0
+    digest: ""
+    pullPolicy: ""
+  controlEdge:
+    publicAddress: localhost:25100
+  ssh:
+    enabled: false
+    existingSecret: ""
+    secretName: gatewayd-ssh
+    hostKey: ""
+  service:
+    type: NodePort
+    controlNodePort: 30250
+    httpNodePort: 30282
+    sshNodePort: 30223

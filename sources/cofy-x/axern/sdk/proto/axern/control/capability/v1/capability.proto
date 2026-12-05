@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package axern.control.capability.v1;
+
+option go_package = "github.com/cofy-x/axern/sdk/go/gen/axern/control/capability/v1;capabilityv1";
+
+import "google/protobuf/timestamp.proto";
+
+// PlatformCapability is the closed set of Axern-owned placement and
+// enforcement claims. User and node configuration cannot manufacture these
+// claims; only the owning observed-capability provider may publish them.
+enum PlatformCapability {
+  PLATFORM_CAPABILITY_UNSPECIFIED = 0;
+  PLATFORM_CAPABILITY_NETWORK_BRIDGE = 1;
+  PLATFORM_CAPABILITY_NETWORK_BPFNET = 2;
+  PLATFORM_CAPABILITY_CGROUP_V2_MEMORY_CONTROLLER = 3;
+  PLATFORM_CAPABILITY_RUNSC_MEMORY_HARD_LIMIT = 4;
+  PLATFORM_CAPABILITY_FILESTORE_OVERLAYFS_UPPER = 5;
+  PLATFORM_CAPABILITY_RUNSC_EPHEMERAL_STORAGE_HARD_LIMIT = 6;
+  PLATFORM_CAPABILITY_ROOTFS_LOWER_EROFS = 7;
+  // Provider facts consumed by derived workload capability definitions.
+  // They are not valid workload requirements on their own.
+  PLATFORM_CAPABILITY_RUNSC_MEMORY_ENFORCEMENT_SELF_TEST = 8;
+  PLATFORM_CAPABILITY_RUNSC_EPHEMERAL_ENFORCEMENT_SELF_TEST = 9;
+  PLATFORM_CAPABILITY_EGRESSD_DNS_POLICY_SELF_TEST = 10;
+  PLATFORM_CAPABILITY_EGRESSD_STRICT_EGRESS_SELF_TEST = 11;
+  // Workload-facing capabilities derived from the egressd self-test facts.
+  PLATFORM_CAPABILITY_DNS_POLICY_ENFORCEMENT = 12;
+  PLATFORM_CAPABILITY_STRICT_EGRESS_ENFORCEMENT = 13;
+  // The node can export a stopped runsc writable layer and publish an
+  // immutable OCI image to the configured platform snapshot repository.
+  PLATFORM_CAPABILITY_ROOTFS_SNAPSHOT = 14;
+}
+
+message ExtensionCapability {
+  // A DNS-qualified name such as example.com/accelerator. Axern-owned DNS
+  // suffixes are reserved and rejected by API and node configuration parsing.
+  string name = 1;
+  // Values use exact-match semantics. An empty value is a valid claim.
+  string value = 2;
+}
+
+message CapabilityKey {
+  oneof kind {
+    PlatformCapability platform = 1;
+    ExtensionCapability extension = 2;
+  }
+}
+
+enum CapabilityState {
+  CAPABILITY_STATE_UNSPECIFIED = 0;
+  CAPABILITY_STATE_AVAILABLE = 1;
+  CAPABILITY_STATE_DEGRADED = 2;
+  CAPABILITY_STATE_UNAVAILABLE = 3;
+  CAPABILITY_STATE_UNKNOWN = 4;
+}
+
+enum CapabilityProvider {
+  CAPABILITY_PROVIDER_UNSPECIFIED = 0;
+  CAPABILITY_PROVIDER_CONFIG = 1;
+  CAPABILITY_PROVIDER_HOST_CGROUP = 2;
+  CAPABILITY_PROVIDER_FILESTORE = 3;
+  CAPABILITY_PROVIDER_RUNSC_SELF_TEST = 4;
+  CAPABILITY_PROVIDER_NETWORK_HEALTH = 5;
+  CAPABILITY_PROVIDER_DERIVED = 6;
+}
+
+enum CapabilityReasonCode {
+  CAPABILITY_REASON_CODE_UNSPECIFIED = 0;
+  CAPABILITY_REASON_CODE_AVAILABLE = 1;
+  CAPABILITY_REASON_CODE_DISABLED = 2;
+  CAPABILITY_REASON_CODE_PROBE_FAILED = 3;
+  CAPABILITY_REASON_CODE_PROBE_ERROR = 4;
+  CAPABILITY_REASON_CODE_EXPIRED = 5;
+  CAPABILITY_REASON_CODE_IDENTITY_CHANGED = 6;
+  CAPABILITY_REASON_CODE_DEPENDENCY_UNAVAILABLE = 7;
+  CAPABILITY_REASON_CODE_RECOVERY_PENDING = 8;
+  CAPABILITY_REASON_CODE_ENFORCEMENT_LOST = 9;
+}
+
+message BootEvidenceIdentity {
+  string boot_id = 1;
+}
+
+message MountEvidenceIdentity {
+  string boot_id = 1;
+  string mount_identity = 2;
+}
+
+message RuntimeEvidenceIdentity {
+  string boot_id = 1;
+  string runtime_binary_digest = 2;
+  string runtime_config_digest = 3;
+}
+
+// CapabilityEvidence identifies the concrete host subject that was inspected.
+// It is descriptive evidence, not an identity, version, or cryptographic
+// proof. Derived and configuration capabilities need no additional evidence.
+message CapabilityEvidence {
+  oneof identity {
+    BootEvidenceIdentity boot = 1;
+    MountEvidenceIdentity mount = 2;
+    RuntimeEvidenceIdentity runtime = 3;
+  }
+}
+
+message CapabilityObservation {
+  CapabilityKey key = 1;
+  CapabilityState state = 2;
+  CapabilityProvider provider = 3;
+  google.protobuf.Timestamp observed_at = 4;
+  google.protobuf.Timestamp valid_until = 5;
+  CapabilityEvidence evidence = 6;
+  CapabilityReasonCode reason_code = 7;
+  string reason = 8;
+}
+
+message CapabilitySnapshot {
+  google.protobuf.Timestamp collected_at = 1;
+  repeated CapabilityObservation observations = 2;
+}
+
+message ExtensionCapabilityRequirement {
+  ExtensionCapability capability = 1;
+}
+
+enum CapabilityLossPolicy {
+  CAPABILITY_LOSS_POLICY_UNSPECIFIED = 0;
+  CAPABILITY_LOSS_POLICY_ADMISSION_ONLY = 1;
+  CAPABILITY_LOSS_POLICY_DEGRADE = 2;
+  CAPABILITY_LOSS_POLICY_FAIL_STOP = 3;
+}
+
+message CapabilityRequirement {
+  CapabilityKey key = 1;
+  CapabilityLossPolicy loss_policy = 2;
+}
+
+enum CapabilityConditionState {
+  CAPABILITY_CONDITION_STATE_UNSPECIFIED = 0;
+  CAPABILITY_CONDITION_STATE_HEALTHY = 1;
+  CAPABILITY_CONDITION_STATE_DEGRADED = 2;
+  CAPABILITY_CONDITION_STATE_FAILED = 3;
+  CAPABILITY_CONDITION_STATE_UNKNOWN = 4;
+}
+
+message CapabilityCondition {
+  CapabilityKey key = 1;
+  CapabilityConditionState state = 2;
+  CapabilityReasonCode reason_code = 3;
+  string message = 4;
+}
+
+message CapabilityConditionSet {
+  google.protobuf.Timestamp observed_at = 1;
+  repeated CapabilityCondition conditions = 2;
+}

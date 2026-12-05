@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AXERN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+version="$(tr -d '[:space:]' < "${AXERN_ROOT}/VERSION")"
+if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && \
+   { [ "${GITHUB_REF_TYPE:-}" != "branch" ] || [ "${GITHUB_REF_NAME:-}" != "main" ]; }; then
+  echo "manual release qualification must run from the main branch" >&2
+  exit 1
+fi
+tag="v${version}"
+if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+  tag="${GITHUB_REF_NAME:-}"
+fi
+if [ "${tag}" != "v${version}" ]; then
+  echo "release tag ${tag} does not match VERSION ${version}" >&2
+  exit 1
+fi
+if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "$(git -C "${AXERN_ROOT}" cat-file -t "refs/tags/${tag}")" != "tag" ]; then
+  echo "release tag ${tag} must be annotated" >&2
+  exit 1
+fi
+if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+  go_tag="sdk/go/${tag}"
+  go_tag_refs="$(git -C "${AXERN_ROOT}" ls-remote origin "refs/tags/${go_tag}" "refs/tags/${go_tag}^{}")"
+  go_tag_object="$(printf '%s\n' "${go_tag_refs}" | awk '$2 == "refs/tags/'"${go_tag}"'" {print $1}')"
+  go_tag_commit="$(printf '%s\n' "${go_tag_refs}" | awk '$2 == "refs/tags/'"${go_tag}"'^{}" {print $1}')"
+  release_commit="$(git -C "${AXERN_ROOT}" rev-parse HEAD)"
+  if [ -z "${go_tag_object}" ] || [ -z "${go_tag_commit}" ]; then
+    echo "Go SDK release tag ${go_tag} must exist and be annotated" >&2
+    exit 1
+  fi
+  if [ "${go_tag_commit}" != "${release_commit}" ]; then
+    echo "Go SDK release tag ${go_tag} does not point to ${release_commit}" >&2
+    exit 1
+  fi
+fi
+
+python3 - "${AXERN_ROOT}" "${version}" <<'PY'
+import json
+import os
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+want = sys.argv[2]
+
+def toml_version(path):
+    match = re.search(r'^version\s*=\s*"([^"]+)"\s*$', path.read_text(), re.MULTILINE)
+    return match.group(1) if match else None
+
+metadata = {
+    "package.json": json.loads((root / "package.json").read_text())["version"],
+    "apps/docs/package.json": json.loads((root / "apps/docs/package.json").read_text())["version"],
+    "pyproject.toml": toml_version(root / "pyproject.toml"),
+    "sdk/python/pyproject.toml": toml_version(root / "sdk/python/pyproject.toml"),
+    "sdk/typescript/package.json": json.loads((root / "sdk/typescript/package.json").read_text())["version"],
+}
+typescript = json.loads((root / "sdk/typescript/package.json").read_text())
+if typescript.get("private") is not None:
+    raise SystemExit("sdk/typescript/package.json must not declare a private publish boundary")
+if typescript.get("publishConfig", {}).get("access") != "public":
+    raise SystemExit("sdk/typescript/package.json must publish as a public scoped package")
+chart = {}
+preview_image_version = None
+for line in (root / "deploy/helm/axern/Chart.yaml").read_text().splitlines():
+    key, _, value = line.partition(":")
+    if key in {"version", "appVersion"}:
+        chart[key] = value.strip().strip('"')
+    elif key == "  axern.io/native-preview-image-version":
+        preview_image_version = value.strip().strip('"')
+metadata["deploy/helm/axern/Chart.yaml version"] = chart.get("version")
+metadata["deploy/helm/axern/Chart.yaml appVersion"] = chart.get("appVersion")
+for path, actual in metadata.items():
+    if actual != want:
+        raise SystemExit(f"{path}: version {actual!r}, want {want!r}")
+
+expected_literals = {
+    "sdk/python/src/axern_sdk/__init__.py": f'__version__ = "{want}"',
+    "sdk/typescript/src/version.ts": f'AXERN_VERSION = "{want}"',
+    "lib/go/observability/version.go": f'return "{want}"',
+}
+for relative, literal in expected_literals.items():
+    if literal not in (root / relative).read_text():
+        raise SystemExit(f"{relative} does not declare version {want}")
+
+image_version = want
+if preview_image_version is not None:
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", preview_image_version) or preview_image_version == want:
+        raise SystemExit("the native preview image version must name a separate published release")
+    if os.environ.get("AXERN_REQUIRE_PUBLISHABLE_RELEASE") == "1" or os.environ.get("GITHUB_REF_TYPE") == "tag":
+        raise SystemExit("a native preview source cannot enter the coordinated release workflow")
+    image_version = preview_image_version
+
+values = (root / "deploy/helm/axern/values.yaml").read_text()
+for image in ("postgres", "controld", "tunneld", "gatewayd", "node-all-in-one"):
+    repository = re.escape(f"ghcr.io/cofy-x/axern/{image}")
+    tag = re.escape(f"v{image_version}")
+    expected = rf"(?m)^[ \t]+repository: {repository}\n[ \t]+tag: {tag}[ \t]*$"
+    if not re.search(expected, values):
+        raise SystemExit(f"deploy/helm/axern/values.yaml does not reference {image} v{image_version}")
+
+sys.path.insert(0, str(root / "runtime/axnoded"))
+from gvisor_payload import MACHINES, PayloadError, UpstreamLock
+
+try:
+    lock = UpstreamLock((root / "runtime/axnoded/gvisor.lock").read_text())
+    lock.source_tag_object()
+    for arch in MACHINES:
+        lock.archive_identity(arch)
+except PayloadError as error:
+    raise SystemExit(str(error)) from error
+
+for relative in (
+    "deploy/images/lib/node-runtime-base.Dockerfile",
+    "runtime/axnoded/docker/benchmark/Dockerfile",
+    "docker/devbox/Dockerfile",
+    "runtime/axnoded/scripts/cache/cache-runsc.sh",
+):
+    if "release/latest" in (root / relative).read_text():
+        raise SystemExit(f"{relative} must not download a rolling runtime tool release")
+
+# runtime-tools.sh is deliberately fail-closed: every consumer must make the
+# source/artifact lock available in the same build or execution environment.
+for relative in (
+    "deploy/images/lib/node-runtime-base.Dockerfile",
+    "runtime/axnoded/docker/benchmark/Dockerfile",
+    "docker/devbox/Dockerfile",
+):
+    text = (root / relative).read_text()
+    if "runtime-tools.sh" in text and "runtime/axnoded/gvisor.lock" not in text:
+        raise SystemExit(f"{relative} sources runtime-tools.sh without installing gvisor.lock")
+for relative in ("runtime/axnoded/scripts/cache/cache-runsc.sh",):
+    text = (root / relative).read_text()
+    if "runtime-tools.sh" in text and "AXERN_GVISOR_LOCK=" not in text:
+        raise SystemExit(f"{relative} sources runtime-tools.sh without selecting gvisor.lock")
+PY
+
+if grep -Eq '^[[:space:]]*replace([[:space:]]|\()' "${AXERN_ROOT}/sdk/go/go.mod"; then
+  echo "sdk/go/go.mod must not contain replace directives" >&2
+  exit 1
+fi
+
+grep -Fq 'var version = "'"${version}"'"' "${AXERN_ROOT}/sdk/go/version.go" || {
+  echo "sdk/go/version.go does not match VERSION ${version}" >&2
+  exit 1
+}
+echo "release_version_ok=${version}"

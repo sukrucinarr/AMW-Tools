@@ -1,0 +1,172 @@
+package adminv1
+
+import (
+	"context"
+	"time"
+
+	adminkernel "github.com/cofy-x/axern/control/controld/internal/kernel/admin"
+	consistencykernel "github.com/cofy-x/axern/control/controld/internal/kernel/consistency"
+	adminv1 "github.com/cofy-x/axern/sdk/go/gen/axern/control/admin/v1"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func (s *Server) CheckConsistency(ctx context.Context, _ *adminv1.CheckConsistencyRequest) (*adminv1.CheckConsistencyResponse, error) {
+	if s.deps.Reliability == nil {
+		return nil, grpcstatus.Error(codes.Unavailable, "admin reliability is unavailable")
+	}
+	snapshot, err := s.deps.Reliability.ConsistencySnapshot(ctx, s.now())
+	if err != nil {
+		return nil, err
+	}
+	return &adminv1.CheckConsistencyResponse{Snapshot: consistencySnapshotToProto(snapshot)}, nil
+}
+
+func (s *Server) GetAdminReliabilityHealth(ctx context.Context, _ *adminv1.GetAdminReliabilityHealthRequest) (*adminv1.GetAdminReliabilityHealthResponse, error) {
+	if s.deps.Reliability == nil {
+		return nil, grpcstatus.Error(codes.Unavailable, "admin reliability is unavailable")
+	}
+	health, err := s.deps.Reliability.Health(ctx, s.now())
+	if err != nil {
+		return nil, err
+	}
+	return &adminv1.GetAdminReliabilityHealthResponse{Health: reliabilityHealthToProto(health)}, nil
+}
+
+func reliabilityHealthToProto(health adminkernel.ReliabilityHealth) *adminv1.AdminReliabilityHealth {
+	signals := make([]*adminv1.AdminReliabilitySignal, 0, len(health.Signals))
+	for _, signal := range health.Signals {
+		signals = append(signals, &adminv1.AdminReliabilitySignal{
+			Code:    reliabilitySignalCodeToProto(signal.Code),
+			Message: signal.Message,
+		})
+	}
+	components := make([]*adminv1.ReconcileComponentHealth, 0, len(health.ReconcileComponents))
+	for _, component := range health.ReconcileComponents {
+		components = append(components, &adminv1.ReconcileComponentHealth{
+			Component:           component.Component,
+			Running:             component.Running,
+			LastStartedAt:       optionalTimestamp(component.LastStartedAt),
+			LastSuccessAt:       optionalTimestamp(component.LastSuccessAt),
+			LastErrorAt:         optionalTimestamp(component.LastErrorAt),
+			LastError:           component.LastError,
+			ConsecutiveFailures: component.ConsecutiveFailures,
+		})
+	}
+	return &adminv1.AdminReliabilityHealth{
+		Status:                        reliabilityStatusToProto(health.Status),
+		Consistency:                   consistencySnapshotToProto(health.Consistency),
+		AllocationLifecycleRetries:    health.AllocationLifecycleRetries,
+		DueAllocationLifecycleRetries: health.DueAllocationLifecycleRetries,
+		ReconcileUnhealthyComponents:  health.ReconcileUnhealthyComponents,
+		NodeFleetHealth:               nodeFleetHealthToProto(health.NodeFleetHealth),
+		Signals:                       signals,
+		ReconcileComponents:           components,
+	}
+}
+
+func nodeFleetHealthToProto(health adminkernel.NodeFleetHealth) *adminv1.AdminNodeFleetHealth {
+	return &adminv1.AdminNodeFleetHealth{
+		Unavailable:         health.Unavailable,
+		Error:               health.Error,
+		ActiveNodes:         health.ActiveNodes,
+		ReadyNodes:          health.ReadyNodes,
+		StaleHeartbeatNodes: health.StaleHeartbeatNodes,
+		StaleSummaryNodes:   health.StaleSummaryNodes,
+		NotReadyNodes:       health.NotReadyNodes,
+	}
+}
+
+func optionalTimestamp(value *time.Time) *timestamppb.Timestamp {
+	if value == nil {
+		return nil
+	}
+	return timestamppb.New(*value)
+}
+
+func consistencySnapshotToProto(snapshot consistencykernel.Snapshot) *adminv1.ConsistencySnapshot {
+	issues := make([]*adminv1.ConsistencyIssue, 0, len(snapshot.Issues))
+	for _, issue := range snapshot.Issues {
+		issues = append(issues, &adminv1.ConsistencyIssue{
+			Code:         consistencyIssueCodeToProto(issue.Code),
+			Severity:     consistencyIssueSeverityToProto(issue.Severity),
+			AllocationID: issue.AllocationID,
+			RunID:        issue.RunID,
+			NodeID:       issue.NodeID,
+			Status:       issue.Status,
+			Detail:       issue.Detail,
+		})
+	}
+	return &adminv1.ConsistencySnapshot{
+		Status: consistencyStatusToProto(snapshot.Status),
+		Counts: &adminv1.ConsistencyCounts{
+			ActiveAllocations:          snapshot.Counts.ActiveAllocations,
+			ActiveAccessGrants:         snapshot.Counts.ActiveAccessGrants,
+			ActiveTunnels:              snapshot.Counts.ActiveTunnels,
+			AllocationLifecycleRetries: snapshot.Counts.ReconcileQueue,
+			Issues:                     snapshot.Counts.Issues,
+		},
+		Issues:    issues,
+		Truncated: snapshot.Truncated,
+	}
+}
+
+func reliabilityStatusToProto(status adminkernel.ReliabilityStatus) adminv1.AdminReliabilityStatus {
+	switch status {
+	case adminkernel.ReliabilityStatusOK:
+		return adminv1.AdminReliabilityStatus_ADMIN_RELIABILITY_STATUS_OK
+	case adminkernel.ReliabilityStatusDegraded:
+		return adminv1.AdminReliabilityStatus_ADMIN_RELIABILITY_STATUS_DEGRADED
+	default:
+		return adminv1.AdminReliabilityStatus_ADMIN_RELIABILITY_STATUS_UNSPECIFIED
+	}
+}
+
+func reliabilitySignalCodeToProto(code adminkernel.ReliabilitySignalCode) adminv1.AdminReliabilitySignalCode {
+	switch code {
+	case adminkernel.ReliabilitySignalConsistencyIssues:
+		return adminv1.AdminReliabilitySignalCode_ADMIN_RELIABILITY_SIGNAL_CODE_CONSISTENCY_ISSUES
+	case adminkernel.ReliabilitySignalAllocationLifecycleRetries:
+		return adminv1.AdminReliabilitySignalCode_ADMIN_RELIABILITY_SIGNAL_CODE_ALLOCATION_LIFECYCLE_RETRIES
+	case adminkernel.ReliabilitySignalReconcileFailures:
+		return adminv1.AdminReliabilitySignalCode_ADMIN_RELIABILITY_SIGNAL_CODE_RECONCILE_FAILURES
+	case adminkernel.ReliabilitySignalNodeFleet:
+		return adminv1.AdminReliabilitySignalCode_ADMIN_RELIABILITY_SIGNAL_CODE_NODE_FLEET
+	default:
+		return adminv1.AdminReliabilitySignalCode_ADMIN_RELIABILITY_SIGNAL_CODE_UNSPECIFIED
+	}
+}
+
+func consistencyStatusToProto(status consistencykernel.Status) adminv1.ConsistencyStatus {
+	switch status {
+	case consistencykernel.StatusOK:
+		return adminv1.ConsistencyStatus_CONSISTENCY_STATUS_OK
+	case consistencykernel.StatusInconsistent:
+		return adminv1.ConsistencyStatus_CONSISTENCY_STATUS_INCONSISTENT
+	default:
+		return adminv1.ConsistencyStatus_CONSISTENCY_STATUS_UNSPECIFIED
+	}
+}
+
+func consistencyIssueSeverityToProto(severity consistencykernel.Severity) adminv1.ConsistencyIssueSeverity {
+	switch severity {
+	case consistencykernel.SeverityWarning:
+		return adminv1.ConsistencyIssueSeverity_CONSISTENCY_ISSUE_SEVERITY_WARNING
+	case consistencykernel.SeverityError:
+		return adminv1.ConsistencyIssueSeverity_CONSISTENCY_ISSUE_SEVERITY_ERROR
+	default:
+		return adminv1.ConsistencyIssueSeverity_CONSISTENCY_ISSUE_SEVERITY_UNSPECIFIED
+	}
+}
+
+func consistencyIssueCodeToProto(code consistencykernel.IssueCode) adminv1.ConsistencyIssueCode {
+	switch code {
+	case consistencykernel.IssueActiveAccessGrantOnEndedAllocation:
+		return adminv1.ConsistencyIssueCode_CONSISTENCY_ISSUE_CODE_ACTIVE_ACCESS_GRANT_ON_ENDED_ALLOCATION
+	case consistencykernel.IssueActiveTunnelOnEndedAllocation:
+		return adminv1.ConsistencyIssueCode_CONSISTENCY_ISSUE_CODE_ACTIVE_TUNNEL_ON_ENDED_ALLOCATION
+	default:
+		return adminv1.ConsistencyIssueCode_CONSISTENCY_ISSUE_CODE_UNSPECIFIED
+	}
+}

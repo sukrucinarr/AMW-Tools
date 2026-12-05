@@ -1,0 +1,201 @@
+<canvas class="ax-hero-backdrop" data-hero-backdrop aria-hidden="true"></canvas>
+
+<script>
+  import { boxVertices } from './scene-box';
+  import { createSceneGraphics, observeSceneFrames } from './scene-webgl';
+
+  const heroOrbitRing = () => {
+    const values: number[] = [];
+    const segments = 96;
+    for (let index = 0; index <= segments; index += 1) {
+      const angle = (index / segments) * Math.PI * 2;
+      values.push(Math.cos(angle) * 1.45, Math.sin(angle) * 0.33, Math.sin(angle) * 0.82);
+    }
+    return new Float32Array(values);
+  };
+
+  const heroParticles = () => {
+    let seed = 4241;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const values: number[] = [];
+    for (let index = 0; index < 110; index += 1) {
+      const theta = random() * Math.PI * 2;
+      const phi = Math.acos(random() * 2 - 1);
+      const radius = 1.2 + random() * 0.65;
+      values.push(
+        Math.sin(phi) * Math.cos(theta) * radius,
+        Math.cos(phi) * radius * 0.72,
+        Math.sin(phi) * Math.sin(theta) * radius,
+      );
+    }
+    return new Float32Array(values);
+  };
+
+  const heroVertexSource = `
+    attribute vec3 aPosition;
+    uniform float uTime;
+    uniform float uAspect;
+    uniform float uPointSize;
+    uniform vec2 uPointer;
+    varying float vDepth;
+
+    void main() {
+      float ay = 0.68 + uTime * 0.14 + uPointer.x * 0.28;
+      float ax = 0.42 + sin(uTime * 0.09) * 0.04 + uPointer.y * 0.14;
+      mat3 rotateY = mat3(
+        cos(ay), 0.0, -sin(ay),
+        0.0, 1.0, 0.0,
+        sin(ay), 0.0, cos(ay)
+      );
+      mat3 rotateX = mat3(
+        1.0, 0.0, 0.0,
+        0.0, cos(ax), sin(ax),
+        0.0, -sin(ax), cos(ax)
+      );
+      vec3 position = rotateX * rotateY * aPosition;
+      position.y -= 0.10;
+      float depth = 5.0 - position.z;
+      gl_Position = vec4(
+        position.x * 2.35 / uAspect / depth,
+        position.y * 2.35 / depth,
+        0.0,
+        1.0
+      );
+      gl_PointSize = uPointSize * (0.75 + (position.z + 2.4) * 0.12);
+      vDepth = clamp((position.z + 2.4) / 4.8, 0.0, 1.0);
+    }
+  `;
+
+  const heroFragmentSource = `
+    precision mediump float;
+    uniform vec4 uColor;
+    uniform float uPoints;
+    varying float vDepth;
+
+    void main() {
+      if (uPoints > 0.5) {
+        vec2 point = gl_PointCoord - vec2(0.5);
+        if (dot(point, point) > 0.25) discard;
+      }
+      gl_FragColor = vec4(uColor.rgb, uColor.a * (0.55 + vDepth * 0.45));
+    }
+  `;
+
+  document.querySelectorAll<HTMLCanvasElement>('[data-hero-backdrop]').forEach((canvas) => {
+    if (canvas.dataset.heroBackdropReady === 'true') return;
+
+    const graphics = createSceneGraphics(canvas, heroVertexSource, heroFragmentSource);
+    if (!graphics) {
+      canvas.remove();
+      return;
+    }
+    const { gl, program, makeBuffer, bind, resize } = graphics;
+    canvas.dataset.heroBackdropReady = 'true';
+
+    const timeLocation = gl.getUniformLocation(program, 'uTime');
+    const pointerLocation = gl.getUniformLocation(program, 'uPointer');
+    const colorLocation = gl.getUniformLocation(program, 'uColor');
+    const pointsLocation = gl.getUniformLocation(program, 'uPoints');
+
+    const outerLines = makeBuffer(boxVertices('edges', 0.95));
+    const innerLines = makeBuffer(boxVertices('edges', 0.52));
+    const innerFaces = makeBuffer(boxVertices('faces', 0.52));
+    const ring = makeBuffer(heroOrbitRing());
+    const particles = makeBuffer(heroParticles());
+
+    let rgb: [number, number, number] = [0.47, 0.66, 1.0];
+    let accentRgb: [number, number, number] = [0.47, 0.66, 1.0];
+    const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+    const readCssColor = (property: string, fallback: [number, number, number]) => {
+      const raw = getComputedStyle(document.documentElement).getPropertyValue(property).trim();
+      const match = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+      if (!match) return fallback;
+      let hex = match[1];
+      if (hex.length === 3) hex = hex.split('').map((char) => char + char).join('');
+      return [
+        parseInt(hex.slice(0, 2), 16) / 255,
+        parseInt(hex.slice(2, 4), 16) / 255,
+        parseInt(hex.slice(4, 6), 16) / 255,
+      ] as [number, number, number];
+    };
+
+    const readThemeColor = () => {
+      rgb = readCssColor('--ax-primary', rgb);
+      accentRgb = readCssColor('--ax-hero-accent', rgb);
+    };
+
+    const draw = (
+      entry: { buffer: WebGLBuffer | null; count: number },
+      mode: number,
+      alpha: number,
+      points = false,
+      color: [number, number, number] = rgb,
+    ) => {
+      if (!entry.buffer) return;
+      bind(entry.buffer);
+      gl.uniform4fv(colorLocation, [color[0], color[1], color[2], alpha]);
+      gl.uniform1f(pointsLocation, points ? 1 : 0);
+      gl.drawArrays(mode, 0, entry.count);
+    };
+
+    const render = (now: number, reducedMotion: boolean) => {
+      resize(3.4);
+      pointer.x += (pointer.targetX - pointer.x) * 0.04;
+      pointer.y += (pointer.targetY - pointer.y) * 0.04;
+      const time = reducedMotion ? 0 : now * 0.001;
+      gl.uniform1f(timeLocation, time);
+      gl.uniform2f(pointerLocation, pointer.x, pointer.y);
+
+      const dark = document.documentElement.dataset.theme !== 'light';
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+
+      gl.blendFunc(gl.SRC_ALPHA, dark ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+      draw(innerFaces, gl.TRIANGLES, 0.09, false, dark ? rgb : accentRgb);
+      draw(particles, gl.POINTS, dark ? 0.55 : 0.4, true, dark ? rgb : accentRgb);
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      draw(innerFaces, gl.TRIANGLES, dark ? 0.05 : 0.06, false, dark ? rgb : accentRgb);
+      draw(ring, gl.LINE_STRIP, dark ? 0.14 : 0.22, false, dark ? rgb : accentRgb);
+      draw(outerLines, gl.LINES, 0.38);
+      draw(innerLines, gl.LINES, 0.9);
+    };
+
+    const hero = canvas.closest<HTMLElement>('.ax-hero') ?? canvas;
+    const handlePointerMove = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) return;
+      pointer.targetX = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
+      pointer.targetY = ((event.clientY - bounds.top) / bounds.height - 0.5) * -2;
+    };
+    const handlePointerLeave = () => {
+      pointer.targetX = 0;
+      pointer.targetY = 0;
+    };
+    const frames = observeSceneFrames(canvas, '80px', render);
+    readThemeColor();
+    const themeObserver = new MutationObserver(() => {
+      readThemeColor();
+      frames.start();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    const cleanup = () => {
+      frames.dispose();
+      themeObserver.disconnect();
+      hero.removeEventListener('pointermove', handlePointerMove);
+      hero.removeEventListener('pointerleave', handlePointerLeave);
+      graphics.dispose();
+      delete canvas.dataset.heroBackdropReady;
+    };
+    hero.addEventListener('pointermove', handlePointerMove);
+    hero.addEventListener('pointerleave', handlePointerLeave);
+    document.addEventListener('astro:before-swap', cleanup, { once: true });
+  });
+</script>

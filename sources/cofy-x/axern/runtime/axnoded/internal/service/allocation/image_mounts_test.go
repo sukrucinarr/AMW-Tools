@@ -1,0 +1,215 @@
+package allocation
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	runtime "github.com/cofy-x/axern/runtime/axnoded/internal/apipb/v1"
+	environmentcache "github.com/cofy-x/axern/runtime/axnoded/internal/environmentcache"
+)
+
+type imageMountTestMounter struct {
+	imagePaths     map[string]string
+	mountErr       error
+	mountErrs      map[string]error
+	umounts        []environmentcache.RootfsConfig
+	reconciled     []string
+	reconcileCalls int
+}
+
+func (m *imageMountTestMounter) Resolve(cfg environmentcache.RootfsConfig) (environmentcache.RootfsConfig, error) {
+	if cfg.SrcType == runtime.RootfsSrcType_IMAGE {
+		cfg.LeaseID = "test-lease:" + cfg.ImageUrl
+	}
+	return cfg, nil
+}
+
+func (m *imageMountTestMounter) Mount(cfg environmentcache.RootfsConfig) (*environmentcache.MountResult, error) {
+	if m.mountErr != nil {
+		return nil, m.mountErr
+	}
+	if err := m.mountErrs[cfg.ImageUrl]; err != nil {
+		return nil, err
+	}
+	switch cfg.SrcType {
+	case runtime.RootfsSrcType_LOCAL:
+		mount, err := environmentcache.DescribeLocalRootfs(cfg.Path)
+		return &environmentcache.MountResult{Path: cfg.Path, ImmutableMount: mount}, err
+	case runtime.RootfsSrcType_IMAGE:
+		path := m.imagePaths[cfg.ImageUrl]
+		if err := os.MkdirAll(path, 0755); err != nil {
+			return nil, err
+		}
+		mount, err := environmentcache.DescribeLocalRootfs(path)
+		if mount != nil {
+			mount.LeaseID = cfg.LeaseID
+		}
+		return &environmentcache.MountResult{Path: path, ImmutableMount: mount}, err
+	default:
+		return nil, nil
+	}
+}
+
+func (m *imageMountTestMounter) Umount(cfg environmentcache.RootfsConfig) error {
+	m.umounts = append(m.umounts, cfg)
+	return nil
+}
+
+func (m *imageMountTestMounter) Reconcile(leaseIDs []string) error {
+	m.reconcileCalls++
+	m.reconciled = append([]string(nil), leaseIDs...)
+	return nil
+}
+
+func TestStartResolvesImageMountIntoReadonlyBindMount(t *testing.T) {
+	rootfsDir := t.TempDir()
+	imageDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(imageDir, "bin"), 0755); err != nil {
+		t.Fatalf("MkdirAll(image bin) error = %v", err)
+	}
+
+	handler := &runtimeSpyHandler{name: "runsc"}
+	tc := newTestAllocationController(t, handler)
+	mounter := &imageMountTestMounter{imagePaths: map[string]string{
+		"example.com/axern/codex-tool:latest": imageDir,
+	}}
+	tc.environmentCache = environmentcache.NewEnvironmentCache(mounter)
+	tc.controller.environmentCache = tc.environmentCache
+
+	resp, err := tc.controller.startAllocation(context.Background(), &runtime.StartRequest{
+		AllocationID: "alloc-image-mount",
+		Environment: &runtime.ResolvedEnvironment{
+			ID: "task-runtime",
+			Rootfs: &runtime.RootfsConfig{
+				Type:   runtime.RootfsSrcType_LOCAL,
+				Source: &runtime.RootfsConfig_Path{Path: rootfsDir},
+			},
+			Argv: []string{"/bin/sh", "-lc", "sleep 3600"},
+		},
+		ImageMounts: []*runtime.ImageMount{{
+			Image:  "example.com/axern/codex-tool:latest",
+			Target: "/opt/axern/tools/codex",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if resp.GetAllocationID() != "alloc-image-mount" {
+		t.Fatalf("response id = %q, want alloc-image-mount", resp.GetAllocationID())
+	}
+	mounts := handler.lastRequest.GetMounts()
+	if len(mounts) != 1 {
+		t.Fatalf("mounts = %#v, want one image mount", mounts)
+	}
+	got := mounts[0]
+	if got.GetType() != "bind" || got.GetSource() != imageDir || got.GetTarget() != "/opt/axern/tools/codex" {
+		t.Fatalf("mount = %#v, want readonly image bind mount", got)
+	}
+	if len(got.GetOptions()) != 2 || got.GetOptions()[0] != "rbind" || got.GetOptions()[1] != "ro" {
+		t.Fatalf("mount options = %#v, want rbind,ro", got.GetOptions())
+	}
+	if _, err := tc.controller.Delete(context.Background(), &runtime.DeleteRequest{ID: "alloc-image-mount"}); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if len(mounter.reconciled) != 0 || mounter.reconcileCalls == 0 {
+		t.Fatalf("released image remains desired: %v", mounter.reconciled)
+	}
+	for _, cfg := range mounter.umounts {
+		if cfg.SrcType == runtime.RootfsSrcType_IMAGE && cfg.ImageUrl == "example.com/axern/codex-tool:latest" {
+			t.Fatal("image release bypassed desired lease reconciliation")
+		}
+	}
+}
+
+func TestStartReleasesImageMountWhenRuntimeCreateFails(t *testing.T) {
+	rootfsDir := t.TempDir()
+	imageDir := t.TempDir()
+	handler := &runtimeSpyHandler{
+		name:        "runsc",
+		createError: errors.New("create failed"),
+	}
+	tc := newTestAllocationController(t, handler)
+	mounter := &imageMountTestMounter{imagePaths: map[string]string{
+		"example.com/axern/tool:latest": imageDir,
+	}}
+	tc.environmentCache = environmentcache.NewEnvironmentCache(mounter)
+	tc.controller.environmentCache = tc.environmentCache
+
+	_, err := tc.controller.startAllocation(context.Background(), &runtime.StartRequest{
+		AllocationID: "alloc-image-mount-fail",
+		Environment: &runtime.ResolvedEnvironment{
+			ID: "task-runtime",
+			Rootfs: &runtime.RootfsConfig{
+				Type:   runtime.RootfsSrcType_LOCAL,
+				Source: &runtime.RootfsConfig_Path{Path: rootfsDir},
+			},
+			Argv: []string{"/bin/sh", "-lc", "sleep 3600"},
+		},
+		ImageMounts: []*runtime.ImageMount{{
+			Image:  "example.com/axern/tool:latest",
+			Target: "/opt/axern/tools/tool",
+		}},
+	})
+	if err == nil {
+		t.Fatal("Start() error = nil, want runtime create error")
+	}
+	if len(mounter.reconciled) != 0 || mounter.reconcileCalls == 0 {
+		t.Fatalf("failed image remains desired: %v", mounter.reconciled)
+	}
+	for _, cfg := range mounter.umounts {
+		if cfg.SrcType == runtime.RootfsSrcType_IMAGE && cfg.ImageUrl == "example.com/axern/tool:latest" {
+			t.Fatal("image release bypassed desired lease reconciliation")
+		}
+	}
+}
+
+func TestValidateImageMountTargetsRejectsProtectedAndOverlappingTargets(t *testing.T) {
+	tests := []struct {
+		name    string
+		request *runtime.StartRequest
+	}{
+		{
+			name: "protected",
+			request: &runtime.StartRequest{ImageMounts: []*runtime.ImageMount{{
+				Image: "image", Target: "/usr",
+			}}},
+		},
+		{
+			name: "below protected path",
+			request: &runtime.StartRequest{ImageMounts: []*runtime.ImageMount{{
+				Image: "image", Target: "/usr/local/tool",
+			}}},
+		},
+		{
+			name: "overlapping dynamic mount",
+			request: &runtime.StartRequest{
+				ImageMounts: []*runtime.ImageMount{{Image: "image", Target: "/opt/axern/tools"}},
+				Mounts:      []*runtime.Mount{{Target: "/opt/axern/tools/workspace"}},
+			},
+		},
+		{
+			name: "overlapping secret file mount",
+			request: &runtime.StartRequest{
+				ImageMounts: []*runtime.ImageMount{{Image: "image", Target: "/opt/axern/tools"}},
+				SecretFiles: []*runtime.ResolvedSecretFile{{Path: "/opt/axern/tools/secret/token"}},
+			},
+		},
+		{
+			name: "overlapping image mounts",
+			request: &runtime.StartRequest{ImageMounts: []*runtime.ImageMount{
+				{Image: "image-a", Target: "/opt/axern/tools"},
+				{Image: "image-b", Target: "/opt/axern/tools/codex"},
+			}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateImageMountTargets(tc.request); err == nil {
+				t.Fatal("validateImageMountTargets() error = nil, want error")
+			}
+		})
+	}
+}

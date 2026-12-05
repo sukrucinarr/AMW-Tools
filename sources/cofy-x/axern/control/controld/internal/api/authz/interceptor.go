@@ -1,0 +1,440 @@
+package authz
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	accesskernel "github.com/cofy-x/axern/control/controld/internal/kernel/access"
+	ctrlobs "github.com/cofy-x/axern/control/controld/internal/observability"
+	"github.com/cofy-x/axern/lib/go/grpcclient/workloadtls"
+	sdkobs "github.com/cofy-x/axern/lib/go/observability"
+	"go.opentelemetry.io/otel/attribute"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+)
+
+const ClientCertificateFingerprintMetadata = "x-axern-internal-client-cert-sha256"
+
+type AccessResolver interface {
+	ResolveActor(context.Context, [32]byte) (accesskernel.Actor, error)
+	ResolveResourceNamespace(context.Context, string, string) (string, error)
+}
+
+type Interceptor struct {
+	access            AccessResolver
+	cluster           string
+	requireActiveNode func(context.Context, string) error
+	gatewayPeer       func(context.Context) bool
+	recheckInterval   time.Duration
+}
+
+func New(access AccessResolver, cluster string, requireActiveNode func(context.Context, string) error) *Interceptor {
+	return &Interceptor{access: access, cluster: cluster, requireActiveNode: requireActiveNode, gatewayPeer: func(ctx context.Context) bool { return isWorkloadPeer(ctx, "gatewayd", cluster) }, recheckInterval: 15 * time.Second}
+}
+
+func (i *Interceptor) Unary(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	if isTunnelRelayControlMethod(info.FullMethod) {
+		if !isWorkloadPeer(ctx, "tunneld", i.cluster) {
+			return nil, status.Error(codes.Unauthenticated, "tunneld mTLS identity is required")
+		}
+		return handler(ctx, req)
+	}
+	if isNodeControlMethod(info.FullMethod) {
+		nodeID, deadline, err := i.node(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := matchNodeRequest(req, nodeID); err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithDeadline(ctx, deadline)
+		defer cancel()
+		return handler(ctx, req)
+	}
+	if isGatewayControlMethod(info.FullMethod) {
+		if i.gatewayPeer == nil || !i.gatewayPeer(ctx) {
+			return nil, status.Error(codes.Unauthenticated, "gatewayd mTLS identity is required")
+		}
+		return handler(ctx, req)
+	}
+	policy, protected := publicPolicy(info.FullMethod)
+	if !protected {
+		if isUnclassifiedControlMethod(info.FullMethod) {
+			return nil, status.Error(codes.PermissionDenied, "control method has no authorization policy")
+		}
+		return handler(ctx, req)
+	}
+	actorCtx, actor, err := i.authenticate(ctx)
+	if err != nil {
+		recordDecision(ctx, policy.action, "unauthenticated")
+		return nil, err
+	}
+	namespace, err := i.namespace(actorCtx, policy, req)
+	if err != nil {
+		recordDecision(actorCtx, policy.action, "error")
+		return nil, err
+	}
+	if err := i.authorize(actorCtx, actor, policy.action, namespace); err != nil {
+		if policy.resourceType != "" && errors.Is(err, accesskernel.ErrPermissionDenied) && namespace != "" && !hasExplicitNamespace(req) &&
+			!accesskernel.Authorize(actor, accesskernel.ActionResourceRead, namespace) {
+			recordDecision(actorCtx, policy.action, "deny")
+			return nil, status.Error(codes.NotFound, "resource not found")
+		}
+		recordDecision(actorCtx, policy.action, "deny")
+		return nil, status.Error(codes.PermissionDenied, "permission denied")
+	}
+	recordDecision(actorCtx, policy.action, "allow")
+	return handler(actorCtx, req)
+}
+
+func recordDecision(ctx context.Context, action accesskernel.Action, result string) {
+	sdkobs.Int64Counter(ctrlobs.MetricAuthorizationDecisionTotal.Name, ctrlobs.MetricAuthorizationDecisionTotal.Description).Add(ctx, 1,
+		attribute.String("axern.authorization.action", string(action)),
+		attribute.String(sdkobs.AttrResult, result),
+	)
+}
+
+func (i *Interceptor) Stream(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+	if isTunnelRelayControlMethod(info.FullMethod) {
+		if !isWorkloadPeer(stream.Context(), "tunneld", i.cluster) {
+			return status.Error(codes.Unauthenticated, "tunneld mTLS identity is required")
+		}
+		return handler(srv, stream)
+	}
+	if isNodeControlMethod(info.FullMethod) {
+		return i.nodeStream(srv, stream, handler)
+	}
+	if isGatewayControlMethod(info.FullMethod) {
+		if i.gatewayPeer == nil || !i.gatewayPeer(stream.Context()) {
+			return status.Error(codes.Unauthenticated, "gatewayd mTLS identity is required")
+		}
+		return handler(srv, stream)
+	}
+	policy, protected := publicPolicy(info.FullMethod)
+	if !protected {
+		if isUnclassifiedControlMethod(info.FullMethod) {
+			return status.Error(codes.PermissionDenied, "control method has no authorization policy")
+		}
+		return handler(srv, stream)
+	}
+	actorCtx, actor, err := i.authenticate(stream.Context())
+	if err != nil {
+		recordDecision(stream.Context(), policy.action, "unauthenticated")
+		return err
+	}
+	if policy.action == accesskernel.ActionPlatformAdmin && i.authorize(actorCtx, actor, policy.action, "") != nil {
+		recordDecision(actorCtx, policy.action, "deny")
+		return status.Error(codes.PermissionDenied, "permission denied")
+	}
+	streamCtx, cancel := context.WithCancel(actorCtx)
+	defer cancel()
+	return handler(srv, &actorServerStream{ServerStream: stream, ctx: streamCtx, interceptor: i, policy: policy, actor: actor, cancel: cancel})
+}
+
+func isTunnelRelayControlMethod(method string) bool {
+	return strings.HasPrefix(method, "/axern.private.control.tunnel.v1.TunnelRelayControl/")
+}
+
+func isGatewayControlMethod(method string) bool {
+	return strings.HasPrefix(method, "/axern.private.control.gateway.v1.GatewayControl/")
+}
+
+func isNodeControlMethod(method string) bool {
+	return strings.HasPrefix(method, "/axern.private.control.node.v1.NodeControl/")
+}
+
+func isUnclassifiedControlMethod(method string) bool {
+	if !strings.HasPrefix(method, "/axern.control.") {
+		return false
+	}
+	for _, internalService := range []string{
+		"/axern.private.control.gateway.v1.GatewayControl/",
+		"/axern.private.control.node.v1.NodeControl/",
+	} {
+		if strings.HasPrefix(method, internalService) {
+			return false
+		}
+	}
+	return true
+}
+
+type actorServerStream struct {
+	grpc.ServerStream
+	ctx         context.Context
+	interceptor *Interceptor
+	policy      methodPolicy
+	actor       accesskernel.Actor
+	cancel      context.CancelFunc
+	authorized  bool
+	recheckOnce sync.Once
+}
+
+func (s *actorServerStream) Context() context.Context { return s.ctx }
+func (s *actorServerStream) RecvMsg(message any) error {
+	if err := s.ServerStream.RecvMsg(message); err != nil {
+		return err
+	}
+	if s.authorized {
+		return nil
+	}
+	namespace, err := s.interceptor.namespace(s.ctx, s.policy, message)
+	if err != nil {
+		return err
+	}
+	if s.interceptor.authorize(s.ctx, s.actor, s.policy.action, namespace) != nil {
+		recordDecision(s.ctx, s.policy.action, "deny")
+		return status.Error(codes.PermissionDenied, "permission denied")
+	}
+	recordDecision(s.ctx, s.policy.action, "allow")
+	s.authorized = true
+	s.recheckOnce.Do(func() { go s.recheck(namespace) })
+	return nil
+}
+
+func (s *actorServerStream) recheck(namespace string) {
+	interval := s.interceptor.recheckInterval
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+			actor, err := s.interceptor.access.ResolveActor(s.ctx, s.actor.Credential.Fingerprint)
+			if err != nil || s.interceptor.authorize(accesskernel.WithActor(s.ctx, actor), actor, s.policy.action, namespace) != nil {
+				recordDecision(s.ctx, s.policy.action, "revoked")
+				s.cancel()
+				return
+			}
+		}
+	}
+}
+
+func (i *Interceptor) authorize(_ context.Context, actor accesskernel.Actor, action accesskernel.Action, namespace string) error {
+	if accesskernel.Authorize(actor, action, namespace) {
+		return nil
+	}
+	return accesskernel.ErrPermissionDenied
+}
+
+func hasExplicitNamespace(req any) bool {
+	message, ok := req.(proto.Message)
+	return ok && findStringField(message.ProtoReflect(), "namespace") != ""
+}
+
+func (i *Interceptor) authenticate(ctx context.Context) (context.Context, accesskernel.Actor, error) {
+	if i.gatewayPeer == nil || !i.gatewayPeer(ctx) {
+		return ctx, accesskernel.Actor{}, status.Error(codes.Unauthenticated, "public control requests must enter through gatewayd")
+	}
+	values := metadata.ValueFromIncomingContext(ctx, ClientCertificateFingerprintMetadata)
+	if len(values) != 1 {
+		return ctx, accesskernel.Actor{}, status.Error(codes.Unauthenticated, "client certificate identity is required")
+	}
+	fingerprint, err := accesskernel.ParseFingerprint(values[0])
+	if err != nil {
+		return ctx, accesskernel.Actor{}, status.Error(codes.Unauthenticated, "client certificate identity is invalid")
+	}
+	actor, err := i.access.ResolveActor(ctx, fingerprint)
+	if err != nil {
+		if errors.Is(err, accesskernel.ErrUnauthenticated) {
+			return ctx, accesskernel.Actor{}, status.Error(codes.Unauthenticated, "client credential is not active")
+		}
+		return ctx, accesskernel.Actor{}, err
+	}
+	if actor.Credential.Kind != accesskernel.CredentialX509 {
+		return ctx, accesskernel.Actor{}, status.Error(codes.Unauthenticated, "X.509 client credential is required")
+	}
+	return accesskernel.WithActor(ctx, actor), actor, nil
+}
+
+func isWorkloadPeer(ctx context.Context, role, cluster string) bool {
+	identity, _, err := workloadtls.PeerIdentity(ctx, cluster, time.Now())
+	return err == nil && identity.Role == role
+}
+
+type methodPolicy struct {
+	action       accesskernel.Action
+	resourceType string
+}
+
+func publicPolicy(method string) (methodPolicy, bool) {
+	service := strings.TrimPrefix(method, "/")
+	service, methodName, _ := strings.Cut(service, "/")
+	switch service {
+	case "axern.control.identity.v1.IdentityControl":
+		return exactPolicy(methodName, accesskernel.ActionIdentityRead, "", "WhoAmI")
+	case "axern.control.admin.v1.AccessAdmin":
+		return exactPolicy(methodName, accesskernel.ActionIdentityRead, "",
+			"CreatePrincipal", "ListPrincipals", "DisablePrincipal", "AddPrincipalCredential", "ListPrincipalCredentials",
+			"RevokePrincipalCredential", "GrantRoleBinding", "ListRoleBindings", "RevokeRoleBinding")
+	case "axern.control.admin.v1.AdminAudit":
+		return exactPolicy(methodName, accesskernel.ActionPlatformAdmin, "", "ListAdminAuditEvents")
+	case "axern.control.admin.v1.AdminReliability":
+		return exactPolicy(methodName, accesskernel.ActionPlatformAdmin, "", "CheckConsistency", "GetAdminReliabilityHealth")
+	case "axern.control.admin.v1.NodeAdmin":
+		return exactPolicy(methodName, accesskernel.ActionPlatformAdmin, "",
+			"AdmitAdminNode", "ListAdminNodes", "RevokeAdminNode", "RetireAdminNode",
+			"GetNodeCapabilitySnapshot", "GetAllocationCapabilityDiagnostics")
+	case "axern.private.control.admin.v1.AllocationLifecycleAdmin":
+		return exactPolicy(methodName, accesskernel.ActionPlatformAdmin, "", "ListAllocationLifecycleRetries", "ForceAllocationLifecycleRetry", "FailAllocationLifecycleRetry", "ClearAllocationLifecycleRetry")
+	case "axern.control.namespace.v1.NamespaceControl":
+		if policy, ok := exactPolicy(methodName, accesskernel.ActionNamespaceManage, "", "CreateNamespace", "DeleteNamespace"); ok {
+			return policy, true
+		}
+		if policy, ok := exactPolicy(methodName, accesskernel.ActionIdentityRead, "", "ListNamespaces"); ok {
+			return policy, true
+		}
+		return exactPolicy(methodName, accesskernel.ActionNamespaceRead, "", "GetNamespace")
+	case "axern.control.quota.v1.QuotaControl":
+		if policy, ok := exactPolicy(methodName, accesskernel.ActionQuotaManage, "", "SetNamespaceQuota", "UnsetNamespaceQuota"); ok {
+			return policy, true
+		}
+		if policy, ok := exactPolicy(methodName, accesskernel.ActionIdentityRead, "", "ListNamespaceQuotas"); ok {
+			return policy, true
+		}
+		return exactPolicy(methodName, accesskernel.ActionQuotaRead, "", "GetNamespaceQuota", "ListNamespaceQuotaEvents")
+	case "axern.control.environment.v1.EnvironmentControl":
+		return resourcePolicy(methodName, "environment", []string{"GetEnvironment", "ListEnvironments"}, []string{"CreateEnvironment", "DeleteEnvironment"})
+	case "axern.control.run.v1.RunControl":
+		return resourcePolicy(methodName, "run", []string{"GetRun", "WatchRun", "ListRuns"}, []string{"SubmitRun", "CancelRun"})
+	case "axern.control.workspace.v1.WorkspaceControl":
+		return resourcePolicy(methodName, "workspace", []string{"GetWorkspace", "ListWorkspaces"}, []string{"CreateWorkspace", "DeleteWorkspace"})
+	case "axern.control.secret.v1.SecretControl":
+		return resourcePolicy(methodName, "secret", []string{"GetSecret", "ListSecrets"}, []string{"CreateSecret", "DeleteSecret"})
+	case "axern.control.tunnel.v1.TunnelControl":
+		return resourcePolicy(methodName, "tunnel",
+			[]string{"GetTunnelSession", "ListTunnelSessions", "ListTunnelSessionEvents", "InspectTunnelSession"},
+			[]string{"CreateTunnelSession", "RevokeTunnelSession", "RenewTunnelSession"})
+	default:
+		return methodPolicy{}, false
+	}
+}
+
+func exactPolicy(methodName string, action accesskernel.Action, resourceType string, methods ...string) (methodPolicy, bool) {
+	for _, method := range methods {
+		if methodName == method {
+			return methodPolicy{action: action, resourceType: resourceType}, true
+		}
+	}
+	return methodPolicy{}, false
+}
+
+func resourcePolicy(methodName, resourceType string, reads, writes []string) (methodPolicy, bool) {
+	if policy, ok := exactPolicy(methodName, accesskernel.ActionResourceRead, resourceType, reads...); ok {
+		return policy, true
+	}
+	return exactPolicy(methodName, accesskernel.ActionResourceWrite, resourceType, writes...)
+}
+
+func (i *Interceptor) namespace(ctx context.Context, policy methodPolicy, req any) (string, error) {
+	if policy.action == accesskernel.ActionIdentityRead || policy.action == accesskernel.ActionPlatformAdmin || policy.action == accesskernel.ActionNamespaceManage {
+		return "", nil
+	}
+	message, ok := req.(proto.Message)
+	if !ok {
+		return "", status.Error(codes.Internal, "authorization request is not protobuf")
+	}
+	if namespace := findStringField(message.ProtoReflect(), "namespace"); namespace != "" {
+		return namespace, nil
+	}
+	if policy.resourceType != "" {
+		field := policy.resourceType + "_id"
+		if policy.resourceType == "tunnel" {
+			field = "session_id"
+		}
+		if id := findStringField(message.ProtoReflect(), protoreflect.Name(field)); id != "" {
+			return i.resolveResourceNamespace(ctx, policy.resourceType, id)
+		}
+		if allocationID := findStringField(message.ProtoReflect(), "allocation_id"); allocationID != "" {
+			return i.resolveResourceNamespace(ctx, "allocation", allocationID)
+		}
+	}
+	return "", nil
+}
+
+func (i *Interceptor) resolveResourceNamespace(ctx context.Context, resourceType, resourceID string) (string, error) {
+	namespace, err := i.access.ResolveResourceNamespace(ctx, resourceType, resourceID)
+	if errors.Is(err, accesskernel.ErrNotFound) {
+		return "", status.Error(codes.NotFound, "resource not found")
+	}
+	return namespace, err
+}
+
+func findStringField(message protoreflect.Message, name protoreflect.Name) string {
+	fields := message.Descriptor().Fields()
+	for index := 0; index < fields.Len(); index++ {
+		field := fields.Get(index)
+		if field.Name() == name && field.Kind() == protoreflect.StringKind {
+			if field.IsList() || field.IsMap() {
+				continue
+			}
+			return message.Get(field).String()
+		}
+		for _, nested := range nestedMessages(message, field) {
+			if value := findStringField(nested, name); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+func findRepeatedStringField(message protoreflect.Message, name protoreflect.Name) []string {
+	fields := message.Descriptor().Fields()
+	for index := 0; index < fields.Len(); index++ {
+		field := fields.Get(index)
+		if field.Name() == name && field.IsList() && field.Kind() == protoreflect.StringKind {
+			list := message.Get(field).List()
+			values := make([]string, 0, list.Len())
+			for item := 0; item < list.Len(); item++ {
+				if value := strings.TrimSpace(list.Get(item).String()); value != "" {
+					values = append(values, value)
+				}
+			}
+			return values
+		}
+		for _, nested := range nestedMessages(message, field) {
+			if values := findRepeatedStringField(nested, name); len(values) > 0 {
+				return values
+			}
+		}
+	}
+	return nil
+}
+
+func nestedMessages(message protoreflect.Message, field protoreflect.FieldDescriptor) []protoreflect.Message {
+	if field.Kind() != protoreflect.MessageKind || !message.Has(field) {
+		return nil
+	}
+	value := message.Get(field)
+	if field.IsMap() {
+		if field.MapValue().Kind() != protoreflect.MessageKind {
+			return nil
+		}
+		messages := make([]protoreflect.Message, 0, value.Map().Len())
+		value.Map().Range(func(_ protoreflect.MapKey, value protoreflect.Value) bool {
+			messages = append(messages, value.Message())
+			return true
+		})
+		return messages
+	}
+	if field.IsList() {
+		list := value.List()
+		messages := make([]protoreflect.Message, 0, list.Len())
+		for index := 0; index < list.Len(); index++ {
+			messages = append(messages, list.Get(index).Message())
+		}
+		return messages
+	}
+	return []protoreflect.Message{value.Message()}
+}

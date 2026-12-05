@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package axern.control.admin.v1;
+
+option go_package = "github.com/cofy-x/axern/sdk/go/gen/axern/control/admin/v1;adminv1";
+
+import "google/protobuf/timestamp.proto";
+
+enum AdminAuditOperation {
+  ADMIN_AUDIT_OPERATION_UNSPECIFIED = 0;
+  ADMIN_AUDIT_OPERATION_FORCE_ALLOCATION_LIFECYCLE_RETRY = 1;
+  ADMIN_AUDIT_OPERATION_FAIL_ALLOCATION_LIFECYCLE_RETRY = 2;
+  ADMIN_AUDIT_OPERATION_CLEAR_ALLOCATION_LIFECYCLE_RETRY = 3;
+  ADMIN_AUDIT_OPERATION_RETIRE_NODE = 4;
+  ADMIN_AUDIT_OPERATION_CREATE_PRINCIPAL = 5;
+  ADMIN_AUDIT_OPERATION_DISABLE_PRINCIPAL = 6;
+  ADMIN_AUDIT_OPERATION_ADD_CREDENTIAL = 7;
+  ADMIN_AUDIT_OPERATION_REVOKE_CREDENTIAL = 8;
+  ADMIN_AUDIT_OPERATION_GRANT_ROLE_BINDING = 9;
+  ADMIN_AUDIT_OPERATION_REVOKE_ROLE_BINDING = 10;
+  ADMIN_AUDIT_OPERATION_BOOTSTRAP_ACCESS = 11;
+  ADMIN_AUDIT_OPERATION_ADMIT_NODE = 12;
+  ADMIN_AUDIT_OPERATION_REVOKE_NODE = 13;
+}
+
+enum AdminAuditTargetType {
+  ADMIN_AUDIT_TARGET_TYPE_UNSPECIFIED = 0;
+  ADMIN_AUDIT_TARGET_TYPE_ALLOCATION = 1;
+  ADMIN_AUDIT_TARGET_TYPE_NODE = 2;
+  ADMIN_AUDIT_TARGET_TYPE_PRINCIPAL = 3;
+  ADMIN_AUDIT_TARGET_TYPE_CREDENTIAL = 4;
+  ADMIN_AUDIT_TARGET_TYPE_ROLE_BINDING = 5;
+}
+
+message AdminAuditEvent {
+  string event_id = 1;
+  AdminAuditOperation operation = 2;
+  AdminAuditTargetType target_type = 3;
+  string target_id = 4;
+  string operator_reason = 5;
+  google.protobuf.Timestamp created_at = 6;
+  string actor_principal_id = 7;
+}
+
+message AdminAuditEventFilter {
+  AdminAuditOperation operation = 1;
+  AdminAuditTargetType target_type = 2;
+  string target_id = 3;
+}
+
+message ListAdminAuditEventsRequest {
+  AdminAuditEventFilter filter = 1;
+  int32 limit = 2;
+}
+
+message ListAdminAuditEventsResponse {
+  repeated AdminAuditEvent events = 1;
+}
+
+service AdminAudit {
+  rpc ListAdminAuditEvents(ListAdminAuditEventsRequest) returns (ListAdminAuditEventsResponse) {}
+}

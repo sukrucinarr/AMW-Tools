@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package axern.control.admin.v1;
+
+option go_package = "github.com/cofy-x/axern/sdk/go/gen/axern/control/admin/v1;adminv1";
+
+import "google/protobuf/timestamp.proto";
+import "axern/control/capability/v1/capability.proto";
+
+enum AdminNodeLifecycleStatus {
+  ADMIN_NODE_LIFECYCLE_STATUS_UNSPECIFIED = 0;
+  ADMIN_NODE_LIFECYCLE_STATUS_ACTIVE = 1;
+  ADMIN_NODE_LIFECYCLE_STATUS_REVOKED = 2;
+  ADMIN_NODE_LIFECYCLE_STATUS_RETIRED = 3;
+}
+
+message AdminNode {
+  string node_id = 1;
+  AdminNodeLifecycleStatus lifecycle_status = 2;
+  bool heartbeat_fresh = 3;
+  bool summary_fresh = 4;
+  bool axnoded_ready = 5;
+  int64 heartbeat_age_seconds = 6;
+  int64 summary_age_seconds = 7;
+  google.protobuf.Timestamp admitted_at = 8;
+  google.protobuf.Timestamp last_heartbeat_at = 9;
+  google.protobuf.Timestamp retired_at = 10;
+  string retired_reason = 11;
+}
+
+message ListAdminNodesRequest {
+  AdminNodeLifecycleStatus lifecycle_status = 1;
+}
+
+message ListAdminNodesResponse {
+  repeated AdminNode nodes = 1;
+}
+
+message AdmitAdminNodeRequest {
+  string node_id = 1;
+  string enrollment_token = 2;
+  string operator_reason = 3;
+}
+
+message AdmitAdminNodeResponse {
+  AdminNode node = 1;
+}
+
+message RevokeAdminNodeRequest {
+  string node_id = 1;
+  string operator_reason = 2;
+}
+
+message RevokeAdminNodeResponse {
+  AdminNode node = 1;
+}
+
+message RetireAdminNodeRequest {
+  string node_id = 1;
+  string operator_reason = 2;
+}
+
+message RetireAdminNodeResponse {
+  AdminNode node = 1;
+}
+
+message GetNodeCapabilitySnapshotRequest {
+  string node_id = 1;
+}
+
+message GetNodeCapabilitySnapshotResponse {
+  axern.control.capability.v1.CapabilitySnapshot snapshot = 1;
+}
+
+message GetAllocationCapabilityDiagnosticsRequest {
+  string allocation_id = 1;
+}
+
+message GetAllocationCapabilityDiagnosticsResponse {
+  string allocation_id = 1;
+  string node_id = 2;
+  repeated axern.control.capability.v1.CapabilityRequirement requirements = 3;
+  axern.control.capability.v1.CapabilityConditionSet condition_set = 4;
+}
+
+service NodeAdmin {
+  rpc AdmitAdminNode(AdmitAdminNodeRequest) returns (AdmitAdminNodeResponse) {}
+  rpc ListAdminNodes(ListAdminNodesRequest) returns (ListAdminNodesResponse) {}
+  rpc RevokeAdminNode(RevokeAdminNodeRequest) returns (RevokeAdminNodeResponse) {}
+  rpc RetireAdminNode(RetireAdminNodeRequest) returns (RetireAdminNodeResponse) {}
+  rpc GetNodeCapabilitySnapshot(GetNodeCapabilitySnapshotRequest) returns (GetNodeCapabilitySnapshotResponse) {}
+  rpc GetAllocationCapabilityDiagnostics(GetAllocationCapabilityDiagnosticsRequest) returns (GetAllocationCapabilityDiagnosticsResponse) {}
+}

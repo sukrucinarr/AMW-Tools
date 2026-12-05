@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+package axern.control.common.v1;
+
+option go_package = "github.com/cofy-x/axern/sdk/go/gen/axern/control/common/v1;commonv1";
+
+import "axern/control/capability/v1/capability.proto";
+
+message ResourceQuantity {
+  int64 cpu_milli = 1;
+  // Total sandbox memory budget. requests.memory_bytes is the placement,
+  // node-capacity charge and namespace-quota commitment. limits.memory_bytes is the
+  // host cgroup v2 hard boundary and includes runtime processes, guest
+  // accounting, kernel memory, shmem, and charged file/page cache.
+  int64 memory_bytes = 2;
+  // Sandbox-lifetime node-local disposable storage managed by Axern. The
+  // current accounting scope is the runtime writable root overlay and its
+  // metadata/copy-up/whiteouts; immutable image data is excluded.
+  int64 ephemeral_storage_bytes = 3;
+}
+
+message ResourceSpec {
+  ResourceQuantity requests = 1;
+  ResourceQuantity limits = 2;
+}
+
+enum NetworkMode {
+  NETWORK_MODE_UNSPECIFIED = 0;
+  NETWORK_MODE_DEFAULT = 1;
+  NETWORK_MODE_ISOLATED = 2;
+  NETWORK_MODE_HOST = 3;
+}
+
+message NetworkSpec {
+  NetworkMode mode = 1;
+  NetworkEgressPolicy egress_policy = 2;
+}
+
+// NetworkEgressPolicy deliberately separates strict enforcement from the
+// DNS-only convenience policy. Callers must not treat dns_deny as an egress
+// security boundary: direct IP traffic, encrypted DNS, and already-known
+// addresses remain outside that policy.
+message NetworkEgressPolicy {
+  oneof policy {
+    StrictEgressPolicy strict = 1;
+    DnsDenyPolicy dns_deny = 2;
+  }
+}
+
+// StrictEgressPolicy is default-deny. Domain grants authorize HTTP and HTTPS
+// only, on TCP ports 80 and 443, and require controlled DNS plus matching HTTP
+// Host or TLS SNI. Other protocols require an explicit CIDR rule.
+message StrictEgressPolicy {
+  repeated string allowed_domains = 1;
+  repeated CIDREgressRule allowed_cidrs = 2;
+}
+
+// DnsDenyPolicy returns REFUSED for matching conventional UDP/TCP DNS queries.
+// It does not block direct IP traffic, DoH, DoT, or previously resolved IPs.
+message DnsDenyPolicy {
+  repeated string denied_domains = 1;
+}
+
+enum EgressProtocol {
+  EGRESS_PROTOCOL_UNSPECIFIED = 0;
+  EGRESS_PROTOCOL_TCP = 1;
+  EGRESS_PROTOCOL_UDP = 2;
+}
+
+message PortRange {
+  uint32 start = 1;
+  uint32 end = 2;
+}
+
+message CIDREgressRule {
+  string cidr = 1;
+  EgressProtocol protocol = 2;
+  repeated PortRange ports = 3;
+}
+
+message PlacementConstraints {
+  map<string, string> node_selector = 1;
+}
+
+message SecretEnvVar {
+  string name = 1;
+  string secret_id = 2;
+  string key = 3;
+  bool optional = 4;
+}
+
+message SecretFile {
+  string path = 1;
+  string secret_id = 2;
+  string key = 3;
+  uint32 mode = 4;
+  bool optional = 5;
+}
+
+message ImageMount {
+  string image = 1;
+  string target = 2;
+}
+
+enum DeclaredOutputFormat {
+  DECLARED_OUTPUT_FORMAT_UNSPECIFIED = 0;
+  DECLARED_OUTPUT_FORMAT_FILE = 1;
+  DECLARED_OUTPUT_FORMAT_TAR = 2;
+}
+
+// DeclaredOutput identifies one bounded Allocation-local result that must be
+// sealed before runtime cleanup. It is a Run output contract, not a durable
+// artifact or workspace identity.
+message DeclaredOutput {
+  string path = 1;
+  DeclaredOutputFormat format = 2;
+  string media_type = 3;
+}
+
+// RootfsSnapshot requests one immutable Environment from the Allocation's
+// writable root filesystem after the primary workload exits successfully.
+// Bind mounts, secret projections, kernel filesystems, processes, sockets and
+// other live runtime state are outside this filesystem-only contract.
+message RootfsSnapshot {}
+
+// PrimaryUser selects a numeric non-root primary process explicitly. Both
+// fields are required when the message is supplied. An absent PrimaryUser uses
+// the default root identity.
+message PrimaryUser {
+  optional uint32 uid = 1;
+  optional uint32 gid = 2;
+}
+
+message ExecutionConfig {
+  repeated string argv = 1;
+  map<string, string> env = 2;
+  string cwd = 3;
+  ResourceSpec resources = 4;
+  NetworkSpec network = 5;
+  repeated axern.control.capability.v1.ExtensionCapabilityRequirement extension_capability_requirements = 6;
+  PlacementConstraints placement = 7;
+  repeated SecretEnvVar secret_env = 8;
+  repeated SecretFile secret_files = 9;
+  repeated ImageMount image_mounts = 10;
+  repeated DeclaredOutput declared_outputs = 11;
+  RootfsSnapshot rootfs_snapshot = 12;
+  PrimaryUser primary_user = 13;
+}
+
+// AllocationLifecycleState tracks only placement and infrastructure cleanup.
+// Workload outcome, exit status, diagnostics, and user-visible status belong to
+// the owning Run.
+enum AllocationLifecycleState {
+  ALLOCATION_LIFECYCLE_STATE_UNSPECIFIED = 0;
+  ALLOCATION_LIFECYCLE_STATE_BOUND = 1;
+  ALLOCATION_LIFECYCLE_STATE_STARTING = 2;
+  ALLOCATION_LIFECYCLE_STATE_ACTIVE = 3;
+  // STOPPED is a node observation. Controld transitions it atomically to
+  // RELEASING when it commits the owning Run result and cleanup work.
+  ALLOCATION_LIFECYCLE_STATE_STOPPED = 4;
+  ALLOCATION_LIFECYCLE_STATE_RELEASING = 5;
+  ALLOCATION_LIFECYCLE_STATE_RELEASED = 6;
+}
+
+enum WorkloadDiagnosticCode {
+  WORKLOAD_DIAGNOSTIC_CODE_UNSPECIFIED = 0;
+  WORKLOAD_DIAGNOSTIC_CODE_SECRET_PROJECTION_ERROR = 1;
+  WORKLOAD_DIAGNOSTIC_CODE_REGISTRY_AUTH_ERROR = 2;
+  WORKLOAD_DIAGNOSTIC_CODE_IMAGE_RESOLUTION_ERROR = 3;
+  WORKLOAD_DIAGNOSTIC_CODE_NODE_SELECTION_ERROR = 4;
+  WORKLOAD_DIAGNOSTIC_CODE_RUNTIME_START_ERROR = 5;
+  WORKLOAD_DIAGNOSTIC_CODE_PROCESS_EXITED = 6;
+  WORKLOAD_DIAGNOSTIC_CODE_ADMISSION_BLOCKED = 7;
+  WORKLOAD_DIAGNOSTIC_CODE_CAPABILITY_ENFORCEMENT_LOST = 8;
+  WORKLOAD_DIAGNOSTIC_CODE_MEMORY_LIMIT_EXCEEDED = 9;
+  WORKLOAD_DIAGNOSTIC_CODE_EXECUTION_LEASE_EXPIRED = 10;
+  WORKLOAD_DIAGNOSTIC_CODE_OPERATOR_FORCE_TERMINATED = 11;
+  WORKLOAD_DIAGNOSTIC_CODE_OPERATOR_FORCE_CLEANUP = 12;
+  // Trusted lifecycle cleanup withdraws activation authority without claiming
+  // lease expiry, enforcement loss or operator intervention.
+  WORKLOAD_DIAGNOSTIC_CODE_ALLOCATION_CLEANUP_REQUESTED = 13;
+}

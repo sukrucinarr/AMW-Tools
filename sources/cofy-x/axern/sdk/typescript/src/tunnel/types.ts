@@ -1,0 +1,18 @@
+/**
+ * @license
+ * Copyright 2026 cofy-x
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface TunnelSession {
+  session_id?: string;
+  allocation_id?: string;
+  client_edge_target?: string;
+  bound_addr?: string;
+  remote_port?: number;
+}
+
+export interface CreateTunnelSessionResult {
+  session: TunnelSession;
+  clientToken: string;
+}

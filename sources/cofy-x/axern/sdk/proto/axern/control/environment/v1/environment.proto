@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package axern.control.environment.v1;
+
+option go_package = "github.com/cofy-x/axern/sdk/go/gen/axern/control/environment/v1;environmentv1";
+
+import "google/protobuf/timestamp.proto";
+
+message EnvironmentMount {
+  string type = 1;
+  string source = 2;
+  string target = 3;
+  repeated string options = 4;
+}
+
+message OciImageDescriptor {
+  string digest = 1;
+  string media_type = 2;
+  int64 size_bytes = 3;
+  map<string, string> annotations = 4;
+}
+
+message OciBaselinePolicy {
+  repeated string capabilities = 1;
+  uint64 no_file_limit = 2;
+}
+
+message OciExecutionProfile {
+  OciBaselinePolicy baseline = 1;
+}
+
+message ResolvedEnvironmentSpec {
+  bool rootfs_readonly = 1;
+  repeated string image_default_argv = 2;
+  string default_cwd = 3;
+  map<string, string> default_env = 4;
+  repeated EnvironmentMount mounts = 5;
+  OciImageDescriptor image_descriptor = 6;
+  OciExecutionProfile execution_profile = 7;
+}
+
+message EnvironmentImageSource {
+  string ref = 1;
+  bool rootfs_readonly = 2;
+  string registry_credential_id = 3;
+}
+
+message EnvironmentSpec {
+  string namespace = 1;
+  EnvironmentImageSource image = 2;
+}
+
+message Environment {
+  string id = 1;
+  string namespace = 2;
+  EnvironmentSpec spec = 3;
+  ResolvedEnvironmentSpec resolved_spec = 4;
+  map<string, string> labels = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ListFilter {
+  string namespace = 1;
+  map<string, string> labels = 2;
+  string cursor = 3;
+  int32 page_size = 4;
+}
+
+message CreateEnvironmentRequest {
+  EnvironmentSpec spec = 1;
+  map<string, string> labels = 2;
+}
+
+message CreateEnvironmentResponse {
+  Environment environment = 1;
+}
+
+message GetEnvironmentRequest {
+  string environment_id = 1;
+}
+
+message GetEnvironmentResponse {
+  Environment environment = 1;
+}
+
+message ListEnvironmentsRequest {
+  ListFilter filter = 1;
+}
+
+message ListEnvironmentsResponse {
+  repeated Environment environments = 1;
+  string next_cursor = 2;
+}
+
+message DeleteEnvironmentRequest {
+  string environment_id = 1;
+}
+
+message DeleteEnvironmentResponse {
+  Environment environment = 1;
+}
+
+service EnvironmentControl {
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {}
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {}
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {}
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {}
+}

@@ -1,0 +1,194 @@
+# Third-Party Licenses
+
+HolyClaude includes third-party software distributed within the Docker image.
+Each component retains its original license. HolyClaude's own source code is
+licensed under MIT (see LICENSE).
+
+## Additional developer utilities
+
+- nano: GPL-3.0-or-later, https://www.nano-editor.org/
+- ShellCheck: GPL-3.0-or-later, https://github.com/koalaman/shellcheck
+- yq 4.54.3: MIT, https://github.com/mikefarah/yq
+- Atuin 18.25.1: MIT, https://github.com/atuinsh/atuin
+- pytest and flake8: MIT; package metadata is included with each Python distribution.
+- pytest-asyncio: Apache-2.0; package metadata is included with the Python distribution.
+- aiomqtt: BSD-3-Clause, https://github.com/empicano/aiomqtt.
+- aiohttp: Apache-2.0 AND MIT; package metadata is included with the Python distribution.
+- ONNX Runtime 1.32.0 and its synthetic multiplication test fixture are from Microsoft's MIT-licensed release. The Full image includes the upstream license in the onnxruntime distribution. https://onnxruntime.ai/
+- PyMuPDF 2.2 is distributed by Artifex. Its licensing and attribution are included with the Python distribution. https://pymupdf.readthedocs.io/
+- Apprise 2.3.0: BSD-2-Clause, https://github.com/caronc/apprise. HolyClaude's
+  notification hook translates the legacy email PGP parameter `pgpkey` to
+  Apprise 2's `pgppub` before URL validation and delivery.
+- Debian DNS and MySQL-compatible clients retain their distribution copyright notices under /usr/share/doc.
+
+## CloudCLI (@cloudcli-ai/cloudcli)
+
+- License: AGPL-3.0-or-later
+- Copyright: CloudCLI UI Contributors
+- Homepage: https://cloudcli.ai
+- npm: https://www.npmjs.com/package/@cloudcli-ai/cloudcli
+- Version: 1.37.11, installed from the official npm release
+
+The Docker build installs the published package with the registry integrity and
+dependency versions in `vendor/locks/cloudcli-1.37.11/package-lock.json`.
+CloudCLI retains its upstream license and package notices.
+
+### HolyClaude integration
+
+The s6-overlay service runs HolyClaude's CloudCLI launcher and gateway. Those
+files supply account controls, session revocation, reverse-proxy prefixes,
+the container update command, Debian Chromium integration, Codex permission
+mapping, and Apprise notifications. The service loads the official package
+from its npm installation directory, and the gateway routes requests to
+CloudCLI on loopback.
+
+Earlier HolyClaude images shipped a modified 1.37.3 tarball. Its source-lock,
+manifest, build scripts, and patches remain in the source repository for
+reproducing those images.
+
+### Bundled CloudCLI Plugins
+
+HolyClaude builds and enables these CloudCLI plugins in the image:
+
+- `project-stats`: https://github.com/cloudcli-ai/cloudcli-plugin-starter,
+  pinned to commit `4895cd3fd33362471e739b786493aba048487bcc`.
+- `web-terminal`: https://github.com/cloudcli-ai/cloudcli-plugin-terminal,
+  pinned to commit `6757ed0ef067cf7d8e1bf20fa0dd64b97e61889d`.
+
+Each plugin remains under its upstream license. Inspect the plugin repositories
+for their source and license files.
+
+HolyClaude patches the pinned `web-terminal` plugin during the Docker build so
+PTY output is decoded safely before it reaches xterm.js, the default terminal
+font stack includes broader fallbacks, and WebGL rendering can be disabled per
+browser with `localStorage['web-terminal-disable-webgl'] = 'true'`.
+
+## s6-overlay
+
+- License: ISC
+- Source: https://github.com/just-containers/s6-overlay
+- Version: 3.2.3.2
+
+## fzf
+
+- License: MIT
+- Source: https://github.com/junegunn/fzf
+- Version: 0.75.0, installed from checksum-verified upstream archives
+
+## esbuild
+
+- License: MIT
+- Source: https://github.com/evanw/esbuild
+- Versions: 0.15.18, 0.18.20, and 0.25.12
+
+HolyClaude compiles the native esbuild executables from the matching upstream versions using the digest-pinned Go 1.27.4 Bookworm image. The JavaScript packages keep their existing versions and APIs.
+
+## Dependency Security Overlays
+
+HolyClaude replaces selected compatible dependency copies with version-pinned
+archives and fail-closed path checks. Overlays that replace a known vendored copy
+also verify its owning tool and original dependency version before changing it.
+HolyClaude includes overlays for selected copies of setuptools, brace-expansion,
+js-yaml, minimatch, Nanoid, path-to-regexp, Sharp, Undici, ws, and xmldom. The full image uses js-yaml 4.3.2 in PM2. Updated npm, Wrangler, Vercel, EAS and Netlify retain their official dependency trees. Marp's speech-rule-engine
+uses xmldom 0.9.12; EAS's separate xmldom 0.8.15 copy is unchanged. CloudCLI retains its
+separate js-yaml 3.15.2 overlay. Cursor Agent uses
+HolyClaude's Node 26.14.0 runtime instead of its bundled Node binary.
+
+These packages retain their upstream licenses. The exact versions, archive
+hashes, owning paths, and fail-closed patch checks are recorded in the
+Dockerfile, `security/immutable-inputs.yml`, and the release source.
+
+## Chromium
+
+- License: BSD-3-Clause and other open-source licenses listed by Chromium
+- Source: https://www.chromium.org/Home/
+- Debian source package: https://packages.debian.org/source/bookworm/chromium
+- Version: 156.0.8078 (architecture-specific Bookworm security package revisions)
+
+## OpenSSH
+
+- License: BSD-style
+- Source: https://www.openssh.com/
+- Debian package: `openssh-client`, `openssh-server`
+
+OpenSSH provides outbound SSH client support and the optional key-only `sshd`
+service. HolyClaude keeps `sshd` disabled by default.
+
+## Mosh
+
+- License: GPL-3.0-or-later
+- Source: https://mosh.org/
+- Debian package: `mosh`
+
+Mosh provides the optional roaming terminal path. HolyClaude gates
+`mosh-server` behind `HOLYCLAUDE_MOSH_ENABLE=true`.
+
+## Node.js
+
+- License: MIT
+- Source: https://github.com/nodejs/node
+- Version: 26.14.0 base image
+
+## Netlify CLI
+
+- License: MIT
+- Source: https://github.com/netlify/cli
+- npm: https://www.npmjs.com/package/netlify-cli
+- Version: 27.22.0, installed in the full image only
+
+HolyClaude installs the official Netlify CLI package and its dependency tree without downstream replacements or binary removal.
+
+## Desloppify
+
+- License: OSNL-0.2
+- Copyright: Peter O'Malley
+- Source: https://github.com/peteromallet/desloppify
+- PyPI: https://pypi.org/project/desloppify/
+- Version: 1.0, installed in both image variants
+
+Desloppify is installed as a passive CLI. HolyClaude does not run scans,
+create `.desloppify/`, or modify project files unless a user runs Desloppify.
+
+## Pi Coding Agent (@earendil-works/pi-coding-agent)
+
+- License: MIT
+- Source: https://github.com/earendil-works/pi
+- npm: https://www.npmjs.com/package/@earendil-works/pi-coding-agent
+- Version: 1.7.0, installed in the full image only
+
+The official 1.7.0 package declares Undici 8.12.4. See docs/pi-profile-migration.md for Azure profiles and extension API changes.
+
+## Downstream security backport
+
+### FFmpeg
+
+- License: GPL-2.0-or-later and LGPL-2.1-or-later, depending on the library
+- Source: https://ffmpeg.org/
+- Debian source: https://packages.debian.org/source/bookworm/ffmpeg
+- Version: 7:5.1.9-0+deb12u1+holyclaude2, full image only
+- Fix commits: `02fc47e13f903768b75f7985a2706a6223ab4506`, `16b2049d4d5222db6cd7c031409058571c94f6a9` and `8880a174d08131f94f58a0492d1c8c6d68b74f67`
+
+HolyClaude rebuilds the Bookworm FFmpeg source package with the upstream fixes
+for CVE-2026-70628, CVE-2026-70632 and CVE-2026-75143 and installs the complete runtime package set.
+
+### FFmpeg 9.1 in the full image
+
+The full image selects FFmpeg 9.1 under
+GPL-2.0-or-later and LGPL-2.1-or-later, and libplacebo 7.387.0 under
+LGPL-2.1-or-later. It includes the Linux native C SDK from
+Microsoft.ML.OnnxRuntime 1.32.0 under MIT. Its license and bundled third-party
+notices are installed under `/opt/ffmpeg/9.1/share/licenses/onnxruntime`.
+
+Build inputs include Meson 1.12.1 (Apache-2.0), FFmpeg's NVIDIA codec headers
+13.1.15.0 (MIT), Khronos Vulkan-Headers, and glslang 16.7.0. glslang retains
+the terms described in its upstream LICENSE.txt. SPIRV-Tools and SPIRV-Headers
+use the revisions pinned by the upstream glslang source release.
+
+Sources: https://ffmpeg.org/, https://github.com/haasn/libplacebo,
+https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.32.0,
+https://github.com/FFmpeg/nv-codec-headers, https://mesonbuild.com/,
+https://github.com/KhronosGroup/Vulkan-Headers, and
+https://github.com/KhronosGroup/glslang/blob/16.7.0/LICENSE.txt.
+
+For a complete list of installed packages and their licenses, inspect the
+Docker image directly or refer to the Dockerfile.

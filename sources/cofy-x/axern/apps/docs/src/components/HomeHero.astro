@@ -1,0 +1,227 @@
+---
+interface Props {
+  locale?: 'en' | 'zh-cn';
+}
+
+const { locale = 'en' } = Astro.props;
+const zh = locale === 'zh-cn';
+const base = zh ? '/zh-cn' : '';
+
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components';
+import { getEntry } from 'astro:content';
+import SandboxScene from './SandboxScene.astro';
+import HeroBackdrop from './HeroBackdrop.astro';
+
+const guides = await Promise.all(
+  ['getting-started', 'sdk', 'guides/workspaces', 'guides/run'].map(async (slug) => {
+    const id = zh ? `zh-cn/${slug}` : slug;
+    const guide = await getEntry('docs', id) ?? (zh ? await getEntry('docs', slug) : undefined);
+    if (!guide) throw new Error(`Missing homepage guide: ${slug}`);
+    return { href: `/${id}/`, title: guide.data.title, description: guide.data.description };
+  }),
+);
+
+const codeExamples = [
+  {
+    id: 'python',
+    label: 'Python',
+    code: `import os
+
+from axern_sdk import AxernClient, Sandbox
+
+client = AxernClient.from_context(
+    os.path.expanduser("~/.config/axern/config.json")
+)
+
+with Sandbox(client=client, image="docker.io/library/python:3.12-slim") as sandbox:
+    result = sandbox.exec("python -c 'print(42)'", check=True)
+    print(result.stdout)`,
+  },
+  {
+    id: 'go',
+    label: 'Go',
+    code: `ctx := context.Background()
+client, _ := axern.NewClient(ctx, "127.0.0.1:25000")
+defer client.Close()
+
+sandbox, _ := axern.NewSandbox(axern.SandboxOptions{
+    Client: client,
+    Image: "docker.io/library/python:3.12-slim",
+})
+defer sandbox.Close(ctx)
+
+_ = sandbox.Start(ctx)
+result, _ := sandbox.Exec(ctx, "python -c 'print(42)'", axern.ExecOptions{Check: true})
+fmt.Print(result.StdoutString())`,
+  },
+  {
+    id: 'typescript',
+    label: 'TypeScript',
+    code: `import { AxernClient, Sandbox } from "@cofy-x/axern-sdk";
+
+const config = process.env.AXERN_CONFIG
+  ?? process.env.HOME + "/.config/axern/config.json";
+const client = AxernClient.fromContext(config);
+const sandbox = await new Sandbox({
+  client,
+  image: "docker.io/library/python:3.12-slim",
+}).start();
+
+const result = await sandbox.exec("python -c 'print(42)'", { check: true });
+console.log(result.stdoutText());
+await sandbox.close();`,
+  },
+  {
+    id: 'cli',
+    label: 'CLI',
+    code: `axern dev up
+axern run python:3.12-slim -- python -c 'print(42)'`,
+  },
+] as const;
+---
+
+<section class="ax-hero">
+  <HeroBackdrop />
+  <div class="ax-hero__copy">
+    <p class="ax-kicker">{zh ? '你的 Agent 系统执行层' : 'THE EXECUTION LAYER FOR YOUR AGENT SYSTEM'}</p>
+    <h1
+      class="ax-display"
+      aria-label={zh ? '面向 AI 智能体的自托管执行平台' : 'Self-hosted execution for AI agents'}
+    >
+      {zh ? (
+        <>
+          <span aria-hidden="true">AI 智能体的</span>
+          <span class="ax-display__accent" aria-hidden="true">自托管执行平台</span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true">Self-hosted execution</span>
+          <span class="ax-display__accent" aria-hidden="true">for AI agents</span>
+        </>
+      )}
+    </h1>
+    <p class="ax-lede">
+      {zh
+        ? '在一台 Linux 主机上，通过 gVisor 隔离执行 Agent 任务。你的应用负责规划与协作。'
+        : 'Run isolated agent tasks on one Linux host with gVisor. Your application handles planning and collaboration.'}
+    </p>
+    <div class="ax-actions">
+      <a class="ax-button ax-button--primary" href={`${base}/getting-started/`}>
+        {zh ? '快速开始' : 'Quickstart'}
+      </a>
+      <a class="ax-button" href="https://github.com/cofy-x/axern">
+        GitHub ↗
+      </a>
+    </div>
+    <div class="ax-signals not-content" aria-label={zh ? '项目信息' : 'Project signals'}>
+      <div class="ax-signal"><span>LICENSE</span><strong>Apache-2.0</strong></div>
+      <div class="ax-signal"><span>HOSTING</span><strong>{zh ? '可自托管' : 'Self-hosted'}</strong></div>
+      <div class="ax-signal"><span>RUNTIME</span><strong>runsc</strong></div>
+      <div class="ax-signal"><span>SDK</span><strong>Python · Go · TypeScript</strong></div>
+    </div>
+  </div>
+  <div class="ax-hero__visual">
+    <div class="ax-scene-switch not-content" role="group" aria-label={zh ? '执行模式' : 'Execution mode'}>
+      <button
+        type="button"
+        aria-pressed="true"
+        aria-controls="axern-runtime-scene"
+        data-scene-mode="AGENT"
+      >
+        <span>{zh ? '智能体沙箱' : 'Agent Sandbox'}</span>
+        <strong>runsc</strong>
+      </button>
+      <button
+        type="button"
+        aria-pressed="false"
+        aria-controls="axern-runtime-scene"
+        data-scene-mode="BATCH"
+      >
+        <span>{zh ? '并发 Run' : 'Concurrent Runs'}</span>
+        <strong>runsc</strong>
+      </button>
+    </div>
+    <SandboxScene />
+  </div>
+</section>
+
+<section class="ax-section ax-code-section" aria-labelledby="ax-code-heading">
+  <div class="ax-section__heading ax-section__heading--compact">
+    <p class="ax-eyebrow">{zh ? '从公开 API 开始' : 'START WITH THE PUBLIC API'}</p>
+    <h2 id="ax-code-heading">{zh ? '用你已经在用的工具编程沙箱' : 'Program a sandbox with the tools you already use'}</h2>
+    <p>{zh ? 'CLI 与三种官方 SDK 共享同一套平台能力；客户端不会用 SSH 或 shell fallback 绕过公开 API。' : 'The CLI and three official SDKs share the same platform capabilities. Clients do not bypass the public API with SSH or shell fallbacks.'}</p>
+  </div>
+  <div class="ax-code not-content" data-tab-label={zh ? '代码语言' : 'Code language'}>
+    <Tabs>
+      {codeExamples.map((example) => (
+        <TabItem label={example.label}>
+          <Code code={example.code} lang={example.id === 'cli' ? 'bash' : example.id} frame="none" locale={locale} />
+        </TabItem>
+      ))}
+    </Tabs>
+  </div>
+</section>
+
+<section class="ax-section ax-section--intro" aria-labelledby="ax-paths-heading">
+  <div class="ax-section__heading">
+    <p class="ax-eyebrow">{zh ? '从这里开始' : 'START HERE'}</p>
+    <h2 id="ax-paths-heading">{zh ? '按你的目标进入文档' : 'Find your path through the docs'}</h2>
+  </div>
+  <div class="ax-workload-grid ax-workload-grid--paths not-content">
+    {guides.map((guide) => (
+      <article>
+        <h3>{guide.title}</h3>
+        <p>{guide.description}</p>
+        <a href={guide.href} aria-label={zh ? `阅读指南：${guide.title}` : `Read guide: ${guide.title}`}>{zh ? '阅读指南' : 'Read guide'}</a>
+      </article>
+    ))}
+  </div>
+</section>
+
+<section class="ax-section ax-open-source" aria-labelledby="ax-open-heading">
+  <div>
+    <p class="ax-eyebrow">{zh ? '开放构建，明确边界' : 'BUILT IN THE OPEN'}</p>
+    <h2 id="ax-open-heading">{zh ? '掌握你的 Agent 执行层' : 'Own your agent execution layer'}</h2>
+  </div>
+  <div class="ax-open-source__copy">
+    <p>{zh ? 'Axern 的控制面、Gateway、节点运行时、CLI 与 SDK 在同一 Apache-2.0 仓库中。你可以运行现有本地开发栈、检查执行契约，并参与以单机为先的产品演进。' : 'Axern keeps its control plane, gateway, node runtime, CLI, and SDKs in one Apache-2.0 repository. Run the existing local development stack, inspect its execution contracts, and contribute to the single-host-first direction.'}</p>
+    <div class="ax-actions">
+      <a class="ax-button ax-button--primary" href="https://github.com/cofy-x/axern">{zh ? '浏览 GitHub 仓库' : 'Explore the repository'}</a>
+      <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/decisions/single-host-agent-serving.md">{zh ? '单机设计决策' : 'Single-host design'}</a>
+      <a class="ax-button" href="https://github.com/cofy-x/axern/blob/main/docs/product/product-direction.md">{zh ? '产品方向' : 'Product direction'}</a>
+    </div>
+  </div>
+</section>
+
+<aside class="ax-maturity" aria-label={zh ? '项目成熟度说明' : 'Project maturity note'}>
+  <div>
+    <span class="ax-maturity__badge">PRE-1.0</span>
+    <strong>{zh ? '当前适合评估与贡献' : 'Ready for evaluation and contribution'}</strong>
+  </div>
+  <p>
+    {zh ? 'Linux 原生部署处于预览阶段，持久 Workspace 仍为实验功能。' : 'Native Linux serving is in preview. Persistent Workspaces are experimental.'}
+    {' '}<a href="https://github.com/cofy-x/axern/blob/main/deploy/standalone/INSTALL.md#published-native-previews">{zh ? '查看已验证的安装配置' : 'Check qualified installation profiles'}</a>
+  </p>
+</aside>
+
+<script>
+  const examples = document.querySelector<HTMLElement>('.ax-code[data-tab-label]');
+  const tablist = examples?.querySelector<HTMLElement>('[role="tablist"]');
+  if (tablist && examples?.dataset.tabLabel) {
+    tablist.setAttribute('aria-label', examples.dataset.tabLabel);
+    const tabs = Array.from(tablist.querySelectorAll<HTMLAnchorElement>('[role="tab"]'));
+    tabs.forEach((tab) => tab.setAttribute('aria-controls', tab.hash.slice(1)));
+    // Starlight handles selection and focus. The homepage also wraps at either end.
+    tablist.addEventListener('keydown', (event) => {
+      const first = tabs[0];
+      const last = tabs.at(-1);
+      if (event.key === 'ArrowLeft' && event.target === first) {
+        event.preventDefault();
+        last?.click();
+      } else if (event.key === 'ArrowRight' && event.target === last) {
+        event.preventDefault();
+        first?.click();
+      }
+    });
+  }
+</script>

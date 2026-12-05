@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AXERN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "${AXERN_ROOT}/scripts/release/images.sh"
+output="${1:?usage: build-local-image-lock.sh OUTPUT}"
+release_tag="$(axern_release_version)"
+candidate_tag="candidate-${GITHUB_SHA:?GITHUB_SHA is required}"
+mkdir -p "$(dirname "${output}")"
+lock_tmp="$(mktemp "${output}.XXXXXX")"
+trap 'rm -f "${lock_tmp}"' EXIT
+
+require_platforms() {
+  local image="$1"
+  local inspection
+  inspection="$(docker buildx imagetools inspect "${image}")"
+  grep -q 'linux/amd64' <<<"${inspection}" || { echo "${image} has no linux/amd64 manifest" >&2; return 1; }
+  grep -q 'linux/arm64' <<<"${inspection}" || { echo "${image} has no linux/arm64 manifest" >&2; return 1; }
+}
+
+lock_image() {
+  local key="$1"
+  local image="$2"
+  require_platforms "${image}"
+  local digest
+  digest="sha256:$(docker buildx imagetools inspect "${image}" --raw | sha256sum | awk '{print $1}')"
+  printf '%s=%s@%s\n' "${key}" "${image%:*}" "${digest}" >>"${lock_tmp}"
+}
+
+while IFS='=' read -r key name; do
+  target="${AXERN_RELEASE_REGISTRY}/${name}:${candidate_tag}"
+  docker buildx imagetools create --tag "${target}" \
+    "${AXERN_RELEASE_REGISTRY}/${name}:${release_tag}-amd64" \
+    "${AXERN_RELEASE_REGISTRY}/${name}:${release_tag}-arm64"
+  lock_image "${key}" "${target}"
+done <"${AXERN_RELEASE_IMAGE_INVENTORY}"
+
+LC_ALL=C sort -o "${lock_tmp}" "${lock_tmp}"
+mv "${lock_tmp}" "${output}"
+echo "local_image_lock=${output}"

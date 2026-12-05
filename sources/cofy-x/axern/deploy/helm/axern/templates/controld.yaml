@@ -1,0 +1,162 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controld
+  labels:
+    {{- include "axern.componentLabels" (dict "root" . "component" "controld") | nindent 4 }}
+spec:
+  replicas: {{ .Values.controld.replicas }}
+  selector:
+    matchLabels:
+      {{- include "axern.componentSelectorLabels" (dict "root" . "component" "controld") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "axern.componentSelectorLabels" (dict "root" . "component" "controld") | nindent 8 }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "axern.scheduling" (dict "root" . "profile" "platform" "component" "controld" "spread" true) | nindent 6 }}
+      initContainers:
+        - name: controld-migrate
+          image: {{ include "axern.image" (dict "root" . "image" .Values.controld.image) | quote }}
+          imagePullPolicy: {{ include "axern.pullPolicy" (dict "root" . "image" .Values.controld.image) }}
+          env:
+            - name: CONTROLD_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "axern.postgresSecretName" . }}
+                  key: {{ .Values.postgres.dsnKey }}
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              until /usr/local/bin/controld-migrate up; do
+                echo "waiting for postgres migration dependencies"
+                sleep 2
+              done
+        - name: controld-access-bootstrap
+          image: {{ include "axern.image" (dict "root" . "image" .Values.controld.image) | quote }}
+          imagePullPolicy: {{ include "axern.pullPolicy" (dict "root" . "image" .Values.controld.image) }}
+          env:
+            - name: CONTROLD_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "axern.postgresSecretName" . }}
+                  key: {{ .Values.postgres.dsnKey }}
+          command:
+            - /usr/local/bin/controld-access-bootstrap
+          args:
+            - -principal-name
+            - {{ .Values.auth.bootstrap.principalName | quote }}
+            - -display-name
+            - {{ .Values.auth.bootstrap.displayName | quote }}
+            - -credential-label
+            - {{ .Values.auth.bootstrap.credentialLabel | quote }}
+            - -certificate
+            - /certs/client.crt
+          volumeMounts:
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+      containers:
+        - name: controld
+          image: {{ include "axern.image" (dict "root" . "image" .Values.controld.image) | quote }}
+          imagePullPolicy: {{ include "axern.pullPolicy" (dict "root" . "image" .Values.controld.image) }}
+          envFrom:
+            - configMapRef:
+                name: local-proxy-env
+          args:
+            - -workload-bundle
+            - /certs/controld.pem
+            - -workload-cluster
+            - {{ .Values.pki.trustDomain | quote }}
+            - -workload-signer-bundle
+            - /signer/signer.pem
+            - -enrollment-address
+            - 0.0.0.0:24002
+            - -grpc-address
+            - 0.0.0.0:24000
+            - -http-address
+            - 0.0.0.0:24001
+            - -heartbeat-freshness-window
+            - {{ .Values.controld.heartbeatFreshnessWindow | quote }}
+            - -summary-freshness-window
+            - {{ .Values.controld.summaryFreshnessWindow | quote }}
+            - -postgres-max-connections
+            - {{ .Values.controld.postgresMaxConnections | quote }}
+            - -reconcile-timeout
+            - {{ .Values.controld.reconcileTimeout | quote }}
+            - -tls-ca-cert
+            - /certs/ca.crt
+          env:
+            - name: CONTROLD_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "axern.postgresSecretName" . }}
+                  key: {{ .Values.postgres.dsnKey }}
+            - name: CONTROLD_RETENTION_ENABLED
+              value: {{ .Values.controld.retention.enabled | quote }}
+            - name: CONTROLD_TUNNEL_RELAYS
+              value: {{ include "axern.tunnelRelays" . | quote }}
+            - name: AXERN_SECRETS_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "axern.secretsSecretName" . }}
+                  key: AXERN_SECRETS_MASTER_KEY
+            {{- include "axern.otelEnv" . | nindent 12 }}
+          ports:
+            - containerPort: 24000
+            - containerPort: 24001
+          volumeMounts:
+            - name: signer
+              mountPath: /signer
+              readOnly: true
+            - name: certs
+              mountPath: /certs
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 24001
+            initialDelaySeconds: 2
+            periodSeconds: 2
+      volumes:
+        - name: signer
+          secret:
+            secretName: {{ .Values.pki.signerSecretName }}
+            defaultMode: 384
+        - name: certs
+          secret:
+            secretName: {{ include "axern.pkiSecretName" . }}
+            defaultMode: 384
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: controld.pem
+                path: controld.pem
+              - key: client.crt
+                path: client.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: controld
+  labels:
+    {{- include "axern.componentLabels" (dict "root" . "component" "controld") | nindent 4 }}
+spec:
+  selector:
+    {{- include "axern.componentSelectorLabels" (dict "root" . "component" "controld") | nindent 4 }}
+  ports:
+    - name: enrollment
+      port: 24002
+      targetPort: 24002
+    - name: grpc
+      port: 24000
+      targetPort: 24000
+    - name: http
+      port: 24001
+      targetPort: 24001

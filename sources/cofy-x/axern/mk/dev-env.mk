@@ -1,0 +1,140 @@
+.PHONY: quickstart quickstart-source axern-config-init \
+		local-images-build local-node-images-build \
+		local-compose-up local-compose-down local-compose-status local-compose-purge local-compose-reset local-compose-refresh local-compose-refresh-verify local-compose-image-import local-compose-registry-image-smoke local-compose-image-mount-smoke \
+		local-compose-smoke local-compose-doctor-smoke local-compose-dns-doctor-smoke local-compose-run-smoke local-compose-rootfs-snapshot-smoke local-compose-quota-smoke local-compose-python-sdk-e2e local-compose-computer-use-e2e local-compose-go-sdk-e2e \
+		kind-up kind-down kind-status kind-purge kind-reset kind-refresh kind-refresh-verify registry-up registry-status registry-down registry-image-push kind-image-import kind-axern-registry-image-smoke kind-smoke kind-run-smoke kind-quota-smoke kube-env-kind \
+		local-refresh-verify local-truth-verify \
+		sdk-go-examples-smoke
+
+quickstart: ## Start and verify Compose with the published Axern release
+	bash $(ROOTDIR)/scripts/dev-env/quickstart-release.sh
+
+quickstart-source: ## Build source images, then start and verify local Compose
+	AXERN_IMAGE_MODE=source $(MAKE) local-compose-up
+	AXERN_IMAGE_MODE=source $(MAKE) local-compose-smoke
+
+axern-config-init: ## Refresh local axern contexts from repo-managed compose and kind state
+	bash $(ROOTDIR)/scripts/dev-env/init-axern-config.sh
+
+local-images-build: ## Build the shared local deploy images used by compose and kind
+	bash $(ROOTDIR)/scripts/dev-env/build-images.sh
+
+local-node-images-build: ## Build only axnoded's runtime base and node-all-in-one images
+	AXERN_LOCAL_IMAGE_SCOPE=node bash $(ROOTDIR)/scripts/dev-env/build-images.sh
+
+local-compose-up: ## Bring up the local Docker Compose truth environment
+	bash $(ROOTDIR)/scripts/dev-env/compose-up.sh
+
+local-compose-down: ## Tear down the local Docker Compose truth environment
+	bash $(ROOTDIR)/scripts/dev-env/compose-down.sh
+
+local-compose-status: ## Show local Docker Compose truth environment status
+	bash $(ROOTDIR)/scripts/dev-env/compose-status.sh
+
+local-compose-image-import: ## Import IMAGE from host Docker into the local Docker Compose node image cache
+	bash $(ROOTDIR)/scripts/dev-env/compose-image-import.sh
+
+local-compose-registry-image-smoke: ## Verify Axern can start an image from the repo-managed local registry in compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-registry-image-smoke.sh
+
+local-compose-image-mount-smoke: ## Verify compose Run read-only image mounts and Secret projections
+	bash $(ROOTDIR)/scripts/dev-env/compose-image-mount-smoke.sh
+
+local-compose-purge: ## Remove the local Docker Compose truth environment and its repo-local state
+	bash $(ROOTDIR)/scripts/dev-env/compose-purge.sh
+
+local-compose-reset: ## Recreate the local Docker Compose truth environment from a clean repo-local state
+	bash $(ROOTDIR)/scripts/dev-env/compose-reset.sh
+
+local-compose-refresh: ## Refresh compose images, reset PostgreSQL state, and redeploy without purging all state
+	bash $(ROOTDIR)/scripts/dev-env/compose-refresh.sh
+
+local-compose-refresh-verify: ## Run the lightweight compose refresh path and core compose smoke suite
+	bash $(ROOTDIR)/scripts/dev-env/verify-compose-refresh.sh
+
+local-compose-smoke: ## Run the local Docker Compose truth-environment smoke contract
+	bash $(ROOTDIR)/scripts/dev-env/compose-smoke.sh
+
+local-compose-doctor-smoke: ## Verify platform doctor read and data-plane probe paths in Compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-doctor-smoke.sh
+
+local-compose-dns-doctor-smoke: ## Verify product local doctor config, Node, and sandbox DNS paths in Compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-dns-doctor-smoke.sh
+
+local-compose-run-smoke: ## Run the local Docker Compose run truth-path smoke
+	bash $(ROOTDIR)/scripts/dev-env/compose-run-smoke.sh
+
+local-compose-rootfs-snapshot-smoke: ## Verify runsc rootfs sealing and derived Environment reuse in Compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-rootfs-snapshot-smoke.sh
+
+local-compose-quota-smoke: ## Run the local Docker Compose quota admission smoke
+	bash $(ROOTDIR)/scripts/dev-env/compose-quota-smoke.sh
+
+local-compose-python-sdk-e2e: ## Verify the Python SDK Sandbox tunnel flow in compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-python-sdk-e2e.sh
+
+local-compose-computer-use-e2e: ## Verify sandboxd Computer Use APIs with a test-only desktop fixture
+	bash $(ROOTDIR)/scripts/dev-env/compose-computer-use-e2e.sh
+
+local-compose-go-sdk-e2e: ## Verify the Go SDK programmable Sandbox flow in compose
+	bash $(ROOTDIR)/scripts/dev-env/compose-go-sdk-e2e.sh
+
+kind-up: ## Bring up the repo-managed kind truth environment
+	bash $(ROOTDIR)/scripts/dev-env/kind-up.sh
+
+kind-down: ## Tear down the repo-managed kind truth environment
+	bash $(ROOTDIR)/scripts/dev-env/kind-down.sh
+
+kind-status: ## Show repo-managed kind truth environment status
+	bash $(ROOTDIR)/scripts/dev-env/kind-status.sh
+
+registry-up: ## Start the Docker-backed repo-managed local registry
+	bash $(ROOTDIR)/scripts/dev-env/registry-up.sh
+
+registry-status: ## Show repo-managed local registry status
+	bash $(ROOTDIR)/scripts/dev-env/registry-status.sh
+
+registry-down: ## Stop the Docker-backed repo-managed local registry
+	bash $(ROOTDIR)/scripts/dev-env/registry-down.sh
+
+registry-image-push: ## Push IMAGE into the repo-managed local registry
+	bash $(ROOTDIR)/scripts/dev-env/registry-image-push.sh
+
+kind-image-import: ## Import IMAGE from host Docker into every repo-managed kind node image cache
+	bash $(ROOTDIR)/scripts/dev-env/kind-image-import.sh
+
+kind-axern-registry-image-smoke: ## Verify Axern can start an image from the repo-managed local registry in kind
+	bash $(ROOTDIR)/scripts/dev-env/kind-axern-registry-image-smoke.sh
+
+kind-purge: ## Remove the repo-managed kind truth environment and its repo-local state
+	bash $(ROOTDIR)/scripts/dev-env/kind-purge.sh
+
+kind-reset: ## Recreate the repo-managed kind truth environment from a clean repo-local state
+	bash $(ROOTDIR)/scripts/dev-env/kind-reset.sh
+
+kind-refresh: ## Refresh kind core images, reset Postgres, and redeploy without deleting the cluster
+	bash $(ROOTDIR)/scripts/dev-env/kind-refresh.sh
+
+kind-refresh-verify: ## Run the lightweight kind refresh path and core kind smoke suite
+	bash $(ROOTDIR)/scripts/dev-env/verify-kind-refresh.sh
+
+kind-smoke: ## Run the repo-managed kind truth-environment smoke contract
+	bash $(ROOTDIR)/scripts/dev-env/kind-smoke.sh
+
+kind-run-smoke: ## Run the repo-managed kind run truth-path smoke
+	bash $(ROOTDIR)/scripts/dev-env/kind-run-smoke.sh
+
+kind-quota-smoke: ## Run the repo-managed kind quota admission smoke
+	bash $(ROOTDIR)/scripts/dev-env/kind-quota-smoke.sh
+
+kube-env-kind: ## Print shell exports/functions for the repo-managed kind cluster
+	bash $(ROOTDIR)/scripts/dev-env/kube-env-kind.sh
+
+local-truth-verify: ## Reset kind and compose, then run the full local truth-environment smoke suite
+	bash $(ROOTDIR)/scripts/dev-env/verify-local-truth.sh
+
+local-refresh-verify: ## Refresh compose and kind without deleting environments, then run core smoke suites
+	bash $(ROOTDIR)/scripts/dev-env/verify-local-refresh.sh
+
+sdk-go-examples-smoke: ## Run lightweight Go SDK examples against local compose
+	bash $(ROOTDIR)/scripts/dev-env/go-sdk-examples-smoke.sh
