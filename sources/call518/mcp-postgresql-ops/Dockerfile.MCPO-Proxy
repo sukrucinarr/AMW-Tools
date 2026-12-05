@@ -1,0 +1,21 @@
+FROM rockylinux:10.3
+
+ARG PYTHON_VERSION=3.12
+
+RUN mkdir -p /app/config
+
+WORKDIR /app
+
+RUN dnf install -y epel-release \
+        && dnf install -y python${PYTHON_VERSION} python${PYTHON_VERSION}-pip git procps-ng lsof telnet screen iputils \
+        && dnf clean all \
+        && update-alternatives --install /usr/bin/python python /usr/bin/python${PYTHON_VERSION} 1000 --slave /usr/bin/pip pip /usr/bin/pip${PYTHON_VERSION}
+
+# MCPO is an optional OpenAPI compatibility proxy and does not run this
+# project's code. Keep its MCP client on 1.x until MCPO supports MCP 2.x.
+RUN pip install --no-cache-dir \
+        'mcpo==0.0.20' \
+        'mcp==1.30.0' \
+        'fastapi==0.128.0'
+
+CMD ["mcpo", "--host", "0.0.0.0", "--port", "8000", "--config", "/app/config/mcp-config.json", "--hot-reload"]

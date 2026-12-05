@@ -1,0 +1,308 @@
+[build-system]
+requires = [
+  # 1.32.1 and 1.32.3 gave the build hook interface a second type parameter,
+  # breaking hatch-jupyter-builder (subscripts it with one); 1.32.4 reverted it
+  "hatchling>=1.5.0,<1.33.1",
+  "jupyter-builder>=1.2.3",
+  "hatch-nodejs-version>=0.3.2",
+  "hatch-vcs>=0.3.0",
+]
+build-backend = "hatchling.build"
+
+[project]
+authors = [{ name = "Pete Bachant", email = "petebachant@gmail.com" }]
+classifiers = [
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Framework :: Jupyter",
+  "Framework :: Jupyter :: JupyterLab",
+  "Framework :: Jupyter :: JupyterLab :: 4",
+  "Framework :: Jupyter :: JupyterLab :: Extensions",
+  "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+]
+dependencies = [
+  "arithmeval",
+  "bibtexparser",
+  "checksumdir",
+  "docx2pdf",
+  # 1.2.15 reports a folder ignored when only its contents are, e.g., by
+  # 'data/*', so DVC skips the pointers in it that are unignored, e.g., by
+  # '!data/*.dvc'; https://github.com/treeverse/scmrepo/issues/481
+  "dulwich>=1.2.5,<1.2.15",
+  "dvc[all]==3.67.1",
+  "filelock",
+  "gitpython",
+  "keyring",
+  "nbconvert",
+  "pathspec<1.0.0",
+  "pillow",
+  "pydantic[email]",
+  "pydantic-settings",
+  # Renders figures too detailed for Word's PDF import as images
+  "pypdfium2>=5.13.0",
+  # pygtrie 2.6.0 moved _NONE_STEP off the Trie class, but sqltrie (via
+  # DVC) still reads Trie._NONE_STEP in longest_prefix, so every DVC index
+  # diff raises AttributeError; see treeverse/sqltrie#97
+  "pygtrie<2.6.0",
+  "pyjwt[crypto]",
+  "python-dotenv>=1",
+  "pywin32; platform_system == 'Windows'",
+  "requests",
+  # Releases differ in where they wrap dvc.lock's long lines, so pin one to
+  # keep the file from flipping between machines
+  "ruamel.yaml>=0.19.1,<0.20",
+  # Lets DVC parse dvc.lock with libyaml, several times faster; limited to
+  # where it has wheels, since elsewhere it would need a compiler to install,
+  # and without it DVC just falls back to pure Python
+  "ruamel.yaml.clib>=0.2.15; platform_python_implementation == 'CPython' and python_version < '3.15' and (sys_platform == 'darwin' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64' or platform_machine == 'i686')) or (sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86')))",
+  "rich",
+  "typer==0.29.1",
+  "websockets",
+  "tqdm>=4.67.1",
+  "psutil>=7.0.0",
+  "papermill>=2.6.0",
+  "jupyterlab>=4.4.5",
+  "sqlitedict>=2.1.0",
+  "json2latex>=0.0.3",
+  "toml>=0.10.2",
+  "texsoup>=0.3.3",
+  "fsspec>=2026.4.0",
+  # Transfers for projects whose DVC storage is on Hugging Face; only for
+  # architectures with wheels, so others can install without Rust
+  "hf-xet>=1.4.0,<2; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'",
+]
+description = "Reproducibility simplified."
+dynamic = ["version"]
+name = "calkit-python"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+data = ["pandas>=2.2.3", "polars>=1.18.0"]
+
+[dependency-groups]
+dev = [
+  "deptry>=0.22.0",
+  "ipykernel",
+  # Builds the JupyterLab extension outside of an isolated build
+  "jupyter-builder>=1.2.3",
+  "jsonschema",
+  "types-jsonschema",
+  "kaleido==0.2.1",
+  "numpy",
+  "pandas>=2.2.3",
+  "polars[all]>=1.36.1",
+  "plotly",
+  "pre-commit",
+  "pyarrow",
+  "pytest",
+  "pytest-asyncio",
+  "pytest-cov",
+  "pytest-test-utils",             # For tmp_dir fixture
+  "pytest-jupyter[server]>=0.6.0",
+  "mkdocs",
+  "mkdocs-material",
+  "mkdocs-mermaid2-plugin",
+  "pytest-env>=1.1.5",
+  "pytest-httpserver>=1.0.0",
+  "pytest-xdist>=3.8.0",
+  # For the hub backend format hook, which runs ruff via uv from the
+  # default workspace environment
+  "ruff",
+  "mkdocs-glightbox>=0.5.2",
+  "scipy>=1.15.3",
+  "pypandoc-binary>=1.13",
+  "matplotlib>=3.10.8",
+  "simpy>=4.1.1",
+]
+
+[project.urls]
+Homepage = "https://calkit.org"
+Issues = "https://github.com/calkit/calkit/issues"
+Repository = "https://github.com/calkit/calkit"
+
+[project.entry-points."fsspec.specs"]
+ck = "calkit.fs:CalkitFileSystem"
+
+[project.scripts]
+calkit = "calkit.cli:run"
+ck9 = "calkit.cli:run"
+ck = "calkit.cli:run"
+
+[tool.hatch.build.targets.wheel]
+packages = ["calkit"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"agent-plugin/skills" = "calkit/agent_skills"
+
+[tool.hatch.build.targets.sdist]
+artifacts = ["calkit/labextension"]
+exclude = [".github"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"calkit/labextension" = "share/jupyter/labextensions/calkit"
+"jupyterlab-ext/jupyter-config/server-config" = "etc/jupyter/jupyter_server_config.d"
+
+[tool.hatch.build.hooks.jupyter-builder]
+dependencies = ["hatch-jupyter-builder>=0.5"]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = [
+  "calkit/labextension/static/style.js",
+  "calkit/labextension/package.json",
+]
+skip-if-exists = ["calkit/labextension/static/style.js"]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+build_cmd = "build:prod"
+npm = ["jlpm"]
+path = "jupyterlab-ext"
+
+[tool.hatch.build.hooks.jupyter-builder.editable-build-kwargs]
+build_cmd = "install:extension"
+npm = ["jlpm"]
+path = "jupyterlab-ext"
+source_dir = "jupyterlab-ext/src"
+build_dir = "calkit/labextension"
+
+[tool.jupyter-releaser.options]
+version_cmd = "hatch version"
+
+[tool.jupyter-releaser.hooks]
+before-build-npm = [
+  "python -m pip install 'jupyter-builder>=1.2.3'",
+  "cd jupyterlab-ext && jlpm",
+  "cd jupyterlab-ext && jlpm build:prod",
+]
+before-build-python = ["cd jupyterlab-ext && jlpm clean:all"]
+
+[tool.check-wheel-contents]
+ignore = ["W002"]
+
+[tool.hatch.version]
+source = "vcs"
+tag-pattern = "^v(?P<version>.+)$"
+
+[tool.hatch.version.raw-options]
+git_describe_command = [
+    "git", "describe", "--dirty", "--tags", "--long", "--match", "v[0-9]*",
+]
+
+[tool.mypy]
+files = ["calkit", "hub/backend/app"]
+exclude = ["^hub/backend/app/alembic/"]
+disallow_untyped_defs = true
+disallow_any_unimported = true
+no_implicit_optional = true
+check_untyped_defs = true
+warn_return_any = true
+warn_unused_ignores = true
+show_error_codes = true
+
+# Third-party modules that ship no type stubs.
+[[tool.mypy.overrides]]
+module = [
+    "sqlitedict",
+    "networkx",
+    "yaml",
+    "dvc",
+    "dvc.*",
+    "requests",
+    "pypdfium2",
+    "hf_xet",
+    "pypdfium2.*",
+    "psutil",
+    "simpy",
+    "pypandoc",
+    "configobj",
+]
+ignore_missing_imports = true
+
+# jsonschema's stubs come from the types-jsonschema dev dependency, which
+# mypy doesn't always resolve from the virtual environment.
+[[tool.mypy.overrides]]
+module = ["jsonschema"]
+ignore_missing_imports = true
+
+# The hub backend is checked strict; mypy can't set ``strict`` per-module,
+# so the remainder of its flag bundle is enumerated here (the rest are
+# already enabled globally above)
+[[tool.mypy.overrides]]
+module = ["app", "app.*"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+# The backend's previous config didn't enable this
+disallow_any_unimported = false
+
+[tool.ruff]
+target-version = "py310"
+line-length = 79
+fix = true
+extend-exclude = ["hub/backend/app/alembic"]
+
+[tool.ruff.per-file-target-version]
+"hub/backend/**" = "py312"
+
+[tool.ruff.lint]
+# Pin the rule set explicitly (the pre-0.9 defaults plus import sorting)
+# so it doesn't drift with ruff's own defaults across versions
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Defines a yaml-loader helper amid its imports
+"hub/backend/app/projects.py" = ["E402"]
+
+[tool.ruff.lint.pyupgrade]
+# Preserve runtime typing for pydantic models even if UP rules are enabled
+keep-runtime-typing = true
+
+[tool.uv.workspace]
+members = ["hub/backend"]
+
+# Version is dynamic, derived from the Git tags by hatch-vcs; see the same
+# setting in hub/backend/pyproject.toml for why uv needs to be told that
+[tool.uv]
+# Listing any key replaces uv's default of pyproject.toml, without which
+# an uncommitted dependency change is ignored
+cache-keys = [
+  { file = "pyproject.toml" },
+  { git = { commit = true, tags = true } },
+]
+# 'emails' and 'encutils' (via the hub backend and cssutils) ask for chardet
+# with no upper bound, so resolution picks up 7.x. requests asserts chardet
+# < 6 at import and warns on every single command when it doesn't hold, which
+# is noise on top of every pipeline run in this workspace. Nothing here needs
+# chardet 6+, so bound it rather than teach everyone to ignore a warning.
+constraint-dependencies = ["chardet<6"]
+
+[tool.pytest.ini_options]
+env = [
+  "CALKIT_ENV=test",
+  "CALKIT_TEST_OVERLEAF_TOKEN=none",
+  # Keep tests off the real system keyring. Without this, macOS prompts to
+  # unlock the 'calkit-test' Keychain item on every run (and again whenever
+  # the venv is recreated, since that changes the binary's code signature).
+  # The fail backend raises NoKeyringError, so supports_keyring() is False
+  # and the config falls back to its YAML file, which is what tests want.
+  "PYTHON_KEYRING_BACKEND=keyring.backends.fail.Keyring",
+]
+# The hub backend's tests need the compose stack and its own environment,
+# and the assistant's need Qt; they run via test-hub.yml and
+# test-assistant.yml, not from the workspace root. Examples are projects
+# with their own environments, and their tests aren't Calkit's
+# loadgroup so tests marked with the same xdist_group run on one
+# worker, e.g., the ones that build conda environments, which
+# corrupt each other's half-extracted packages in the shared cache
+addopts = "-n auto --dist loadgroup -p pytest_jupyter.jupyter_server --ignore=hub --ignore=assistant --ignore=examples"

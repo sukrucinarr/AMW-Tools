@@ -1,0 +1,1869 @@
+"""Tests for app.projects."""
+
+import base64
+import uuid
+from pathlib import Path
+
+import git
+import pytest
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+import app.dvc
+import app.github
+import app.projects
+import app.storage
+from app.models import Account, Project, StorageResource
+from app.storage import ProjectStorage
+
+
+def _make_project() -> Project:
+    account = Account(
+        id=uuid.uuid4(),
+        name="owneracct",
+        github_name="ownergh",
+        user_id=uuid.uuid4(),
+    )
+    return Project(
+        id=uuid.uuid4(),
+        name="project-name",
+        title="Project Name",
+        git_repo_url=f"https://github.com/ownergh/project-name-{uuid.uuid4().hex[:8]}",
+        owner_account_id=account.id,
+        owner_account=account,
+    )
+
+
+def _init_repo(repo_dir: Path) -> tuple[git.Repo, str]:
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    notes = repo_dir / "notes.txt"
+    notes.write_text("version-one\n")
+    repo.git.add(["notes.txt"])
+    repo.git.commit(["-m", "Add v1 notes"])
+    ref_v1 = repo.head.commit.hexsha
+    notes.write_text("version-two\n")
+    (repo_dir / "new-file.txt").write_text("new\n")
+    repo.git.add(["notes.txt", "new-file.txt"])
+    repo.git.commit(["-m", "Update notes and add new file"])
+    return repo, ref_v1
+
+
+def test_get_project_case_insensitive(db: Session) -> None:
+    account = Account(
+        id=uuid.uuid4(),
+        name="casetest-owner",
+        github_name="CaseTest-Owner",
+    )
+    project = Project(
+        id=uuid.uuid4(),
+        name="my-project",
+        title="My Project",
+        git_repo_url=f"https://github.com/CaseTest-Owner/my-project-{uuid.uuid4().hex[:8]}",
+        owner_account_id=account.id,
+        owner_account=account,
+    )
+    db.add(account)
+    db.add(project)
+    db.commit()
+    # Exact match works
+    found = app.projects.get_project(
+        session=db, owner_name="casetest-owner", project_name="my-project"
+    )
+    assert found.id == project.id
+    # Mixed-case owner and project name both resolve correctly
+    found_mixed = app.projects.get_project(
+        session=db, owner_name="CASETEST-OWNER", project_name="My-Project"
+    )
+    assert found_mixed.id == project.id
+    # Clean up
+    db.delete(project)
+    db.delete(account)
+    db.commit()
+
+
+def test_subprojects_are_told_apart_from_repo_neighbors(db: Session) -> None:
+    for given, expected in [
+        (None, None),
+        ("", None),
+        (".", None),
+        ("examples/demo/", "examples/demo"),
+        ("./examples//demo", "examples/demo"),
+        ("examples\\demo", "examples/demo"),
+    ]:
+        assert app.projects.normalize_project_path(given) == expected
+    for bad in ["/examples", "../elsewhere", "examples/../../x", ".git/x"]:
+        with pytest.raises(ValueError):
+            app.projects.normalize_project_path(bad)
+    suffix = uuid.uuid4().hex[:8]
+    account = Account(
+        id=uuid.uuid4(), name=f"mono{suffix}", github_name=f"mono{suffix}"
+    )
+    url = f"https://github.com/mono{suffix}/repo"
+    root, paper, figs, example = [
+        Project(
+            id=uuid.uuid4(),
+            name=name,
+            title=name,
+            git_repo_url=url + (".git" if name == "figs" else ""),
+            path=path,
+            owner_account_id=account.id,
+            owner_account=account,
+        )
+        for name, path in [
+            ("root", None),
+            ("paper", "paper"),
+            ("figs", "paper/figs"),
+            ("example", "examples/demo"),
+        ]
+    ]
+    db.add(account)
+    db.add_all([root, paper, figs, example])
+    db.commit()
+    # Listed relative to the superproject's own folder, and only listed ones
+    # are nested, keeping their rows: the example shares the repo but isn't
+    # part of the root
+    app.projects.link_subprojects(
+        session=db, project=root, ck_info={"subprojects": [{"path": "paper"}]}
+    )
+    app.projects.link_subprojects(
+        session=db, project=paper, ck_info={"subprojects": ["figs"]}
+    )
+    db.refresh(paper)
+    db.refresh(figs)
+    db.refresh(example)
+    assert paper.superproject_id == root.id
+    assert figs.superproject_id == paper.id
+    assert example.superproject_id is None
+    assert (paper.name, paper.subproject_name) == (None, "paper")
+    assert (figs.address, example.address) == ("root~paper~figs", "example")
+    assert figs.root.id == root.id
+    # Found by address, which the owner's top-level names can't shadow
+    for address, expected in [
+        ("root~paper~figs", figs),
+        ("ROOT~Paper", paper),
+        ("paper", None),
+        ("root~figs", None),
+    ]:
+        found = app.projects.find_project(db, account.name, address)
+        assert (found.id if found else None) == (
+            expected.id if expected else None
+        )
+    # A name a sibling uses isn't nested again
+    other = Project(
+        id=uuid.uuid4(),
+        name="figs",
+        title="figs",
+        git_repo_url=url,
+        path="paper/other",
+        owner_account_id=account.id,
+        owner_account=account,
+    )
+    db.add(other)
+    db.commit()
+    assert app.projects.link_subprojects(
+        session=db, project=paper, ck_info={"subprojects": ["other"]}
+    ) == ["paper/other: 'figs' is already a subproject of 'root~paper'"]
+    assert {p.id for p in app.projects.get_repo_projects(db, url)} == {
+        root.id,
+        paper.id,
+        figs.id,
+        example.id,
+        other.id,
+    }
+    for project in [figs, paper, root, example]:
+        db.delete(project)
+    db.delete(account)
+    db.commit()
+
+
+def test_sync_repo_projects(
+    tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import settings
+
+    suffix = uuid.uuid4().hex[:8]
+    account = Account(
+        id=uuid.uuid4(), name=f"sync{suffix}", github_name=f"sync{suffix}"
+    )
+    url = f"https://github.com/sync{suffix}/repo"
+
+    def make_project(name: str, **kwargs) -> Project:
+        return Project(
+            id=uuid.uuid4(),
+            name=f"{name}-{suffix}",
+            owner_account_id=account.id,
+            owner_account=account,
+            **({"git_repo_url": url, "title": name} | kwargs),
+        )
+
+    root = make_project("root", title="Old title", is_public=True)
+    # A name the owner already uses, for a project in another repo
+    elsewhere = make_project(
+        "taken", git_repo_url=f"https://github.com/sync{suffix}/other"
+    )
+    # A listed folder that was made a project of its own before subprojects
+    # were kept off the hub, and a submodule's repo that's its own project
+    kept = make_project("kept", path="kept")
+    code = make_project(
+        "code", git_repo_url=f"https://github.com/Sync{suffix}/Code"
+    )
+    # Someone else's project, which listing it as a submodule doesn't claim
+    stranger = Account(
+        id=uuid.uuid4(), name=f"other{suffix}", github_name=f"other{suffix}"
+    )
+    lib = Project(
+        id=uuid.uuid4(),
+        name=f"lib-{suffix}",
+        title="Lib",
+        git_repo_url=f"https://github.com/other{suffix}/lib",
+        owner_account_id=stranger.id,
+        owner_account=stranger,
+    )
+    db.add_all([account, stranger])
+    db.add_all([root, elsewhere, kept, code, lib])
+    db.commit()
+    this_hub = settings.frontend_host.split("://", 1)[-1]
+    files = {
+        "calkit.yaml": (
+            f"name: root-{suffix}\ntitle: New title\n"
+            "description: From calkit.yaml\nsubprojects:\n"
+            "  - path: paper\n  - path: kept\n"
+            "  - path: code\n    description: The model\n"
+            "  - path: lib\n  - path: ../outside\n  - path: vendor/Solver\n"
+        ),
+        # A subproject is nested under its superproject rather than a
+        # project of its own, whatever its hub says, and so is one of its own
+        "paper/calkit.yaml": (
+            f"name: paper-{suffix}\ntitle: The paper\n"
+            f"hub: {settings.frontend_host}\nsubprojects:\n  - figs\n"
+            "  - long\n"
+        ),
+        "paper/figs/calkit.yaml": "title: Figures\n",
+        "paper/long/calkit.yaml": "name: Not a name!\n",
+        # Read whatever characters its folder's name has
+        "exämple/calkit.yaml": f"name: umlaut-{suffix}\nhub: {this_hub}\n",
+        "kept/calkit.yaml": f"name: kept-{suffix}\ntitle: Kept\n",
+        # A neighbor on the same hub, written without a scheme
+        "examples/demo/calkit.yaml": (
+            f"name: Demo-{suffix}\nhub: {this_hub}/\n"
+        ),
+        "other-hub/calkit.yaml": (
+            f"name: other-{suffix}\nhub: https://hub.example.org\n"
+        ),
+        "no-name/calkit.yaml": "title: A folder with no project name\n",
+        "taken/calkit.yaml": f"name: taken-{suffix}\nhub: {this_hub}\n",
+        # Without a hub, e.g., a copied example or a test fixture
+        "fixture/calkit.yaml": f"name: fixture-{suffix}\n",
+        "not-a-mapping/calkit.yaml": "- a list\n",
+        ".gitmodules": (
+            '[submodule "code"]\n\tpath = code\n'
+            f"\turl = git@github.com:sync{suffix}/code.git\n"
+            '[submodule "lib"]\n\tpath = lib\n'
+            f"\turl = https://github.com/other{suffix}/lib\n"
+            '[submodule "solver"]\n\tpath = vendor/Solver\n'
+            f"\turl = https://github.com/Other{suffix}/Solver.git\n"
+        ),
+    }
+    repo = git.Repo.init(tmp_path / "repo")
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    for fpath, text in files.items():
+        (tmp_path / "repo" / fpath).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "repo" / fpath).write_text(text)
+    repo.git.add(["-A"])
+    for gitlink in ["code", "lib", "vendor/Solver"]:
+        repo.git.update_index(
+            "--add", "--cacheinfo", f"160000,{'a' * 40},{gitlink}"
+        )
+    repo.git.commit(["-m", "Add projects"])
+    # Whether GitHub says a submodule's repo is public
+    repo_public = {"value": True}
+    monkeypatch.setattr(
+        app.github, "repo_is_public", lambda repo: repo_public["value"]
+    )
+    result = app.projects.sync_repo_projects(
+        session=db, project=root, repo=repo
+    )
+    # The neighbor is added as a project, and the subprojects nested, each
+    # going by its superprojects' names and its own, including a submodule
+    # whose repo isn't a project of its own
+    paper_name = f"root-{suffix}~paper-{suffix}"
+    assert result.added == [
+        f"demo-{suffix}",
+        f"umlaut-{suffix}",
+        paper_name,
+        f"root-{suffix}~solver",
+        f"{paper_name}~figs",
+    ]
+    assert len(result.skipped) == 2
+    assert "taken" in result.skipped[0] and "already used" in result.skipped[0]
+    assert "paper/long" in result.skipped[1]
+    assert "isn't a valid name" in result.skipped[1]
+    assert result.lead_name is None
+    db.expire_all()
+    by_path = {p.path: p for p in app.projects.get_repo_projects(db, url)}
+    assert set(by_path) == {
+        None,
+        "kept",
+        "examples/demo",
+        "exämple",
+        "paper",
+        "paper/figs",
+    }
+    # A repo is public or private as a whole, so they all follow the root
+    assert all(p.is_public for p in by_path.values())
+    paper = by_path["paper"]
+    assert (paper.name, paper.subproject_name, paper.address) == (
+        None,
+        f"paper-{suffix}",
+        paper_name,
+    )
+    assert (paper.title, paper.superproject_id) == ("The paper", root.id)
+    assert paper.owner_account_id == account.id and paper.is_public
+    figs = by_path["paper/figs"]
+    assert (figs.address, figs.title, figs.superproject_id) == (
+        f"{paper_name}~figs",
+        "Figures",
+        paper.id,
+    )
+    # Nested ones aren't listed as the owner's projects
+    assert {
+        p.name
+        for p in db.exec(
+            select(Project).where(
+                Project.owner_account_id == account.id,
+                app.projects.top_level_clause(),
+            )
+        ).all()
+    } == {
+        root.name,
+        elsewhere.name,
+        code.name,
+        f"demo-{suffix}",
+        f"umlaut-{suffix}",
+    }
+    assert by_path[None].title == "New title"
+    assert by_path[None].description == "From calkit.yaml"
+    demo = by_path["examples/demo"]
+    assert demo.is_public is True
+    assert demo.owner_account_id == account.id
+    # Without a title of its own, a project is titled by its name
+    assert demo.title == f"demo-{suffix}"
+    assert demo.superproject_id is None
+    # The listed project of its own is nested, keeping its row and its name
+    kept = by_path["kept"]
+    assert (kept.superproject_id, kept.name, kept.address) == (
+        root.id,
+        None,
+        f"root-{suffix}~kept-{suffix}",
+    )
+    # A submodule whose repo is a project of its own keeps its own access,
+    # so it isn't nested but found when its superproject is shown
+    db.refresh(code)
+    db.refresh(lib)
+    assert code.superproject_id is None and lib.superproject_id is None
+    assert app.projects.get_submodule_subprojects(
+        db,
+        root,
+        app.projects.get_ck_info_from_repo(repo, read_only=True),
+        app.projects.get_submodule_urls(repo, repo.head.commit.hexsha),
+    ) == [("code", code), ("lib", lib)]
+    # One whose repo isn't is nested, read from its own repo, and isn't one
+    # of that repo's projects, which aren't its superproject's to change
+    solver_url = f"https://github.com/other{suffix}/solver"
+    assert app.projects.get_repo_projects(db, solver_url) == []
+    solver = db.exec(
+        select(Project).where(Project.git_repo_url == solver_url)
+    ).one()
+    assert (
+        solver.superproject_id,
+        solver.subproject_name,
+        solver.path,
+        solver.title,
+        solver.is_public,
+    ) == (root.id, "solver", None, "Solver", True)
+    # Its visibility follows its repo's on each push, unless GitHub can't say
+    for value, expected in [(None, True), (False, False), (True, True)]:
+        repo_public["value"] = value
+        app.projects.sync_repo_projects(session=db, project=root, repo=repo)
+        db.refresh(solver)
+        assert solver.is_public is expected
+    # Its own repo's warm takes its title, but adds none of its folders as
+    # its superproject's owner's projects
+    solver_repo = git.Repo.init(tmp_path / "solver")
+    solver_repo.git.config(["user.name", "CI Test"])
+    solver_repo.git.config(["user.email", "ci-test@example.com"])
+    (tmp_path / "solver" / "calkit.yaml").write_text(
+        "name: solver\ntitle: The solver\n"
+    )
+    (tmp_path / "solver" / "demo").mkdir()
+    (tmp_path / "solver" / "demo" / "calkit.yaml").write_text(
+        f"name: solver-demo-{suffix}\nhub: {this_hub}\n"
+    )
+    solver_repo.git.add(["-A"])
+    solver_repo.git.commit(["-m", "Add solver"])
+    result = app.projects.sync_repo_projects(
+        session=db, project=solver, repo=solver_repo
+    )
+    assert result.added == []
+    assert app.projects.get_repo_projects(db, solver_url) == []
+    db.refresh(solver)
+    assert (solver.title, solver.superproject_id) == ("The solver", root.id)
+    # Only the lead adds projects, and a name is reported, not applied
+    (tmp_path / "repo" / "later").mkdir()
+    (tmp_path / "repo" / "later" / "calkit.yaml").write_text(
+        f"name: later-{suffix}\nhub: {this_hub}\n"
+    )
+    (tmp_path / "repo" / "examples" / "demo" / "calkit.yaml").write_text(
+        f"name: renamed-{suffix}\ntitle: The demo, revised\nhub: {this_hub}\n"
+    )
+    (tmp_path / "repo" / "calkit.yaml").write_text(
+        f"name: root-{suffix}\ntitle: New title\nsubprojects:\n"
+        "  - path: paper\n"
+    )
+    (tmp_path / "repo" / "kept" / "calkit.yaml").write_text(
+        f"name: kept-{suffix}\ntitle: Kept\nhub: {this_hub}\n"
+    )
+    (tmp_path / "repo" / "paper" / "calkit.yaml").write_text(
+        f"name: paper-{suffix}\ntitle: The paper\n"
+    )
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add another"])
+    result = app.projects.sync_repo_projects(
+        session=db, project=demo, repo=repo
+    )
+    assert result.added == []
+    assert (result.lead_owner, result.lead_name) == (account.name, root.name)
+    assert len(result.skipped) == 1
+    assert f"renamed-{suffix}" in result.skipped[0]
+    db.refresh(demo)
+    assert demo.title == "The demo, revised"
+    assert demo.name == f"demo-{suffix}"
+    result = app.projects.sync_repo_projects(
+        session=db, project=root, repo=repo
+    )
+    # Dropped from the list, one whose folder would be added as a project
+    # becomes one, and the others stay nested rather than lose their data
+    assert result.added == [f"later-{suffix}", f"kept-{suffix}"]
+    assert any(
+        r.startswith("paper/figs: no longer listed") for r in result.skipped
+    )
+    assert any(
+        r.startswith(f"{solver_url}: no longer listed") for r in result.skipped
+    )
+    db.expire_all()
+    kept = db.get(Project, kept.id)
+    assert (kept.superproject_id, kept.name, kept.subproject_name) == (
+        None,
+        f"kept-{suffix}",
+        None,
+    )
+    assert db.get(Project, figs.id).superproject_id == paper.id
+    assert db.get(Project, paper.id).superproject_id == root.id
+    # Deleting a project deletes its subprojects
+    for project in [
+        p
+        for p in app.projects.get_repo_projects(db, url)
+        if p.superproject_id is None
+    ] + [elsewhere, db.get(Project, code.id), db.get(Project, lib.id)]:
+        db.delete(project)
+        db.commit()
+    db.expire_all()
+    assert app.projects.get_repo_projects(db, url) == []
+    db.delete(account)
+    db.delete(stranger)
+    db.commit()
+
+
+def test_subprojects_follow_their_superproject(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import fsspec
+    from fastapi import HTTPException
+
+    from app import users
+    from app.models import ProjectDvcPush, UserCreate, UserProjectAccess
+    from app.models.core import ROLE_IDS
+
+    def make_user(name: str):
+        return users.create_user(
+            session=db,
+            user_create=UserCreate(
+                email=f"{name}@example.com",
+                password="testpassword123",
+                account_name=name,
+                github_username=name,
+            ),
+        )
+
+    suffix = uuid.uuid4().hex[:8]
+    owner = make_user(f"sup{suffix}")
+    collaborator = make_user(f"collab{suffix}")
+    stranger = make_user(f"stranger{suffix}")
+    url = f"https://github.com/sup{suffix}/repo"
+    parent = Project(
+        name="paper",
+        title="Paper",
+        git_repo_url=url,
+        owner_account_id=owner.account.id,
+    )
+    db.add(parent)
+    db.commit()
+    nested = Project(
+        subproject_name="figs",
+        title="Figures",
+        git_repo_url=url,
+        path="figs",
+        owner_account_id=owner.account.id,
+        superproject_id=parent.id,
+    )
+    neighbor = Project(
+        name=f"neighbor-{suffix}",
+        title="Neighbor",
+        git_repo_url=url,
+        path="neighbor",
+        owner_account_id=owner.account.id,
+    )
+    db.add_all([nested, neighbor])
+    db.add(
+        UserProjectAccess(
+            project_id=parent.id,
+            user_id=collaborator.id,
+            role_id=ROLE_IDS["read"],
+        )
+    )
+    db.commit()
+
+    def get(user, level=None):
+        return app.projects.get_project(
+            session=db,
+            owner_name=owner.account.name,
+            project_name="paper~figs",
+            current_user=user,
+            min_access_level=level,
+        )
+
+    # A collaborator on a private superproject can open its subproject, as
+    # far as they can open the superproject, and nobody else can
+    assert get(collaborator, "read").current_user_access == "read"
+    with pytest.raises(HTTPException) as e:
+        get(collaborator, "write")
+    assert e.value.status_code == 403
+    assert get(owner, "write").current_user_access == "owner"
+    with pytest.raises(HTTPException) as e:
+        get(stranger, "read")
+    assert e.value.status_code == 403
+    # Its DVC objects are in its superproject's storage
+    assert app.storage.get_storage_project(db, nested).id == parent.id
+    assert app.storage.get_storage_project(db, neighbor).id == neighbor.id
+    # A public superproject's folders are public, but a submodule nested in
+    # it is a repo of its own, which its superproject's author can name
+    # without being able to read, so beyond reading a public one, each user
+    # gets only what GitHub gives them
+    repo_public = {"value": False}
+    monkeypatch.setattr(
+        app.github, "repo_is_public", lambda repo: repo_public["value"]
+    )
+    on_github = {collaborator.id: "read", owner.id: "write"}
+
+    def resolve(session, project, user):
+        project.current_user_access = on_github.get(user.id)
+
+    monkeypatch.setattr(
+        app.projects, "_resolve_github_collaborator_access", resolve
+    )
+    parent.is_public = nested.is_public = True
+    lib = Project(
+        subproject_name="lib",
+        title="Lib",
+        git_repo_url=f"https://github.com/other{suffix}/lib",
+        owner_account_id=owner.account.id,
+        superproject_id=parent.id,
+    )
+    db.add_all([parent, nested, lib])
+    db.commit()
+
+    def can_read(user, address: str) -> bool:
+        try:
+            app.projects.get_project(
+                session=db,
+                owner_name=owner.account.name,
+                project_name=address,
+                current_user=user,
+                min_access_level="read",
+            )
+        except HTTPException:
+            return False
+        return True
+
+    readers = [None, stranger, collaborator]
+    assert [can_read(u, "paper~figs") for u in readers] == [True, True, True]
+    assert [can_read(u, "paper~lib") for u in readers] == [False, False, True]
+    repo_public["value"] = True
+    assert [can_read(u, "paper~lib") for u in readers] == [True, True, True]
+    # And no more than that, even for its superproject's owner
+    assert get(owner).current_user_access == "owner"
+    assert (
+        app.projects.get_project(
+            session=db,
+            owner_name=owner.account.name,
+            project_name="paper~lib",
+            current_user=owner,
+        ).current_user_access
+        == "write"
+    )
+    # A project with DVC objects stored under its own name isn't nested,
+    # which would leave them behind, nor is a subproject with objects pushed
+    # to it made top-level
+    store = ProjectStorage(
+        backend="s3", fs=fsspec.filesystem("memory"), data_prefix="/subdata"
+    )
+    monkeypatch.setattr(
+        app.projects, "get_project_storage_locations", lambda s, p: [store]
+    )
+    assert not app.projects.has_stored_objects(db, neighbor)
+    store.fs.pipe(
+        store.make_project_path(
+            owner.account.name, neighbor.name, "files/md5/ab/cd"
+        ),
+        b"x",
+    )
+    assert app.projects.has_stored_objects(db, neighbor)
+    not_nested = app.projects.link_subprojects(
+        db, parent, {"subprojects": ["neighbor"]}
+    )
+    assert len(not_nested) == 1 and "DVC objects" in not_nested[0]
+    db.refresh(neighbor)
+    assert neighbor.superproject_id is None
+    assert not app.projects.has_stored_objects(db, nested)
+    db.add(ProjectDvcPush(project_id=nested.id, user_id=owner.id))
+    db.commit()
+    assert app.projects.has_stored_objects(db, nested)
+    # The database refuses a nested row with a name of its own, which would
+    # be found by owner and name as if it were top-level
+    neighbor.superproject_id = parent.id
+    db.add(neighbor)
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+    for push in db.exec(
+        select(ProjectDvcPush).where(ProjectDvcPush.project_id == nested.id)
+    ).all():
+        db.delete(push)
+    for project in [nested, neighbor, lib, parent]:
+        db.delete(project)
+        db.commit()
+
+
+def test_get_project_with_caps_in_account_name(db: Session) -> None:
+    from app import users
+    from app.models import UserCreate
+
+    suffix = uuid.uuid4().hex[:8]
+    account_name = f"CapsUser-{suffix}"
+    caps_user = users.create_user(
+        session=db,
+        user_create=UserCreate(
+            email=f"{account_name}@example.com",
+            password="CapsPassword123",
+            account_name=account_name,
+            github_username=account_name,
+        ),
+    )
+    project = Project(
+        name="caps-project",
+        title="Caps Project",
+        git_repo_url=f"https://github.com/{account_name}/caps-project",
+        owner_account_id=caps_user.account.id,
+    )
+    db.add(project)
+    db.commit()
+    try:
+        # The stored name is lowercased; display_name preserves original casing.
+        assert caps_user.account.name == account_name.lower()
+        assert caps_user.account.display_name == account_name
+        found = app.projects.get_project(
+            session=db, owner_name=account_name, project_name="caps-project"
+        )
+        assert found.owner_account.display_name == account_name
+        found_lower = app.projects.get_project(
+            session=db,
+            owner_name=account_name.lower(),
+            project_name="caps-project",
+        )
+        assert found_lower.id == found.id
+    finally:
+        db.delete(project)
+        db.delete(caps_user)
+        db.commit()
+
+
+def test_get_project_logged_in_without_min_access_level(db: Session) -> None:
+    """A logged-in member can fetch a project with no min access level.
+
+    Regression: the min_access_level check ran unconditionally for
+    authenticated users, so the default ``min_access_level=None`` did
+    ``access_levels[None]`` and raised KeyError. That broke release viewing for
+    project members (the owner saw "release unavailable" for their own release).
+    """
+    from app import users
+    from app.models import UserCreate
+
+    suffix = uuid.uuid4().hex[:8]
+    name = f"member-{suffix}"
+    owner = users.create_user(
+        session=db,
+        user_create=UserCreate(
+            email=f"{name}@example.com",
+            password="MemberPassword123",
+            account_name=name,
+            github_username=name,
+        ),
+    )
+    project = Project(
+        name="member-view-project",
+        title="Member View Project",
+        git_repo_url=f"https://github.com/{name}/member-view-project",
+        owner_account_id=owner.account.id,
+    )
+    db.add(project)
+    db.commit()
+    try:
+        found = app.projects.get_project(
+            session=db,
+            owner_name=name,
+            project_name="member-view-project",
+            current_user=owner,
+            min_access_level=None,
+        )
+        assert found.current_user_access == "owner"
+    finally:
+        db.delete(project)
+        db.delete(owner)
+        db.commit()
+
+
+def test_get_project_org_owned(db: Session) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from fastapi import HTTPException
+
+    from app import users
+    from app.models import ROLE_IDS, Org, UserCreate, UserOrgMembership
+
+    suffix = uuid.uuid4().hex[:8]
+    org = Org(
+        account=Account(
+            name=f"org{suffix}",
+            display_name="Org",
+            github_name=f"Org{suffix}",
+        )
+    )
+    db.add(org)
+    db.commit()
+    db.refresh(org)
+    project = Project(
+        name=f"org-proj-{suffix}",
+        title="Org Project",
+        git_repo_url=f"https://github.com/Org{suffix}/org-proj-{suffix}",
+        owner_account_id=org.account.id,
+    )
+    db.add(project)
+    db.commit()
+    github_permission = "write"
+
+    def make_user(name: str):
+        return users.create_user(
+            session=db,
+            user_create=UserCreate(
+                email=f"{name}{suffix}@example.com",
+                password="UserPassword123",
+                account_name=f"{name}{suffix}",
+                github_username=f"{name}{suffix}",
+            ),
+        )
+
+    def access(user) -> str | None:
+        with (
+            patch("app.users.get_github_token", return_value="t"),
+            patch(
+                "app.projects.requests.get",
+                return_value=SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {"permission": github_permission},
+                ),
+            ),
+        ):
+            return app.projects.get_project(
+                session=db,
+                owner_name=f"org{suffix}",
+                project_name=f"org-proj-{suffix}",
+                current_user=user,
+            ).current_user_access
+
+    # A member of the org gets access from their role in it
+    member = make_user("member")
+    db.add(UserOrgMembership(user=member, org=org, role_id=ROLE_IDS["read"]))
+    db.commit()
+    db.refresh(member)
+    assert access(member) == "read"
+    # A collaborator on the repo outside the org gets it from GitHub
+    assert access(make_user("collab")) == "write"
+    # And someone with no access on GitHub gets none
+    github_permission = "none"
+    with pytest.raises(HTTPException) as e:
+        access(make_user("stranger"))
+    assert e.value.status_code == 403
+
+
+def test_get_project_survives_a_concurrent_access_insert(db: Session) -> None:
+    # Two requests resolving the same user's access don't 500 one of them.
+    # Regression: the unique violation was caught, but the handler logged
+    # ``current_user.id`` before rolling back. A failed flush expires every
+    # attribute and refuses to load one back until the rollback, so reading it
+    # raised PendingRollbackError out of the handler -- which is what a burst
+    # of requests for one project (a page load) actually hit.
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from sqlmodel import Session as SQLSession
+
+    from app import users
+    from app.db import engine
+    from app.models import UserCreate, UserProjectAccess
+
+    suffix = uuid.uuid4().hex[:8]
+    owner = users.create_user(
+        session=db,
+        user_create=UserCreate(
+            email=f"owner-{suffix}@example.com",
+            password="OwnerPassword123",
+            account_name=f"owner{suffix}",
+            github_username=f"owner{suffix}",
+        ),
+    )
+    viewer = users.create_user(
+        session=db,
+        user_create=UserCreate(
+            email=f"viewer-{suffix}@example.com",
+            password="ViewerPassword123",
+            account_name=f"viewer{suffix}",
+            github_username=f"viewer{suffix}",
+        ),
+    )
+    project = Project(
+        name=f"race-{suffix}",
+        title="Race",
+        git_repo_url=f"https://github.com/owner{suffix}/race-{suffix}",
+        owner_account_id=owner.account.id,
+        is_public=True,
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    project_id = project.id
+    viewer_id = viewer.id
+
+    def insert_the_row_first(*args, **kwargs):
+        """Stand in for the request that wins the race."""
+        with SQLSession(engine) as other:
+            other.add(
+                UserProjectAccess(
+                    project_id=project_id,
+                    user_id=viewer_id,
+                    github_access="write",
+                )
+            )
+            other.commit()
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"permission": "write"}
+        )
+
+    try:
+        with (
+            patch("app.projects.requests.get", insert_the_row_first),
+            patch(
+                "app.projects.app.users.get_github_token",
+                return_value="gh-token",
+            ),
+        ):
+            found = app.projects.get_project(
+                session=db,
+                owner_name=f"owner{suffix}",
+                project_name=f"race-{suffix}",
+                current_user=viewer,
+                min_access_level="read",
+            )
+        # Losing the race is a no-op, not an error, and the answer is still
+        # the access we resolved
+        assert found.current_user_access == "write"
+        # The session is usable afterwards, which it isn't until the rollback
+        assert db.exec(select(Project).where(Project.id == project_id)).first()
+    finally:
+        for row in db.exec(
+            select(UserProjectAccess).where(
+                UserProjectAccess.project_id == project_id
+            )
+        ).all():
+            db.delete(row)
+        db.delete(project)
+        db.commit()
+
+
+def test_get_contents_from_repo_at_given_ref(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Keep this test focused on Git ref behavior, not DVC/object storage.
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo, ref_v1 = _init_repo(tmp_path / "repo")
+    item_latest = app.projects.get_contents_from_repo(
+        project=project,
+        repo=repo,
+        path="notes.txt",
+    )
+    assert item_latest.content is not None
+    assert (
+        base64.b64decode(item_latest.content).decode().strip() == "version-two"
+    )
+    item_v1 = app.projects.get_contents_from_repo(
+        project=project,
+        repo=repo,
+        path="notes.txt",
+        ref=ref_v1,
+    )
+    assert item_v1.content is not None
+    assert base64.b64decode(item_v1.content).decode().strip() == "version-one"
+    root_latest = app.projects.get_contents_from_repo(
+        project=project, repo=repo
+    )
+    latest_names = {item.name for item in (root_latest.dir_items or [])}
+    assert "new-file.txt" in latest_names
+    root_v1 = app.projects.get_contents_from_repo(
+        project=project, repo=repo, ref=ref_v1
+    )
+    v1_names = {item.name for item in (root_v1.dir_items or [])}
+    assert "new-file.txt" not in v1_names
+
+
+def test_get_contents_dvc_pointer_files_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files tracked by standalone .dvc pointer files appear in directory
+    listings with storage='dvc', and their .dvc pointer sibling remains
+    visible as a git-tracked file.
+    """
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    # Create a .dvc pointer file for a file in a subdirectory
+    figures_dir = repo_dir / "figures"
+    figures_dir.mkdir()
+    dvc_pointer = figures_dir / "plot.png.dvc"
+    dvc_pointer.write_text(
+        "outs:\n"
+        "- md5: abc123def456abc123def456abc12345\n"
+        "  size: 42000\n"
+        "  path: plot.png\n"
+    )
+    # Also add a regular git-tracked file
+    (repo_dir / "README.md").write_text("# Project\n")
+    repo.git.add(["."])
+    repo.git.commit(["-m", "Add files"])
+    # Root listing: figures/ dir should appear
+    root_item = app.projects.get_contents_from_repo(project=project, repo=repo)
+    root_names = {item.name for item in (root_item.dir_items or [])}
+    assert "figures" in root_names
+    assert "README.md" in root_names
+    # figures/ listing: both plot.png (DVC) and plot.png.dvc (git) appear
+    figures_item = app.projects.get_contents_from_repo(
+        project=project, repo=repo, path="figures"
+    )
+    figures_by_name = {
+        item.name: item for item in (figures_item.dir_items or [])
+    }
+    assert "plot.png" in figures_by_name, (
+        "DVC-tracked file should appear without .dvc suffix"
+    )
+    assert "plot.png.dvc" in figures_by_name, (
+        ".dvc pointer file should still appear as a git-tracked entry"
+    )
+    dvc_entry = figures_by_name["plot.png"]
+    assert dvc_entry.storage == "dvc"
+    assert dvc_entry.size == 42000
+    assert dvc_entry.type == "file"
+    git_entry = figures_by_name["plot.png.dvc"]
+    assert git_entry.storage == "git"
+
+
+def test_get_contents_dvc_pointer_renamed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A .dvc pointer whose filename differs from outs[0].path is resolved correctly."""
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    figures_dir = repo_dir / "figures"
+    figures_dir.mkdir()
+    # Pointer filename (old_plot.png.dvc) differs from the tracked path (plot.png)
+    dvc_pointer = figures_dir / "old_plot.png.dvc"
+    dvc_pointer.write_text(
+        "outs:\n"
+        "- md5: abc123def456abc123def456abc12345\n"
+        "  size: 7777\n"
+        "  path: plot.png\n"
+    )
+    repo.git.add(["."])
+    repo.git.commit(["-m", "Add renamed pointer"])
+    figures_item = app.projects.get_contents_from_repo(
+        project=project, repo=repo, path="figures"
+    )
+    figures_by_name = {
+        item.name: item for item in (figures_item.dir_items or [])
+    }
+    assert "plot.png" in figures_by_name, (
+        "DVC-tracked path from outs[0].path should appear, not stripped pointer name"
+    )
+    assert figures_by_name["plot.png"].storage == "dvc"
+    assert figures_by_name["plot.png"].size == 7777
+
+
+def test_get_contents_dvc_pointer_dir_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A .dvc pointer file whose md5 ends in '.dir' produces a dir entry."""
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    # .dvc pointer for a directory (md5 ends with .dir)
+    dvc_pointer = repo_dir / "data.dvc"
+    dvc_pointer.write_text(
+        "outs:\n"
+        "- md5: abc123def456abc123def456abc12345.dir\n"
+        "  size: 99999\n"
+        "  nfiles: 5\n"
+        "  path: data\n"
+    )
+    repo.git.add(["data.dvc"])
+    repo.git.commit(["-m", "Add data.dvc pointer"])
+    root_item = app.projects.get_contents_from_repo(project=project, repo=repo)
+    items_by_name = {item.name: item for item in (root_item.dir_items or [])}
+    assert "data" in items_by_name, (
+        "DVC-tracked directory should appear without .dvc suffix"
+    )
+    data_entry = items_by_name["data"]
+    assert data_entry.storage == "dvc"
+    assert data_entry.type == "dir"
+    assert data_entry.size == 99999
+
+
+def test_declared_paths_with_leading_dot_slash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path declared as "./paper/main.pdf" in calkit.yaml still matches its
+    "paper/main.pdf" DVC out.
+    """
+    monkeypatch.setattr(
+        app.projects,
+        "expand_dvc_lock_outs",
+        lambda *a, **k: {
+            "paper/main.pdf": {
+                "path": "paper/main.pdf",
+                "md5": "604e8206a831104ebcbafc886d81337f",
+                "size": 274278,
+                "type": "file",
+                "dirname": "paper",
+                "stage": "build-paper",
+            }
+        },
+    )
+    monkeypatch.setattr(app.projects, "find_md5_object", lambda **kwargs: None)
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    (repo_dir / "calkit.yaml").write_text(
+        "publications:\n"
+        "  - path: ./paper/main.pdf\n"
+        "    title: A paper\n"
+        "    stage: build-paper\n"
+        "figures:\n"
+        "  - path: ./figures/plot.png\n"
+        "    title: A figure\n"
+        "showcase:\n"
+        "  - figure: ./figures/plot.png\n"
+        "results:\n"
+        "  - path: results/fit.json\n"
+        "    name: slope\n"
+    )
+    (repo_dir / "results").mkdir()
+    (repo_dir / "results" / "fit.json").write_text('{"slope": 1.2}')
+    (repo_dir / "dvc.lock").write_text(
+        "schema: '2.0'\n"
+        "stages:\n"
+        "  build-paper:\n"
+        "    cmd: calkit latex build paper/main.tex\n"
+        "    outs:\n"
+        "    - path: paper/main.pdf\n"
+        "      md5: 604e8206a831104ebcbafc886d81337f\n"
+        "      size: 274278\n"
+    )
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add metadata"])
+    # The publication resolves to its DVC out whether it's requested by the
+    # path as declared or by the normalized one
+    for path in ["./paper/main.pdf", "paper/main.pdf"]:
+        item = app.projects.get_contents_from_repo(
+            project=project, repo=repo, path=path
+        )
+        assert item.path == "paper/main.pdf"
+        assert item.storage == "dvc"
+        assert item.size == 274278
+        assert item.stage == "build-paper"
+        assert item.calkit_object is not None
+        assert item.calkit_object["title"] == "A paper"
+        assert item.calkit_object["kind"] == "publication"
+    # A declared result is one too
+    item = app.projects.get_contents_from_repo(
+        project=project, repo=repo, path="results/fit.json"
+    )
+    assert item.calkit_object is not None
+    assert item.calkit_object["kind"] == "result"
+    # Declared metadata comes back with normalized paths, so everything
+    # downstream keys artifacts the same way DVC and Git do
+    ck_info = app.projects.get_ck_info_for_ref(project=project, repo=repo)
+    assert ck_info["publications"][0]["path"] == "paper/main.pdf"
+    assert ck_info["figures"][0]["path"] == "figures/plot.png"
+    assert ck_info["showcase"][0]["figure"] == "figures/plot.png"
+    # Lookups by the normalized path find the declared publication
+    pub = app.projects.get_publication_from_repo(
+        project=project, repo=repo, path="paper/main.pdf"
+    )
+    assert pub.path == "paper/main.pdf"
+    assert pub.storage == "dvc"
+    assert pub.stage == "build-paper"
+
+
+def test_get_notebook_from_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    # A notebook declared only as a jupyter-notebook pipeline stage, plus one
+    # declared in the notebooks list, and one that's simply committed
+    (repo_dir / "calkit.yaml").write_text(
+        "pipeline:\n"
+        "  stages:\n"
+        "    report:\n"
+        "      kind: jupyter-notebook\n"
+        "      notebook_path: notebooks/report.ipynb\n"
+        "notebooks:\n"
+        "  - path: notebooks/declared.ipynb\n"
+        "    title: Declared notebook\n"
+    )
+    nb_dir = repo_dir / "notebooks"
+    nb_dir.mkdir()
+    for name in ["report.ipynb", "declared.ipynb", "raw.ipynb"]:
+        (nb_dir / name).write_text('{"cells": [], "nbformat": 4}\n')
+    # Only the stage notebook has an HTML export committed
+    html_dir = repo_dir / ".calkit" / "notebooks" / "html" / "notebooks"
+    html_dir.mkdir(parents=True)
+    (html_dir / "report.html").write_text("<html>report</html>\n")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add notebooks"])
+    # The stage-only notebook resolves, prefers its HTML export, and gets its
+    # stage attached
+    nb = app.projects.get_notebook_from_repo(
+        project=project, repo=repo, path="notebooks/report.ipynb"
+    )
+    assert nb.path == "notebooks/report.ipynb"
+    assert nb.stage == "report"
+    assert nb.output_format == "html"
+    assert nb.content is not None
+    assert "report" in base64.b64decode(nb.content).decode()
+    # A declared notebook keeps its metadata, and with no HTML export falls
+    # back to the raw notebook
+    nb = app.projects.get_notebook_from_repo(
+        project=project, repo=repo, path="notebooks/declared.ipynb"
+    )
+    assert nb.title == "Declared notebook"
+    assert nb.stage is None
+    assert nb.output_format == "notebook"
+    # An undeclared notebook with no stage still resolves
+    nb = app.projects.get_notebook_from_repo(
+        project=project, repo=repo, path="notebooks/raw.ipynb"
+    )
+    assert nb.output_format == "notebook"
+    # A path that doesn't exist is a 404
+    with pytest.raises(HTTPException) as exc_info:
+        app.projects.get_notebook_from_repo(
+            project=project, repo=repo, path="notebooks/nope.ipynb"
+        )
+    assert exc_info.value.status_code == 404
+
+
+def test_read_app_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    monkeypatch.setattr(app.projects, "find_md5_object", lambda **kwargs: None)
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    (repo_dir / "app").mkdir()
+    (repo_dir / "app" / "index.html").write_text("<h1>app</h1>")
+    (repo_dir / "app" / "assets").mkdir()
+    (repo_dir / "app" / "assets" / "main.js").write_text("export default 1")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add app"])
+    # A secret next to the checkout, i.e., what a traversal would reach
+    (tmp_path / "secret.txt").write_text("password")
+    read = app.projects.read_app_file
+    assert (
+        read(project=project, repo=repo, dir_path="app", rel_path="index.html")
+        == b"<h1>app</h1>"
+    )
+    assert (
+        read(
+            project=project,
+            repo=repo,
+            dir_path="app",
+            rel_path="assets/main.js",
+        )
+        == b"export default 1"
+    )
+    # Paths are normalized rather than passed through, so a request that
+    # walks back into the app's own directory still resolves
+    assert (
+        read(
+            project=project,
+            repo=repo,
+            dir_path="app",
+            rel_path="assets/../index.html",
+        )
+        == b"<h1>app</h1>"
+    )
+    # Neither the declared app directory nor the requested path may leave the
+    # repo. dir_path comes from the project's own calkit.yaml, and reads go
+    # through the checkout directly, so an unchecked '..' would hand back any
+    # file on the server.
+    for dir_path, rel_path in [
+        ("app", "../../secret.txt"),
+        ("app", "/etc/passwd"),
+        ("../", "secret.txt"),
+        ("app/../..", "secret.txt"),
+        ("/etc", "passwd"),
+        ("app", ""),
+    ]:
+        assert (
+            read(
+                project=project,
+                repo=repo,
+                dir_path=dir_path,
+                rel_path=rel_path,
+            )
+            is None
+        ), (dir_path, rel_path)
+    # A symlink out of the tree reads whatever it points at, so it's refused
+    # the same way it is when browsing files
+    (repo_dir / "app" / "leak.html").symlink_to(tmp_path / "secret.txt")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add symlink"])
+    assert (
+        read(project=project, repo=repo, dir_path="app", rel_path="leak.html")
+        is None
+    )
+
+
+def test_get_notebook_from_repo_marimo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        app.projects, "expand_dvc_lock_outs", lambda *a, **k: {}
+    )
+    project = _make_project()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    (repo_dir / "calkit.yaml").write_text(
+        "pipeline:\n"
+        "  stages:\n"
+        "    build-app:\n"
+        "      kind: marimo\n"
+        "      environment: py\n"
+        "      notebook_path: notebook.py\n"
+        "      output_path: app\n"
+        "apps:\n"
+        "  explorer:\n"
+        "    kind: static-html\n"
+        "    path: app/index.html\n"
+        "    stage: build-app\n"
+    )
+    (repo_dir / "notebook.py").write_text(
+        'import marimo\n__generated_with = "0.19.4"\napp = marimo.App()\n'
+    )
+    # A plain script that mentions marimo is not a notebook to show source for
+    (repo_dir / "helper.py").write_text("# helpers for marimo\nx = 1\n")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add marimo notebook"])
+    nb = app.projects.get_notebook_from_repo(
+        project=project, repo=repo, path="notebook.py"
+    )
+    # The stage runs the notebook, so it links even though its kind isn't
+    # jupyter-notebook
+    assert nb.stage == "build-app"
+    # That stage builds an app, so the notebook points at it
+    assert nb.app == "explorer"
+    # There's no executed copy of a marimo notebook to render, so its source
+    # is what gets shown
+    assert nb.output_format == "source"
+    assert nb.content is not None
+    assert "marimo.App()" in base64.b64decode(nb.content).decode()
+    nb = app.projects.get_notebook_from_repo(
+        project=project, repo=repo, path="helper.py"
+    )
+    assert nb.output_format != "source"
+    assert nb.stage is None
+    assert nb.app is None
+
+
+def test_link_notebook_to_stage_and_app() -> None:
+    ck_info = {
+        "pipeline": {
+            "stages": {
+                "report": {
+                    "kind": "jupyter-notebook",
+                    "notebook_path": "notebooks/report.ipynb",
+                },
+                "build-app": {
+                    "kind": "marimo",
+                    "notebook_path": "notebook.py",
+                },
+                "simulate": {"kind": "python-script", "script_path": "run.py"},
+            }
+        },
+        "apps": {"explorer": {"path": "app/index.html", "stage": "build-app"}},
+    }
+    # A marimo stage ties to its notebook the same way a jupyter-notebook
+    # stage does, and that stage builds an app
+    nb: dict = {"path": "notebook.py"}
+    app.projects.link_notebook_to_stage_and_app(nb, ck_info)
+    assert nb["stage"] == "build-app"
+    assert nb["app"] == "explorer"
+    # A stage that produces no app leaves the notebook without one
+    nb = {"path": "notebooks/report.ipynb"}
+    app.projects.link_notebook_to_stage_and_app(nb, ck_info)
+    assert nb["stage"] == "report"
+    assert "app" not in nb
+    # A notebook no stage runs stays unlinked, and a script isn't a notebook
+    for path in ["notebooks/orphan.ipynb", "run.py"]:
+        nb = {"path": path}
+        app.projects.link_notebook_to_stage_and_app(nb, ck_info)
+        assert nb == {"path": path}
+    # A stage declared in calkit.yaml wins nothing over one already set
+    nb = {"path": "notebook.py", "stage": "hand-written"}
+    app.projects.link_notebook_to_stage_and_app(nb, ck_info)
+    assert nb["stage"] == "hand-written"
+    # Nothing blows up on a project with no pipeline or apps
+    nb = {"path": "notebook.py"}
+    app.projects.link_notebook_to_stage_and_app(nb, {})
+    assert nb == {"path": "notebook.py"}
+
+
+def test_notebooks_from_ck_info() -> None:
+    # The shape petebachant/nacafoil-openfoam uses: a marimo notebook that
+    # only the pipeline names, with no `notebooks` section at all
+    ck_info = {
+        "pipeline": {
+            "stages": {
+                "plot-clcd": {
+                    "kind": "python-script",
+                    "script_path": "scripts/plot-clcd.py",
+                },
+                "app": {
+                    "kind": "marimo-html-wasm",
+                    "notebook_path": "notebook.py",
+                    "output_dir": "app",
+                },
+            }
+        }
+    }
+    assert app.projects.notebooks_from_ck_info(ck_info) == [
+        {"path": "notebook.py"}
+    ]
+    # A declared notebook keeps its metadata rather than being duplicated by
+    # the stage that runs it
+    ck_info["notebooks"] = [
+        {"path": "notebook.py", "title": "NACA 0012 explorer"},
+        {"path": "notebooks/scratch.ipynb"},
+    ]
+    assert app.projects.notebooks_from_ck_info(ck_info) == [
+        {"path": "notebook.py", "title": "NACA 0012 explorer"},
+        {"path": "notebooks/scratch.ipynb"},
+    ]
+    # A project with nothing to list, and malformed entries, come back empty
+    # rather than raising
+    assert app.projects.notebooks_from_ck_info({}) == []
+    assert app.projects.notebooks_from_ck_info({"notebooks": "nope"}) == []
+    assert (
+        app.projects.notebooks_from_ck_info(
+            {"notebooks": [None, {"title": "No path"}]}
+        )
+        == []
+    )
+
+
+def test_find_notebook_paths_in_tree(tmp_path: Path) -> None:
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    (repo_dir / "top.ipynb").write_text("{}")
+    (repo_dir / "notebooks").mkdir()
+    (repo_dir / "notebooks" / "nested.ipynb").write_text("{}")
+    (repo_dir / "notebooks" / "notes.md").write_text("hi")
+    # Hidden directories hold cleaned/executed copies and virtualenvs, none
+    # of which are the project's own notebooks
+    (repo_dir / ".ipynb_checkpoints").mkdir()
+    (repo_dir / ".ipynb_checkpoints" / "top-checkpoint.ipynb").write_text("{}")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add notebooks"])
+    main_sha = repo.head.commit.hexsha
+    tree = app.projects.get_repo_tree_for_ref(repo, None)
+    assert app.projects.find_notebook_paths_in_tree(tree) == [
+        "notebooks/nested.ipynb",
+        "top.ipynb",
+    ]
+    # A notebook added on another branch belongs to that ref only, and the
+    # working tree is whatever branch the cached clone sits on
+    repo.git.checkout(["-b", "other"])
+    (repo_dir / "later.ipynb").write_text("{}")
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Add later notebook"])
+    other_sha = repo.head.commit.hexsha
+    assert app.projects.find_notebook_paths_in_tree(
+        app.projects.get_repo_tree_for_ref(repo, other_sha)
+    ) == ["later.ipynb", "notebooks/nested.ipynb", "top.ipynb"]
+    # The earlier ref doesn't see it, even though the checkout now does
+    assert app.projects.find_notebook_paths_in_tree(
+        app.projects.get_repo_tree_for_ref(repo, main_sha)
+    ) == ["notebooks/nested.ipynb", "top.ipynb"]
+    # A symlinked directory pointing back up the tree doesn't hang the walk
+    (repo_dir / "loop").symlink_to(repo_dir)
+    assert "loop" not in str(
+        app.projects.find_notebook_paths_in_tree(
+            app.projects.get_repo_tree_for_ref(repo, None)
+        )
+    )
+
+
+def test_dvc_outputs_from_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.git import WorkingTree
+
+    # A stage output stored in Git is a file in the tree; one stored with
+    # DVC is ignored by Git, so it isn't, and a `dvc add` pointer is
+    (tmp_path / "figures").mkdir()
+    (tmp_path / "figures" / "plot.png").write_bytes(b"png")
+    (tmp_path / "data.csv.dvc").write_text(
+        "outs:\n- md5: c3\n  path: data.csv\n"
+    )
+    lock_outs = {
+        "figures/plot.png": {"md5": "a1", "type": "file"},
+        "results/big.h5": {"md5": "b2", "type": "file"},
+    }
+    monkeypatch.setattr(
+        app.projects,
+        "get_ck_info_and_dvc_outs_from_tree",
+        lambda project, tree: SimpleNamespace(dvc_lock_outs=lock_outs),
+    )
+    outs = app.projects.dvc_outputs_from_tree(
+        project=None,  # type: ignore[arg-type]
+        tree=WorkingTree(str(tmp_path)),
+    )
+    assert set(outs) == {"results/big.h5", "data.csv"}
+    assert outs["data.csv"]["md5"] == "c3"
+
+
+def test_drop_stale_lock_stages() -> None:
+    from app.dvc import drop_stale_lock_stages
+
+    lock = {
+        "schema": "2.0",
+        "stages": {
+            "baseline-nsys": {"outs": [{"path": "r/b.sqlite", "md5": "live"}]},
+            "baseline-nsys-to-sqlite": {
+                "outs": [{"path": "r/b.sqlite", "md5": "stale"}]
+            },
+            "plot@0": {"outs": [{"path": "f/0.png", "md5": "a"}]},
+            "plot@1": {"outs": [{"path": "f/1.png", "md5": "b"}]},
+            "gone@0": {"outs": [{"path": "f/x.png", "md5": "c"}]},
+        },
+    }
+    dvc_yaml = {"stages": {"baseline-nsys": {}, "plot": {"foreach": [0, 1]}}}
+    pruned = drop_stale_lock_stages(lock, dvc_yaml)
+    # Live stages stay, foreach instances count under their base name, and
+    # the renamed stage's leftover entry is gone, so the path resolves to
+    # the live hash
+    assert set(pruned["stages"]) == {"baseline-nsys", "plot@0", "plot@1"}
+    assert pruned["schema"] == "2.0"
+    # Nothing to prune returns the same object; odd inputs pass through
+    assert drop_stale_lock_stages(pruned, dvc_yaml) is pruned
+    assert drop_stale_lock_stages(lock, {}) is lock
+    assert drop_stale_lock_stages({}, dvc_yaml) == {}
+
+
+def test_find_out_object(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, str, list[ProjectStorage]]] = []
+    storage = ProjectStorage(backend="s3", fs=None, data_prefix="s3://b/data")
+
+    def fake_lookup(
+        owner_name: str,
+        project_name: str,
+        md5: str,
+        storage_locations: list[ProjectStorage],
+    ) -> tuple[ProjectStorage, str]:
+        calls.append((owner_name, project_name, md5, storage_locations))
+        return storage, f"/{owner_name}/{project_name}/{md5}"
+
+    monkeypatch.setattr(app.projects, "find_md5_object", fake_lookup)
+    project = _make_project()
+    owner = project.owner_account_name
+    # A plain output is looked up in the project's own storage locations
+    out = {"md5": "abc", "size": 3}
+    assert app.projects.find_out_object(project, out, [storage]) == (
+        storage,
+        f"/{owner}/project-name/abc",
+    )
+    assert calls[-1][3] == [storage]
+    # An import from another Calkit project is a pointer whose bytes only
+    # live in the source project's storage, which is the hub's own when the
+    # source isn't found
+    out = {"md5": "def", "remote": "calkit:them/source", "push": False}
+    assert app.projects.find_out_object(project, out, [storage]) == (
+        storage,
+        "/them/source/def",
+    )
+    assert [s.resource for s in calls[-1][3]] == [None]
+    assert calls[-1][3] != [storage]
+    # Other remotes (a plain DVC remote name) stay local, and no md5 means
+    # nothing to look up
+    out = {"md5": "ghi", "remote": "s3"}
+    assert app.projects.find_out_object(project, out, [storage]) == (
+        storage,
+        f"/{owner}/project-name/ghi",
+    )
+    assert app.projects.find_out_object(project, {}, [storage]) is None
+    assert [c[:2] for c in calls] == [
+        (owner, "project-name"),
+        ("them", "source"),
+        (owner, "project-name"),
+    ]
+
+
+def test_dvc_objects_fall_back_through_storage_locations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import json as json_mod
+
+    import app.storage
+    from app.dvc import expand_dvc_lock_outs, find_md5_object
+    from app.git import get_repo_tree_for_ref
+
+    class _DictFs:
+        def __init__(self) -> None:
+            self.objects: dict[str, bytes] = {}
+
+        def exists(self, path: str) -> bool:
+            return path in self.objects
+
+        def open(self, path: str, mode: str = "rb") -> io.BytesIO:
+            if path not in self.objects:
+                raise FileNotFoundError(path)
+            return io.BytesIO(self.objects[path])
+
+        def size(self, path: str) -> int:
+            return len(self.objects[path])
+
+    project = _make_project()
+    owner, name = project.owner_account_name, project.name
+    # A project switched to HF storage, with older objects still in the
+    # hub's own storage
+    hf = ProjectStorage(
+        backend="hf",
+        fs=_DictFs(),
+        data_prefix="buckets/ns/b",
+        resource=StorageResource(
+            name="hf",
+            kind="hf-bucket",
+            bucket="ns/b",
+            owner_account_id=uuid.uuid4(),
+            credential_user_id=uuid.uuid4(),
+        ),
+    )
+    internal = ProjectStorage(
+        backend="s3", fs=_DictFs(), data_prefix="s3://b/data"
+    )
+    storage_locations = [hf, internal]
+    current = "files/md5/{}/{}"
+    dir_md5 = "d0b6bbbdd9a3dcd765978cda2c754fe7.dir"
+    in_dir_md5 = "c3dddc7bf94809e09559b0ae327037f7"
+    old_md5 = "0ac9de94eb7bc991d60df6d4d8a7553c"
+    new_md5 = "604e8206a831104ebcbafc886d81337f"
+    both_md5 = "cc7dd8ec500456353f3888c15721c1d4"
+    # The .dir object was pushed before the switch, in the legacy layout,
+    # and the file in it after
+    internal.fs.objects[f"s3://b/data/{owner}/{name}/d0/{dir_md5[2:]}"] = (
+        json_mod.dumps([{"relpath": "index.html", "md5": in_dir_md5}])
+    ).encode()
+    hf.fs.objects[
+        hf.make_project_path(
+            owner, name, current.format(in_dir_md5[:2], in_dir_md5[2:])
+        )
+    ] = b"<h1>app</h1>"
+    internal.fs.objects[
+        internal.make_project_path(
+            owner, name, current.format(old_md5[:2], old_md5[2:])
+        )
+    ] = b"a,b\n"
+    hf.fs.objects[
+        hf.make_project_path(
+            owner, name, current.format(new_md5[:2], new_md5[2:])
+        )
+    ] = b"png!"
+    for st in storage_locations:
+        st.fs.objects[
+            st.make_project_path(
+                owner, name, current.format(both_md5[:2], both_md5[2:])
+            )
+        ] = b"both"
+    # HF buckets have no legacy layout to fall back to
+    hf.fs.objects[f"buckets/ns/b/{owner}/{name}/0a/{old_md5[2:]}"] = b"x"
+    monkeypatch.setattr(
+        app.storage,
+        "get_object_url",
+        lambda fpath, fname=None, fs=None: f"signed:{fpath}",
+    )
+    monkeypatch.setattr(
+        app.storage, "get_hf_object_url", lambda storage, fpath: f"hf:{fpath}"
+    )
+    app.dvc._dvc_dir_cache.clear()
+    app.projects._ck_dvc_cache.clear()
+    # Lookups go through the storage locations in order
+    found = find_md5_object(owner, name, both_md5, storage_locations)
+    assert found is not None and found[0] is hf
+    found = find_md5_object(owner, name, old_md5, storage_locations)
+    assert found is not None and found[0] is internal
+    assert find_md5_object(owner, name, old_md5, [hf]) is None
+    # A directory output expands from the old .dir object, with sizes from
+    # wherever each file is
+    outs = expand_dvc_lock_outs(
+        {"stages": {"build": {"outs": [{"path": "app", "md5": dir_md5}]}}},
+        owner_name=owner,
+        project_name=name,
+        get_sizes=True,
+        storage_locations=storage_locations,
+    )
+    assert outs["app"]["type"] == "dir"
+    assert outs["app/index.html"]["md5"] == in_dir_md5
+    assert outs["app/index.html"]["size"] == len(b"<h1>app</h1>")
+    # Files and URLs come from whichever storage has them, with the
+    # project's storage locations looked up when not given
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    for path, md5 in [
+        ("data.csv", old_md5),
+        ("fig.png", new_md5),
+        ("app", dir_md5),
+    ]:
+        (repo_dir / f"{path}.dvc").write_text(
+            f"outs:\n- md5: {md5}\n  size: 4\n  path: {path}\n"
+        )
+    repo.git.add(["-A"])
+    repo.git.commit(["-m", "Track with DVC"])
+    tree = get_repo_tree_for_ref(repo, None)
+    monkeypatch.setattr(
+        app.projects,
+        "get_storage_locations_for_project",
+        lambda project: storage_locations,
+    )
+    old_item = app.projects.get_contents_from_tree(
+        project=project,
+        tree=tree,
+        path="data.csv",
+        ck_info={},
+        dvc_lock_outs={},
+        zip_path_map={},
+    )
+    assert old_item.content is not None
+    assert base64.b64decode(old_item.content) == b"a,b\n"
+    assert old_item.url is not None and old_item.url.startswith("signed:s3://")
+    new_item = app.projects.get_contents_from_tree(
+        project=project,
+        tree=tree,
+        path="fig.png",
+        ck_info={},
+        dvc_lock_outs={},
+        zip_path_map={},
+        storage_locations=storage_locations,
+    )
+    assert new_item.content is not None
+    assert base64.b64decode(new_item.content) == b"png!"
+    assert new_item.url == "hf:" + hf.make_project_path(
+        owner, name, current.format(new_md5[:2], new_md5[2:])
+    )
+    assert (
+        app.projects.read_app_file(
+            project=project, repo=repo, dir_path="app", rel_path="index.html"
+        )
+        == b"<h1>app</h1>"
+    )
+
+
+def test_dvc_dir_out_resolves_after_being_pushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    import json as json_mod
+
+    import app.cache
+    from app.git import get_repo_tree_for_ref
+
+    class _FakeFs:
+        def __init__(self) -> None:
+            self.objects: dict[str, bytes] = {}
+
+        def open(self, path: str, mode: str = "rb") -> io.BytesIO:
+            if path not in self.objects:
+                raise FileNotFoundError(path)
+            return io.BytesIO(self.objects[path])
+
+    class _Store:
+        def __init__(self) -> None:
+            self.data: dict[str, bytes] = {}
+
+        def get(self, key: str) -> bytes | None:
+            return self.data.get(key)
+
+        def set(self, key: str, value: bytes, ex: int | None = None) -> None:
+            self.data[key] = value
+
+        def delete(self, key: str) -> None:
+            self.data.pop(key, None)
+
+    dir_md5 = "cc7dd8ec500456353f3888c15721c1d4.dir"
+    file_md5 = "0ac9de94eb7bc991d60df6d4d8a7553c"
+    fs = _FakeFs()
+    store = _Store()
+    monkeypatch.setattr(app.cache, "_client", store)
+    monkeypatch.setattr(app.cache, "_client_ready", True)
+    internal = ProjectStorage(backend="s3", fs=fs, data_prefix="s3://b/data")
+    monkeypatch.setattr(app.projects, "get_internal_storage", lambda: internal)
+    app.dvc._dvc_dir_cache.clear()
+    app.projects._ck_dvc_cache.clear()
+    repo_dir = tmp_path / "repo"
+    repo = git.Repo.init(repo_dir)
+    repo.git.config(["user.name", "CI Test"])
+    repo.git.config(["user.email", "ci-test@example.com"])
+    (repo_dir / "dvc.yaml").write_text(
+        "stages:\n  app:\n    cmd: build\n    outs:\n    - app\n"
+    )
+    (repo_dir / "dvc.lock").write_text(
+        "schema: '2.0'\n"
+        "stages:\n"
+        "  app:\n"
+        "    cmd: build\n"
+        "    outs:\n"
+        "    - path: app\n"
+        "      hash: md5\n"
+        f"      md5: {dir_md5}\n"
+        "      size: 3\n"
+        "      nfiles: 1\n"
+    )
+    repo.git.add(["dvc.yaml", "dvc.lock"])
+    repo.git.commit(["-m", "Track app with DVC"])
+    project = _make_project()
+    tree = get_repo_tree_for_ref(repo, None)
+    # Unpushed, the directory expands to nothing, and that must not be
+    # shared under a key that a push won't change
+    res = app.projects.get_ck_info_and_dvc_outs_from_tree(
+        project=project, tree=tree
+    )
+    assert "app" not in res.dvc_lock_outs
+    assert "app/index.html" not in res.dvc_lock_outs
+    assert not [k for k in store.data if "ck-dvc" in k]
+    # Once pushed, the same tree resolves it: no sticky miss, no stale entry
+    dir_fpath = internal.make_project_path(
+        project.owner_account_name,
+        project.name,
+        f"files/md5/{dir_md5[:2]}/{dir_md5[2:]}",
+    )
+    fs.objects[dir_fpath] = json_mod.dumps(
+        [{"relpath": "index.html", "md5": file_md5}]
+    ).encode()
+    app.projects._ck_dvc_cache.clear()
+    res = app.projects.get_ck_info_and_dvc_outs_from_tree(
+        project=project, tree=tree
+    )
+    assert res.dvc_lock_outs["app"]["type"] == "dir"
+    assert res.dvc_lock_outs["app/index.html"]["md5"] == file_md5
+    # A complete expansion is shared, and reads back the same
+    shared_keys = [k for k in store.data if "ck-dvc" in k]
+    assert len(shared_keys) == 1
+    app.projects._ck_dvc_cache.clear()
+    res = app.projects.get_ck_info_and_dvc_outs_from_tree(
+        project=project, tree=tree
+    )
+    assert res.dvc_lock_outs["app/index.html"]["md5"] == file_md5
+    # A calkit.yaml that doesn't parse, e.g., a key wrapped over two lines,
+    # leaves the files readable instead of raising
+    (repo_dir / "calkit.yaml").write_text(
+        "answer:\n  if a and\n    b: >-\n    Yes.\n"
+    )
+    repo.git.add(["calkit.yaml"])
+    repo.git.commit(["-m", "Break calkit.yaml"])
+    res = app.projects.get_ck_info_and_dvc_outs_from_tree(
+        project=project, tree=get_repo_tree_for_ref(repo, None)
+    )
+    assert res.ck_info == {}
+    assert res.dvc_lock_outs["app/index.html"]["md5"] == file_md5

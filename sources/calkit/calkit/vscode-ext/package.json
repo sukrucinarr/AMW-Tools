@@ -1,0 +1,1212 @@
+{
+  "name": "calkit-vscode",
+  "displayName": "Calkit",
+  "description": "An extension for working with Calkit projects.",
+  "version": "0.1.3",
+  "publisher": "calkit",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/calkit/calkit.git"
+  },
+  "homepage": "https://github.com/calkit/calkit/tree/main/vscode-ext",
+  "bugs": {
+    "url": "https://github.com/calkit/calkit/issues"
+  },
+  "keywords": [
+    "calkit",
+    "jupyter",
+    "notebook",
+    "slurm",
+    "reproducibility"
+  ],
+  "icon": "images/calkit-no-bg.png",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Notebooks",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onUri"
+  ],
+  "extensionDependencies": [
+    "ms-toolsai.jupyter"
+  ],
+  "extensionPack": [
+    "redhat.vscode-yaml"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "yamlValidation": [
+      {
+        "fileMatch": "calkit.yaml",
+        "url": "./schemas/calkit.json"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "calkit",
+          "title": "Calkit",
+          "icon": "images/calkit-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "calkit": [
+        {
+          "id": "calkit-sidebar",
+          "name": "Calkit",
+          "icon": "images/calkit-icon.svg"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "calkit-sidebar",
+        "contents": "This folder is not yet a Calkit project.\n[Initialize Calkit Project](command:calkit-vscode.initProject)\nThis creates a calkit.yaml file and initializes Git and DVC.",
+        "when": "!calkit-vscode.hasProject"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "calkit-vscode.togglePdfSource",
+        "key": "ctrl+alt+shift+j",
+        "mac": "cmd+alt+shift+j",
+        "when": "editorTextFocus && (resourceExtname == .tex || calkit.activeFileBuildsPdf) || activeCustomEditorId == 'calkit.pdfReview'"
+      }
+    ],
+    "markdown.markdownItPlugins": true,
+    "customEditors": [
+      {
+        "viewType": "calkit.plotlyPreview",
+        "displayName": "Plotly Preview",
+        "selector": [
+          {
+            "filenamePattern": "*.json"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "calkit.pdfReview",
+        "displayName": "Calkit PDF Review",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "calkit-vscode.selectCalkitEnvironment",
+        "title": "Select Notebook Environment",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.editNotebookEnvironment",
+        "title": "Edit Notebook Environment",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.createCalkitEnvironment",
+        "title": "Create Environment",
+        "category": "Calkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "calkit-vscode.editEnvironment",
+        "title": "Edit Environment",
+        "category": "Calkit",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "calkit-vscode.openStageFile",
+        "title": "Open File",
+        "category": "Calkit",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "calkit-vscode.startCalkitSlurmJob",
+        "title": "Start Jupyter SLURM Job",
+        "category": "Calkit",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "calkit-vscode.stopCalkitSlurmJob",
+        "title": "Stop Jupyter SLURM Job",
+        "category": "Calkit",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "calkit-vscode.restartCalkitJob",
+        "title": "Restart Notebook Server",
+        "category": "Calkit",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "calkit-vscode.showProvenance",
+        "title": "Show Source",
+        "category": "Calkit",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "calkit-vscode.runStage",
+        "title": "Run Stage",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.runStageForFile",
+        "title": "Run Stage",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.addLatexStage",
+        "title": "Add to Pipeline and Build",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.runMarkdownStage",
+        "title": "Calkit: Run Markdown Stage",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.editImageSource",
+        "title": "Calkit: Edit Image Source",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "calkit-vscode.openStagePdf",
+        "title": "Open Rendered PDF",
+        "category": "Calkit",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "calkit-vscode.diffLatex",
+        "title": "Diff LaTeX Document Against...",
+        "category": "Calkit",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "calkit-vscode.previewLatex",
+        "title": "Preview PDF",
+        "category": "Calkit",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "calkit-vscode.showLatexPdf",
+        "title": "Show PDF",
+        "category": "Calkit",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "calkit-vscode.showLatexSource",
+        "title": "Show Source Document",
+        "category": "Calkit",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "calkit-vscode.showInPdf",
+        "title": "Show in PDF",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.showInPdfToSide",
+        "title": "Show in PDF to the Side",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.pdfGoToSource",
+        "title": "Go to Source",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.pdfGoToSourceToSide",
+        "title": "Go to Source to the Side",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.togglePdfSource",
+        "title": "Toggle Between LaTeX Source and PDF",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.goToFigureSource",
+        "title": "Go to Figure Source",
+        "category": "Calkit",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "calkit-vscode.runPipeline",
+        "title": "Run Pipeline",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.save",
+        "title": "Save",
+        "category": "Calkit",
+        "icon": "$(save)"
+      },
+      {
+        "command": "calkit-vscode.runSave",
+        "title": "Run and Save",
+        "category": "Calkit",
+        "icon": "$(run-all)",
+        "enablement": "calkit-vscode.hasProject"
+      },
+      {
+        "command": "calkit-vscode.runSaveSync",
+        "title": "Run, Save, and Sync with Overleaf",
+        "category": "Calkit",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "calkit-vscode.syncOverleaf",
+        "title": "Sync with Overleaf",
+        "category": "Calkit",
+        "icon": "$(sync)",
+        "enablement": "calkit-vscode.syncsWithOverleaf"
+      },
+      {
+        "command": "calkit-vscode.refreshOverleaf",
+        "title": "Check Overleaf",
+        "category": "Calkit",
+        "icon": "$(refresh)",
+        "enablement": "calkit-vscode.syncsWithOverleaf"
+      },
+      {
+        "command": "calkit-vscode.openOnOverleaf",
+        "title": "Open on Overleaf",
+        "category": "Calkit",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "calkit-vscode.addOverleaf",
+        "title": "Add Overleaf Project",
+        "category": "Calkit",
+        "enablement": "calkit-vscode.hasProject"
+      },
+      {
+        "command": "calkit-vscode.linkOverleaf",
+        "title": "Link to Overleaf",
+        "category": "Calkit",
+        "enablement": "calkit-vscode.hasProject"
+      },
+      {
+        "command": "calkit-vscode.importOverleaf",
+        "title": "Import from Overleaf",
+        "category": "Calkit",
+        "icon": "$(add)",
+        "enablement": "calkit-vscode.hasProject"
+      },
+      {
+        "command": "calkit-vscode.overleafLogin",
+        "title": "Sign in to Overleaf",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.resolveOverleafConflict",
+        "title": "Resolve Overleaf Conflict",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.viewStage",
+        "title": "View Stage",
+        "category": "Calkit",
+        "icon": "$(layers)"
+      },
+      {
+        "command": "calkit-vscode.viewEnvironment",
+        "title": "View Environment",
+        "category": "Calkit",
+        "icon": "$(package)"
+      },
+      {
+        "command": "calkit-vscode.hideSection",
+        "title": "Hide Section",
+        "category": "Calkit",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "calkit-vscode.manageSections",
+        "title": "Manage Sections",
+        "category": "Calkit",
+        "icon": "$(list-selection)"
+      },
+      {
+        "command": "calkit-vscode.addQuestion",
+        "title": "Add Question",
+        "category": "Calkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "calkit-vscode.deleteQuestion",
+        "title": "Remove Question",
+        "category": "Calkit",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "calkit-vscode.showPipelineDag",
+        "title": "Show Pipeline DAG",
+        "category": "Calkit",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "calkit-vscode.showConnections",
+        "title": "Show Connections",
+        "category": "Calkit",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "calkit-vscode.newStage",
+        "title": "New Stage",
+        "category": "Calkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "calkit-vscode.editStage",
+        "title": "Edit Stage",
+        "category": "Calkit",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "calkit-vscode.defineProvenance",
+        "title": "Define Source",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.defineArtifactStage",
+        "title": "Define Pipeline Stage",
+        "category": "Calkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "calkit-vscode.defineArtifactImport",
+        "title": "Define Import",
+        "category": "Calkit",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "calkit-vscode.defineArtifactCreated",
+        "title": "Created by Me",
+        "category": "Calkit",
+        "icon": "$(person)"
+      },
+      {
+        "command": "calkit-vscode.runArtifactStage",
+        "title": "Run Stage",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.runNotebookStage",
+        "title": "Run Pipeline Stage",
+        "category": "Calkit",
+        "icon": "$(play)"
+      },
+      {
+        "command": "calkit-vscode.editNotebookStage",
+        "title": "Edit Pipeline Stage",
+        "category": "Calkit",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "calkit-vscode.defineNotebookStage",
+        "title": "Define Pipeline Stage",
+        "category": "Calkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "calkit-vscode.refreshSidebar",
+        "title": "Refresh",
+        "category": "Calkit",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "calkit-vscode.searchSidebar",
+        "title": "Filter",
+        "category": "Calkit",
+        "icon": "$(search)"
+      },
+      {
+        "command": "calkit-vscode.clearSidebarSearch",
+        "title": "Clear Filter",
+        "category": "Calkit",
+        "icon": "$(search-stop)"
+      },
+      {
+        "command": "calkit-vscode.enableAutoRefresh",
+        "title": "Auto-refresh status",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.disableAutoRefresh",
+        "title": "✓ Auto-refresh status",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.enableAutoSyncOverleaf",
+        "title": "Auto-sync Overleaf on run+save",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.disableAutoSyncOverleaf",
+        "title": "✓ Auto-sync Overleaf on run+save",
+        "category": "Calkit"
+      },
+      {
+        "command": "calkit-vscode.openCalkitYaml",
+        "title": "Open calkit.yaml",
+        "category": "Calkit",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "calkit-vscode.openFiguresCarousel",
+        "title": "Browse Figures",
+        "category": "Calkit",
+        "icon": "$(layout-panel)"
+      },
+      {
+        "command": "calkit-vscode.openFileHistory",
+        "title": "View File History",
+        "category": "Calkit",
+        "icon": "$(history)"
+      },
+      {
+        "command": "calkit-vscode.initProject",
+        "title": "Initialize Calkit Project",
+        "category": "Calkit",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "calkit-vscode.openNotebookHtml",
+        "title": "Open Executed HTML",
+        "category": "Calkit",
+        "icon": "$(file-pdf)"
+      },
+      {
+        "command": "calkit-vscode.previewPlotlyFigure",
+        "title": "Open Plotly Preview",
+        "category": "Calkit",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "calkit-vscode.previewPlotlyFigureToSide",
+        "title": "Open Plotly Preview to the Side",
+        "category": "Calkit",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "calkit-vscode.openPlotlyAsSource",
+        "title": "Reopen as Text",
+        "category": "Calkit",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "calkit-vscode.addCellOutput",
+        "title": "Save as Calkit Output",
+        "category": "Calkit",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "calkit-vscode.cellOutputActions",
+        "title": "Cell Output Actions",
+        "category": "Calkit"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "calkit-vscode.runPipeline",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "navigation@0"
+        },
+        {
+          "command": "calkit-vscode.runSave",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject && !calkit-vscode.syncsWithOverleaf || view == calkit-sidebar && calkit-vscode.hasProject && !calkit-vscode.autoSyncOverleaf",
+          "group": "navigation@0"
+        },
+        {
+          "command": "calkit-vscode.runSaveSync",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject && calkit-vscode.syncsWithOverleaf && calkit-vscode.autoSyncOverleaf",
+          "group": "navigation@0"
+        },
+        {
+          "command": "calkit-vscode.save",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "navigation@1"
+        },
+        {
+          "command": "calkit-vscode.manageSections",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "1_options"
+        },
+        {
+          "command": "calkit-vscode.openCalkitYaml",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.refreshSidebar",
+          "when": "view == calkit-sidebar",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.searchSidebar",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "navigation@1"
+        },
+        {
+          "command": "calkit-vscode.clearSidebarSearch",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject && calkit-vscode.sidebarFiltered",
+          "group": "navigation@1"
+        },
+        {
+          "command": "calkit-vscode.enableAutoRefresh",
+          "when": "view == calkit-sidebar && !calkit-vscode.autoRefreshStatus",
+          "group": "1_options"
+        },
+        {
+          "command": "calkit-vscode.disableAutoRefresh",
+          "when": "view == calkit-sidebar && calkit-vscode.autoRefreshStatus",
+          "group": "1_options"
+        },
+        {
+          "command": "calkit-vscode.showConnections",
+          "when": "view == calkit-sidebar && calkit-vscode.hasProject",
+          "group": "0_views"
+        },
+        {
+          "command": "calkit-vscode.enableAutoSyncOverleaf",
+          "when": "view == calkit-sidebar && calkit-vscode.syncsWithOverleaf && !calkit-vscode.autoSyncOverleaf",
+          "group": "1_options"
+        },
+        {
+          "command": "calkit-vscode.disableAutoSyncOverleaf",
+          "when": "view == calkit-sidebar && calkit-vscode.syncsWithOverleaf && calkit-vscode.autoSyncOverleaf",
+          "group": "1_options"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "calkit-vscode.importOverleaf",
+          "when": "view == calkit-sidebar && viewItem == section-overleaf",
+          "group": "inline@0"
+        },
+        {
+          "command": "calkit-vscode.refreshOverleaf",
+          "when": "view == calkit-sidebar && viewItem == section-overleaf && calkit-vscode.syncsWithOverleaf",
+          "group": "inline@1"
+        },
+        {
+          "command": "calkit-vscode.syncOverleaf",
+          "when": "view == calkit-sidebar && viewItem == section-overleaf && calkit-vscode.syncsWithOverleaf",
+          "group": "inline@2"
+        },
+        {
+          "command": "calkit-vscode.openOnOverleaf",
+          "when": "view == calkit-sidebar && viewItem == overleaf-folder-url",
+          "group": "inline@0"
+        },
+        {
+          "command": "calkit-vscode.syncOverleaf",
+          "when": "view == calkit-sidebar && viewItem =~ /^overleaf-folder/",
+          "group": "inline@1"
+        },
+        {
+          "command": "calkit-vscode.hideSection",
+          "when": "view == calkit-sidebar && viewItem =~ /^section-/",
+          "group": "9_section@1"
+        },
+        {
+          "command": "calkit-vscode.addQuestion",
+          "when": "view == calkit-sidebar && viewItem == section-questions",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.deleteQuestion",
+          "when": "view == calkit-sidebar && viewItem == question",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.createCalkitEnvironment",
+          "when": "view == calkit-sidebar && viewItem == section-envs",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.editEnvironment",
+          "when": "view == calkit-sidebar && viewItem == env",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.newStage",
+          "when": "view == calkit-sidebar && viewItem == section-pipeline",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.showPipelineDag",
+          "when": "view == calkit-sidebar && viewItem == section-pipeline",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.showConnections",
+          "when": "view == calkit-sidebar && viewItem == section-pipeline",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.runPipeline",
+          "when": "view == calkit-sidebar && viewItem == section-pipeline",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.openStageFile",
+          "when": "view == calkit-sidebar && viewItem == stage",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.editStage",
+          "when": "view == calkit-sidebar && viewItem == stage",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.runStage",
+          "when": "view == calkit-sidebar && viewItem == stage",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.runStage",
+          "when": "view == calkit-sidebar && viewItem =~ /^latex-diff/",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.editEnvironment",
+          "when": "view == calkit-sidebar && viewItem == stage-env-prop",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactStage",
+          "when": "view == calkit-sidebar && (viewItem == figure-no-provenance || viewItem == dataset-no-provenance)",
+          "group": "inline@1"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactImport",
+          "when": "view == calkit-sidebar && (viewItem == figure-no-provenance || viewItem == dataset-no-provenance)",
+          "group": "inline@2"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactCreated",
+          "when": "view == calkit-sidebar && (viewItem == figure-no-provenance || viewItem == dataset-no-provenance)",
+          "group": "inline@3"
+        },
+        {
+          "command": "calkit-vscode.editStage",
+          "when": "view == calkit-sidebar && viewItem == notebook-stage-prop",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.viewStage",
+          "when": "view == calkit-sidebar && (viewItem == notebook-stage-prop || viewItem == artifact-stage-prop)",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.viewEnvironment",
+          "when": "view == calkit-sidebar && viewItem == stage-env-prop",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.runArtifactStage",
+          "when": "view == calkit-sidebar && (viewItem == figure-stale || viewItem == dataset-stale)",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.openFiguresCarousel",
+          "when": "view == calkit-sidebar && viewItem == section-figures",
+          "group": "inline"
+        },
+        {
+          "command": "calkit-vscode.openFiguresCarousel",
+          "when": "view == calkit-sidebar && (viewItem == figure || viewItem == figure-no-provenance || viewItem == figure-stale)",
+          "group": "inline@0"
+        },
+        {
+          "command": "calkit-vscode.openFileHistory",
+          "when": "view == calkit-sidebar && (viewItem == figure || viewItem == figure-no-provenance || viewItem == figure-stale || viewItem == dataset || viewItem == dataset-no-provenance || viewItem == dataset-stale || viewItem == notebook || viewItem == notebook-no-env)",
+          "group": "inline@99"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "calkit-vscode.showProvenance",
+          "when": "!explorerResourceIsFolder",
+          "group": "calkit@1"
+        },
+        {
+          "command": "calkit-vscode.runStageForFile",
+          "when": "!explorerResourceIsFolder",
+          "group": "calkit@2"
+        },
+        {
+          "command": "calkit-vscode.defineNotebookStage",
+          "when": "calkit-vscode.hasProject && resourceExtname == .ipynb && resourcePath not in calkit-vscode.stagedNotebooks",
+          "group": "calkit@2"
+        },
+        {
+          "command": "calkit-vscode.defineProvenance",
+          "when": "!explorerResourceIsFolder",
+          "group": "calkit@3"
+        },
+        {
+          "command": "calkit-vscode.openFileHistory",
+          "when": "!explorerResourceIsFolder",
+          "group": "calkit@4"
+        },
+        {
+          "command": "calkit-vscode.diffLatex",
+          "when": "calkit-vscode.hasProject && (resourceExtname == .tex || resourceExtname == .pdf)",
+          "group": "calkit@5"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "calkit-vscode.previewLatex",
+          "when": "resourceExtname == .tex && calkit.activeFileHasStage",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.showLatexPdf",
+          "when": "resourceExtname == .tex && calkit.activeFileHasStage || calkit.activeFileBuildsPdf",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.showLatexSource",
+          "when": "resourceExtname == .pdf && calkit-vscode.hasProject",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.previewPlotlyFigure",
+          "when": "calkit.activeFileIsPlotly",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.previewPlotlyFigureToSide",
+          "when": "calkit.activeFileIsPlotly",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.openPlotlyAsSource",
+          "when": "calkit.plotlyPreviewActive",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.showProvenance",
+          "when": "calkit.activeFileIsPipelineOutput || calkit.activeFileIsFigureOutput || (calkit.plotlyPreviewActive && calkit.plotlyPreviewIsPipelineOutput) || resourceExtname == .pdf || calkit.activeFileHasStage && resourceExtname =~ /^\\.(tex|qmd|md)$/",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.runStageForFile",
+          "when": "calkit.activeFileHasStage && !calkit.isSettingKernel || resourceExtname == .pdf && calkit.activePdfHasStage",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.addLatexStage",
+          "when": "resourceExtname == .tex && calkit-vscode.hasProject && calkit.activeFileNeedsLatexStage",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.openStagePdf",
+          "when": "resourceExtname == .qmd && calkit.activeFileHasStage && !calkit.isSettingKernel",
+          "group": "navigation"
+        },
+        {
+          "command": "calkit-vscode.diffLatex",
+          "when": "calkit-vscode.hasProject && (resourceExtname == .tex || resourceExtname == .pdf && calkit.activeFileHasStage)",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "calkit-vscode.showProvenance",
+          "group": "calkit@1"
+        },
+        {
+          "command": "calkit-vscode.runStageForFile",
+          "group": "calkit@2"
+        },
+        {
+          "command": "calkit-vscode.defineProvenance",
+          "group": "calkit@3"
+        },
+        {
+          "command": "calkit-vscode.goToFigureSource",
+          "when": "resourceExtname == .qmd || resourceExtname == .tex",
+          "group": "calkit@4"
+        },
+        {
+          "command": "calkit-vscode.diffLatex",
+          "when": "calkit-vscode.hasProject && (resourceExtname == .tex || resourceExtname == .pdf && calkit.activeFileHasStage)",
+          "group": "calkit@5"
+        },
+        {
+          "command": "calkit-vscode.showInPdf",
+          "when": "resourceExtname == .tex || calkit.activeFileBuildsPdf",
+          "group": "navigation@100"
+        },
+        {
+          "command": "calkit-vscode.showInPdfToSide",
+          "when": "resourceExtname == .tex || calkit.activeFileBuildsPdf",
+          "group": "navigation@101"
+        }
+      ],
+      "notebook/toolbar": [
+        {
+          "command": "calkit-vscode.selectCalkitEnvironment",
+          "when": "notebookType == 'jupyter-notebook' && !calkit.isSettingKernel",
+          "group": "navigation@98"
+        },
+        {
+          "command": "calkit-vscode.editNotebookEnvironment",
+          "when": "notebookType == 'jupyter-notebook' && calkit.notebookHasEnvironment && !calkit.isSettingKernel",
+          "group": "navigation@99"
+        },
+        {
+          "command": "calkit-vscode.startCalkitSlurmJob",
+          "when": "notebookType == 'jupyter-notebook' && calkit.hasResumableSlurmSession && !calkit.hasRunningSlurmSession && !calkit.isSettingKernel",
+          "group": "navigation@100"
+        },
+        {
+          "command": "calkit-vscode.stopCalkitSlurmJob",
+          "when": "notebookType == 'jupyter-notebook' && calkit.hasRunningSlurmSession && !calkit.isSettingKernel",
+          "group": "navigation@101"
+        },
+        {
+          "command": "calkit-vscode.restartCalkitJob",
+          "when": "notebookType == 'jupyter-notebook' && (calkit.hasRunningSlurmSession || calkit.hasRunningDockerSession) && !calkit.isSettingKernel",
+          "group": "navigation@102"
+        },
+        {
+          "command": "calkit-vscode.runNotebookStage",
+          "when": "notebookType == 'jupyter-notebook' && calkit.notebookHasStage && !calkit.isSettingKernel",
+          "group": "navigation@103"
+        },
+        {
+          "command": "calkit-vscode.editNotebookStage",
+          "when": "notebookType == 'jupyter-notebook' && calkit.notebookHasStage && !calkit.isSettingKernel",
+          "group": "navigation@104"
+        },
+        {
+          "command": "calkit-vscode.defineNotebookStage",
+          "when": "notebookType == 'jupyter-notebook' && !calkit.notebookHasStage && !calkit.isSettingKernel",
+          "group": "navigation@103"
+        },
+        {
+          "command": "calkit-vscode.openNotebookHtml",
+          "when": "notebookType == 'jupyter-notebook' && !calkit.isSettingKernel",
+          "group": "navigation@105"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "calkit-vscode.enableAutoRefresh",
+          "when": "!calkit-vscode.autoRefreshStatus"
+        },
+        {
+          "command": "calkit-vscode.disableAutoRefresh",
+          "when": "calkit-vscode.autoRefreshStatus"
+        },
+        {
+          "command": "calkit-vscode.selectCalkitEnvironment"
+        },
+        {
+          "command": "calkit-vscode.editNotebookEnvironment"
+        },
+        {
+          "command": "calkit-vscode.createCalkitEnvironment"
+        },
+        {
+          "command": "calkit-vscode.editEnvironment"
+        },
+        {
+          "command": "calkit-vscode.openStageFile"
+        },
+        {
+          "command": "calkit-vscode.startCalkitSlurmJob"
+        },
+        {
+          "command": "calkit-vscode.stopCalkitSlurmJob"
+        },
+        {
+          "command": "calkit-vscode.restartCalkitJob"
+        },
+        {
+          "command": "calkit-vscode.showProvenance"
+        },
+        {
+          "command": "calkit-vscode.runStage"
+        },
+        {
+          "command": "calkit-vscode.runStageForFile"
+        },
+        {
+          "command": "calkit-vscode.runPipeline"
+        },
+        {
+          "command": "calkit-vscode.showPipelineDag"
+        },
+        {
+          "command": "calkit-vscode.showConnections"
+        },
+        {
+          "command": "calkit-vscode.newStage"
+        },
+        {
+          "command": "calkit-vscode.editStage"
+        },
+        {
+          "command": "calkit-vscode.defineProvenance"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactStage"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactImport"
+        },
+        {
+          "command": "calkit-vscode.defineArtifactCreated"
+        },
+        {
+          "command": "calkit-vscode.runArtifactStage"
+        },
+        {
+          "command": "calkit-vscode.runNotebookStage"
+        },
+        {
+          "command": "calkit-vscode.editNotebookStage"
+        },
+        {
+          "command": "calkit-vscode.defineNotebookStage"
+        },
+        {
+          "command": "calkit-vscode.openNotebookHtml"
+        },
+        {
+          "command": "calkit-vscode.previewPlotlyFigure",
+          "when": "calkit.activeFileIsPlotly"
+        },
+        {
+          "command": "calkit-vscode.previewPlotlyFigureToSide",
+          "when": "calkit.activeFileIsPlotly"
+        },
+        {
+          "command": "calkit-vscode.openPlotlyAsSource",
+          "when": "calkit.plotlyPreviewActive"
+        },
+        {
+          "command": "calkit-vscode.openStagePdf",
+          "when": "resourceExtname == .qmd && calkit.activeFileHasStage"
+        },
+        {
+          "command": "calkit-vscode.goToFigureSource",
+          "when": "resourceExtname == .qmd || resourceExtname == .tex"
+        },
+        {
+          "command": "calkit-vscode.diffLatex",
+          "when": "calkit-vscode.hasProject && (resourceExtname == .tex || resourceExtname == .pdf && calkit.activeFileHasStage)"
+        },
+        {
+          "command": "calkit-vscode.previewLatex",
+          "when": "resourceExtname == .tex && calkit.activeFileHasStage"
+        },
+        {
+          "command": "calkit-vscode.showInPdf",
+          "when": "resourceExtname == .tex || calkit.activeFileBuildsPdf"
+        },
+        {
+          "command": "calkit-vscode.showInPdfToSide",
+          "when": "resourceExtname == .tex || calkit.activeFileBuildsPdf"
+        },
+        {
+          "command": "calkit-vscode.save",
+          "when": "calkit-vscode.hasProject"
+        },
+        {
+          "command": "calkit-vscode.viewStage",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.viewEnvironment",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.hideSection",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.deleteQuestion",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.manageSections",
+          "when": "calkit-vscode.hasProject"
+        },
+        {
+          "command": "calkit-vscode.addQuestion",
+          "when": "calkit-vscode.hasProject"
+        },
+        {
+          "command": "calkit-vscode.refreshSidebar"
+        },
+        {
+          "command": "calkit-vscode.searchSidebar",
+          "when": "calkit-vscode.hasProject"
+        },
+        {
+          "command": "calkit-vscode.clearSidebarSearch",
+          "when": "calkit-vscode.hasProject"
+        },
+        {
+          "command": "calkit-vscode.runMarkdownStage",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.editImageSource",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.addLatexStage",
+          "when": "resourceExtname == .tex && calkit.activeFileNeedsLatexStage"
+        },
+        {
+          "command": "calkit-vscode.pdfGoToSource",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.pdfGoToSourceToSide",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.togglePdfSource",
+          "when": "resourceExtname == .tex || calkit.activeFileBuildsPdf || activeCustomEditorId == 'calkit.pdfReview'"
+        },
+        {
+          "command": "calkit-vscode.openOnOverleaf",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.resolveOverleafConflict",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.cellOutputActions",
+          "when": "false"
+        },
+        {
+          "command": "calkit-vscode.addCellOutput",
+          "when": "notebookType == 'jupyter-notebook'"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "calkit-vscode.pdfGoToSource",
+          "when": "webviewId == 'calkit.pdfReview'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "calkit-vscode.pdfGoToSourceToSide",
+          "when": "webviewId == 'calkit.pdfReview'",
+          "group": "navigation@2"
+        }
+      ],
+      "notebook/cell/title": [
+        {
+          "command": "calkit-vscode.addCellOutput",
+          "when": "notebookType == 'jupyter-notebook' && notebookCellType == 'code'",
+          "group": "inline@90"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Calkit Notebook Environments",
+      "properties": {
+        "calkit.notebook.defaultJupyterPort": {
+          "type": "number",
+          "default": 8888,
+          "description": "Default port used when launching a Calkit-backed Jupyter server."
+        },
+        "calkit.autoRefreshStatus": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically run 'calkit status' to refresh pipeline staleness when project files change. Disable this if frequent status checks interfere with Git operations like stashing or pulling; you can still refresh manually from the Calkit sidebar."
+        },
+        "calkit.sidebar.hiddenSections": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "questions",
+              "envs",
+              "pipeline",
+              "notebooks",
+              "figures",
+              "datasets",
+              "documents",
+              "publications",
+              "presentations",
+              "results"
+            ]
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Calkit sidebar sections to hide. Manage these via the sidebar's 'Manage sections' action or by right-clicking a section header."
+        },
+        "calkit.overleaf.checkInterval": {
+          "type": "number",
+          "default": 120,
+          "minimum": 0,
+          "description": "How often, in seconds, to check folders synced with Overleaf for changes while VS Code has focus. 0 turns it off."
+        },
+        "calkit.overleaf.autoSync": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Sync with Overleaf too when running and saving from the Calkit sidebar, in a project that syncs with Overleaf."
+        },
+        "calkit.runAndSave.askForMessage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Ask for a commit message when running and saving from the Calkit sidebar. Otherwise the message names the one file changed, e.g., 'Update fit_rates.ipynb', or is 'Run pipeline'."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "prepare:dev": "node ./scripts/set-proposed-api.js on",
+    "prepare:publish": "node ./scripts/set-proposed-api.js off",
+    "changelog": "node ./scripts/gen-changelog.js",
+    "compile": "tsc -p ./",
+    "dev:compile": "npm run prepare:dev && npm run compile",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "watch": "npm run prepare:dev && tsc -watch -p ./",
+    "vscode:prepublish": "npm run prepare:publish && npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.39",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.6.2"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.3.289",
+    "yaml": "^2.5.1"
+  },
+  "enabledApiProposals": [
+    "notebookKernelSource"
+  ]
+}

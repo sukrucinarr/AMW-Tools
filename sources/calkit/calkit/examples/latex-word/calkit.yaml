@@ -1,0 +1,54 @@
+owner: calkit
+name: example-latex-word
+hub: https://calkit.io
+title: LaTeX and Word review example
+description: >-
+  A LaTeX paper split across files, for trying the Word review round trip:
+  export a Word copy, mark it up, and merge the edits and comments back.
+
+requirements:
+  - docker
+  - uv
+
+environments:
+  py:
+    kind: uv-venv
+    path: requirements.txt
+    python: "3.13"
+    prefix: .venv
+    description: Python for plotting.
+  tex:
+    kind: docker
+    image: ghcr.io/calkit/latex:0.1.4
+    description: Calkit's TeX Live image via Docker.
+
+pipeline:
+  stages:
+    plot-wake:
+      kind: python-script
+      script_path: scripts/plot-wake.py
+      environment: py
+      outputs:
+        - figures/wake-deficit.pdf
+        - path: results/wake-model.json
+          storage: git
+    build-paper:
+      kind: latex
+      target_path: paper/main.tex
+      environment: tex
+      inputs:
+        - paper/methods.tex
+        - paper/refs.bib
+
+publications:
+  - path: paper/main.pdf
+    kind: journal-article
+    title: Wake recovery behind a model turbine
+    description: A stand-in paper with a figure, a table, equations, and citations.
+    stage: build-paper
+
+figures:
+  - path: figures/wake-deficit.pdf
+    title: Wake velocity deficit
+    description: Modeled velocity deficit downstream of the turbine.
+    stage: plot-wake

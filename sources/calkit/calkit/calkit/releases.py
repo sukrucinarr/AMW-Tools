@@ -1,0 +1,993 @@
+"""Functionality related to releases.
+
+For more information on the citation file format, see:
+https://github.com/citation-file-format/citation-file-format
+"""
+
+import gzip
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Literal
+
+import calkit
+import calkit.dvc.zip
+
+SERVICES = {
+    "caltechdata": {"name": "CaltechDATA", "url": "https://data.caltech.edu"},
+    "zenodo": {"name": "Zenodo", "url": "https://zenodo.org"},
+}
+
+BIBTEX_TEMPLATE = """
+@misc{{{entry_key},
+  author       = {{{authors}}},
+  title        = {{{title}}},
+  month        = {month},
+  year         = {{{year}}},
+  publisher    = {{{service}}},
+  doi          = {{{doi}}},
+  url          = {{https://doi.org/{doi}}},
+}}
+""".strip()
+
+
+def _sanitize_bibtex_key(value: str) -> str:
+    """Return a BibTeX-safe key fragment."""
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", value).strip("-")
+    return safe or "release"
+
+
+def _escape_bibtex_value(value: str | int | None) -> str:
+    """Escape braces and backslashes to keep generated entries parseable."""
+    if value is None:
+        return ""
+    value = str(value)
+    return value.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+
+def create_bibtex(
+    authors: list[dict],
+    release_date: str,
+    title: str | None,
+    doi: str | None,
+    record_id: int | str | None,
+    service: Literal["zenodo", "caltechdata"] = "zenodo",
+) -> str:
+    """Create a BibTeX entry for a release."""
+    first_author_last_name = authors[0]["last_name"]
+    authors_string = f"{authors[0]['last_name']}, {authors[0]['first_name']}"
+    if len(authors) > 1:
+        for author in authors[1:]:
+            authors_string += (
+                f" and {author['last_name']}, {author['first_name']}"
+            )
+    year, month, _ = release_date.split("-")
+    month = int(month)
+    year = int(year)
+    if record_id is None:
+        record_id = "draft"
+    if doi is None:
+        doi = "10.0000/dry-run"
+    entry_key = (
+        f"{_sanitize_bibtex_key(first_author_last_name)}"
+        f"{year}_{_sanitize_bibtex_key(str(record_id))}"
+    )
+    return BIBTEX_TEMPLATE.format(
+        entry_key=entry_key,
+        authors=_escape_bibtex_value(authors_string),
+        title=_escape_bibtex_value(title),
+        doi=_escape_bibtex_value(doi),
+        month=month,
+        year=year,
+        service=SERVICES[service]["name"],
+    )
+
+
+def create_release_readme(
+    release_kind: str, name: str, git_rev: str, title: str | None = None
+) -> str:
+    """Describe a release and what produced it, for whoever opens it later.
+
+    A project's releases and its Git tags are the same thing, so point back
+    at the release by name and let the revision it resolves to ride along
+    for anyone wanting to get to exactly this state.
+    """
+    # "the project from project release x" reads badly, so only name the
+    # artifact separately when the release is of something more specific
+    if release_kind == "project":
+        what = f"This is project release {name}"
+    else:
+        what = f"This is the {release_kind} from project release {name}"
+    return (
+        f"# {title or name}\n\n"
+        f"{what} (Git rev: {git_rev}), "
+        f"generated with Calkit v{calkit.__version__}.\n"
+    )
+
+
+def parse_bibtex(text: str) -> list[dict]:
+    """Parse BibTeX text into a list of entries.
+
+    bibtexparser 2 dropped ``loads`` for ``parse_string`` and returns objects
+    instead of dicts, so normalize whichever version is installed to the
+    shape version 1 produced: a dict of fields per entry, with the citation
+    key under ``ID`` and the entry type under ``ENTRYTYPE``. Entry types
+    BibTeX doesn't define but biblatex does, e.g., ``@software``, are kept,
+    which version 1 drops by default.
+    """
+    import bibtexparser  # type: ignore[import-untyped]
+
+    if hasattr(bibtexparser, "loads"):
+        from bibtexparser.bparser import (  # type: ignore[import-untyped]
+            BibTexParser,
+        )
+
+        parser = BibTexParser(ignore_nonstandard_types=False)
+        return list(bibtexparser.loads(text, parser=parser).entries)
+    entries = []
+    for entry in bibtexparser.parse_string(text).entries:
+        fields = {field.key: field.value for field in entry.fields}
+        fields["ID"] = entry.key
+        fields["ENTRYTYPE"] = entry.entry_type
+        entries.append(fields)
+    return entries
+
+
+def _find_bibtex_entry_span(
+    text: str, entry_id: str
+) -> tuple[int, int] | None:
+    """Locate the raw character span of a BibTeX entry by its citation key.
+
+    Returns ``(start, end)`` offsets into ``text`` where ``end`` is exclusive
+    (just past the entry's closing brace), or ``None`` if no entry with that
+    key is found.
+    """
+    # Match e.g. ``@misc{the-key,`` allowing arbitrary surrounding whitespace
+    pattern = re.compile(
+        r"@\w+\s*\{\s*" + re.escape(entry_id) + r"\s*,", re.IGNORECASE
+    )
+    match = pattern.search(text)
+    if match is None:
+        return None
+    # Walk from the entry's opening brace to its matching close, counting depth
+    depth = 0
+    i = text.index("{", match.start())
+    while i < len(text):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return match.start(), i + 1
+        i += 1
+    return None
+
+
+def add_bibtex_entry(
+    existing_text: str, new_entry: str, replace_ids: list[str] | None = None
+) -> str:
+    """Append a BibTeX entry to existing references without reformatting them.
+
+    Any entries whose citation keys are in ``replace_ids`` are removed first
+    (so a re-released version replaces its prior entry); all other existing
+    content is preserved byte-for-byte. ``new_entry`` is appended at the end.
+    """
+    text = existing_text
+    # Remove replaced entries from the raw text, last-to-first so earlier spans
+    # stay valid as we splice. De-duplicate spans in case a key matched more
+    # than once.
+    spans = set()
+    for entry_id in replace_ids or []:
+        span = _find_bibtex_entry_span(text, entry_id)
+        if span is not None:
+            spans.add(span)
+    for start, end in sorted(spans, reverse=True):
+        # Consume any trailing newlines so we don't leave a gap behind
+        while end < len(text) and text[end] in "\r\n":
+            end += 1
+        text = text[:start] + text[end:]
+    # Append the new entry, leaving the existing content untouched and adding
+    # only the separator newlines needed for exactly one blank line between the
+    # last existing entry and the new one
+    if not text.strip():
+        return new_entry.strip() + "\n"
+    if text.endswith("\n\n"):
+        separator = ""
+    elif text.endswith("\n"):
+        separator = "\n"
+    else:
+        separator = "\n\n"
+    return text + separator + new_entry.strip() + "\n"
+
+
+def add_doi_badge_to_readme(
+    readme_text: str, badge: str, title: str | None
+) -> str:
+    """Insert (or refresh) a DOI badge near the top of a README.
+
+    The badge is placed directly beneath the title with exactly one blank line
+    on either side. Any pre-existing DOI badge line is replaced rather than
+    duplicated, the title is never duplicated, and all other existing content
+    is preserved.
+    """
+    # Drop any existing DOI badge line(s); the current badge is re-added below
+    lines = [
+        line
+        for line in (readme_text.split("\n") if readme_text else [])
+        if not line.startswith("[![DOI")
+    ]
+    # The first non-blank line is treated as the title; synthesize one from the
+    # project title if the README has no content yet
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines:
+        title_line = lines[0]
+        rest = lines[1:]
+    else:
+        title_line = f"# {title}"
+        rest = []
+    # Drop leading blank lines from the remaining content so the spacing around
+    # the badge is controlled entirely here
+    while rest and not rest[0].strip():
+        rest.pop(0)
+    new_lines = [title_line, "", badge]
+    if rest:
+        new_lines += [""] + rest
+    return "\n".join(new_lines)
+
+
+CITATION_CFF_TEMPLATE = """
+cff-version: 1.2.0
+message: If you use this software, please cite it using these metadata.
+title: My Research Software
+abstract: This is my awesome research software. It does many things.
+authors:
+  - family-names: Druskat
+    given-names: Stephan
+    orcid: "https://orcid.org/1234-5678-9101-1121"
+  - name: "The Research Software project"
+version: 0.11.2
+date-released: "2021-07-18"
+identifiers:
+  - description: This is the collection of archived snapshots of all versions of My Research Software
+    type: doi
+    value: "10.5281/zenodo.123456"
+  - description: This is the archived snapshot of version 0.11.2 of My Research Software
+    type: doi
+    value: "10.5281/zenodo.123457"
+license: Apache-2.0
+repository-code: "https://github.com/citation-file-format/my-research-software"
+""".strip()
+
+
+def to_cff_author(author: dict) -> dict:
+    """Convert a Calkit author dict to a CITATION.cff author entry."""
+    cff_author = {
+        "family-names": author["last_name"],
+        "given-names": author.get("first_name", ""),
+    }
+    if author.get("affiliation"):
+        cff_author["affiliation"] = author["affiliation"]
+    orcid = author.get("orcid")
+    if orcid:
+        # CITATION.cff expects the ORCID as a full URL
+        if not str(orcid).startswith("http"):
+            orcid = f"https://orcid.org/{orcid}"
+        cff_author["orcid"] = orcid
+    return cff_author
+
+
+def set_cff_authors(
+    authors: list[dict],
+    ck_info: dict | None = None,
+    path: str = "CITATION.cff",
+) -> dict:
+    """Write authors into a CITATION.cff file, creating it if necessary.
+
+    Existing content (and any fields we don't manage) is preserved. Returns
+    the resulting CITATION.cff content.
+    """
+    content: dict = {}
+    if os.path.isfile(path):
+        with open(path) as f:
+            loaded = calkit.ryaml.load(f)
+        if isinstance(loaded, dict):
+            content = loaded
+    content.setdefault("cff-version", "1.2.0")
+    content.setdefault(
+        "message",
+        "If you use these files, please cite them using these metadata.",
+    )
+    if ck_info is not None and ck_info.get("title") is not None:
+        content.setdefault("title", ck_info.get("title"))
+    content["authors"] = [to_cff_author(a) for a in authors]
+    with open(path, "w") as f:
+        calkit.ryaml.dump(content, f)
+    return content
+
+
+def create_citation_cff(
+    ck_info: dict,
+    release_name: str,
+    release_date: str,
+    authors: list[dict] | None = None,
+    path: str = "CITATION.cff",
+) -> dict:
+    """Create content to put in a CITATION.cff file.
+
+    CITATION.cff is the single source of truth for authors, so if a file
+    already exists its ``authors`` block is preserved as-is. Only when no
+    authors are present is the provided ``authors`` list (in Calkit format)
+    used to populate them.
+    """
+    content: dict = {}
+    if os.path.isfile(path):
+        with open(path) as f:
+            loaded = calkit.ryaml.load(f)
+        if isinstance(loaded, dict):
+            content = loaded
+    content["cff-version"] = "1.2.0"
+    content.setdefault(
+        "message",
+        "If you use these files, please cite them using these metadata.",
+    )
+    if ck_info.get("title") is not None:
+        content["title"] = ck_info.get("title")
+    if ck_info.get("description") is not None:
+        content["abstract"] = ck_info.get("description")
+    content["version"] = release_name
+    content["date-released"] = str(release_date)
+    if ck_info.get("git_repo_url") is not None:
+        content["repository-code"] = ck_info.get("git_repo_url")
+    # Preserve existing authors (the source of truth); otherwise populate
+    # from the provided Calkit-format author list
+    if not content.get("authors"):
+        content["authors"] = [to_cff_author(a) for a in (authors or [])]
+    # Get DOIs from ck_info releases
+    ids = []
+    for rname, release in ck_info.get("releases", {}).items():
+        if release.get("kind") == "project" and "doi" in release:
+            ids.append(
+                {
+                    "description": f"Release {rname}",
+                    "type": "doi",
+                    "value": release["doi"],
+                }
+            )
+    content["identifiers"] = ids
+    return content
+
+
+def read_authors_from_cff(path: str = "CITATION.cff") -> list[dict]:
+    """Read authors from a ``CITATION.cff`` file into Calkit author dicts.
+
+    The citation file format stores names as ``given-names``/``family-names``
+    and ORCIDs as full URLs, whereas Calkit uses ``first_name``/``last_name``
+    and bare ORCID identifiers, so values are normalized here.
+    Authors without a family name (e.g., entity authors that only have a
+    ``name`` field) are skipped because they cannot be expressed as a
+    personal creator.
+    """
+    if not os.path.isfile(path):
+        return []
+    with open(path) as f:
+        cff = calkit.ryaml.load(f)
+    if not isinstance(cff, dict):
+        return []
+    authors = []
+    for cff_author in cff.get("authors", []) or []:
+        if not isinstance(cff_author, dict):
+            continue
+        last_name = cff_author.get("family-names")
+        if not last_name:
+            # Entity authors only have a "name"; skip since we can't build a
+            # personal creator from them
+            continue
+        author = {
+            "first_name": cff_author.get("given-names", ""),
+            "last_name": last_name,
+        }
+        affiliation = cff_author.get("affiliation")
+        if affiliation:
+            author["affiliation"] = affiliation
+        orcid = cff_author.get("orcid")
+        if orcid:
+            # CFF stores ORCID as a full URL; store the bare identifier
+            author["orcid"] = re.sub(r"^https?://orcid\.org/", "", str(orcid))
+        authors.append(author)
+    return authors
+
+
+def ls_files() -> list[str]:
+    """List all files to be released."""
+    repo = calkit.git.get_repo()
+    git_files = repo.git.ls_files(".", recurse_submodules=True).splitlines()
+    dvc_files = calkit.dvc.list_paths(recursive=True)
+    cache_files: list[str] = []
+    cache_root = os.path.join(".dvc", "cache")
+    if os.path.isdir(cache_root):
+        for root, _, files in os.walk(cache_root):
+            for filename in files:
+                fpath = os.path.join(root, filename)
+                if os.path.isfile(fpath):
+                    cache_files.append(Path(fpath).as_posix())
+    # Include files from unzipped dvc-zip workspace folders, which are
+    # ignored by both Git and DVC and would otherwise be missing from the
+    # release archive
+    dvc_zip_files: list[str] = []
+    repo_root = Path(repo.working_dir).resolve()
+    zip_path_map = calkit.dvc.zip.get_zip_path_map()
+    for workspace_path in zip_path_map:
+        abs_workspace = (repo_root / workspace_path).resolve()
+        if not abs_workspace.is_relative_to(repo_root):
+            raise ValueError(
+                f"dvc-zip workspace path {workspace_path!r} is not within "
+                "the repository root; this may indicate a bug or tampering "
+                "with .calkit/zip/paths.json"
+            )
+        if abs_workspace.is_dir():
+            for root, _, files in os.walk(abs_workspace):
+                for filename in files:
+                    abs_fpath = Path(root) / filename
+                    if abs_fpath.is_file():
+                        dvc_zip_files.append(
+                            abs_fpath.relative_to(repo_root).as_posix()
+                        )
+        elif abs_workspace.exists():
+            raise ValueError(
+                f"dvc-zip workspace path {workspace_path!r} exists but is "
+                "not a directory; this may indicate a bug or tampering with "
+                ".calkit/zip/paths.json"
+            )
+    zip_files = {Path(p).as_posix() for p in zip_path_map.values()}
+    return [
+        f
+        for f in dict.fromkeys(
+            git_files + dvc_files + cache_files + dvc_zip_files
+        )
+        if Path(f).as_posix() not in zip_files
+    ]
+
+
+def find_artifact(path: str, ck_info: dict) -> tuple[str | None, dict | None]:
+    """Find a project artifact by path.
+
+    Returns a ``(kind, artifact)`` tuple, where ``kind`` is the singular
+    release kind (e.g. ``"dataset"``) and ``artifact`` is its definition from
+    ``calkit.yaml``. Returns ``(None, None)`` if no artifact matches the path.
+    """
+    collections = {
+        "publications": "publication",
+        "datasets": "dataset",
+        "figures": "figure",
+        "presentations": "presentation",
+        "software": "software",
+    }
+    target = os.path.normpath(path)
+    for collection, kind in collections.items():
+        for artifact in ck_info.get(collection, []):
+            if not isinstance(artifact, dict):
+                continue
+            if os.path.normpath(artifact.get("path", "")) == target:
+                return kind, artifact
+    return None, None
+
+
+def get_storage_for_path(path: str, ck_info: dict | None = None) -> str | None:
+    """Determine how a path is stored: ``git``, ``dvc``, or ``dvc-zip``.
+
+    Returns ``None`` if it can't be determined, leaving the decision to
+    ``calkit add``'s auto-detection.
+    """
+    import calkit.pipeline
+
+    if path == ".":
+        return None
+    if ck_info is None:
+        ck_info = calkit.load_calkit_info()
+    posix_path = Path(path).as_posix()
+    storage_map = calkit.pipeline.get_output_storage_map(ck_info=ck_info)
+    if posix_path in storage_map:
+        return storage_map[posix_path]
+    try:
+        if posix_path in calkit.dvc.list_paths():
+            return "dvc"
+    except Exception:
+        pass
+    try:
+        if calkit.git.get_repo().git.ls_files(path):
+            return "git"
+    except Exception:
+        pass
+    return None
+
+
+def make_dvc_md5s(
+    zipfile: str | None = None, paths: list[str] | None = None
+) -> dict:
+    """Create a dictionary of DVC tracked files for a release, keyed by MD5
+    so we can iterate through them and populate the cache from a release
+    archive.
+    """
+    dvc_files = calkit.dvc.list_files()
+    resp = {}
+    for f in dvc_files:
+        if paths and f["path"] not in paths:
+            continue
+        resp[f["md5"]] = dict(path=f["path"], zipfile=zipfile)
+    return resp
+
+
+def zip_paths(
+    zip_path: str, paths: list[str], overrides: dict[str, str] | None = None
+) -> None:
+    """Create a compressed ZIP from a list of file or directory paths."""
+    if overrides is None:
+        overrides = {}
+    written = set()
+    with zipfile.ZipFile(
+        zip_path,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+    ) as zipf:
+        for path in paths:
+            if os.path.isdir(path):
+                fpaths = [
+                    os.path.join(root, filename)
+                    for root, _, files in os.walk(path)
+                    for filename in files
+                ]
+            else:
+                fpaths = [path]
+            for fpath in fpaths:
+                posix_path = Path(fpath).as_posix()
+                if posix_path in written:
+                    continue
+                written.add(posix_path)
+                if posix_path in overrides:
+                    zipf.writestr(posix_path, overrides[posix_path])
+                else:
+                    zipf.write(fpath)
+        # Write any overrides for paths that weren't in the list, e.g., a
+        # pruned dvc.lock in a project that doesn't track one
+        for posix_path, content in overrides.items():
+            if posix_path not in written:
+                zipf.writestr(posix_path, content)
+
+
+def populate_dvc_cache():
+    """Populate DVC cache from releases."""
+    ck_info = calkit.load_calkit_info()
+    releases = ck_info.get("releases", {})
+    for name, _ in releases.items():
+        md5s_fpath = f".calkit/releases/{name}/dvc-md5s.yaml"
+        with open(md5s_fpath) as f:
+            md5s = calkit.ryaml.load(f)
+        # TODO: If we don't have MD5s, create them
+        for md5, obj in md5s.items():
+            dvc_cache_fpath = f".dvc/cache/files/md5/{md5[:2]}/{md5[2:]}"
+            if not os.path.isfile(dvc_cache_fpath):
+                # TODO: Download file from Zenodo and save in the cache
+                release_fpath = f".calkit/releases/{name}/files/{obj['path']}"
+                print(release_fpath)
+                zip_file = obj.get("zipfile")
+                if zip_file is not None:
+                    zip_fpath = f".calkit/releases/{name}/files/{zip_file}"
+                    print(zip_fpath)
+                # Extract out of ZIP file if necessary
+                # TODO: Check MD5 before inserting into the cache
+
+
+def check_project_release_archive(
+    zip_path: str, verbose: bool = False
+) -> None:
+    """Ensure an extracted project release archive can run cleanly."""
+    # ignore_cleanup_errors avoids spurious failures on Windows, where files
+    # created by the inner `calkit run` (e.g., a freshly built virtual
+    # environment) can still be locked when the temporary directory is
+    # removed.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        with zipfile.ZipFile(zip_path) as zipf:
+            zipf.extractall(tmpdir)
+        ck_info = calkit.load_calkit_info(wdir=tmpdir)
+        has_pipeline = bool(ck_info.get("pipeline")) or os.path.isfile(
+            os.path.join(tmpdir, "dvc.yaml")
+        )
+        if not has_pipeline:
+            return
+        cmd = [sys.executable, "-m", "calkit", "run"]
+        if verbose:
+            cmd.append("--verbose")
+        try:
+            subprocess.run(cmd, cwd=tmpdir, check=True)
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(
+                "Released project archive failed pipeline checks: "
+                "`calkit run` failed."
+            ) from e
+
+
+DOCKER_IMAGES_FNAME = "docker-images.yaml"
+
+
+def get_release_dir(name: str, wdir: str | None = None) -> str:
+    """Return the directory holding a release's metadata."""
+    base = os.path.join(wdir, ".calkit") if wdir else ".calkit"
+    return os.path.join(base, "releases", name)
+
+
+def save_docker_images(
+    release_files_dir: str, wdir: str | None = None
+) -> dict:
+    """Export a project's Docker images into a release's upload directory.
+
+    Registries make no promise to keep an image forever, and an image built
+    from a Dockerfile can't be rebuilt to the same bytes once its upstream
+    dependencies have moved on, so a release that's meant to stand on its own
+    has to carry the image itself.
+
+    Only images built from the project's own Dockerfile are archived. An
+    environment named after someone else's image is one anyone can pull, and
+    images like TeX Live's run to gigabytes, which would bloat every release
+    a project makes for something it doesn't own.
+
+    Returns breadcrumbs keyed by image ID, which the environment check reads
+    to fetch an image back out of a release when no registry can serve it.
+    """
+    from calkit.environments import docker as env_docker
+
+    ck_info = calkit.load_calkit_info(wdir=wdir)
+    resp = {}
+    for env_name, env in (ck_info.get("environments") or {}).items():
+        if not isinstance(env, dict) or env.get("kind") != "docker":
+            continue
+        if not env.get("path"):
+            continue
+        try:
+            image = env_docker.get_image_name(env_name, env, wdir=wdir)
+        except ValueError:
+            continue
+        info = calkit.docker.inspect_image(image)
+        if info is None:
+            from calkit.cli import warn
+
+            warn(
+                f"Docker environment '{env_name}' has no local image "
+                f"({image}) to archive; run pipeline"
+            )
+            continue
+        fname = f"docker-image-{env_name}.tar.gz"
+        fpath = os.path.join(release_files_dir, fname)
+        proc = subprocess.Popen(
+            ["docker", "save", image], stdout=subprocess.PIPE
+        )
+        assert proc.stdout is not None
+        with gzip.open(fpath, "wb") as f:
+            shutil.copyfileobj(proc.stdout, f)
+        proc.stdout.close()
+        if proc.wait() != 0:
+            raise RuntimeError(f"Failed to save Docker image {image}")
+        image_id = info.get("Id")
+        if not image_id:
+            continue
+        resp[image_id] = dict(
+            environment=env_name,
+            image=image,
+            path=fname,
+            architecture=info.get("Architecture"),
+            os=info.get("Os"),
+            layers=(info.get("RootFS") or {}).get("Layers") or [],
+            repo_digests=info.get("RepoDigests") or [],
+        )
+    return resp
+
+
+def find_archived_docker_image(
+    layers: list[str], wdir: str | None = None
+) -> tuple[str, str, dict] | None:
+    """Find the newest release that archived an image with these layers.
+
+    Layers identify the image's content exactly, so a match means the release
+    holds the image a lock file calls for, whatever it happens to be named.
+    Returns the release name, the image ID, and its breadcrumb.
+    """
+    if not layers:
+        return None
+    ck_info = calkit.load_calkit_info(wdir=wdir)
+    releases = ck_info.get("releases") or {}
+    for name in reversed(list(releases)):
+        release = releases[name]
+        if not isinstance(release, dict) or not release.get("record_id"):
+            continue
+        fpath = os.path.join(
+            get_release_dir(name, wdir=wdir), DOCKER_IMAGES_FNAME
+        )
+        if not os.path.isfile(fpath):
+            continue
+        with open(fpath) as f:
+            images = calkit.ryaml.load(f) or {}
+        for image_id, entry in images.items():
+            if isinstance(entry, dict) and entry.get("layers") == layers:
+                return name, image_id, entry
+    return None
+
+
+def fetch_archived_docker_image(
+    release_name: str, entry: dict, wdir: str | None = None
+) -> bool:
+    """Download an image archived in a release and load it into Docker."""
+    import urllib.request
+    from typing import cast
+
+    from calkit.invenio import ServiceName
+
+    ck_info = calkit.load_calkit_info(wdir=wdir)
+    release = (ck_info.get("releases") or {}).get(release_name) or {}
+    record_id = release.get("record_id")
+    service = cast(ServiceName, release.get("publisher") or "zenodo")
+    if not record_id:
+        return False
+    try:
+        urls = calkit.invenio.get_download_urls(
+            record_id, service=service, auth=False
+        )
+    except Exception:
+        try:
+            urls = calkit.invenio.get_download_urls(
+                record_id, service=service, auth=True
+            )
+        except Exception:
+            return False
+    url = urls.get(entry.get("path", ""))
+    if url is None:
+        return False
+    # Keep the download out of version control and off the pipeline's radar,
+    # since it's a machine-local cache of something already published
+    cache_dir = os.path.join(
+        calkit.ensure_local_dir(wdir=wdir), "container-images"
+    )
+    os.makedirs(cache_dir, exist_ok=True)
+    fpath = os.path.join(cache_dir, f"{release_name}-{entry['path']}")
+    if not os.path.isfile(fpath):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as resp:
+                with open(fpath + ".part", "wb") as f:
+                    shutil.copyfileobj(resp, f)
+            os.replace(fpath + ".part", fpath)
+        except Exception:
+            if os.path.isfile(fpath + ".part"):
+                os.remove(fpath + ".part")
+            return False
+    try:
+        subprocess.check_output(
+            ["docker", "load", "-i", fpath], stderr=subprocess.STDOUT
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return False
+    return True
+
+
+def prune_for_stage(
+    ck_info: dict, stage_name: str
+) -> tuple[dict[str, str], list[str]]:
+    """Prune a project down to what's needed to reproduce one stage.
+
+    Returns ``(overrides, paths)``, where ``paths`` are the files to put in
+    the release archive and ``overrides`` maps a path to replacement content
+    for the project files that describe the pipeline, since those need their
+    dropped stages removed rather than being copied verbatim.
+    """
+    import io
+
+    import calkit.pipeline
+
+    required_stages = calkit.pipeline.get_upstream_stages(stage_name)
+
+    def is_required(name: str) -> bool:
+        # Foreach/matrix stages are keyed by base name in calkit.yaml but
+        # generated as "stage@item" in dvc.yaml and dvc.lock
+        return name in required_stages or name.split("@")[0] in required_stages
+
+    # Drop the stages we don't need, along with any environment that only
+    # those stages used
+    stages = ck_info.get("pipeline", {}).get("stages", {})
+    kept_stages = {k: v for k, v in stages.items() if is_required(k)}
+    if "pipeline" in ck_info:
+        ck_info["pipeline"]["stages"] = kept_stages
+    used_envs = {
+        v.get("environment")
+        for v in kept_stages.values()
+        if isinstance(v, dict)
+    }
+    all_envs = ck_info.get("environments") or {}
+    kept_envs = {k: v for k, v in all_envs.items() if k in used_envs}
+    if "environments" in ck_info:
+        ck_info["environments"] = kept_envs
+    overrides = {}
+    buf = io.StringIO()
+    calkit.ryaml.dump(ck_info, buf)
+    overrides["calkit.yaml"] = buf.getvalue()
+    # Regenerate dvc.yaml from the pruned project so the release ships a
+    # pipeline matching its calkit.yaml
+    buf = io.StringIO()
+    calkit.ryaml.dump({"stages": calkit.pipeline.to_dvc(ck_info=ck_info)}, buf)
+    overrides["dvc.yaml"] = buf.getvalue()
+    # Prune dvc.lock to match, so the released pipeline is already
+    # up-to-date and `calkit run` in the archive is a no-op
+    dir_md5s = set()
+    if os.path.isfile("dvc.lock"):
+        with open("dvc.lock") as f:
+            dvc_lock = calkit.ryaml.load(f)
+        if isinstance(dvc_lock, dict) and "stages" in dvc_lock:
+            dvc_lock["stages"] = {
+                k: v for k, v in dvc_lock["stages"].items() if is_required(k)
+            }
+            for stage in dvc_lock["stages"].values():
+                for key in ["deps", "outs"]:
+                    for item in stage.get(key) or []:
+                        md5 = (
+                            item.get("md5") if isinstance(item, dict) else None
+                        )
+                        if md5 and md5.endswith(".dir"):
+                            dir_md5s.add(md5)
+            buf = io.StringIO()
+            calkit.ryaml.dump(dvc_lock, buf)
+            overrides["dvc.lock"] = buf.getvalue()
+    # Work out which files the kept stages actually touch, on top of the
+    # project-level files any release needs to stand on its own
+    needed = {
+        "calkit.yaml",
+        "dvc.yaml",
+        "dvc.lock",
+        "README.md",
+        "CITATION.cff",
+        "LICENSE",
+        ".gitignore",
+        ".dvcignore",
+        ".dvc",
+        ".calkit",
+    }
+    for env in kept_envs.values():
+        env_path = env.get("path") if isinstance(env, dict) else None
+        if env_path:
+            needed.add(Path(env_path).as_posix())
+    dvc_repo = calkit.dvc.get_dvc_repo()
+    root = dvc_repo.root_dir
+    for stage in dvc_repo.index.stages:
+        name = getattr(stage, "name", None)
+        if not name or not is_required(name):
+            continue
+        for item in list(stage.deps) + list(stage.outs):
+            try:
+                needed.add(Path(item.fs_path).relative_to(root).as_posix())
+            except ValueError:
+                # Outside the repo, so it can't go in the archive anyway
+                pass
+    # Pointer files for what was added with DVC, and the .gitignore files
+    # that keep DVC-tracked files out of Git, or a copy would commit them
+    for n in list(needed):
+        needed.add(n + ".dvc")
+        parent = posixpath.dirname(n)
+        while parent:
+            needed.add(parent + ".dvc")
+            needed.add(posixpath.join(parent, ".gitignore"))
+            parent = posixpath.dirname(parent)
+    # The cache is shared across the whole project, so keep only the objects
+    # backing the files we're shipping; without them DVC can't restore the
+    # outputs on the other end
+    cache_md5s = set(dir_md5s)
+    for dvc_file in calkit.dvc.list_files():
+        fpath = Path(dvc_file["path"]).as_posix()
+        if any(fpath == n or fpath.startswith(n + "/") for n in needed):
+            if dvc_file.get("md5"):
+                cache_md5s.add(dvc_file["md5"])
+    cache_paths = {
+        f".dvc/cache/files/md5/{md5[:2]}/{md5[2:]}" for md5 in cache_md5s
+    }
+    cache_prefix = ".dvc/cache/"
+    paths = []
+    for p in ls_files():
+        p_posix = Path(p).as_posix()
+        if p_posix.startswith(cache_prefix):
+            if p_posix in cache_paths:
+                paths.append(p)
+        elif any(p_posix == n or p_posix.startswith(n + "/") for n in needed):
+            paths.append(p)
+    return overrides, paths
+
+
+def _prompt_optional(text: str, default: str | None) -> str | None:
+    """Prompt for a value that can be left out.
+
+    With no default, a blank answer leaves it out. With one, Enter keeps the
+    default, and a ``-`` leaves it out.
+    """
+    import typer
+
+    if default:
+        answer = typer.prompt(f"{text} ('-' for none)", default=default)
+    else:
+        answer = typer.prompt(
+            f"{text} (blank for none)", default="", show_default=False
+        )
+    answer = answer.strip()
+    return None if answer in ["", "-"] else answer
+
+
+def prompt_authors(save_user: bool = True) -> list[dict]:
+    """Prompt for a release's authors.
+
+    The first author defaults to the user, as recorded in the Calkit config,
+    or failing that their name from Git, since it's usually them releasing
+    their own work. With ``save_user``, what they enter there can be saved to
+    the config, so the next release only needs Enter pressed.
+    """
+    import typer
+
+    from calkit.core import normalize_orcid
+
+    me = calkit.config.get_user_author()
+    authors = []
+    n = 0
+    while True:
+        n += 1
+        author: dict = {}
+        author["first_name"] = typer.prompt(
+            f"Enter the first name of author {n}",
+            default=me["first_name"] if n == 1 else None,
+        )
+        author["last_name"] = typer.prompt(
+            f"Enter the last name of author {n}",
+            default=me["last_name"] if n == 1 else None,
+        )
+        # The user's affiliation and ORCID only prefill when author 1 is
+        # still them, not someone else whose name was typed over theirs
+        is_me = n == 1 and (author["first_name"], author["last_name"]) == (
+            me["first_name"],
+            me["last_name"],
+        )
+        affiliation = _prompt_optional(
+            f"Enter the affiliation of author {n}",
+            default=me["affiliation"] if is_me else None,
+        )
+        if affiliation:
+            author["affiliation"] = affiliation
+        while True:
+            orcid = _prompt_optional(
+                f"Enter the ORCID of author {n}",
+                default=me["orcid"] if is_me else None,
+            )
+            if orcid is None:
+                break
+            try:
+                # Releases want the bare identifier, which CITATION.cff
+                # turns back into a URL
+                author["orcid"] = normalize_orcid(orcid).removeprefix(
+                    "https://orcid.org/"
+                )
+                break
+            except ValueError as e:
+                typer.echo(str(e))
+        authors.append(author)
+        # Author 1 isn't always the person releasing, so ask before saving
+        if (
+            n == 1
+            and save_user
+            and calkit.config.differs_from_user_author(author)
+            and typer.confirm(
+                "Save author 1 as you, to prefill future releases?",
+                default=True,
+            )
+        ):
+            calkit.config.save_user_author(author)
+        if not typer.confirm(
+            "Are there more authors to enter?", default=False
+        ):
+            break
+    return authors

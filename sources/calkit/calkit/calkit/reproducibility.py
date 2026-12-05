@@ -1,0 +1,1497 @@
+"""Checking how reproducible a project is."""
+
+import json
+import os
+import posixpath
+import re
+from typing import Any, Callable
+
+from pydantic import BaseModel, Field, computed_field
+
+import calkit
+from calkit.provenance import (
+    PROVENANCE_ARTIFACT_TYPES,
+    find_project_provenance_gaps,
+    has_provenance,
+)
+
+INSTRUCTIONS_NOTE = (
+    "Note that these could be as simple as telling the user to "
+    "execute `calkit run`, so long as that will "
+    "reproduce everything."
+)
+
+# File types that are hard to make by hand. A misc artifact of one of these
+# with nothing saying where it came from most likely came out of a script,
+# or was exported from an image editor's or office suite's project file,
+# and either way there is a stage, an import, or a person to record.
+# Plain text formats are left out, since a hand-written config or note is
+# its own record.
+MISC_EXTENSIONS_NEEDING_PROVENANCE = {
+    # Rasters
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".tif",
+    ".tiff",
+    ".webp",
+    ".bmp",
+    # Vector and page formats, which are exported rather than typed
+    ".svg",
+    ".pdf",
+    ".eps",
+    # Office documents
+    ".docx",
+    ".pptx",
+    ".xlsx",
+    ".odt",
+    ".odp",
+    ".ods",
+    # Binary data and archives
+    ".h5",
+    ".hdf5",
+    ".nc",
+    ".npy",
+    ".npz",
+    ".parquet",
+    ".pkl",
+    ".pickle",
+    ".mat",
+    ".zip",
+    ".tar",
+    ".gz",
+}
+
+# What counts as a script when looking for ones the pipeline never runs.
+SCRIPT_EXTENSIONS = {
+    ".py",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".r",
+    ".jl",
+    ".m",
+    ".ipynb",
+    ".ps1",
+}
+
+# Directories whose scripts belong to tooling rather than to the analysis,
+# so their absence from the pipeline says nothing about reproducibility.
+# Environment directories are usually gitignored, but not always, e.g.,
+# renv keeps its activation script in the repo.
+_SCRIPT_DIRS_IGNORED = {
+    ".calkit",
+    ".devcontainer",
+    ".git",
+    ".github",
+    ".ipynb_checkpoints",
+    ".pixi",
+    ".venv",
+    "node_modules",
+    "renv",
+    "venv",
+}
+
+
+#: Parts of the check that carry per-item detail, and the attribute
+#: holding it. The summary counts them; asking for a category lists them,
+#: since a wall of findings buries the one line that says what to do next.
+DETAIL_CATEGORIES = {
+    "retyped": "retyped_values",
+    "numbers": "unattributed_numbers",
+    "scripts": "scripts_not_in_pipeline",
+    "outside": "paths_outside_project",
+    "environments": "stages_without_env",
+    "provenance": "misc_needing_provenance",
+    "gaps": "provenance_gaps",
+    "imports": "unchecked_imports",
+    "line-endings": "eol_unpinned",
+    "refvals": "refval_problems",
+    "unchecked-refvals": "refvals_unchecked",
+}
+
+
+class ReproCheck(BaseModel):
+    has_pipeline: bool
+    has_readme: bool
+    instructions_in_readme: bool
+    is_dvc_repo: bool
+    is_git_repo: bool
+    has_calkit_info: bool
+    has_dev_container: bool
+    n_environments: int
+    n_stages: int
+    stages_with_env: list[str]
+    stages_without_env: list[str]
+    n_datasets: int
+    n_datasets_no_import_or_stage: int
+    n_figures: int
+    n_figures_no_import_or_stage: int
+    n_publications: int
+    n_publications_no_import_or_stage: int
+    n_misc: int = 0
+    n_misc_no_import_or_stage: int = 0
+    # Defaults so a check written before these types were counted still
+    # loads
+    n_tables: int = 0
+    n_tables_no_import_or_stage: int = 0
+    n_presentations: int = 0
+    n_presentations_no_import_or_stage: int = 0
+    # Paths of misc artifacts with no provenance whose file type is one
+    # nobody makes by hand, so something should be recorded for them
+    misc_needing_provenance: list[str] = []
+    # Where figures, tables, and results, declared or cited by a document,
+    # lead back to something nothing records the origin of, e.g., a figure
+    # made from a dataset with no source
+    provenance_gaps: list[str] = []
+    # Where they lead back to an import from somewhere only described, e.g.,
+    # a folder on someone's computer. Advisory, since it is recorded, but
+    # nobody else can check it.
+    unchecked_imports: list[str] = []
+    # Paths of Git-tracked scripts no pipeline stage refers to, which the
+    # pipeline therefore can't be reproducing
+    scripts_not_in_pipeline: list[str] = []
+    # Files outside the project that pipeline scripts and notebooks read or
+    # write, e.g., an absolute path to a synced drive, which only exist on
+    # the machine they were written on
+    paths_outside_project: list[str] = []
+    # Git-tracked text files the pipeline hashes whose line endings Git
+    # doesn't pin, so a Windows checkout hashes them differently from
+    # everyone else's and its stages read as out of date there
+    eol_unpinned: list[str] = []
+    n_dvc_remotes: int
+    # Values the project computes that a manuscript typed out instead,
+    # which go stale the next time the stage behind them runs
+    retyped_values: list[dict] = Field(default_factory=list)
+    # Result-like numbers with nothing recorded behind them. Advisory:
+    # most numbers in a paper are not results, so this is a prompt to look
+    # rather than a list of defects, and it is not counted against the
+    # project.
+    unattributed_numbers: list[dict] = Field(default_factory=list)
+    #: How many values the project records as quoted from references
+    n_refvals: int = 0
+    #: What's wrong with values quoted from references: one that doesn't
+    #: match its reference's PDF, one a document quotes that isn't
+    #: recorded, or a reference quoted but never cited
+    refval_problems: list[dict] = Field(default_factory=list)
+    #: Values quoted from references with no PDF to check them against
+    refvals_unchecked: list[dict] = Field(default_factory=list)
+    # TODO: Check calkit remotes are authenticated
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def recommendation(self) -> str | None:
+        """Formulate a recommendation for the project."""
+        if not self.is_git_repo:
+            return "Since this is not a Git repo, run `git init` next."
+        if not self.has_readme:
+            return (
+                "There is no README.md file. "
+                "Create one, and ensure it has basic instructions for "
+                "reproducing this project's results. " + INSTRUCTIONS_NOTE
+            )
+        if not self.instructions_in_readme:
+            return (
+                "The README.md file doesn't contain "
+                "basic instructions for reproducing results, "
+                "so these should be added next. " + INSTRUCTIONS_NOTE
+            )
+        if not self.is_dvc_repo:
+            return "DVC has not been initialized. Run `dvc init` next."
+        if not self.n_dvc_remotes:
+            return (
+                "No DVC remotes have been defined. "
+                "Run `calkit config remote` or `dvc remote add` next."
+            )
+        if not self.has_pipeline:
+            return (
+                "There is no DVC pipeline. "
+                "Add some stages with `dvc stage add`."
+            )
+        if not self.has_calkit_info:
+            return (
+                "There is no `calkit.yaml` file. "
+                "Add some artifacts with `calkit new`."
+            )
+        if self.n_environments == 0:
+            return (
+                "There are no computational environments defined. "
+                "Add one with `calkit new environment`."
+            )
+        if self.n_stages_without_env > 0:
+            return (
+                f"There are {self.n_stages_without_env} stages "
+                f"({', '.join(self.stages_without_env)}) "
+                "with commands "
+                "executed outside a defined environment. "
+                "Define the environment for those next."
+            )
+        if self.paths_outside_project:
+            return (
+                f"There are {len(self.paths_outside_project)} files outside "
+                "the project that pipeline scripts use, e.g., "
+                f"{self.paths_outside_project[0]}. They only exist on one "
+                "machine, so the pipeline can't run anywhere else. Move them "
+                "into the project and use paths relative to it."
+            )
+        if self.n_scripts_not_in_pipeline > 0:
+            return (
+                f"There are {self.n_scripts_not_in_pipeline} scripts "
+                f"({', '.join(self.scripts_not_in_pipeline)}) "
+                "that no pipeline stage runs, so whatever they produce "
+                "can't be reproduced with `calkit run`. Add stages for "
+                "them, or remove them if they're no longer used."
+            )
+        # These are a subset of the misc artifacts flagged below, but the
+        # more pointed finding comes first: a PNG with nothing recorded
+        # almost certainly came out of a script or an editor's project file
+        if self.n_misc_needing_provenance > 0:
+            return (
+                f"There are {self.n_misc_needing_provenance} misc "
+                f"artifacts ({', '.join(self.misc_needing_provenance)}) "
+                "of a kind that isn't made by hand, with no provenance "
+                "recorded. Add the stage that produces them, the project "
+                "file they were exported from, or who created them."
+            )
+        if self.provenance_gaps:
+            return (
+                f"There are {len(self.provenance_gaps)} figures, tables, or "
+                "results whose origin isn't defined, e.g., "
+                f"{self.provenance_gaps[0]}. Record where each came from "
+                "in calkit.yaml with imported_from or created_by, or add "
+                "the stage that makes it. A person can't create an "
+                "exported format like PNG, so it needs a stage or an import."
+            )
+        for artifact_type in PROVENANCE_ARTIFACT_TYPES:
+            n_bad = getattr(self, f"n_{artifact_type}_no_import_or_stage")
+            if n_bad:
+                return (
+                    f"There are {n_bad} {artifact_type} with no provenance "
+                    "recorded: neither produced by a pipeline stage, nor "
+                    "imported, nor attributed to whoever collected or "
+                    "created them. Define where they came from or create "
+                    "stage(s) to produce them."
+                )
+        if self.eol_unpinned:
+            return (
+                f"There are {len(self.eol_unpinned)} files the pipeline "
+                "hashes whose line endings Git doesn't pin, e.g., "
+                f"{self.eol_unpinned[0]}. Git for Windows checks them out "
+                "with CRLF, so they hash differently there and stages read "
+                f"as out of date. To pin them, {calkit.EOL_FIX}."
+            )
+        if not self.has_dev_container:
+            return (
+                "No dev container spec is defined. "
+                "Create one with `calkit update devcontainer`."
+            )
+        return None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_datasets_with_import_or_stage(self) -> int:
+        return self.n_datasets - self.n_datasets_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_figures_with_import_or_stage(self) -> int:
+        return self.n_figures - self.n_figures_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_publications_with_import_or_stage(self) -> int:
+        return self.n_publications - self.n_publications_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_misc_with_import_or_stage(self) -> int:
+        return self.n_misc - self.n_misc_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_tables_with_import_or_stage(self) -> int:
+        return self.n_tables - self.n_tables_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_presentations_with_import_or_stage(self) -> int:
+        return self.n_presentations - self.n_presentations_no_import_or_stage
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_misc_needing_provenance(self) -> int:
+        return len(self.misc_needing_provenance)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_scripts_not_in_pipeline(self) -> int:
+        return len(self.scripts_not_in_pipeline)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_stages_without_env(self) -> int:
+        return len(self.stages_without_env)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def n_stages_with_env(self) -> int:
+        return len(self.stages_with_env)
+
+    def _tag(self, category: str) -> str:
+        """Where to look for the findings behind a line, if there are any."""
+        return f" [-c {category}]" if self.details(category) else ""
+
+    def to_pretty(self) -> str:
+        """Format as a nice string to print."""
+        txt = f"Is a Git repo: {calkit.check_or_x(self.is_git_repo)}\n"
+        txt += f"Has README.md: {calkit.check_or_x(self.has_readme)}\n"
+        txt += (
+            f"Instructions in README.md: "
+            f"{calkit.check_or_x(self.instructions_in_readme)}\n"
+        )
+        txt += f"DVC initialized: {calkit.check_or_x(self.is_dvc_repo)}\n"
+        txt += f"DVC remote defined: {calkit.check_or_x(self.n_dvc_remotes)}\n"
+        txt += f"Has pipeline: {calkit.check_or_x(self.has_pipeline)}\n"
+        txt += f"Has Calkit info: {calkit.check_or_x(self.has_calkit_info)}\n"
+        txt += (
+            f"Has dev container spec: "
+            f"{calkit.check_or_x(self.has_dev_container)}\n"
+        )
+        txt += (
+            f"Environments defined: {self.n_environments} "
+            f"{calkit.check_or_x(self.n_environments)}\n"
+        )
+        txt += (
+            "Pipeline stages run in an environment: "
+            f"{self.n_stages_with_env}/{self.n_stages} "
+            f"{calkit.check_or_x(self.n_stages_without_env == 0)}"
+            f"{self._tag('environments')}\n"
+        )
+        txt += (
+            "Scripts not run by any pipeline stage: "
+            f"{self.n_scripts_not_in_pipeline} "
+            f"{calkit.check_or_x(self.n_scripts_not_in_pipeline == 0)}"
+            f"{self._tag('scripts')}\n"
+        )
+        txt += (
+            "Files outside the project used by pipeline scripts: "
+            f"{len(self.paths_outside_project)} "
+            f"{calkit.check_or_x(not self.paths_outside_project)}"
+            f"{self._tag('outside')}\n"
+        )
+        txt += (
+            "Pipeline files with line endings that differ on Windows: "
+            f"{len(self.eol_unpinned)} "
+            f"{calkit.check_or_x(not self.eol_unpinned)}"
+            f"{self._tag('line-endings')}\n"
+        )
+        for artifact_type in PROVENANCE_ARTIFACT_TYPES:
+            n = getattr(self, f"n_{artifact_type}")
+            n_bad = getattr(self, f"n_{artifact_type}_no_import_or_stage")
+            n_good = getattr(self, f"n_{artifact_type}_with_import_or_stage")
+            txt += (
+                f"{artifact_type.capitalize()} with provenance recorded "
+                f"(stage, import, or attribution): {n_good}/{n} "
+                f"{calkit.check_or_x(n_bad == 0)}\n"
+            )
+        txt += (
+            "Misc artifacts not made by hand but lacking provenance: "
+            f"{self.n_misc_needing_provenance} "
+            f"{calkit.check_or_x(self.n_misc_needing_provenance == 0)}"
+            f"{self._tag('provenance')}\n"
+        )
+        txt += (
+            "Figures, tables, and results with origin not defined: "
+            f"{len(self.provenance_gaps)} "
+            f"{calkit.check_or_x(not self.provenance_gaps)}"
+            f"{self._tag('gaps')}\n"
+        )
+        txt += (
+            "Values typed out rather than read from the pipeline: "
+            f"{len(self.retyped_values)} "
+            f"{calkit.check_or_x(not self.retyped_values)}"
+            f"{self._tag('retyped')}\n"
+        )
+        # No check mark either way: these are worth a look, not a verdict
+        if self.unchecked_imports:
+            txt += (
+                "Imported from somewhere that can't be checked: "
+                f"{len(self.unchecked_imports)} (worth a look)"
+                f"{self._tag('imports')}\n"
+            )
+        if self.unattributed_numbers:
+            txt += (
+                "Numbers with nothing recorded behind them: "
+                f"{len(self.unattributed_numbers)} (worth a look)"
+                f"{self._tag('numbers')}\n"
+            )
+        if self.n_refvals or self.refval_problems:
+            txt += (
+                "Problems with values quoted from references: "
+                f"{len(self.refval_problems)} "
+                f"{calkit.check_or_x(not self.refval_problems)}"
+                f"{self._tag('refvals')}\n"
+            )
+        if self.refvals_unchecked:
+            txt += (
+                "Values quoted from references with no PDF to check: "
+                f"{len(self.refvals_unchecked)} (worth a look)"
+                f"{self._tag('unchecked-refvals')}\n"
+            )
+        if self.recommendation:
+            txt += f"\nRecommendation: {self.recommendation}\n"
+        return txt
+
+    def details(self, category: str) -> list:
+        """The items behind one summary line."""
+        return getattr(self, DETAIL_CATEGORIES[category], []) or []
+
+    @property
+    def categories_with_detail(self) -> list[str]:
+        """Categories that have something to show, in reporting order."""
+        return [c for c in DETAIL_CATEGORIES if self.details(c)]
+
+
+def _strings_in(obj: object) -> list[str]:
+    """Every string anywhere inside a nested dict/list structure."""
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, dict):
+        return [s for v in obj.values() for s in _strings_in(v)]
+    if isinstance(obj, list):
+        return [s for v in obj for s in _strings_in(v)]
+    return []
+
+
+def find_scripts_not_in_pipeline(
+    wdir: str = ".", ck_info: dict | None = None, pipeline: dict | None = None
+) -> list[str]:
+    """Return Git-tracked scripts that no pipeline stage refers to.
+
+    A stage refers to a script by naming it anywhere in its definition:
+    as its script or notebook, in its command, or among its inputs or
+    dependencies. Both the DVC pipeline and the Calkit one are searched,
+    since a stage declared in calkit.yaml may not have been compiled to
+    dvc.yaml yet. Only tracked files are walked, which keeps this cheap and
+    leaves out anything gitignored. Files under tooling and environment
+    directories, and environment files themselves, are not scripts of the
+    analysis and are skipped.
+    """
+    from git.exc import InvalidGitRepositoryError
+
+    def get_stage_io_paths(pipeline: dict, ck_info: dict) -> list[str]:
+        """The paths the pipeline's stages read and write, relative to the
+        project."""
+        paths = []
+        for stage in (pipeline.get("stages") or {}).values():
+            if not isinstance(stage, dict):
+                continue
+            wdir = stage.get("wdir") or ""
+            for item in (stage.get("deps") or []) + (stage.get("outs") or []):
+                for path in item if isinstance(item, dict) else [item]:
+                    if isinstance(path, str):
+                        paths.append(posixpath.join(wdir, path))
+        stages = (ck_info.get("pipeline") or {}).get("stages") or {}
+        for stage in stages.values():
+            if not isinstance(stage, dict):
+                continue
+            wdir = stage.get("wdir") or ""
+            for item in (stage.get("inputs") or []) + (
+                stage.get("outputs") or []
+            ):
+                path = item.get("path") if isinstance(item, dict) else item
+                if isinstance(path, str):
+                    paths.append(posixpath.join(wdir, path))
+        return [p for p in paths if p.strip()]
+
+    try:
+        repo = calkit.git.get_repo(wdir)
+    except InvalidGitRepositoryError:
+        return []
+    if ck_info is None:
+        ck_info = calkit.load_calkit_info(wdir=wdir, read_only=True)
+    if pipeline is None:
+        pipeline = calkit.dvc.read_pipeline(wdir=wdir)
+    env_paths = {
+        posixpath.normpath(env["path"])
+        for env in ck_info.get("environments", {}).values()
+        if isinstance(env, dict) and env.get("path")
+    }
+    env_prefixes = {
+        posixpath.normpath(env["prefix"])
+        for env in ck_info.get("environments", {}).values()
+        if isinstance(env, dict) and env.get("prefix")
+    }
+    # One string to search rather than a set of paths, since a command
+    # names its script somewhere inside it and a dependency may be written
+    # with a leading ./
+    strings = _strings_in(pipeline.get("stages", {})) + _strings_in(
+        ck_info.get("pipeline", {})
+    )
+    referenced = "\n".join(strings)
+    # A folder a stage reads or writes covers what's in it, e.g., a package's
+    # modules under an input 'src', or generated data under an output, but
+    # not one that's only named, e.g., by an environment
+    referenced_dirs = tuple(
+        posixpath.normpath(p) + "/"
+        for p in get_stage_io_paths(pipeline, ck_info)
+    )
+    # Tracked paths are relative to the repo root, which may be above wdir
+    # when checking a subproject, so make them relative to wdir
+    root = os.path.abspath(repo.working_dir)
+    wdir_abs = os.path.abspath(wdir)
+    prefix = os.path.relpath(wdir_abs, root).replace(os.sep, "/")
+    prefix = "" if prefix == "." else prefix + "/"
+    scripts = []
+    for path in calkit.git.ls_files(repo):
+        if not path.startswith(prefix):
+            continue
+        path = path[len(prefix) :]
+        if posixpath.splitext(path)[1].lower() not in SCRIPT_EXTENSIONS:
+            continue
+        parts = path.split("/")
+        if any(p in _SCRIPT_DIRS_IGNORED for p in parts[:-1]):
+            continue
+        if path in env_paths or any(
+            path == p or path.startswith(p + "/") for p in env_prefixes
+        ):
+            continue
+        if path not in referenced and not path.startswith(referenced_dirs):
+            scripts.append(path)
+    return scripts
+
+
+def _mask_match(match: re.Match) -> str:
+    """Whitespace as long as what matched.
+
+    Blanking rather than deleting, so every later match still reports the
+    line and column it has in the real file.
+    """
+    return " " * len(match.group(0))
+
+
+def _mask_exclusion_zones(tex_source: str) -> str:
+    """Blank the places a number can appear without being a result."""
+    masked = tex_source
+    # Comments: % to end of line, but not an escaped \%
+    masked = re.sub(r"(?<!\\)%.*$", _mask_match, masked, flags=re.MULTILINE)
+    return _mask_latex_macros(masked)
+
+
+def _mask_latex_macros(masked: str) -> str:
+    """Blank LaTeX environments and macros whose contents aren't results,
+    which Markdown's math can have too.
+    """
+    # Environments whose contents are never results
+    for env in ["thebibliography"]:
+        pattern = (
+            r"\\begin\{"
+            + re.escape(env)
+            + r"\}.*?\\end\{"
+            + re.escape(env)
+            + r"\}"
+        )
+        masked = re.sub(pattern, _mask_match, masked, flags=re.DOTALL)
+    # Macros whose arguments are references, layout, or links rather than
+    # anything the project computed. Those starting with \ck are Calkit's
+    # own, whose options carry widths, scales, and formats.
+    macros_to_mask = [
+        r"\\cite[a-zA-Z]*\*?\{[^}]*\}",
+        r"\\bibitem\{[^}]*\}",
+        r"\\href\{[^}]*\}\{[^}]*\}",
+        r"\\url\{[^}]*\}",
+        r"\\doi\{[^}]*\}",
+        r"\\ref\{[^}]*\}",
+        r"\\eqref\{[^}]*\}",
+        r"\\pageref\{[^}]*\}",
+        r"\\label\{[^}]*\}",
+        r"\\input\{[^}]*\}",
+        r"\\include\{[^}]*\}",
+        r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}",
+        r"\\includesvg(?:\[[^\]]*\])?\{[^}]*\}",
+        r"\\ckfigure\s*(?:\[[^\]]*\])?\s*\{[^}]*\}",
+        r"\\ckvalue\s*(?:\[[^\]]*\])?\s*\{[^}]*\}\s*\{[^}]*\}",
+        r"\\ckrefval\s*(?:\[[^\]]*\])?\s*\{[^}]*\}\s*\{[^}]*\}",
+        r"\\cktable\s*\{[^}]*\}",
+        r"\\ckinclude\s*\{[^}]*\}",
+        r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\}",
+        r"\\documentclass(?:\[[^\]]*\])?\{[^}]*\}",
+        r"\\setlength\{[^}]*\}\{[^}]*\}",
+        r"\\vspace\*?\{[^}]*\}",
+        r"\\hspace\*?\{[^}]*\}",
+        r"\\geometry\{[^}]*\}",
+        r"\\multicolumn\{[^}]*\}\{[^}]*\}\{[^}]*\}",
+    ]
+    for macro_pattern in macros_to_mask:
+        masked = re.sub(macro_pattern, _mask_match, masked, flags=re.DOTALL)
+    return masked
+
+
+def _mask_markdown_zones(source: str) -> str:
+    """Blank the places in Markdown, including Quarto's, where a number can
+    appear without being a result.
+    """
+    masked = source
+    # YAML front matter
+    masked = re.sub(
+        r"\A---\n.*?\n---[ \t]*$",
+        _mask_match,
+        masked,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    # Code blocks, and inline code, which includes Quarto's inline
+    # expressions, e.g., `{python} f"{r2:.2f}"`, whose numbers are computed
+    masked = re.sub(
+        r"^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[^\n]*$",
+        _mask_match,
+        masked,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    masked = re.sub(r"``[^\n]+?``|`[^`\n]+`", _mask_match, masked)
+    # A Markdown stage writes each value between markers, so it's computed
+    masked = re.sub(
+        r"<!--\s*(ckvalue|ckrefval)\b.*?-->.*?<!--\s*/\1\s*-->",
+        _mask_match,
+        masked,
+        flags=re.DOTALL,
+    )
+    masked = re.sub(r"<!--.*?-->", _mask_match, masked, flags=re.DOTALL)
+    # Where links and images point, and bare URLs
+    masked = re.sub(r"\]\([^)]*\)", _mask_match, masked)
+    masked = re.sub(r"<[a-z]+://[^>]*>|https?://\S+", _mask_match, masked)
+    # Citations and cross-references, e.g., [@liu2025, p. 3] and @fig-a1
+    masked = re.sub(r"\[[^\]\n]*@[^\]\n]*\]", _mask_match, masked)
+    masked = re.sub(r"(?<![\w.])@[\w:.-]*\w", _mask_match, masked)
+    # Shortcodes, attributes, e.g., {#fig-a width=50%}, and HTML tags
+    masked = re.sub(r"\{\{<.*?>\}\}", _mask_match, masked, flags=re.DOTALL)
+    masked = re.sub(
+        r"\{[#.][^}\n]*\}|\{[^}\n=]*=[^}\n]*\}", _mask_match, masked
+    )
+    masked = re.sub(r"</?[a-zA-Z][^>\n]*>", _mask_match, masked)
+    return _mask_latex_macros(masked)
+
+
+#: A value the project computes has to be this distinctive before its
+#: appearance in prose means anything. "3" turns up in every paper; "0.42"
+#: is one somebody copied.
+MIN_SIGNIFICANT_DIGITS = 2
+#: Small integers are counts, indices and quantities any sentence might
+#: carry, so only larger ones are distinctive enough to mean something. A
+#: bare "500" in prose is very likely the 500 the config names; a bare "8"
+#: is not.
+MIN_DISTINCTIVE_INTEGER = 100
+
+
+def _is_distinctive(text: str) -> bool:
+    """Whether seeing this number in prose says anything."""
+    if re.fullmatch(r"-?\d+", text):
+        return abs(int(text)) >= MIN_DISTINCTIVE_INTEGER
+    if not re.fullmatch(r"-?\d*\.\d+(?:[eE][+-]?\d+)?", text):
+        return False
+    digits = re.sub(r"[^0-9]", "", text.split("e")[0].split("E")[0]).lstrip(
+        "0"
+    )
+    return len(digits) >= MIN_SIGNIFICANT_DIGITS
+
+
+def find_retyped_values(
+    tex_source: str,
+    filepath: str,
+    project_values: dict[str, str] | None = None,
+    json_to_latex_sources: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Values the project computes that a document typed out instead.
+
+    This is the copy-paste that goes stale: a number the pipeline produces,
+    typed into the prose, correct today and wrong the next time the stage
+    runs. It is found by looking for the project's own values in the text,
+    rather than by looking for numbers in general -- most numbers in a
+    paper are not results, and a quantity quoted from a reference or chosen
+    by the author has nothing to be traced to.
+
+    Parameters
+    ----------
+    tex_source : str
+        The contents of the LaTeX file to scan.
+    filepath : str
+        The path of the LaTeX file, for reporting.
+    project_values : dict[str, str] | None
+        Value as it is written in a results file, mapped to where it came
+        from, e.g., ``{"0.42": "results/drag.json:DragCoefficient"}``.
+    json_to_latex_sources : set[str] | None
+        Those sources a document already reads through the commands a
+        ``json-to-latex`` stage generates, which the fix references
+        instead of ``\\ckvalue``.
+
+    Returns
+    -------
+    list[dict[str, Any]]
+        One finding per occurrence, each with keys:
+        - value: the number as the document wrote it
+        - source: the results file and key it duplicates
+        - file: the filepath
+        - line: 1-indexed line number
+        - column: 1-indexed column number
+        - context: the line the value is on
+        - reason: why it was flagged
+        - suggestion: how to make it come from the pipeline
+    """
+    if not project_values:
+        return []
+    masked_source = _mask_exclusion_zones(tex_source)
+    lines = tex_source.splitlines()
+    findings: list[dict[str, Any]] = []
+    for text, source in project_values.items():
+        # Checked for first, since a project can have many values
+        if not _is_distinctive(text) or text not in masked_source:
+            continue
+        if source in (json_to_latex_sources or set()):
+            suggestion = (
+                "Reference the generated command from the 'json-to-latex' "
+                "stage over that file instead of typing the number, so the "
+                "paper follows the analysis when it changes."
+            )
+        else:
+            path, _, key = source.partition(":")
+            suggestion = (
+                f"Read it with \\ckvalue{{{path}}}{{{key}}}, from "
+                "\\usepackage{calkit}, instead of typing the number, so the "
+                "paper follows the analysis when it changes."
+            )
+        # Bounded so 0.42 doesn't match inside 10.425 or 0.4251, while a
+        # value ending a sentence still does
+        pattern = r"(?<![\d.])" + re.escape(text) + r"(?!\d)(?!\.\d)"
+        for match in re.finditer(pattern, masked_source):
+            start = match.start()
+            preceding = tex_source[:start]
+            line_idx = preceding.count("\n")
+            col_idx = len(preceding) - preceding.rfind("\n") - 1
+            if line_idx < len(lines) and _IGNORE_RE.search(lines[line_idx]):
+                continue
+            findings.append(
+                {
+                    "value": text,
+                    "source": source,
+                    "file": filepath,
+                    "line": line_idx + 1,
+                    "column": col_idx + 1,
+                    "context": (
+                        lines[line_idx].strip()
+                        if line_idx < len(lines)
+                        else ""
+                    ),
+                    "reason": (f"the project computes this value in {source}"),
+                    "suggestion": suggestion,
+                }
+            )
+    findings.sort(key=lambda f: (f["line"], f["column"]))
+    return findings
+
+
+#: What a result looks like when it is written out, most specific first,
+#: so a value with uncertainty is read whole rather than as a bare decimal
+_RESULT_LIKE_PATTERNS = [
+    # Values with uncertainty, e.g., 0.42 \pm 0.03, or 0.42 ± 0.03
+    r"(\b\d+(?:\.\d+)?\s*(?:\\pm|±)\s*\d+(?:\.\d+)?\b)",
+    # Scientific notation, e.g., 1.2e-3 and 1.2\times10^{-3}
+    r"(\b\d+(?:\.\d+)?"
+    r"(?:[eE][+-]?\d+|\s*\\times\s*10\^\{?[+-]?\d+\}?)(?!\d))",
+    # Percentages, e.g., 12.7\%, or 12.7% in Markdown
+    r"(\b\d+(?:\.\d+)?\s*\\?%)",
+    # Plain decimals, e.g., 0.42
+    r"(\b\d+\.\d+\b)",
+]
+#: A number in a sentence that cites somebody is usually theirs, not this
+#: project's, and there is nothing to trace it to
+_CITE_RE = re.compile(r"\\[a-zA-Z]*cite[a-zA-Z]*\*?\s*(?:\[[^\]]*\])*\{")
+# A line saying its numbers aren't results, e.g., ones from a datasheet
+_IGNORE_RE = re.compile(r"(?<!\\)%.*calkit:\s*ignore\b")
+# The same in Markdown, where a citation is a key after @, as opposed to a
+# cross-reference, e.g., @fig-orbit
+_MD_IGNORE_RE = re.compile(r"<!--.*calkit:\s*ignore\b")
+_MD_CITE_RE = re.compile(
+    r"(?<![\w.])@(?!(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|"
+    r"sol|rem|alg)-)[A-Za-z_][\w:.-]*"
+)
+# A name and a number after it, e.g., Python 3.13, which is its version
+_VERSION_RE = re.compile(r"(?:\b[A-Z][\w-]*|\bversion|\bv)\s*$")
+#: Documents read as Markdown, a notebook's Markdown cells included
+MARKDOWN_EXTENSIONS = (".md", ".qmd", ".rmd", ".ipynb")
+
+
+#: How much of a line to show on either side of a number. A paragraph is
+#: often one line, especially in Markdown.
+CONTEXT_CHARS = 60
+
+
+def _get_context(line: str, start: int, length: int) -> str:
+    """The part of a line around a number, with ellipses where cut."""
+    if len(line.strip()) <= 2 * CONTEXT_CHARS + length:
+        return line.strip()
+    begin = max(0, start - CONTEXT_CHARS)
+    end = start + length + CONTEXT_CHARS
+    text = line[begin:end].strip()
+    return ("…" if begin > 0 else "") + text + ("…" if end < len(line) else "")
+
+
+def find_unattributed_numbers(
+    tex_source: str,
+    filepath: str,
+    project_values: dict[str, str] | None = None,
+    markdown: bool = False,
+) -> list[dict[str, Any]]:
+    """Result-like numbers in a document with nothing recorded behind them.
+
+    Weaker than :func:`find_retyped_values`, and offered as something to
+    look over rather than something to fix: most numbers in a paper are
+    not results. A quantity quoted from a reference, a threshold the
+    author chose, a tolerance -- none of them have anything to be traced
+    to, and writing them down as structured values would be a lot of work
+    for no gain. What this is good for is the number that *is* a result
+    and was never templated in.
+
+    ``project_values`` are values the project computes; anything matching
+    one is left to :func:`find_retyped_values`, which has more to say
+    about it. With ``markdown``, the source is Markdown, e.g., Quarto's,
+    rather than LaTeX.
+    """
+    known = set(project_values or {})
+    if markdown:
+        masked_source = _mask_markdown_zones(tex_source)
+        ignore_re, cite_re = _MD_IGNORE_RE, _MD_CITE_RE
+    else:
+        masked_source = _mask_exclusion_zones(tex_source)
+        ignore_re, cite_re = _IGNORE_RE, _CITE_RE
+    lines = tex_source.splitlines()
+    findings: list[dict[str, Any]] = []
+    matched: list[tuple[int, int]] = []
+    for pattern in _RESULT_LIKE_PATTERNS:
+        for match in re.finditer(pattern, masked_source):
+            start, end = match.span(1)
+            # An earlier, more specific pattern claims its span, so a later
+            # one can't re-report part of the same literal
+            if any(max(start, s) < min(end, e) for s, e in matched):
+                continue
+            matched.append((start, end))
+            text = match.group(1).strip()
+            if text.replace(" ", "") in {v.replace(" ", "") for v in known}:
+                continue
+            preceding = tex_source[:start]
+            if _VERSION_RE.search(preceding):
+                continue
+            line_idx = preceding.count("\n")
+            line = lines[line_idx] if line_idx < len(lines) else ""
+            if ignore_re.search(line):
+                continue
+            column = len(preceding) - preceding.rfind("\n")
+            findings.append(
+                {
+                    "value": text,
+                    "file": filepath,
+                    "line": line_idx + 1,
+                    "column": column,
+                    "context": _get_context(line, column - 1, end - start),
+                    "cited": bool(cite_re.search(line)),
+                }
+            )
+    findings.sort(key=lambda f: (f["line"], f["column"]))
+    return findings
+
+
+def _project_values(
+    wdir: str, stages: dict, tex_paths: set[str]
+) -> tuple[dict[str, str], set[str]]:
+    """Every value the pipeline puts within a document's reach, and which
+    of them a document reads through a ``json-to-latex`` stage's commands.
+
+    A document reaches a results file two ways: with calkit.sty's
+    ``\\ckvalue``, which can read any key in a file it reads from, found
+    the way its LaTeX stage finds them, or through the commands a
+    ``json-to-latex`` stage generates. Values are read from the results
+    files rather than from any LaTeX written from them, since the results
+    file is what the value actually is. Mapped back to where it came from,
+    so a finding can name the key to reference.
+    """
+    import json
+
+    from calkit.latex import component_path, read_ck_usage
+    from calkit.notebooks import get_notebook_of_values_path
+    from calkit.questions import read_evidence_file, resolve_key
+
+    def add_numbers(node: Any, path: str, key: str = "") -> None:
+        """Every number in a results file a key names, by that key, but
+        not those in lists, e.g., a residual history or a table of runs,
+        whose entries turn up in prose by chance.
+        """
+        if isinstance(node, bool):
+            return
+        if isinstance(node, (int, float)) and key:
+            values.setdefault(str(node), f"{path}:{key}")
+        elif isinstance(node, dict):
+            for name, child in node.items():
+                if isinstance(name, str):
+                    add_numbers(child, path, f"{key}.{name}" if key else name)
+
+    values: dict[str, str] = {}
+    via_json_to_latex: set[str] = set()
+    # What documents read with \ckvalue, which comes first, since that's
+    # the way to read a value both reach
+    read: set[str] = set()
+    for tex_path in sorted(tex_paths):
+        _, components = read_ck_usage(tex_path)
+        for c in components:
+            # A value quoted from a reference isn't one the pipeline computes
+            if c.kind != "value" or c.ref is not None:
+                continue
+            rel, _ = component_path(
+                c, lambda p: os.path.isfile(os.path.join(wdir, p))
+            )
+            if rel is None or rel in read:
+                continue
+            read.add(rel)
+            try:
+                data = read_evidence_file(os.path.join(wdir, rel))
+            except Exception:
+                continue
+            # A value saved from a notebook's cells is cited by the notebook
+            add_numbers(data, get_notebook_of_values_path(rel) or rel)
+    for stage in stages.values():
+        cmd = stage.get("cmd", "") or stage.get("do", {}).get("cmd", "")
+        if "calkit latex from-json" not in cmd:
+            continue
+        # Whether a document inputs what the stage writes, so it already
+        # uses the commands
+        used = any(
+            os.path.abspath(os.path.join(wdir, out)) in tex_paths
+            for out in _get_stage_paths(stage, "outs")
+        )
+        for dep in _get_stage_paths(stage, "deps"):
+            if not dep.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(wdir, dep)) as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            # What the document can reach is what the stage exposes. Named
+            # keys are exactly that list, and they may be nested, so a
+            # value the stage went out of its way to expose counts while
+            # everything around it does not: the fix for one of those is
+            # to name it, not to reference a command that was never
+            # generated. Without any names every top-level key is exposed.
+            named = _named_keys(cmd)
+            exposed: dict[str, Any] = {}
+            if named:
+                for key in named:
+                    try:
+                        exposed[key] = resolve_key(data, key)
+                    except (KeyError, ValueError, IndexError, TypeError):
+                        continue
+            else:
+                exposed = data
+            for key, value in exposed.items():
+                if not isinstance(value, (int, float)) or isinstance(
+                    value, bool
+                ):
+                    continue
+                if str(value) not in values and used:
+                    via_json_to_latex.add(f"{dep}:{key}")
+                values.setdefault(str(value), f"{dep}:{key}")
+    return values, via_json_to_latex
+
+
+def _get_stage_paths(stage: dict, field: str) -> list[str]:
+    """A compiled stage's deps or outs, relative to the project."""
+    base = stage.get("wdir") or ""
+    return [
+        posixpath.normpath(
+            posixpath.join(
+                base, str(item if isinstance(item, str) else next(iter(item)))
+            )
+        )
+        for item in stage.get(field, []) or []
+    ]
+
+
+def _named_keys(cmd: str) -> list[str]:
+    """The keys a ``json-to-latex`` stage names with ``--key``."""
+    import shlex
+
+    try:
+        parts = shlex.split(cmd)
+    except ValueError:
+        return []
+    return [
+        parts[i + 1]
+        for i, part in enumerate(parts)
+        if part == "--key" and i + 1 < len(parts)
+    ]
+
+
+def _generated_paths(wdir: str, stages: dict) -> set[str]:
+    """What the pipeline writes, which holds no manuscripts, e.g., a table
+    or a folder of them, and the LaTeX Calkit writes for calkit.sty, which a
+    LaTeX stage depends on.
+    """
+    from calkit.latex import COMPONENTS_DIR
+
+    paths: set[str] = set()
+    for stage in stages.values():
+        ours = [
+            dep
+            for dep in _get_stage_paths(stage, "deps")
+            if COMPONENTS_DIR in dep.split("/") and dep.endswith(".tex")
+        ]
+        for path in _get_stage_paths(stage, "outs") + ours:
+            paths.add(os.path.abspath(os.path.join(wdir, path)))
+    return paths
+
+
+def _tex_sources(wdir: str, ck_info: dict, stages: dict) -> set[str]:
+    """Every LaTeX file a manuscript is made of, following its inputs."""
+    targets: set[str] = set()
+    for pub in ck_info.get("publications", []) or []:
+        path = pub.get("path", "") if isinstance(pub, dict) else ""
+        if str(path).endswith(".tex"):
+            targets.add(str(path))
+    for stage in stages.values():
+        cmd = stage.get("cmd", "") or stage.get("do", {}).get("cmd", "")
+        if "calkit latex build" not in cmd:
+            continue
+        for dep in _get_stage_paths(stage, "deps"):
+            if dep.endswith(".tex"):
+                targets.add(dep)
+    found: set[str] = set()
+
+    def walk(rel: str) -> None:
+        full = os.path.abspath(os.path.join(wdir, rel))
+        if full in found or not os.path.isfile(full):
+            return
+        found.add(full)
+        try:
+            with open(full, encoding="utf-8", errors="replace") as f:
+                content = f.read()
+        except OSError:
+            return
+        for match in re.finditer(r"\\(?:input|include)\{([^}]+)\}", content):
+            child = match.group(1)
+            if not child.endswith(".tex"):
+                child += ".tex"
+            walk(
+                os.path.relpath(
+                    os.path.join(os.path.dirname(full), child), wdir
+                )
+            )
+
+    for target in targets:
+        walk(target)
+    return found
+
+
+def _markdown_sources(wdir: str, ck_info: dict) -> set[str]:
+    """Documents written in Markdown, including Quarto's, and notebooks,
+    that are publications or that a Quarto or Markdown stage renders.
+
+    Notebooks a stage only executes are left out, since their prose is
+    more like comments on the analysis than a document's.
+    """
+    targets: set[str] = set()
+    for pub in ck_info.get("publications", []) or []:
+        path = pub.get("path", "") if isinstance(pub, dict) else ""
+        targets.add(str(path))
+    stages = (ck_info.get("pipeline") or {}).get("stages") or {}
+    for stage in stages.values():
+        if not isinstance(stage, dict):
+            continue
+        if stage.get("kind") in ("quarto", "markdown") and stage.get(
+            "target_path"
+        ):
+            targets.add(
+                os.path.join(stage.get("wdir") or "", stage["target_path"])
+            )
+    return {
+        os.path.abspath(os.path.join(wdir, target))
+        for target in targets
+        if target.lower().endswith(MARKDOWN_EXTENSIONS)
+        and os.path.isfile(os.path.join(wdir, target))
+    }
+
+
+def _markdown_parts(path: str) -> list[tuple[str, int | None]]:
+    """A document's Markdown, as one part, or a notebook's, as one part per
+    Markdown cell with its index.
+    """
+    with open(path, encoding="utf-8", errors="replace") as f:
+        content = f.read()
+    if not path.lower().endswith(".ipynb"):
+        return [(content, None)]
+    try:
+        cells = json.loads(content).get("cells", [])
+    except (ValueError, AttributeError):
+        return []
+    parts = []
+    for n, cell in enumerate(cells):
+        if not isinstance(cell, dict) or cell.get("cell_type") != "markdown":
+            continue
+        source = cell.get("source", "")
+        parts.append(
+            ("".join(source) if isinstance(source, list) else source, n)
+        )
+    return parts
+
+
+def find_literals_in_project(
+    wdir: str, ck_info: dict, stages: dict
+) -> dict[str, list[dict]]:
+    """Numbers in a project's documents, in two kinds.
+
+    ``retyped`` are values the pipeline produces that a document typed out
+    instead, which is the copy-paste that goes stale. ``unattributed`` are
+    result-like numbers with nothing recorded behind them, which is a
+    weaker signal offered as something to look over.
+    """
+    sources = _tex_sources(wdir, ck_info, stages)
+    generated = _generated_paths(wdir, stages)
+    values, via_json_to_latex = _project_values(wdir, stages, sources)
+    out: dict[str, list[dict]] = {"retyped": [], "unattributed": []}
+    for path in sorted(sources):
+        if any(
+            path == g or path.startswith(g.rstrip(os.sep) + os.sep)
+            for g in generated
+        ):
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                content = f.read()
+        except OSError:
+            continue
+        rel = os.path.relpath(path, wdir).replace(os.sep, "/")
+        out["retyped"] += find_retyped_values(
+            content, rel, values, via_json_to_latex
+        )
+        out["unattributed"] += _with_cited_keys(
+            find_unattributed_numbers(content, rel, values), content, False
+        )
+    for path in sorted(_markdown_sources(wdir, ck_info)):
+        rel = os.path.relpath(path, wdir).replace(os.sep, "/")
+        try:
+            parts = _markdown_parts(path)
+        except OSError:
+            continue
+        for content, cell in parts:
+            for finding in _with_cited_keys(
+                find_unattributed_numbers(content, rel, values, markdown=True),
+                content,
+                True,
+            ):
+                if cell is not None:
+                    finding["cell"] = cell
+                out["unattributed"].append(finding)
+    return out
+
+
+# Words ending in a period that don't end a sentence, lowercased
+_ABBREVIATIONS = {
+    "al",
+    "approx",
+    "cf",
+    "ch",
+    "e.g",
+    "ed",
+    "eds",
+    "eq",
+    "eqs",
+    "etc",
+    "fig",
+    "figs",
+    "i.e",
+    "no",
+    "nos",
+    "p",
+    "pp",
+    "ref",
+    "refs",
+    "resp",
+    "sec",
+    "secs",
+    "tab",
+    "vol",
+    "vs",
+}
+# Where a sentence may end: a full stop, question, or exclamation mark,
+# then space and something that starts a sentence
+_SENTENCE_END_RE = re.compile(r"[.!?]['\")\]]*(?=\s+[^\sa-z])")
+
+
+def get_sentence(text: str, offset: int) -> str:
+    """The sentence of some text that an offset is in, across lines.
+
+    An abbreviation, e.g., "et al." or "Fig.", or an initial, e.g., "A."
+    in "A. Liu", doesn't end one.
+    """
+    ends = []
+    for m in _SENTENCE_END_RE.finditer(text):
+        word = re.search(r"([\w.]+)\.?['\")\]]*$", text[: m.end()])
+        token = word.group(1).rstrip(".").lower() if word else ""
+        if token in _ABBREVIATIONS or re.fullmatch(r"[a-z]", token):
+            continue
+        ends.append(m.end())
+    start = max([e for e in ends if e <= offset], default=0)
+    end = min([e for e in ends if e > offset], default=len(text))
+    return text[start:end]
+
+
+def _with_cited_keys(
+    findings: list[dict], content: str, markdown: bool
+) -> list[dict]:
+    """Findings, each marked as cited when its sentence cites a reference,
+    with the keys it cites, so the number can be looked for in them.
+
+    A sentence is read across the lines of its paragraph, since one in a
+    hard-wrapped document often cites on another line than its number.
+    """
+    from calkit.references.values import get_line_cited_keys
+
+    lines = content.splitlines()
+    for finding in findings:
+        index = finding["line"] - 1
+        if not 0 <= index < len(lines):
+            continue
+        first = index
+        while first > 0 and lines[first - 1].strip():
+            first -= 1
+        last = index
+        while last + 1 < len(lines) and lines[last + 1].strip():
+            last += 1
+        paragraph = "\n".join(lines[first : last + 1])
+        offset = sum(len(line) + 1 for line in lines[first:index])
+        offset += max(finding.get("column", 1) - 1, 0)
+        keys = get_line_cited_keys(get_sentence(paragraph, offset), markdown)
+        finding["cited"] = bool(keys)
+        if keys:
+            finding["cited_keys"] = keys
+        else:
+            finding.pop("cited_keys", None)
+    return findings
+
+
+def get_document_paths(wdir: str, ck_info: dict, stages: dict) -> list[str]:
+    """The project-relative documents the checks read: LaTeX documents,
+    not the files they input, and Markdown, Quarto, and notebook ones.
+    """
+    documents = []
+    for path in sorted(_tex_sources(wdir, ck_info, stages)):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if "\\documentclass" not in f.read():
+                    continue
+        except OSError:
+            continue
+        documents.append(path)
+    documents += sorted(_markdown_sources(wdir, ck_info))
+    return [
+        os.path.relpath(path, wdir).replace(os.sep, "/") for path in documents
+    ]
+
+
+def check_reproducibility(
+    wdir: str = ".",
+    log_func: Callable | None = None,
+    offline: bool = False,
+    zotero_desktop: bool = True,
+) -> ReproCheck:
+    """Check the reproducibility of a project.
+
+    Values quoted from references are checked against the references' PDFs,
+    and typed numbers in sentences citing a reference are looked for in
+    them. Without ``offline``, open-access PDFs are downloaded into
+    ``.calkit/local`` for that, but never stored in the project. With
+    ``zotero_desktop``, Zotero desktop on this machine is asked for them
+    too, which a server shouldn't do.
+    """
+    from git.exc import InvalidGitRepositoryError
+
+    from calkit.detect import (
+        detect_jupyter_notebook_io,
+        detect_python_script_io,
+    )
+
+    res: dict = dict()
+    if log_func is None:
+        log_func = print
+    try:
+        calkit.git.get_repo(wdir)
+        res["is_git_repo"] = True
+    except InvalidGitRepositoryError:
+        res["is_git_repo"] = False
+    res["is_dvc_repo"] = os.path.isfile(os.path.join(wdir, ".dvc", "config"))
+    res["has_pipeline"] = os.path.isfile(os.path.join(wdir, "dvc.yaml"))
+    res["has_calkit_info"] = os.path.isfile(os.path.join(wdir, "calkit.yaml"))
+    res["has_dev_container"] = os.path.isfile(
+        os.path.join(wdir, ".devcontainer", "devcontainer.json")
+    )
+    # Check README for at least minimal instructions
+    readme_path = os.path.join(wdir, "README.md")
+    if os.path.isfile(readme_path):
+        res["has_readme"] = True
+        with open(readme_path, encoding="utf-8") as f:
+            readme_txt = f.read().lower()
+        res["instructions_in_readme"] = (
+            ("getting started" in readme_txt)
+            or ("instructions" in readme_txt)
+            or ("how to run" in readme_txt)
+            or ("how to reproduce" in readme_txt)
+            or ("calkit" in readme_txt)
+        )
+    else:
+        res["has_readme"] = False
+        res["instructions_in_readme"] = False
+    ck_info = calkit.load_calkit_info(wdir=wdir)
+    pipeline = calkit.dvc.read_pipeline(wdir=wdir)
+    # Check for artifacts with no provenance recorded
+    for artifact_type in PROVENANCE_ARTIFACT_TYPES:
+        artifacts = ck_info.get(artifact_type, [])
+        res[f"n_{artifact_type}"] = len(artifacts)
+        res[f"n_{artifact_type}_no_import_or_stage"] = len(
+            [a for a in artifacts if not has_provenance(a, ck_info)]
+        )
+    res["misc_needing_provenance"] = [
+        a["path"]
+        for a in ck_info.get("misc", [])
+        if a.get("path")
+        and not has_provenance(a, ck_info)
+        and posixpath.splitext(a["path"])[1].lower()
+        in MISC_EXTENSIONS_NEEDING_PROVENANCE
+    ]
+    # Followed back from what a reader sees, declared or shown by a LaTeX
+    # document the pipeline builds
+    shown = [
+        a["path"]
+        for kind in ("figures", "tables", "results")
+        for a in ck_info.get(kind, [])
+        if isinstance(a, dict) and a.get("path")
+    ]
+    for stage in (
+        (ck_info.get("pipeline", {}) or {}).get("stages", {}).values()
+    ):
+        if not isinstance(stage, dict) or stage.get("kind") != "latex":
+            continue
+        target = stage.get("target_path")
+        if not target:
+            continue
+        # Relative to the stage's working directory, like its other paths
+        target = posixpath.normpath(
+            posixpath.join(stage.get("wdir") or "", target)
+        )
+        if os.path.isfile(os.path.join(wdir, target)):
+            shown += calkit.latex.find_shown(target, wdir=wdir)
+    gaps = find_project_provenance_gaps(
+        list(dict.fromkeys(shown)), wdir=wdir, ck_info=ck_info
+    )
+    res["provenance_gaps"] = [str(gap) for gap in gaps if not gap.unchecked]
+    res["unchecked_imports"] = [str(gap) for gap in gaps if gap.unchecked]
+    res["scripts_not_in_pipeline"] = find_scripts_not_in_pipeline(
+        wdir=wdir, ck_info=ck_info, pipeline=pipeline
+    )
+    # Read or written by the pipeline's Python scripts and notebooks, which
+    # are the languages detection reports these for
+    outside = []
+    for stage in (
+        (ck_info.get("pipeline", {}) or {}).get("stages", {}).values()
+    ):
+        if not isinstance(stage, dict):
+            continue
+        # Its paths are relative to its working directory
+        stage_wdir = stage.get("wdir") or ""
+        if stage.get("kind") == "python-script" and stage.get("script_path"):
+            script = posixpath.join(stage_wdir, stage["script_path"])
+            io = detect_python_script_io(
+                script, wdir=stage_wdir or None, project_dir=wdir
+            )
+        elif stage.get("kind") == "jupyter-notebook" and stage.get(
+            "notebook_path"
+        ):
+            script = posixpath.join(stage_wdir, stage["notebook_path"])
+            io = detect_jupyter_notebook_io(
+                script, wdir=stage_wdir or None, project_dir=wdir
+            )
+        else:
+            continue
+        outside += [
+            f"{script} reads {p}" for p in io.get("external_inputs", [])
+        ]
+        outside += [
+            f"{script} writes {p}" for p in io.get("external_outputs", [])
+        ]
+    res["paths_outside_project"] = list(dict.fromkeys(outside))
+    res["eol_unpinned"] = (
+        [f.path for f in calkit.check_pipeline_eol(wdir=wdir) if f.at_risk]
+        if res["is_git_repo"]
+        else []
+    )
+    res["n_environments"] = len(ck_info.get("environments", {}))
+    # Check for stages not run with environments
+    stages = pipeline.get("stages", {})
+    res["n_stages"] = len(stages)
+    stages_no_env = []
+    stages_with_env = []
+    for stage_name, stage in stages.items():
+        if "foreach" in stage:
+            cmd = stage.get("do", {}).get("cmd", "")
+        else:
+            cmd = stage.get("cmd", "")
+        if (
+            "calkit" not in cmd
+            and "conda run" not in cmd
+            and "mamba run" not in cmd
+            and "docker run" not in cmd
+            and "renv::restore()" not in cmd
+        ):
+            stages_no_env.append(stage_name)
+        else:
+            stages_with_env.append(stage_name)
+    res["stages_without_env"] = stages_no_env
+    res["stages_with_env"] = stages_with_env
+    # DVC remotes
+    dvc_remotes = calkit.dvc.get_remotes(wdir=wdir)
+    res["n_dvc_remotes"] = len(dvc_remotes)
+    literals = find_literals_in_project(
+        wdir=wdir, ck_info=ck_info, stages=stages
+    )
+    res["retyped_values"] = literals["retyped"]
+    res["unattributed_numbers"] = literals["unattributed"]
+    # Values quoted from references, and numbers in sentences citing one
+    from calkit.references import values as refvalues
+
+    res["n_refvals"] = len(refvalues.iter_declared_values(ck_info))
+    cited = [f for f in literals["unattributed"] if f.get("cited_keys")]
+    if res["n_refvals"] or cited or ck_info.get("references"):
+        from calkit.references import Lookup
+
+        lookup = Lookup(wdir=wdir, offline=offline)
+        # Shared, so each reference's PDF is found and read once
+        finder = refvalues.PdfFinder(
+            ck_info,
+            wdir=wdir,
+            download=not offline,
+            lookup=lookup,
+            zotero_desktop=zotero_desktop,
+        )
+        checked = refvalues.check_project(
+            ck_info,
+            get_document_paths(wdir, ck_info, stages),
+            wdir=wdir,
+            finder=finder,
+        )
+        res["refval_problems"] = checked["problems"]
+        res["refvals_unchecked"] = checked["unchecked"]
+        if cited:
+            refvalues.search_cited(cited, ck_info, wdir=wdir, finder=finder)
+        try:
+            lookup.save()
+        except OSError:
+            pass
+    return ReproCheck.model_validate(res)

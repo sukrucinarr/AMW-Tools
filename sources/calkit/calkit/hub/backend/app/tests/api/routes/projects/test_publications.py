@@ -1,0 +1,671 @@
+"""Tests for publication routes: the Overleaf import and its components."""
+
+import io
+import os
+import uuid
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import git
+from fastapi.testclient import TestClient
+
+import calkit.environments.texlive
+from app.core import ryaml
+
+URL = "/projects/o/p/publications"
+
+
+def _make_repo(
+    tmp_path: Path, files: dict[str, bytes], ck_info: dict[str, Any]
+) -> tuple[git.Repo, git.Repo]:
+    """A Git repo with a local bare origin, standing in for a project's clone."""
+    root = tmp_path / uuid.uuid4().hex[:8]
+    origin = git.Repo.init(root / "origin.git", bare=True)
+    repo = git.Repo.init(root / "repo")
+    with repo.config_writer() as cw:
+        cw.set_value("user", "name", "Test")
+        cw.set_value("user", "email", "test@example.com")
+    for rel_path, data in files.items():
+        fpath = root / "repo" / rel_path
+        os.makedirs(fpath.parent, exist_ok=True)
+        fpath.write_bytes(data)
+    with open(root / "repo" / "calkit.yaml", "w") as f:
+        ryaml.dump(ck_info, f)
+    repo.git.add(all=True)
+    repo.git.commit("-m", "Initial")
+    repo.create_remote("origin", str(origin.working_dir))
+    repo.git.push("origin", repo.active_branch.name)
+    return repo, origin
+
+
+def _zip_bytes(files: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_post_project_overleaf_publication_replace_existing(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    # A project resembling the wizard's template: a placeholder paper fed
+    # by a figures copy and a results-to-LaTeX stage
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 32
+    ck_info: dict[str, Any] = {
+        "name": "p",
+        "environments": {
+            "tex": {"kind": "docker", "image": "texlive/texlive:latest-full"}
+        },
+        "pipeline": {
+            "stages": {
+                "figs-to-paper": {
+                    "kind": "map-paths",
+                    "paths": [
+                        {
+                            "kind": "dir-to-dir-replace",
+                            "src": "figures",
+                            "dest": "paper/figures",
+                        }
+                    ],
+                },
+                "results-to-tex": {
+                    "kind": "json-to-latex",
+                    "inputs": ["results/summary.json"],
+                    "outputs": ["paper/results.tex"],
+                },
+                "build-paper": {
+                    "kind": "latex",
+                    "target_path": "paper/paper.tex",
+                    "environment": "tex",
+                    "inputs": [
+                        {"from_stage_outputs": "figs-to-paper"},
+                        {"from_stage_outputs": "results-to-tex"},
+                        "paper/references.bib",
+                    ],
+                    "outputs": ["paper/paper.pdf"],
+                },
+            }
+        },
+        "publications": [
+            {
+                "path": "paper/paper.pdf",
+                "title": "Template paper",
+                "kind": "journal-article",
+                "stage": "build-paper",
+            }
+        ],
+        "references": [{"path": "paper/references.bib"}],
+        "showcase": [{"publication": "paper/paper.pdf"}],
+    }
+    files = {
+        "figures/x.png": png,
+        "results/summary.json": b'{"r": 1}\n',
+        "paper/paper.tex": b"\\documentclass{article}\n",
+        "paper/references.bib": b"@article{old}\n",
+        "paper/figures/x.png": png,
+        "paper/results.tex": b"\\newcommand{\\r}{1}\n",
+    }
+    repo, origin = _make_repo(tmp_path, files, ck_info)
+    wdir = str(repo.working_dir)
+    fake_project = SimpleNamespace(
+        path=None,
+        owner_account_name="o",
+        address="p",
+        name="p",
+        id=uuid.uuid4(),
+        owner_github_name="o",
+        git_repo_url="https://github.com/o/p",
+    )
+    zip_data = _zip_bytes(
+        {
+            "main.tex": (
+                b"\\documentclass{article}\n\\title{New paper}\n"
+                b"\\begin{document}\\maketitle\\end{document}\n"
+            ),
+            "refs.bib": b"@article{new}\n",
+        }
+    )
+    form = {"path": "paper", "kind": "journal-article"}
+    with (
+        patch(
+            "app.api.routes.projects.core.app.projects.get_project",
+            return_value=fake_project,
+        ),
+        patch("app.api.routes.projects.core.get_repo", return_value=repo),
+    ):
+        # Without opting in, the existing folder is refused
+        resp = client.post(
+            f"{URL}/overleaf",
+            data=form,
+            files={"file": ("paper.zip", zip_data, "application/zip")},
+            headers=normal_user_token_headers,
+        )
+        assert resp.status_code == 400, resp.text
+        assert "already exists" in resp.json()["detail"]
+        assert os.path.isfile(os.path.join(wdir, "paper", "paper.tex"))
+        # Replacing empties the folder and rewires the paper to the feeders
+        resp = client.post(
+            f"{URL}/overleaf",
+            data=form | {"replace_existing": "true"},
+            files={"file": ("paper.zip", zip_data, "application/zip")},
+            headers=normal_user_token_headers,
+        )
+    assert resp.status_code == 200, resp.text
+    pub = resp.json()
+    assert pub["path"] == "paper/main.pdf"
+    assert pub["title"] == "New paper"
+    assert pub["stage"] == "build-paper"
+    # Old files are gone and the Overleaf ones are in their place
+    for old in ["paper.tex", "references.bib", "figures/x.png", "results.tex"]:
+        assert not os.path.exists(os.path.join(wdir, "paper", old)), old
+    assert os.path.isfile(os.path.join(wdir, "paper", "main.tex"))
+    assert os.path.isfile(os.path.join(wdir, "paper", "refs.bib"))
+    tracked = repo.git.ls_files("paper").splitlines()
+    assert "paper/main.tex" in tracked
+    assert "paper/paper.tex" not in tracked
+    assert "paper/figures/x.png" not in tracked
+    assert not repo.is_dirty(untracked_files=True)
+    assert origin.head.commit.hexsha == repo.head.commit.hexsha
+    # The feeder files outside the folder are untouched
+    assert os.path.isfile(os.path.join(wdir, "figures", "x.png"))
+    with open(os.path.join(wdir, "calkit.yaml")) as f:
+        ck = ryaml.load(f)
+    stages = ck["pipeline"]["stages"]
+    assert "figs-to-paper" in stages
+    assert "results-to-tex" in stages
+    assert (
+        stages["figs-to-paper"]
+        == ck_info["pipeline"]["stages"]["figs-to-paper"]
+    )
+    # The old build stage was dropped, so the default name is free again
+    build = stages["build-paper"]
+    assert build["kind"] == "latex"
+    assert build["target_path"] == "paper/main.tex"
+    assert build["environment"] == "tex"
+    assert {"from_stage_outputs": "figs-to-paper"} in build["inputs"]
+    assert {"from_stage_outputs": "results-to-tex"} in build["inputs"]
+    plain_inputs = [i for i in build["inputs"] if isinstance(i, str)]
+    assert plain_inputs == ["paper/refs.bib"]
+    assert [p["path"] for p in ck["publications"]] == ["paper/main.pdf"]
+    assert ck["publications"][0]["stage"] == "build-paper"
+    # The old reference isn't in the Overleaf project, so it's gone
+    assert ck["references"] == []
+    assert ck["showcase"] == [{"publication": "paper/main.pdf"}]
+    assert "overleaf_sync" not in ck
+    assert "tex" in ck["environments"]
+    # The compiled pipeline feeds the paper from the kept stages
+    with open(os.path.join(wdir, "dvc.yaml")) as f:
+        dvc_deps = ryaml.load(f)["stages"]["build-paper"]["deps"]
+    assert "paper/figures" in dvc_deps
+    assert "paper/results.tex" in dvc_deps
+    assert "paper/refs.bib" in dvc_deps
+
+
+def test_get_project_publication_components(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 32
+    hand_png = b"\x89PNG\r\n\x1a\n" + b"h" * 32
+    ck_info: dict[str, Any] = {
+        "name": "p",
+        "pipeline": {
+            "stages": {
+                "figs-to-paper": {
+                    "kind": "map-paths",
+                    "paths": [
+                        {
+                            "kind": "file-to-file",
+                            "src": "figures/gen.png",
+                            "dest": "paper/figures/gen.png",
+                        },
+                        {
+                            "kind": "dir-to-dir-merge",
+                            "src": "figures/sub",
+                            "dest": "paper/figures/sub",
+                        },
+                    ],
+                },
+                "results-to-tex": {
+                    "kind": "json-to-latex",
+                    "inputs": ["results/summary.json"],
+                    "outputs": ["paper/results.tex"],
+                },
+                "build-paper": {
+                    "kind": "latex",
+                    "target_path": "paper/paper.tex",
+                    "environment": "tex",
+                    # Read from outside the folder: a directory to walk,
+                    # a single file, and another stage's outputs (which
+                    # are in the folder, so already covered)
+                    "inputs": [
+                        "data/tables",
+                        "data/table.csv",
+                        {"from_stage_outputs": "figs-to-paper"},
+                    ],
+                    "outputs": ["paper/paper.pdf"],
+                },
+            }
+        },
+        "figures": [
+            {"path": "figures/x.png", "title": "X"},
+            {"path": "figures/gen.png", "title": "Gen"},
+        ],
+        "datasets": [
+            {
+                "path": "data/table.csv",
+                "imported_from": {"url": "https://example.org/table.csv"},
+            }
+        ],
+        "misc": [
+            {
+                "path": "paper/photo.jpg",
+                "created_by": [{"email": "a@example.com"}],
+            },
+            # Exported, so a person can't be its origin
+            {
+                "path": "paper/figures/hand.png",
+                "created_by": [{"email": "a@example.com"}],
+            },
+            {
+                "path": "paper/logo.png",
+                "imported_from": {"url": "https://example.org/logo.png"},
+            },
+        ],
+        "publications": [
+            {
+                "path": "paper/paper.pdf",
+                "title": "Paper",
+                "kind": "journal-article",
+                "stage": "build-paper",
+            }
+        ],
+    }
+    files = {
+        "figures/x.png": png,
+        "figures/gen.png": b"gen",
+        "figures/sub/a.png": b"a",
+        "results/summary.json": b"{}",
+        "data/table.csv": b"a,b\n",
+        "data/tables/t1.csv": b"1,2\n",
+        "paper/paper.tex": b"\\documentclass{article}\n",
+        "paper/refs.bib": b"@article{x}\n",
+        # A copy of a figure made without a map-paths stage
+        "paper/figures/x.png": png,
+        "paper/figures/hand.png": hand_png,
+        "paper/figures/gen.png": b"gen",
+        "paper/figures/sub/a.png": b"a",
+        "paper/results.tex": b"\\newcommand{\\r}{1}\n",
+        "paper/photo.jpg": b"jpg",
+        "paper/logo.png": b"logo",
+        "paper/paper.pdf": b"%PDF",
+        "paper/paper.aux": b"aux",
+        "paper/main.synctex.gz": b"gz",
+        "paper/.gitignore": b"*.aux\n",
+        "paper/.hidden/secret.txt": b"s",
+    }
+    repo, _ = _make_repo(tmp_path, files, ck_info)
+    fake_project = SimpleNamespace(
+        path=None,
+        owner_account_name="o",
+        address="p",
+        name="p",
+        id=uuid.uuid4(),
+        owner_github_name="o",
+        git_repo_url="https://github.com/o/p",
+    )
+    with (
+        patch(
+            "app.api.routes.projects.core.app.projects.get_project",
+            return_value=fake_project,
+        ),
+        patch("app.api.routes.projects.core.get_repo", return_value=repo),
+    ):
+        resp = client.get(
+            f"{URL}/components",
+            params={"path": "paper/paper.pdf"},
+            headers=normal_user_token_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["folder"] == "paper"
+        by_path = {item["path"]: item for item in body["items"]}
+        assert sorted(by_path) == [
+            "data/table.csv",
+            "data/tables/t1.csv",
+            "paper/figures/gen.png",
+            "paper/figures/hand.png",
+            "paper/figures/sub/a.png",
+            "paper/figures/x.png",
+            "paper/logo.png",
+            "paper/paper.tex",
+            "paper/photo.jpg",
+            "paper/refs.bib",
+            "paper/results.tex",
+        ]
+        assert by_path["paper/figures/gen.png"] == {
+            "path": "paper/figures/gen.png",
+            "kind": "produced",
+            "via": "folder",
+            "stage": "figs-to-paper",
+            "stage_kind": "map-paths",
+            "source": None,
+            "matching_figure": None,
+            "size": 3,
+        }
+        assert by_path["paper/figures/sub/a.png"]["kind"] == "produced"
+        assert by_path["paper/figures/sub/a.png"]["stage"] == "figs-to-paper"
+        assert by_path["paper/results.tex"]["kind"] == "produced"
+        assert by_path["paper/results.tex"]["stage"] == "results-to-tex"
+        assert by_path["paper/results.tex"]["stage_kind"] == "json-to-latex"
+        # The build stage's inputs from outside the folder are components
+        # too, classified the same way
+        assert by_path["data/table.csv"]["via"] == "input"
+        assert by_path["data/table.csv"]["kind"] == "imported"
+        assert by_path["data/tables/t1.csv"]["via"] == "input"
+        assert by_path["data/tables/t1.csv"]["kind"] == "unknown"
+        assert all(
+            item["via"] == "folder"
+            for p, item in by_path.items()
+            if p.startswith("paper/")
+        )
+        assert by_path["paper/photo.jpg"]["kind"] == "attested"
+        assert by_path["paper/logo.png"]["kind"] == "imported"
+        for authored in ["paper/paper.tex", "paper/refs.bib"]:
+            assert by_path[authored]["kind"] == "authored"
+            assert by_path[authored]["source"] == "git"
+        assert by_path["paper/figures/x.png"]["kind"] == "unknown"
+        assert (
+            by_path["paper/figures/x.png"]["matching_figure"]
+            == "figures/x.png"
+        )
+        assert by_path["paper/figures/x.png"]["size"] == len(png)
+        assert by_path["paper/figures/hand.png"]["kind"] == "unknown"
+        assert by_path["paper/figures/hand.png"]["matching_figure"] is None
+        assert body["n_unknown"] == 3
+        # A folder synced with Overleaf is where its sources are edited
+        ck_info["overleaf_sync"] = {
+            "paper": {"url": "https://www.overleaf.com/project/abc123"}
+        }
+        with open(os.path.join(repo.working_dir, "calkit.yaml"), "w") as f:
+            ryaml.dump(ck_info, f)
+        resp = client.get(
+            f"{URL}/components",
+            params={"path": "paper/paper.pdf"},
+            headers=normal_user_token_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        by_path = {item["path"]: item for item in resp.json()["items"]}
+        assert by_path["paper/paper.tex"]["source"] == "overleaf"
+        assert by_path["paper/figures/x.png"]["source"] is None
+        # What calkit.sty's commands include is listed where it comes from,
+        # rather than as Calkit's copies beside the document
+        wdir = repo.working_dir
+        with open(os.path.join(wdir, "paper", "paper.tex"), "w") as f:
+            f.write(
+                "\\documentclass{article}\n\\usepackage{calkit}\n"
+                "\\ckvalue{results/summary.json}{n}\n\\ckfigure{figures/gen}\n"
+                "\\ckfigure{data/table.csv}\n"
+            )
+        os.makedirs(os.path.join(wdir, "paper", "_calkit", "figures"))
+        for rel in [
+            "calkit.sty",
+            "_calkit/values.tex",
+            "_calkit/README.md",
+            "_calkit/figures/gen.png",
+        ]:
+            with open(os.path.join(wdir, "paper", rel), "w") as f:
+                f.write("Written by Calkit")
+        resp = client.get(
+            f"{URL}/components",
+            params={"path": "paper/paper.pdf"},
+            headers=normal_user_token_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        by_path = {item["path"]: item for item in resp.json()["items"]}
+        assert not any(
+            p == "paper/calkit.sty" or p.startswith("paper/_calkit/")
+            for p in by_path
+        )
+        assert by_path["results/summary.json"]["via"] == "included"
+        assert by_path["figures/gen.png"]["via"] == "included"
+        # One that's already an input is listed once
+        assert by_path["data/table.csv"]["via"] == "input"
+        # A path leaving the project is refused
+        resp = client.get(
+            f"{URL}/components",
+            params={"path": "../paper.pdf"},
+            headers=normal_user_token_headers,
+        )
+        assert resp.status_code == 400, resp.text
+
+
+def test_post_project_overleaf_publication_creates_tex_env(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    repo, _ = _make_repo(tmp_path, {"README.md": b"Hi\n"}, {"name": "p"})
+    wdir = str(repo.working_dir)
+    fake_project = SimpleNamespace(
+        path=None,
+        owner_account_name="o",
+        address="p",
+        name="p",
+        id=uuid.uuid4(),
+        owner_github_name="o",
+        git_repo_url="https://github.com/o/p",
+    )
+    zip_data = _zip_bytes(
+        {
+            "main.tex": (
+                b"\\documentclass{article}\n\\title{A paper}\n"
+                b"\\begin{document}\\maketitle\\end{document}\n"
+            ),
+        }
+    )
+    with (
+        patch(
+            "app.api.routes.projects.core.app.projects.get_project",
+            return_value=fake_project,
+        ),
+        patch("app.api.routes.projects.core.get_repo", return_value=repo),
+    ):
+        for path in ["paper", "talk"]:
+            resp = client.post(
+                f"{URL}/overleaf",
+                data={"path": path, "kind": "journal-article"},
+                files={"file": ("paper.zip", zip_data, "application/zip")},
+                headers=normal_user_token_headers,
+            )
+            assert resp.status_code == 200, resp.text
+    with open(os.path.join(wdir, "calkit.yaml")) as f:
+        ck = ryaml.load(f)
+    # Built with TeX Live, and found again by the second import rather than
+    # duplicated
+    assert ck["environments"] == {
+        "tex": dict(calkit.environments.texlive.DEFAULT_ENVIRONMENT)
+    }
+    stages = ck["pipeline"]["stages"]
+    assert {s["environment"] for s in stages.values()} == {"tex"}
+
+
+def test_get_project_publications_latex_diffs(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    ck_info: dict[str, Any] = {
+        "name": "p",
+        "pipeline": {
+            "stages": {
+                "build-paper": {
+                    "kind": "latex",
+                    "target_path": "paper/main.tex",
+                    "environment": "tex",
+                    "diffs": ["v1", ["v1", "v2"]],
+                },
+                # Found by its PDF, relative to its working directory
+                "build-notes": {
+                    "kind": "latex",
+                    "target_path": "notes.tex",
+                    "output_dir": "build",
+                    "wdir": "notes",
+                    "environment": "tex",
+                    "diffs": ["v1"],
+                },
+                "build-other": {
+                    "kind": "latex",
+                    "target_path": "other/main.tex",
+                    "environment": "tex",
+                },
+            }
+        },
+        "publications": [
+            {
+                "path": "paper/main.pdf",
+                "title": "Paper",
+                "stage": "build-paper",
+            },
+            {"path": "notes/build/notes.pdf", "title": "Notes"},
+            {"path": "other/main.pdf", "title": "Other"},
+        ],
+    }
+    files = {
+        "paper/main.tex": b"\\documentclass{article}\n",
+        "paper/main.pdf": b"%PDF paper",
+        ".calkit/latex-diffs/v1/paper/main.pdf": b"%PDF diff",
+        "notes/notes.tex": b"\\documentclass{article}\n",
+        "other/main.tex": b"\\documentclass{article}\n",
+    }
+    repo, _ = _make_repo(tmp_path, files, ck_info)
+    fake_project = SimpleNamespace(
+        path=None,
+        owner_account_name="o",
+        address="p",
+        name="p",
+        id=uuid.uuid4(),
+        owner_github_name="o",
+        git_repo_url="https://github.com/o/p",
+        file_locks=[],
+    )
+    with (
+        patch(
+            "app.api.routes.projects.core.app.projects.get_project",
+            return_value=fake_project,
+        ),
+        patch("app.api.routes.projects.core.get_repo", return_value=repo),
+    ):
+        resp = client.get(URL, headers=normal_user_token_headers)
+    assert resp.status_code == 200, resp.text
+    pubs = {pub["path"]: pub for pub in resp.json()}
+    paper_diffs = pubs["paper/main.pdf"]["latex_diffs"]
+    assert [(d["from_ref"], d["to_ref"]) for d in paper_diffs] == [
+        ("v1", "HEAD"),
+        ("v1", "v2"),
+    ]
+    assert paper_diffs[0]["path"] == ".calkit/latex-diffs/v1/paper/main.pdf"
+    assert paper_diffs[0]["stage"] == "build-paper-diff-v1"
+    assert paper_diffs[0]["storage"] == "git"
+    assert paper_diffs[0]["content"] is not None
+    # Not built yet, but still listed
+    assert (
+        paper_diffs[1]["path"] == ".calkit/latex-diffs/v1..v2/paper/main.pdf"
+    )
+    assert paper_diffs[1]["stage"] == "build-paper-diff-v1-v2"
+    assert paper_diffs[1]["content"] is None
+    assert paper_diffs[1]["url"] is None
+    notes_diffs = pubs["notes/build/notes.pdf"]["latex_diffs"]
+    assert [d["path"] for d in notes_diffs] == [
+        "notes/.calkit/latex-diffs/v1/notes.pdf"
+    ]
+    assert notes_diffs[0]["stage"] == "build-notes-diff-v1"
+    assert pubs["other/main.pdf"]["latex_diffs"] == []
+
+
+def test_post_project_latex_components(
+    client: TestClient,
+    normal_user_token_headers: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    main_tex = (
+        "\\documentclass{article}\n\\usepackage{calkit}\n"
+        "\\begin{document}\n\\input{sections/results}\n"
+        "\\ckfigure{figures/plot}\n\\ckfigure{figures/stored.png}\n"
+        "\\ckfigure{figures/missing.png}\n\\end{document}\n"
+    )
+    files = {
+        "results/m.json": b'{"x": 1.5, "y": 2}',
+        "figures/plot.png": b"png",
+        "paper/main.tex": main_tex.encode(),
+        "paper/sections/results.tex": b"\\ckvalue[.1f]{results/m.json}{x}\n",
+    }
+    repo, _ = _make_repo(tmp_path, files, {"name": "p"})
+    fake_project = SimpleNamespace(
+        path=None,
+        owner_account_name="o",
+        address="p",
+        name="p",
+        id=uuid.uuid4(),
+        owner_github_name="o",
+        git_repo_url="https://github.com/o/p",
+    )
+    # A figure stored with DVC, which the caller fetches like any other
+    dvc_outs = {"figures/stored.png": {"md5": "a" * 32, "size": 3}}
+    with (
+        patch(
+            "app.api.routes.projects.core.app.projects.get_project",
+            return_value=fake_project,
+        ),
+        patch("app.api.routes.projects.core.get_repo", return_value=repo),
+        patch(
+            "app.api.routes.projects.core.app.projects.dvc_outputs_from_tree",
+            return_value=dvc_outs,
+        ),
+    ):
+
+        def post(sources: dict[str, str] | None = None) -> dict[str, Any]:
+            resp = client.post(
+                "/projects/o/p/latex-components",
+                json={"path": "paper/main.tex", "sources": sources or {}},
+                headers=normal_user_token_headers,
+            )
+            assert resp.status_code == 200, resp.text
+            return resp.json()
+
+        # What calkit latex build would write beside the document, with
+        # values read here and copies named for the caller to fetch
+        body = post()
+        assert body["loads_calkit"]
+        assert "Calkit project components" in body["style"]
+        assert "\\cksetvalue{results/m.json}{x}{n}{1.5}" in body["values"]
+        assert "\\cksetfile{figures/plot}{figures/plot.png}" in body["values"]
+        # Components link back to the project here
+        assert "/o/p}" in body["values"]
+        assert "\\cklinkbase{" in body["values"]
+        assert body["copies"] == ["figures/plot.png", "figures/stored.png"]
+        assert body["problems"] == [
+            "figures/missing.png is not in the project yet"
+        ]
+        # The editor's unsaved text is read instead of what's committed
+        body = post(
+            {"paper/sections/results.tex": "\\ckvalue{results/m.json}{y}\n"}
+        )
+        assert "{results/m.json}{y}{n}{2}" in body["values"]
+        assert "{results/m.json}{x}" not in body["values"]
+        # And a document that doesn't load calkit.sty needs nothing
+        body = post({"paper/main.tex": "\\documentclass{article}\n"})
+        assert body == {
+            "loads_calkit": False,
+            "style": None,
+            "values": None,
+            "copies": [],
+            "problems": [],
+        }
