@@ -1,0 +1,244 @@
+{
+  "search": {
+    "maxResults": 8,
+    "concurrency": 4,
+    "overallTimeoutMs": 30000,
+    "language": "",
+    "region": "",
+    "recency": "any",
+    "safeSearch": false,
+    "includeDomains": [],
+    "excludeDomains": [],
+    "dedup": "url",
+    "fusion": "rrf",
+    "retry": {
+      "enabled": true,
+      "statuses": [
+        408,
+        429,
+        500,
+        502,
+        503,
+        504
+      ],
+      "maxRetries": 2,
+      "initialDelayMs": 500,
+      "maxDelayMs": 5000,
+      "networkErrors": false,
+      "timeouts": false
+    },
+    "cache": {
+      "enabled": true,
+      "ttlSeconds": 900,
+      "maxEntries": 100
+    },
+    "breaker": {
+      "enabled": false,
+      "threshold": 3,
+      "cooldownMs": 60000
+    },
+    "diagnostics": {
+      "enabled": true,
+      "maxEntries": 50
+    },
+    "tools": {
+      "webSearchPlus": true,
+      "compactByDefault": false,
+      "webExtract": false
+    },
+    "backends": {
+      "keenable": {
+        "enabled": true,
+        "mode": "anonymous",
+        "endpoint": "https://api.keenable.ai/v1/search/public",
+        "timeoutMs": 15000,
+        "rateLimitPerMinute": 0,
+        "dailyAttemptLimit": 0,
+        "options": {
+          "clientTitle": "websearch-mcp",
+          "snippet_max_length": 2000
+        },
+        "fetch": {
+          "mode": "anonymous",
+          "endpoint": "",
+          "timeoutMs": 30000,
+          "options": {}
+        }
+      },
+      "reddit": {
+        "enabled": true,
+        "mode": "anonymous",
+        "endpoint": "https://gql-fed.reddit.com/",
+        "timeoutMs": 15000,
+        "rateLimitPerMinute": 0,
+        "dailyAttemptLimit": 0,
+        "options": {
+          "sort": "relevance",
+          "time": "all",
+          "subreddit": ""
+        },
+        "fetch": {
+          "mode": "anonymous",
+          "endpoint": "",
+          "timeoutMs": 30000,
+          "options": {}
+        }
+      },
+      "x": {
+        "enabled": false,
+        "mode": "session",
+        "endpoint": "https://x.com/i/api/graphql",
+        "timeoutMs": 20000,
+        "rateLimitPerMinute": 0,
+        "dailyAttemptLimit": 0,
+        "options": {
+          "postsPerSearch": 25
+        },
+        "fetch": {
+          "mode": "session",
+          "endpoint": "",
+          "timeoutMs": 30000,
+          "options": {}
+        }
+      }
+    },
+    "browser": {
+      "endpoint": "",
+      "statePath": "",
+      "timeoutMs": 60000,
+      "maxConcurrentReads": 2,
+      "maxPooledTabs": 4
+    },
+    "pageFetch": {
+      "routes": [
+        {
+          "kind": "http",
+          "enabled": true,
+          "timeoutMs": 20000,
+          "rules": [
+            {
+              "id": "network",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "network"
+                }
+              ]
+            },
+            {
+              "id": "timeout",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "timeout"
+                }
+              ]
+            },
+            {
+              "id": "empty-content",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "error",
+                  "kinds": [
+                    "unsupported-content"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "browser",
+          "enabled": false,
+          "timeoutMs": 45000,
+          "rules": [
+            {
+              "id": "network",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "network"
+                }
+              ]
+            },
+            {
+              "id": "timeout",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "timeout"
+                }
+              ]
+            },
+            {
+              "id": "empty-content",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "error",
+                  "kinds": [
+                    "unsupported-content"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "provider",
+          "enabled": false,
+          "timeoutMs": 30000,
+          "rules": [
+            {
+              "id": "network",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "network"
+                }
+              ]
+            },
+            {
+              "id": "timeout",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "timeout"
+                }
+              ]
+            },
+            {
+              "id": "empty-content",
+              "enabled": true,
+              "conditions": [
+                {
+                  "type": "error",
+                  "kinds": [
+                    "unsupported-content"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "providerId": "",
+      "overallTimeoutMs": 90000,
+      "maxRedirects": 5,
+      "maxBodyBytes": 5242880,
+      "maxOutputChars": 100000,
+      "maxRuleScanChars": 100000,
+      "allowPrivateNetworks": false,
+      "allowDelegatedFetching": false,
+      "browser": {
+        "context": "isolated",
+        "settleMs": 0,
+        "challengeSolver": "auto",
+        "selectorWait": ""
+      }
+    }
+  },
+  "credentials": {},
+  "compactByDefault": false
+}
