@@ -1,0 +1,97 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <!-- Suppress MSB3270 processor architecture mismatch warnings -->
+  <PropertyGroup>
+    <ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>None</ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>
+  </PropertyGroup>
+
+  <!-- Configure Debug -->
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\CesiumIonRevitAddin\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <!-- Configure Release -->
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\CesiumIonRevitAddin\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+      
+  <!-- Completely empty the current build folder -->
+  <Target Name="Cleanup" AfterTargets="Clean">
+    <PropertyGroup>
+      <CurrentOutputPath>$(BaseOutputPath)$(Configuration)\</CurrentOutputPath>
+    </PropertyGroup>
+    <RemoveDir Directories="$(CurrentOutputPath)" />
+  </Target>
+  
+  <!-- Register folders for copying post build -->
+  <PropertyGroup>
+    <ImagesSourceDir>$(SolutionDir)CesiumIonRevitAddin\Images\</ImagesSourceDir>
+    <AddinFileSource>$(SolutionDir)CesiumIonRevitAddin\CesiumIonRevit.addin</AddinFileSource>
+    <ThirdPartySource>$(SolutionDir)ThirdParty.json</ThirdPartySource>
+  </PropertyGroup>
+
+  <!-- Register files for copying post build -->
+  <ItemGroup>
+    <ImageFiles Include="$(ImagesSourceDir)**\*.*" />
+    <AddinFile Include="$(AddinFileSource)" />
+    <ThirdPartyFile Include="$(ThirdPartySource)" />
+  </ItemGroup>
+
+  <!-- Copy files post build -->
+  <Target Name="CustomPostBuild" AfterTargets="Build">
+    <Copy SourceFiles="@(ImageFiles)"
+          DestinationFolder="$(TargetDir)Images\%(RecursiveDir)"
+          SkipUnchangedFiles="true" />
+
+    <Copy SourceFiles="@(AddinFile)" 
+          DestinationFolder="$(TargetDir)..\" />
+
+    <Copy SourceFiles="@(ThirdPartyFile)" 
+          DestinationFolder="$(TargetDir)\" />
+  </Target>
+
+  <!-- Make sure third party PDB's and XML aren't included in release  -->
+  <Target Name="ExcludePdbFilesAfterCompile" BeforeTargets="Compile" Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <ItemGroup>
+      <_FilteredContentWithTargetPath Include="@(ContentWithTargetPath)" Condition="'%(Extension)' == '.pdb'" />
+      <_FilteredContentWithTargetPath Include="@(ContentWithTargetPath)" Condition="'%(Extension)' == '.xml'" />
+      <ContentWithTargetPath Remove="@(_FilteredContentWithTargetPath)" />
+  
+      <_FilteredReferenceCopyLocalPaths Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.pdb'" />
+      <_FilteredReferenceCopyLocalPaths Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.xml'" />
+      <ReferenceCopyLocalPaths Remove="@(_FilteredReferenceCopyLocalPaths)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Track if we have built the GenerateHelp tool -->
+  <PropertyGroup>
+    <GenerateHelpBuilt>false</GenerateHelpBuilt>
+  </PropertyGroup>
+
+  <!-- Build the GenerateHelp tool once, to ensure it is up-to-date for all projects -->
+  <Target Name="BuildGenerateHelp" BeforeTargets="PrepareForBuild" Condition="'$(GenerateHelpBuilt)' == 'false'">
+    <Message Text="Executing BuildGenerateHelp target to ensure GenerateHelp is up-to-date." Importance="high" />
+    <MSBuild Projects="$(SolutionDir)GenerateHelp\GenerateHelp.csproj" Targets="Build" Properties="Configuration=Release" />
+    <PropertyGroup>
+      <GenerateHelpBuilt>true</GenerateHelpBuilt>
+    </PropertyGroup>
+  </Target>
+  
+  <!-- Convert markdown to html for each project -->
+  <Target Name="GenerateHtmlHelp" AfterTargets="Build">
+    <Exec Command="&quot;$(SolutionDir)GenerateHelp\bin\Release\net8.0\GenerateHelp.exe&quot; &quot;$(SolutionDir)README.md&quot; &quot;$(TargetDir)help.html&quot;" />
+  </Target>
+
+
+</Project>

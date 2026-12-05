@@ -1,0 +1,38 @@
+{
+  "name": "cesiumjs-ai-tools-sample",
+  "private": true,
+  "version": "0.0.1",
+  "workspaces": [
+    "packages/*",
+    "shared",
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build:packages && concurrently -n obs,schemas,tools,webmcp,config,codegen,czml,sandbox,mcp,server,frontend,backend -c cyan,magenta,yellow,yellowBright,gray,red,orange,white,cyan,blue,green,gray \"npm run dev -w @cesium-ai/observability\" \"npm run dev -w @cesium-ai/tools-schemas\" \"npm run dev -w @cesium-ai/tools\" \"npm run dev -w @cesium-ai/webmcp-cesium\" \"npm run dev -w @cesium-ai/sample-config\" \"npm run dev -w @cesium-ai/codegen-cesium\" \"npm run dev -w @cesium-ai/codegen-czml\" \"npm run dev -w @cesium-ai/codegen-sandbox\" \"npm run dev -w @cesium-ai/mcp-tools\" \"npm run dev -w @cesium-ai/server\" \"npm run dev -w frontend\" \"npm run dev -w backend\"",
+    "dev:frontend": "npm run dev -w frontend",
+    "dev:backend": "npm run build:packages && concurrently -n obs,schemas,tools,config,codegen,czml,sandbox,mcp,server,backend -c cyan,magenta,yellow,gray,red,orange,white,cyan,green,gray \"npm run dev -w @cesium-ai/observability\" \"npm run dev -w @cesium-ai/tools-schemas\" \"npm run dev -w @cesium-ai/tools\" \"npm run dev -w @cesium-ai/sample-config\" \"npm run dev -w @cesium-ai/codegen-cesium\" \"npm run dev -w @cesium-ai/codegen-czml\" \"npm run dev -w @cesium-ai/codegen-sandbox\" \"npm run dev -w @cesium-ai/mcp-tools\" \"npm run dev -w @cesium-ai/server\" \"npm run dev -w backend\"",
+    "build:packages": "npm run build -w @cesium-ai/observability && npm run build -w @cesium-ai/tools-schemas && npm run build -w @cesium-ai/tools && npm run build -w @cesium-ai/webmcp-cesium && npm run build -w @cesium-ai/codegen-cesium && npm run build -w @cesium-ai/codegen-czml && npm run build -w @cesium-ai/codegen-sandbox && npm run build -w @cesium-ai/mcp-tools && npm run build -w @cesium-ai/sample-config && npm run build -w @cesium-ai/server",
+    "build": "npm run build:packages && npm run build -w frontend && npm run build -w backend",
+    "preview": "npm run preview -w frontend",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck:test": "npm run typecheck:test -w @cesium-ai/observability -w @cesium-ai/tools-schemas -w @cesium-ai/tools -w @cesium-ai/webmcp-cesium -w @cesium-ai/sample-config -w @cesium-ai/codegen-cesium -w @cesium-ai/codegen-czml -w @cesium-ai/codegen-sandbox -w @cesium-ai/mcp-tools -w @cesium-ai/server -w @cesium-ai/chat-element -w backend -w frontend",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "docs:generate:skills-table": "node ./docs/scripts/generate-cesiumjs-skills-table.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "concurrently": "^9.1.0",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.4.2",
+    "vitest": "^4.1.9"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=9.0.0"
+  }
+}

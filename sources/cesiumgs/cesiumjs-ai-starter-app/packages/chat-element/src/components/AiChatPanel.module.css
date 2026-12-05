@@ -1,0 +1,718 @@
+.panel {
+  --chat-radius: 6px;
+
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--stratakit-color-bg-elevation-base);
+  border-left: 1px solid var(--stratakit-color-border-neutral-muted);
+  color: var(--stratakit-color-text-neutral-secondary);
+  font-size: 13px;
+  position: relative;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.resizeHandle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.15s;
+  z-index: 1;
+}
+.resizeHandle:hover,
+.resizeHandle:active {
+  background: var(--stratakit-color-border-neutral-base);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--stratakit-color-border-neutral-muted);
+  flex-shrink: 0;
+  background: var(--stratakit-color-bg-elevation-overlay);
+}
+
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Right-hand side of the header — the registered-tools toggle (when present)
+   plus the close button, grouped together instead of the tools toggle
+   living in its own row right under the chat input, where its tooltip/popup
+   could otherwise overlap the text field. */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.titleIcon {
+  width: 16px;
+  height: 16px;
+  color: var(--stratakit-color-icon-neutral-primary);
+  flex-shrink: 0;
+}
+
+.title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--stratakit-color-text-neutral-primary);
+  letter-spacing: 0.01em;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stratakit-color-bg-control-scrollbar-surface) transparent;
+}
+
+.emptyState {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--stratakit-color-text-neutral-tertiary);
+  text-align: center;
+  margin-top: 32px;
+  line-height: 1.5;
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sender {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.userSender {
+  color: var(--stratakit-color-text-info-base);
+}
+
+.assistantSender {
+  color: var(--stratakit-color-text-positive-base);
+}
+
+.errorSender {
+  color: var(--stratakit-color-text-critical-base);
+}
+
+/* Error message bubble — an assistant message flagged as an error */
+.errorMessage {
+  background: var(--stratakit-color-bg-critical-muted);
+  border: 1px solid var(--stratakit-color-border-critical-muted);
+  border-radius: 0 8px 8px 8px;
+  padding: 8px 12px !important;
+  align-self: flex-start;
+  max-width: 88%;
+  color: var(--stratakit-color-text-critical-base);
+}
+
+.messageContent {
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--stratakit-color-text-neutral-secondary);
+}
+
+.userBubble {
+  background: var(--stratakit-color-bg-info-muted);
+  border: 1px solid var(--stratakit-color-border-info-muted);
+  border-radius: 0 8px 8px 8px;
+  padding: 8px 12px;
+  line-height: 1.5;
+  align-self: flex-start;
+  max-width: 88%;
+  color: var(--stratakit-color-text-neutral-primary);
+}
+
+/* Rendered markdown for assistant/error text — overrides the plain
+   `pre-wrap` text handling above since markdown elements (paragraphs,
+   lists, etc.) already carry their own spacing. */
+.markdown {
+  white-space: normal;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown pre {
+  margin: 0 0 0.6em;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 1.4em;
+}
+
+.markdown li {
+  margin: 0.15em 0;
+}
+
+.markdown li > p {
+  margin: 0;
+}
+
+.markdown a {
+  color: var(--stratakit-color-text-info-base);
+}
+
+.markdown code {
+  font-family: var(--stratakit-font-family-mono);
+  font-size: 12px;
+  background: var(--stratakit-color-bg-elevation-overlay);
+  border-radius: 3px;
+  padding: 0.1em 0.35em;
+}
+
+.markdown pre {
+  background: var(--stratakit-color-bg-elevation-overlay);
+  border-radius: 4px;
+  padding: 0.5em 0.65em;
+  overflow: auto;
+}
+
+.markdown pre code {
+  background: none;
+  padding: 0;
+}
+
+.markdown blockquote {
+  border-left: 3px solid var(--stratakit-color-border-neutral-muted);
+  padding-left: 0.7em;
+  color: var(--stratakit-color-text-neutral-tertiary);
+}
+
+.markdown table {
+  border-collapse: collapse;
+  margin: 0 0 0.6em;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--stratakit-color-border-neutral-muted);
+  padding: 0.25em 0.5em;
+}
+
+.toolCard {
+  background: var(--stratakit-color-bg-info-muted);
+  border: 1px solid var(--stratakit-color-border-info-muted);
+  border-radius: var(--chat-radius);
+  padding: 0.5rem 0.65rem;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.toolSummary {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--stratakit-color-text-info-base);
+  list-style: none;
+}
+
+.toolSummary::-webkit-details-marker {
+  display: none;
+}
+
+.toolSummaryIcon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  transition: transform 0.15s;
+}
+
+.toolCard[open] > .toolSummary .toolSummaryIcon {
+  transform: rotate(90deg);
+}
+
+.toolArgs,
+.toolResult {
+  font-family: var(--stratakit-font-family-mono);
+  font-size: 11px;
+  color: var(--stratakit-color-text-neutral-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0.25rem 0 0;
+  line-height: 1.4;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.toolResult {
+  color: var(--stratakit-color-text-positive-base);
+  margin-top: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--stratakit-color-border-positive-muted);
+}
+
+/*
+ * MCP Apps widget container (see McpAppWidget.tsx). `margin-top` adds
+ * deliberate breathing room below the tool's args `<pre>` beyond the
+ * `.toolCard`'s own small flex `gap` — the widget's iframe content has its
+ * own padding/chrome, so it reads as visually cramped against the args block
+ * without this extra space. `height` is set inline per-instance (tracks the
+ * widget's real reported content size instead of a fixed placeholder).
+ */
+.mcpAppWidget {
+  width: 100%;
+  margin-top: 0.75rem;
+  transition: height 0.15s ease-out;
+  overflow: hidden;
+}
+
+.codeBlock {
+  font-family: var(--stratakit-font-family-mono);
+  font-size: 11px;
+  color: var(--stratakit-color-text-positive-base);
+  white-space: pre;
+  word-break: normal;
+  margin: 0.25rem 0 0;
+  line-height: 1.4;
+  padding: 0.4rem;
+  padding-right: 2rem;
+  border-radius: 4px;
+  background: var(--stratakit-color-bg-elevation-overlay);
+  max-height: 260px;
+  overflow: auto;
+}
+
+.codeBlockWrapper {
+  position: relative;
+  margin-top: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--stratakit-color-border-positive-muted);
+}
+
+.copyButton {
+  position: absolute !important;
+  top: 0.55rem;
+  right: 0.35rem;
+  padding: 0.2rem !important;
+}
+
+.copyButton svg {
+  width: 14px;
+  height: 14px;
+}
+
+.approvalActions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--stratakit-color-border-info-muted);
+}
+
+.approvalPrompt {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--stratakit-color-text-neutral-tertiary);
+}
+
+.approvalButtons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.approvalButton {
+  padding: 6px 16px !important;
+}
+
+/*
+ * A separate panel (sibling of `.toolCard`, not nested inside it) shown for
+ * `executeCesiumCode` failures — both a `result.error` (rejected by static
+ * AST verification, or generation itself failed) and a `result.executionError`
+ * (code passed verification but threw at runtime) reuse this same styling.
+ * Deliberately styled like the top-level error message bubble (critical
+ * color scheme) rather than the info-colored `.toolCard`, so either kind of
+ * failure is visually distinct from a successful tool call.
+ */
+.executionErrorPanel {
+  background: var(--stratakit-color-bg-critical-muted);
+  border: 1px solid var(--stratakit-color-border-critical-muted);
+  border-radius: var(--chat-radius);
+  padding: 0.5rem 0.65rem;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.executionErrorTitle {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--stratakit-color-text-critical-base);
+}
+
+.executionErrorText {
+  font-family: var(--stratakit-font-family-mono);
+  font-size: 11px;
+  color: var(--stratakit-color-text-critical-base);
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  line-height: 1.4;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.inputArea {
+  flex-shrink: 0;
+  padding: 0.6rem 0.75rem;
+  border-top: 1px solid var(--stratakit-color-border-neutral-muted);
+  background: var(--stratakit-color-bg-elevation-overlay);
+}
+
+.inputForm {
+  display: flex;
+  flex-direction: column;
+}
+
+.chatInputBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chatInputRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.chatInputRow > :global(.MuiFormControl-root) {
+  flex: 1;
+  min-width: 0;
+}
+
+.textField :global(.MuiOutlinedInput-root) {
+  border-radius: var(--chat-radius);
+  color: var(--stratakit-color-text-neutral-primary);
+  background-color: var(--stratakit-color-bg-control-textbox);
+  border: none !important;
+}
+
+.textField :global(.MuiOutlinedInput-notchedOutline) {
+  border-color: var(--stratakit-color-border-control-textbox);
+}
+
+.textField :global(.MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline) {
+  border-color: var(--stratakit-color-border-neutral-base);
+}
+
+.textField :global(.MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline) {
+  border-color: var(--stratakit-color-border-accent-base) !important;
+  border-width: 1px !important;
+}
+
+.textField :global(.MuiInputBase-input::placeholder) {
+  color: var(--stratakit-color-text-neutral-tertiary);
+  opacity: 1;
+}
+
+.textField :global(.MuiInputBase-input:-webkit-autofill),
+.textField :global(.MuiInputBase-input:-webkit-autofill:hover),
+.textField :global(.MuiInputBase-input:-webkit-autofill:focus) {
+  -webkit-box-shadow: 0 0 0 100px var(--stratakit-color-bg-control-textbox) inset !important;
+  -webkit-text-fill-color: var(--stratakit-color-text-neutral-primary) !important;
+  caret-color: var(--stratakit-color-text-neutral-primary);
+}
+
+.chatInputRow input {
+  padding: 8px 12px !important;
+}
+
+.sendButton {
+  border-radius: var(--chat-radius);
+  min-width: 72px;
+  flex-shrink: 0;
+  padding: 8px 16px !important;
+  box-shadow: none;
+}
+
+.sendButton:hover {
+  box-shadow: none;
+}
+
+/* Registered-tools toggle — toolbar row below the writing area, inside the input box */
+.toolsPanel {
+  display: flex;
+  align-items: center;
+}
+
+.toolsToggle {
+  margin: 0 !important;
+  padding: 4px !important;
+}
+
+.toolsToggleIcon {
+  width: 16px;
+  height: 16px;
+  color: var(--stratakit-color-icon-neutral-primary);
+}
+
+/* Popup surface — anchored to the toggle button in the panel header, opening
+   downward/right-aligned below it (plenty of room, unlike the old low
+   toolbar-row placement this button used to have). */
+.toolsPopover {
+  background: var(--stratakit-color-bg-elevation-overlay) !important;
+  border: 1px solid var(--stratakit-color-border-neutral-muted) !important;
+  border-radius: 6px !important;
+  margin-top: 4px;
+}
+
+/* Fixed (non-scrolling) header above .toolsList — description + search box */
+.toolsPopoverHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem 0.75rem 0.5rem;
+  border-bottom: 1px solid var(--stratakit-color-border-neutral-muted);
+}
+
+.toolsPopoverDescription {
+  color: var(--stratakit-color-text-neutral-tertiary);
+}
+
+/* A little breathing room around the search box's own text, on top of
+   .toolsPopoverHeader's outer padding — the default standard-variant input
+   has no horizontal padding at all, so its text otherwise sits flush against
+   the underline's edges. */
+.toolsSearchField {
+  margin-top: 2px;
+}
+
+.toolsSearchField :global(.MuiInputBase-input) {
+  padding: 6px 4px;
+}
+
+.toolsList {
+  padding: 0.6rem 0.75rem;
+  min-width: 260px;
+  max-width: 360px;
+  max-height: min(420px, calc(100vh - 160px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stratakit-color-bg-control-scrollbar-surface) transparent;
+}
+
+.toolGroup + .toolGroup {
+  margin-top: 0.4rem;
+}
+
+.toolGroupHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0.2rem 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.toolGroupIcon {
+  width: 12px;
+  height: 12px;
+  color: var(--stratakit-color-icon-neutral-primary);
+  flex-shrink: 0;
+}
+
+/* MCP-server icon shown inline inside a .toolGroupTitle (e.g. "🔌 ion") —
+   sized down and colored to match the title text itself, rather than the
+   larger/brighter neutral-primary icon color used for the standalone toggle
+   button icon (.toolsToggleIcon), so it reads as part of the label instead
+   of competing with it. */
+.toolGroupTitleIcon {
+  width: 12px;
+  height: 12px;
+  color: currentcolor;
+  vertical-align: -2px;
+  flex-shrink: 0;
+}
+
+.toolGroupTitle {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--stratakit-color-text-neutral-tertiary);
+  /* Shrink (with an ellipsis) instead of forcing the row to overflow —
+     otherwise a long server name/tool count can push a sibling action (e.g.
+     McpConnect's "Disconnect" button) past the popover's edge, effectively
+     hiding it behind horizontal scroll. Flex items default to a content-based
+     min-width, so `min-width: 0` is required for the ellipsis to actually
+     take effect here. */
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolGroupList {
+  list-style: none;
+  margin: 0.1rem 0 0;
+  padding: 0 0 0 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.toolGroupItem {
+  font-size: 12px;
+}
+
+.toolGroupItemName {
+  font-family: var(--stratakit-font-family-mono);
+  color: var(--stratakit-color-text-neutral-primary);
+  display: inline-block;
+  cursor: default;
+}
+
+/* Wraps a `ToolGroup`'s header alongside an inline "Disconnect" action (see
+   `McpConnect.tsx`'s `onDisconnect` prop) — the header button keeps its own
+   layout/spacing, it just no longer stretches to the full row width so the
+   button fits next to it. */
+.toolGroupHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.toolGroupHeaderRow > .toolGroupHeader {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+.toolGroupDisconnectButton {
+  flex-shrink: 0;
+  padding: 4px !important;
+}
+
+.toolGroupDisconnectIcon {
+  /* Same height as the "Connected" status icon (.mcpConnectStatusIconOk)
+     that sits in the same header row, so the two don't look mismatched. */
+  width: 12px;
+  height: 12px;
+  color: var(--stratakit-color-icon-neutral-primary);
+}
+
+/* Tooltip showing a tool's full description — constrained so a long
+   description wraps into a readable block instead of stretching edge to
+   edge with no padding/line spacing. */
+.toolDescriptionTooltip {
+  max-width: 260px;
+  padding: 8px 10px !important;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+}
+
+/* Per-session MCP connect entries — each rendered as its own top-level
+   `.toolGroup`/`.toolGroupHeader` row (matching RegisteredTools' `MCP: <server>`
+   groups) inside its shared popover/list, so only the status icon itself
+   needs its own styling here. */
+.mcpConnectStatusIcon {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.mcpConnectStatusIconOk {
+  width: 12px;
+  height: 12px;
+  color: var(--stratakit-color-text-positive-base);
+}
+
+.mcpConnectStatusIconWarn {
+  width: 12px;
+  height: 12px;
+  color: var(--stratakit-color-text-attention-base);
+}
+
+/* Popup surface anchored to a single server's toolGroupHeader button — see McpConnect.tsx */
+.mcpConnectPopover {
+  background: var(--stratakit-color-bg-elevation-overlay) !important;
+  border: 1px solid var(--stratakit-color-border-neutral-muted) !important;
+  border-radius: 6px !important;
+  margin-bottom: 8px;
+}
+
+.mcpConnectPopoverContent {
+  padding: 0.6rem 0.75rem;
+  min-width: 220px;
+  max-width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.mcpConnectPopoverTitle {
+  font-weight: 600;
+  color: var(--stratakit-color-text-neutral-primary);
+}
+
+/* Collapsed toggle button — size scales with viewport width */
+.toggleContainer {
+  position: fixed;
+  bottom: clamp(12px, 2vh, 28px);
+  right: clamp(12px, 2vw, 28px);
+  z-index: 1000;
+}
+
+.toggleButton {
+  width: clamp(48px, 4vw, 80px) !important;
+  height: clamp(48px, 4vw, 80px) !important;
+  min-height: unset !important;
+  font-size: clamp(20px, 2vw, 36px) !important;
+}
+
+@media (max-width: 900px) {
+  .panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 900;
+  }
+}
