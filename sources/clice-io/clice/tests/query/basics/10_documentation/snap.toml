@@ -1,0 +1,82 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 2 file shards (# KB), 7 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query read-symbol area"]
+stdout = '''
+{
+  "result": {
+    "name": "area",
+    "kind": "Function",
+    "file": "${WS}/geometry.cpp",
+    "startLine": 4,
+    "endLine": 6,
+    "documentation": "Computes the area of a rectangle.\n\n**Parameters:**  \n- `width` — The horizontal extent.\n- `height` — The vertical extent.\n\n**Returns:** The product of both sides.",
+    "text": "int area(int width, int height) {\n    return width * height;\n}",
+    "symbol": "#80edefe76566de37"
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition surface"]
+stdout = '''
+{
+  "result": {
+    "name": "surface",
+    "kind": "Function",
+    "symbol": "#a4f5a4a6165a3706",
+    "documentation": "Computes the area of a rectangle.\n\n**Parameters:**  \n- `width` — The horizontal extent.\n- `height` — The vertical extent.\n\n**Returns:** The product of both sides.",
+    "definition": {
+      "file": "${WS}/geometry.cpp",
+      "startLine": 8,
+      "endLine": 10,
+      "text": "int surface(int width, int height) {\n    return area(width, height);\n}"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query read-symbol Square::draw"]
+stdout = '''
+{
+  "result": {
+    "name": "draw",
+    "kind": "Method",
+    "file": "${WS}/geometry.cpp",
+    "startLine": 14,
+    "endLine": 14,
+    "documentation": "Draws the shape.",
+    "text": "void Square::draw() {}",
+    "symbol": "#6435ba1176dabae2"
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition Shape::sides"]
+stdout = '''
+{
+  "result": {
+    "name": "sides",
+    "kind": "Field",
+    "symbol": "#3aef01e8e2534f90",
+    "documentation": "How many sides it has.",
+    "definition": {
+      "file": "${WS}/include/geometry.h",
+      "startLine": 16,
+      "endLine": 16,
+      "text": "int sides"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0

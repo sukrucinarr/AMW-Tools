@@ -1,0 +1,378 @@
+# tombi: format.rules.table-keys-order.disabled = true
+
+[workspace]
+name = "clice"
+version = "1.0.0"
+description = "A next-generation C++ language server for modern C++"
+authors = [
+    "ykiko <ykiko@clice.io>",
+    "clice contributors <clice@clice.io>",
+]
+license = "Apache-2.0"
+license-file = "LICENSE"
+readme = "README.md"
+documentation = "https://docs.clice.io/clice/"
+repository = "https://github.com/clice-io/clice"
+# conda.clice.io: clice-io's own channel, for xclang (clice-io/xclang).
+channels = ["conda-forge", "https://conda.clice.io"]
+platforms = ["win-64", "linux-64", "osx-arm64", "osx-64", "linux-aarch64", "win-arm64"]
+
+[environments]
+default = ["build", "test"]
+node = ["node"]
+format = ["format"]
+test-run = ["test", "cuda"]
+# The CUDA toolkit alone, for the compat suite's nvcc scenarios. The suite
+# runs it without activating the environment, whose activation would point
+# nvcc at conda's g++ and every other build at conda's flags.
+cuda = ["cuda"]
+# Conda's own GCC and clang, xclang's cross toolchain, Intel's oneAPI
+# DPC++/C++ compilers and, on Windows, the CUDA toolkit, for the compat
+# suite: compilers that bring their sysroots and configuration with them.
+# Run without activation, as `cuda` is.
+toolchains = ["toolchains"]
+editor = ["editor", "node"]
+
+# ============================================================================== #
+#                                  DEPENDENCIES                                  #
+# ============================================================================== #
+[feature.build.dependencies]
+# Bazel is npm's bazelisk (package.json), which runs the release of
+# .bazelversion; bazel/workspace_status.mjs runs on it too.
+nodejs = ">=24"
+# The LLVM tools the package checks run (tools/release/system_libraries.ts), of
+# the xclang release MODULE.bazel builds with.
+xclang = "==23.1.6.2"
+
+# nodejs bundles npm on every platform including win-arm64. Floor 24: the tools
+# run as bare .ts (type stripping, default since node 23.6) and the
+# cache tests use JSON.rawJSON (21+).
+[feature.test.dependencies]
+nodejs = ">=24"
+# `clice format` runs the clang-format found in PATH; the format cases
+# drive it on real files.
+clang-format = "==23.1.1"
+# The compat suite's CMake scenarios, run locally.
+cmake = ">=3.30"
+ninja = "*"
+
+[feature.test.target.linux-64.dependencies]
+# tools/release/symbolize.ts reads the release's GSYM with llvm-gsymutil, here
+# xclang's.
+xclang = "==23.1.6.2"
+
+# The NVCC toolchain tests drive a real nvcc; cudart is the runtime the
+# query compiles against and curand is included unconditionally by clang's
+# CUDA wrapper header. Linux-only: there are no osx packages, and the
+# Windows toolkit is the compat suite's alone (`toolchains`). No GPU is
+# needed — compilation and the --dryrun query are pure CPU.
+[feature.cuda.target.linux-64.dependencies]
+cuda-nvcc = "13.*"
+cuda-cudart-dev = "13.*"
+libcurand-dev = "*"
+
+[feature.toolchains.target.linux-64.dependencies]
+gxx = "15.*"
+clangxx = "21.*"
+xclang = "==23.1.6.2"
+dpcpp_linux-64 = "2026.2.*"
+
+[feature.toolchains.target.win-64.dependencies]
+dpcpp_win-64 = "2026.2.*"
+cuda-nvcc = "13.*"
+cuda-cudart-dev = "13.*"
+libcurand-dev = "*"
+
+# The same tools on arm64 Linux.
+[feature.test.target.linux-aarch64.dependencies]
+xclang = "==23.1.6.2"
+
+# On macOS, the system Apple clang emits vendor-specific flags that upstream
+# LLVM cannot parse. Providing upstream clang in PATH prevents fallback to
+# /usr/bin/clang++ for the tests.
+[feature.test.target.osx-64.dependencies]
+xclang = "==23.1.6.2"
+
+[feature.test.target.osx-arm64.dependencies]
+xclang = "==23.1.6.2"
+
+# On Windows LLVM's tools alone, for llvm-gsymutil: the clang the tests find
+# stays the one they find without it.
+[feature.test.target.win-64.dependencies]
+llvm-tools = "==23.1.6"
+
+[feature.test.target.win-arm64.dependencies]
+llvm-tools = "==23.1.6"
+
+# Debug builds are ASAN-instrumented; macOS links the ASAN runtime as a
+# dylib resolved against the build env, which artifact-based test jobs
+# don't have. The activation script points DYLD_LIBRARY_PATH at this
+# env's copy instead.
+[feature.test.target.osx-64.activation]
+scripts = ["bazel/activate_asan_macos.sh"]
+
+[feature.test.target.osx-arm64.activation]
+scripts = ["bazel/activate_asan_macos.sh"]
+
+# ============================================================================== #
+#                                   BAZEL                                        #
+# ============================================================================== #
+# The programs land in build/{{ type }}/bin/bin (bazel/clice.bazelrc).
+# Arguments after `--` go to Bazel: more targets, such as //:package, and
+# options.
+[feature.build.tasks.build]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = "npx bazel build --config={{ type }} //:dist"
+depends-on = ["install-tests"]
+
+[feature.build.tasks.check-layers]
+cmd = "node tools/precheck/layers.ts"
+
+[feature.build.tasks.check-timers]
+cmd = "node tools/precheck/timers.ts"
+
+[feature.build.tasks.check-offsets]
+cmd = "node tools/precheck/offsets.ts"
+
+# Workspace-level (default feature) so every environment can run them —
+# the lint job uses the bare `node` env, local runs use `default`.
+# docs/en and docs/zh are both hand-edited; docs/meta/translations holds
+# the per-segment hash pairs tying them together. The translation checker
+# comes from clice-io/docs (tools/translations, its RULES.md states the
+# contract).
+[tasks.docs-update]
+cmd = "node tools/testing/docs/site.ts update && node tools/docs/config.ts update"
+depends-on = ["install-tests"]
+
+[tasks.docs-check]
+cmd = "node tools/testing/docs/site.ts check && node tools/docs/config.ts check && node tools/docs/translations.ts check"
+depends-on = ["install-tests"]
+
+[tasks.docs-report]
+cmd = "node tools/docs/translations.ts report"
+
+[tasks.docs-record]
+cmd = "node tools/docs/translations.ts record"
+
+[tasks.docs-review]
+cmd = "node tools/docs/translations.ts review --glossary=.claude/skills/write-docs/glossary.md"
+
+# One test at a time: many start workers and compilers of their own, and
+# running them side by side is not vetted for resource contention.
+[feature.test.tasks.unit-test]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = './build/{{ type }}/bin/bin/unittests --verbose --jobs 1'
+
+# npm workspaces: install runs at the repo root and covers tools/, tests/,
+# ecosystem/ and editors/vscode/.
+[tasks.install-tests]
+cmd = "npm install"
+inputs = [
+    "package.json",
+    "package-lock.json",
+    "tools/package.json",
+    "tests/package.json",
+    "ecosystem/package.json",
+    "editors/vscode/package.json",
+]
+outputs = ["node_modules/.package-lock.json"]
+
+# The cases under tests/ (tests/README.md), run by
+# tools/testing/runner. `shard` is <index>/<count>, whole subtopics each.
+[feature.test.tasks.cases-test]
+args = [{ arg = "type", default = "RelWithDebInfo" }, { arg = "shard", default = "1/1" }]
+cmd = """
+CLICE_CASES_SHARD={{ shard }} CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice npm run cases --workspace tests
+"""
+depends-on = ["install-tests"]
+
+# What of the product's surface no case exercised, read from the records
+# the cases left under CLICE_COVERAGE_DIR (tests/README.md, "Coverage").
+[feature.test.tasks.coverage-test]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = """
+CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice npm run coverage --workspace tests
+"""
+depends-on = ["install-tests"]
+
+# The Zed extension in a real Zed (tests/editors/zed), with build/<type> as
+# its installed clice; ZED_EXECUTABLE names the Zed app, and the extension
+# builds with the system's cargo. Workspace-level so CI can run it from the
+# `editor` env.
+[tasks.zed-e2e]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = """
+cargo build --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2 --release && \
+ZED_EXTENSION_WASM=$PIXI_PROJECT_ROOT/editors/zed/target/wasm32-wasip2/release/zed_clice.wasm \
+CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice npm run zed --workspace tests
+"""
+depends-on = ["install-tests"]
+
+[target.win-64.tasks.zed-e2e]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = """
+cargo build --manifest-path editors/zed/Cargo.toml --target wasm32-wasip2 --release && \
+ZED_EXTENSION_WASM=$PIXI_PROJECT_ROOT/editors/zed/target/wasm32-wasip2/release/zed_clice.wasm \
+CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice.exe npm run zed --workspace tests
+"""
+depends-on = ["install-tests"]
+
+# Real build systems and toolchains over tests/compat/project; the tools each
+# scenario names come from the system (on Linux the compat image of
+# tests/compat/Dockerfile, on Windows compat-test.yml's steps), nvcc from the
+# `cuda` environment (on Windows the `toolchains` one), conda's compilers,
+# Intel's and xclang from the `toolchains` one. Workspace-level so CI can run it from the bare
+# `node` env.
+[tasks.compat-test]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = """
+CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice npm run compat --workspace tests
+"""
+depends-on = ["install-tests"]
+
+[feature.test.tasks.test]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+depends-on = [
+    { task = "unit-test", args = ["{{ type }}"] },
+    { task = "cases-test", args = ["{{ type }}"] },
+]
+
+# ============================================================================== #
+#                                EDITOR E2E TESTS                                #
+# ============================================================================== #
+[feature.editor]
+platforms = ["win-64", "linux-64", "osx-arm64", "osx-64", "linux-aarch64"]
+
+# Same mitigation as feature.test: the server the editors start queries
+# xclang's clang for the fixtures' commands.
+[feature.editor.target.osx-arm64.dependencies]
+xclang = "==23.1.6.2"
+
+[feature.editor.target.osx-64.dependencies]
+xclang = "==23.1.6.2"
+
+# The editors' fixtures (tests/editors/NN_name) copied for one editor's
+# end-to-end tests under .cache/editors/<editor>, each named after its
+# fixture, and the gate of the logs their servers leave there.
+[feature.editor.tasks.editor-prepare]
+args = [{ arg = "editor" }]
+cmd = "node tools/testing/editors/prepare.ts .cache/editors/{{ editor }}"
+depends-on = ["install-tests"]
+
+# Requires nvim (stable) on PATH.
+[feature.editor.tasks.nvim-e2e]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cmd = """
+CLICE_TEST_HOOKS=1 nvim -l editors/nvim/tests/e2e.lua build/{{ type }}/bin/bin/clice .cache/editors/nvim && \
+node tools/testing/editors/gate.ts .cache/editors/nvim
+"""
+depends-on = [{ task = "editor-prepare", args = ["nvim"] }]
+
+[feature.editor.tasks.vscode-e2e]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cwd = "editors/vscode"
+cmd = """
+CLICE_TEST_HOOKS=1 CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice npm test && \
+node $PIXI_PROJECT_ROOT/tools/testing/editors/gate.ts $PIXI_PROJECT_ROOT/.cache/editors/vscode
+"""
+depends-on = ["install-vscode", { task = "editor-prepare", args = ["vscode"] }]
+
+[feature.editor.target.win-64.tasks.vscode-e2e]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+cwd = "editors/vscode"
+cmd = """
+CLICE_TEST_HOOKS=1 CLICE_EXECUTABLE=$PIXI_PROJECT_ROOT/build/{{ type }}/bin/bin/clice.exe npm test && \
+node $PIXI_PROJECT_ROOT/tools/testing/editors/gate.ts $PIXI_PROJECT_ROOT/.cache/editors/vscode
+"""
+depends-on = ["install-vscode", { task = "editor-prepare", args = ["vscode"] }]
+
+[feature.editor.tasks.editor-test]
+args = [{ arg = "type", default = "RelWithDebInfo" }]
+depends-on = [
+    { task = "nvim-e2e", args = ["{{ type }}"] },
+    { task = "vscode-e2e", args = ["{{ type }}"] },
+]
+
+[dependencies]
+
+# ============================================================================== #
+#                             DOCS & VSCODE EXTENSION                            #
+# ============================================================================== #
+[feature.node]
+platforms = ["win-64", "linux-64", "osx-arm64", "osx-64", "linux-aarch64"]
+
+[feature.node.dependencies]
+nodejs = ">=22"
+
+# The instant-build packaging strips test binaries before bundling them
+# into the vsix (an unstripped ELF carries ~700MB of DWARF).
+[feature.node.target.linux-64.dependencies]
+llvm-tools = "==23.1.6"
+
+[feature.node.tasks]
+# The trailing "--" forwards extra `pixi run` arguments (--target, -p, ...)
+# through npm to the underlying script.
+build-vscode = { cwd = "editors/vscode", cmd = "npm run package --", depends-on = ["install-vscode"] }
+publish-vscode = { cwd = "editors/vscode", cmd = "npm run publish --", depends-on = ["install-vscode"] }
+publish-ovsx = { cwd = "editors/vscode", cmd = "npm run publish:ovsx --", depends-on = ["install-vscode"] }
+
+# Same root npm-workspaces install as install-tests, available in the node
+# environment (the publish pipeline installs no test feature).
+[feature.node.tasks.install-vscode]
+cmd = "npm install"
+inputs = [
+    "package.json",
+    "package-lock.json",
+    "tools/package.json",
+    "tests/package.json",
+    "ecosystem/package.json",
+    "editors/vscode/package.json",
+]
+outputs = ["node_modules/.package-lock.json"]
+
+# ============================================================================== #
+#                                    FORMAT                                      #
+# ============================================================================== #
+[feature.format]
+platforms = ["win-64", "linux-64", "osx-arm64", "osx-64", "linux-aarch64"]
+
+[feature.format.dependencies]
+tombi = "==1.8.5"
+stylua = "*"
+fd-find = "*"
+prettier = "*"
+clang-format = "==23.1.1"
+
+[feature.format.tasks]
+format-cpp = "fd -H -e cpp -e h -e cc -e hpp -e cppm -X clang-format -i"
+format-lua = "stylua ."
+format-web = "fd -H -e js -e mjs -e ts -e css -X prettier --write"
+format-markdown = "fd -H -e md -X prettier --write"
+format-json = "fd -H -e json -E package-lock.json -E clice-config.schema.json -X prettier --write"
+format-toml = "fd -H -e toml -X tombi format"
+format-yaml = """
+fd -H -e yaml -e yml -X prettier --write && \
+fd -H "^\\.clang-(format|tidy)$" -X prettier --write --parser yaml
+"""
+format = {
+    depends-on = [
+        "format-cpp",
+        "format-lua",
+        "format-web",
+        "format-markdown",
+        "format-json",
+        "format-toml",
+        "format-yaml"
+    ]
+}
+
+# conda-forge's prettier is a batch file on Windows, which fd, unaware of
+# PATHEXT, runs only by its full name.
+[feature.format.target.win-64.tasks]
+format-web = "fd -H -e js -e mjs -e ts -e css -X prettier.bat --write"
+format-markdown = "fd -H -e md -X prettier.bat --write"
+format-json = "fd -H -e json -E package-lock.json -E clice-config.schema.json -X prettier.bat --write"
+format-yaml = """
+fd -H -e yaml -e yml -X prettier.bat --write && \
+fd -H "^\\.clang-(format|tidy)$" -X prettier.bat --write --parser yaml
+"""

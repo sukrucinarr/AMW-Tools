@@ -1,0 +1,188 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 2 file shards (# KB), 3 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"\\\"rows\\\"\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "rows",
+        "signature": null,
+        "kind": "Variable",
+        "file": "${WS}/b.cpp",
+        "line": 1,
+        "container": null,
+        "symbol": "#6c62b808c327f9b9 path:${WS}/b.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"\\\"rows\\\" path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "rows",
+        "signature": null,
+        "kind": "Parameter",
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "container": "helper",
+        "symbol": "#5a9a02ac580fd19c path:${WS}/a.cpp"
+      },
+      {
+        "name": "rows",
+        "signature": null,
+        "kind": "Variable",
+        "file": "${WS}/a.cpp",
+        "line": 4,
+        "container": "a",
+        "symbol": "#d52822e2f6939fba path:${WS}/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"\\\"rows\\\" path:b.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "rows",
+        "signature": null,
+        "kind": "Variable",
+        "file": "${WS}/b.cpp",
+        "line": 1,
+        "container": null,
+        "symbol": "#6c62b808c327f9b9 path:${WS}/b.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"helper::rows path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "rows",
+        "signature": null,
+        "kind": "Parameter",
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "container": "helper",
+        "symbol": "#5a9a02ac580fd19c path:${WS}/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"a::rows path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "name": "rows",
+    "kind": "Variable",
+    "symbol": "#d52822e2f6939fba path:${WS}/a.cpp",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/a.cpp",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "int rows = 1"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"\\\"rows\\\" path:a.cpp\""]
+stdout = '''
+{
+  "error": "ambiguous: 2 symbols match; name one by the `symbol` of a candidate",
+  "candidates": [
+    {
+      "name": "rows",
+      "signature": null,
+      "kind": "Parameter",
+      "file": "${WS}/a.cpp",
+      "line": 2,
+      "container": "helper",
+      "symbol": "#5a9a02ac580fd19c path:${WS}/a.cpp"
+    },
+    {
+      "name": "rows",
+      "signature": null,
+      "kind": "Variable",
+      "file": "${WS}/a.cpp",
+      "line": 4,
+      "container": "a",
+      "symbol": "#d52822e2f6939fba path:${WS}/a.cpp"
+    }
+  ],
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition \"#5a9a02ac580fd19c path:${WS}/a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "name": "rows",
+    "kind": "Parameter",
+    "symbol": "#5a9a02ac580fd19c path:${WS}/a.cpp",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/a.cpp",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "int rows"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#d52822e2f6939fba path:${WS}/a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "name": "rows",
+    "kind": "Variable",
+    "symbol": "#d52822e2f6939fba path:${WS}/a.cpp",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/a.cpp",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "int rows = 1"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0

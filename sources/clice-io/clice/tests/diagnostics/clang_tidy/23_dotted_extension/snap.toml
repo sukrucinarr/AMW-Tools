@@ -1,0 +1,23 @@
+[editor."main.cpp"]
+diagnostics = []
+
+[editor.".clang-tidy"]
+pushes = [
+    [
+        {
+            at = "⟦⟧Checks: '-*,bugprone-integer-division'",
+            severity = "error",
+            message = "clang-tidy does not run under this configuration: HeaderFileExtensions lists `.h`, but clang-tidy takes an extension without its dot, in letters and digits (`h`, not `.h`)",
+            source = "clice",
+            code = "invalid-clang-tidy-config",
+        },
+    ],
+]
+
+[lint."$ clice lint --jobs 1"]
+stdout = '''
+Linted 0 translation units in #s: 0 findings.
+1 translation unit failed to run (see the log); the report is partial.
+'''
+stderr = "error: HeaderFileExtensions lists `.h`, but clang-tidy takes an extension without its dot, in letters and digits (`h`, not `.h`)"
+exit = 2

@@ -1,0 +1,32 @@
+[test."cycle_a.cppm"]
+errors = [
+    {
+        at = "import ⟦CycB;⟧",
+        severity = "error",
+        message = "module 'CycB' does not build: its imports cycle back to it (CycB → CycA → CycB)",
+        source = "clice",
+        code = "module-cycle",
+    },
+]
+
+[test."cycle_b.cppm"]
+errors = [
+    {
+        at = "import ⟦CycA;⟧",
+        severity = "error",
+        message = "module 'CycA' does not build: its imports cycle back to it (CycA → CycB → CycA)",
+        source = "clice",
+        code = "module-cycle",
+    },
+]
+
+[test."entry.cppm"]
+errors = [
+    {
+        at = "import ⟦CycMid;⟧",
+        severity = "error",
+        message = "module 'CycA' does not build: its imports cycle back to it (CycA → CycB → CycA); imported through CycMid → CycA",
+        source = "clice",
+        code = "module-cycle",
+    },
+]

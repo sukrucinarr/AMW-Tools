@@ -1,0 +1,75 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"draw path:a.h\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "draw",
+        "signature": "()",
+        "kind": "Method",
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "container": "Widget",
+        "symbol": "#c83897b2647f3f02"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search path:a.h"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "Widget",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/a.h",
+        "line": 2,
+        "container": null,
+        "symbol": "#4932b6c3474fa669"
+      },
+      {
+        "name": "draw",
+        "signature": "()",
+        "kind": "Method",
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "container": "Widget",
+        "symbol": "#c83897b2647f3f02"
+      },
+      {
+        "name": "free_function",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/a.cpp",
+        "line": 3,
+        "container": null,
+        "symbol": "#67583c6d757f567a"
+      },
+      {
+        "name": "hide",
+        "signature": "()",
+        "kind": "Method",
+        "file": "${WS}/a.h",
+        "line": 4,
+        "container": "Widget",
+        "symbol": "#e913a6499cb1254b"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0

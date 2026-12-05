@@ -1,0 +1,43 @@
+[test."$ clice index -j 1"]
+stdout = '''
+Indexed 3 translation units in #s: 7 file shards (# KB), 15 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice index file widget.h"]
+stdout = '''
+file ${WS}/widget.h
+  blob=# B  content size=149  content hash=#64bd2e1b01660dc0
+  variants=1
+    #952351be549c0e44  contributed by 2 units
+      ${WS}/a.cpp
+      ${WS}/b.cpp
+  symbols=8  local symbols=2  occurrences=10  relations=11
+    Definition=3
+    Guess=1
+    Reference=6
+    TypeDefinition=1
+    local #4ef0942a893b4535  kind=Type  name=T
+    local #e704121cb7d26543  kind=Parameter  name=p
+'''
+exit = 0
+
+[test."$ clice index file c.cpp"]
+stdout = '''
+file ${WS}/c.cpp
+  blob=# B  content size=135  content hash=#370be9894799d957
+  variants=1
+    #3975b0eb68a5a91f  contributed by 1 unit
+      ${WS}/c.cpp
+  symbols=10  local symbols=2  occurrences=12  relations=17
+    Callee=2
+    Caller=2
+    Definition=3
+    Guess=3
+    Reference=6
+    TypeDefinition=1
+    local #dbfb41808e8d89c5  kind=Type  name=T
+    local #eed27dbdfa9ba2d3  kind=Parameter  name=p
+'''
+exit = 0

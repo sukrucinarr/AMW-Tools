@@ -1,0 +1,204 @@
+[test."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 7 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice refactor rename fast compute --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "fast",
+        "name": "fast",
+        "kind": "EnumMember",
+        "symbol": "#1020b8a6dd53b750",
+        "newName": "compute",
+        "edits": 2,
+        "conflicts": [
+          "`compute` is already declared in the same scope (${WS}/main.cpp:4)"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 13,
+            "name": "fast",
+            "newName": "compute"
+          },
+          {
+            "line": 4,
+            "column": 24,
+            "name": "fast",
+            "newName": "compute"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename fast slow --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "fast",
+        "name": "fast",
+        "kind": "EnumMember",
+        "symbol": "#1020b8a6dd53b750",
+        "newName": "slow",
+        "edits": 2,
+        "conflicts": [
+          "`slow` is already declared in the same scope (${WS}/main.cpp:1)"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 13,
+            "name": "fast",
+            "newName": "slow"
+          },
+          {
+            "line": 4,
+            "column": 24,
+            "name": "fast",
+            "newName": "slow"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename Color::red compute --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Color::red",
+        "name": "red",
+        "kind": "EnumMember",
+        "symbol": "#32e2e12e0f62dc9c",
+        "newName": "compute",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 2,
+            "column": 20,
+            "name": "red",
+            "newName": "compute"
+          },
+          {
+            "line": 4,
+            "column": 55,
+            "name": "red",
+            "newName": "compute"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename Color::red green --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Color::red",
+        "name": "red",
+        "kind": "EnumMember",
+        "symbol": "#32e2e12e0f62dc9c",
+        "newName": "green",
+        "edits": 2,
+        "conflicts": [
+          "`green` is already declared in the same scope (${WS}/main.cpp:2)"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 2,
+            "column": 20,
+            "name": "red",
+            "newName": "green"
+          },
+          {
+            "line": 4,
+            "column": 55,
+            "name": "red",
+            "newName": "green"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1

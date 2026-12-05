@@ -1,0 +1,41 @@
+[editor."main.cpp"]
+errors = [
+    {
+        at = 'import ⟦"local.h"⟧;',
+        severity = "error",
+        message = 'clice does not build header units, so "local.h" is not imported; #include it instead',
+        source = "clice",
+        code = "header-unit",
+    },
+    {
+        at = "import ⟦<⟧util.h>;",
+        severity = "error",
+        message = "clice does not build header units, so <util.h> is not imported; #include it instead",
+        source = "clice",
+        code = "header-unit",
+    },
+    {
+        at = "return ⟦local⟧() + util();",
+        severity = "error",
+        message = "use of undeclared identifier 'local'",
+        source = "clang",
+        code = "err_undeclared_var_use",
+    },
+    {
+        at = "return local() + ⟦util⟧();",
+        severity = "error",
+        message = "use of undeclared identifier 'util'",
+        source = "clang",
+        code = "err_undeclared_var_use",
+    },
+]
+
+[lint."$ clice lint --jobs 1"]
+stdout = '''
+${WS}/main.cpp:1:8: error: clice does not build header units, so "local.h" is not imported; #include it instead [clang-diagnostic-error]
+${WS}/main.cpp:2:8: error: clice does not build header units, so <util.h> is not imported; #include it instead [clang-diagnostic-error]
+${WS}/main.cpp:5:12: error: use of undeclared identifier 'local' [clang-diagnostic-error]
+${WS}/main.cpp:5:22: error: use of undeclared identifier 'util' [clang-diagnostic-error]
+Linted 1 translation unit in #s: 4 findings.
+'''
+exit = 1

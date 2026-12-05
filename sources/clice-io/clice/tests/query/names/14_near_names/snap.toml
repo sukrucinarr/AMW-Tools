@@ -1,0 +1,124 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query definition Circle"]
+stdout = '''
+{
+  "error": "no symbol is named `Circle`; name one of the closest matches by its `symbol`",
+  "candidates": [
+    {
+      "name": "circle",
+      "signature": null,
+      "kind": "Field",
+      "file": "${WS}/main.cpp",
+      "line": 2,
+      "container": "Shape",
+      "symbol": "#e884af62b4c0af6c"
+    }
+  ],
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition are"]
+stdout = '''
+{
+  "error": "no symbol is named `are`; name one of the closest matches by its `symbol`",
+  "candidates": [
+    {
+      "name": "area",
+      "signature": "(Shape shape)",
+      "kind": "Function",
+      "file": "${WS}/main.cpp",
+      "line": 7,
+      "container": null,
+      "symbol": "#defa002d31813309"
+    }
+  ],
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition width"]
+stdout = '''
+{
+  "result": {
+    "name": "width",
+    "kind": "Field",
+    "symbol": "#51f2402c1aeb8dc3",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "int width"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition wid"]
+stdout = '''
+{
+  "error": "no symbol is named `wid`; name one of the closest matches by its `symbol`",
+  "candidates": [
+    {
+      "name": "Width",
+      "signature": null,
+      "kind": "Field",
+      "file": "${WS}/main.cpp",
+      "line": 3,
+      "container": "Shape",
+      "symbol": "#29895d7beda85d7d"
+    },
+    {
+      "name": "width",
+      "signature": null,
+      "kind": "Field",
+      "file": "${WS}/main.cpp",
+      "line": 4,
+      "container": "Shape",
+      "symbol": "#51f2402c1aeb8dc3"
+    }
+  ],
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition \"are*\""]
+stdout = '''
+{
+  "result": {
+    "name": "area",
+    "kind": "Function",
+    "symbol": "#defa002d31813309",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 7,
+      "endLine": 7,
+      "text": "int area(Shape shape)"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"are kind:field\""]
+stdout = '''
+{
+  "error": "symbol not found",
+  "stale": []
+}
+'''
+exit = 1

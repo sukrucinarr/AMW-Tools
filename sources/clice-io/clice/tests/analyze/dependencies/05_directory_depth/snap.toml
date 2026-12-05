@@ -1,0 +1,71 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 3 file shards (# KB), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice analyze modules edge src/util src/core"]
+stdout = '''
+{
+  "from": "src/util",
+  "to": "src/core",
+  "entities": [
+    {
+      "id": "#420db0ed7345959b",
+      "entity": "Str",
+      "owner": "src/core/str.h",
+      "users": [
+        "src/util/clock.h:5"
+      ],
+      "interface": true
+    }
+  ]
+}
+'''
+exit = 0
+
+[test."$ clice analyze modules module src --dir-depth 1"]
+stdout = '''
+{
+  "name": "src",
+  "files": [
+    {
+      "path": "src/core/str.h",
+      "source": false,
+      "uses": [],
+      "usedBy": [
+        {
+          "module": "app",
+          "entities": 1
+        }
+      ]
+    },
+    {
+      "path": "src/util/clock.h",
+      "source": false,
+      "uses": [],
+      "usedBy": [
+        {
+          "module": "app",
+          "entities": 2
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "consumers": [
+        "app"
+      ],
+      "headers": [
+        "src/core/str.h",
+        "src/util/clock.h"
+      ],
+      "dependsOn": []
+    }
+  ],
+  "internalHeaders": []
+}
+'''
+exit = 0

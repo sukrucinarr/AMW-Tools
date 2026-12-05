@@ -1,0 +1,256 @@
+[test."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# KB), 15 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query references Holder"]
+stdout = '''
+{
+  "result": {
+    "name": "Holder",
+    "kind": "Struct",
+    "symbol": "#23edebfb714be1f1",
+    "references": [
+      {
+        "file": "${WS}/main.cpp",
+        "line": 5,
+        "context": "    Holder(T value) : value(value) {}",
+        "function": null
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 23,
+        "context": "Holder number{1};",
+        "function": null
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 27,
+        "context": "Holder text{\"text\"};",
+        "function": null
+      }
+    ],
+    "total": 3
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename Holder Box --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Holder",
+        "name": "Holder",
+        "kind": "Struct",
+        "symbol": "#23edebfb714be1f1",
+        "newName": "Box",
+        "edits": 12,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 4,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 5,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 10,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 11,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 16,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 17,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 21,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 21,
+            "column": 24,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 23,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 24,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 26,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 27,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename \"Holder<bool>\" Box --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Holder<bool>",
+        "name": "Holder",
+        "kind": "Struct",
+        "symbol": "#23edebfb714be1f1",
+        "newName": "Box",
+        "edits": 12,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 4,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 5,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 10,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 11,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 16,
+            "column": 8,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 17,
+            "column": 5,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 21,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 21,
+            "column": 24,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 23,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 24,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 26,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          },
+          {
+            "line": 27,
+            "column": 1,
+            "name": "Holder",
+            "newName": "Box"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0

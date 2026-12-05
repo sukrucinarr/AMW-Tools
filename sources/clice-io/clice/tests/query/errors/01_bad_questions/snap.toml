@@ -1,0 +1,159 @@
+[test."$ clice query symbol-search add"]
+stdout = '''
+{
+  "error": "No index cache at ${WS}/.clice; run `clice index` first",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query call-graph add --direction caller"]
+stdout = '''
+{
+  "error": "invalid enum value: caller (supported: callers, callees, both)",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 2 file shards (# KB), 6 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query call-graph add --direction sideways"]
+stdout = '''
+{
+  "error": "invalid enum value: sideways (supported: callers, callees, both)",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query project-files --filter sources"]
+stdout = '''
+{
+  "error": "invalid enum value: sources (supported: all, source, header, module)",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query type-hierarchy add --direction up"]
+stdout = '''
+{
+  "error": "invalid enum value: up (supported: supertypes, subtypes, both)",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query definition nope"]
+stdout = '''
+{
+  "error": "symbol not found",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query document-symbols gone.cpp"]
+stdout = '''
+{
+  "error": "no such file: ${WS}/gone.cpp",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query file-deps gone.cpp"]
+stdout = '''
+{
+  "error": "no such file: ${WS}/gone.cpp",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition main.cpp:0"]
+stdout = '''
+{
+  "error": "lines and columns count from 1",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition gone.cpp:2"]
+stdout = '''
+{
+  "error": "no such file: ${WS}/gone.cpp",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition add main.cpp"]
+stdout = '''
+{
+  "error": "unexpected input argument main.cpp: expected 1 input argument",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query symbol-search add main.cpp"]
+stdout = '''
+{
+  "error": "unexpected input argument main.cpp: expected 1 input argument",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query definition"]
+stdout = '''
+{
+  "error": "required argument <LOCATOR> is missing",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query bogus"]
+stdout = '''
+{
+  "error": "unknown subcommand 'bogus'",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query defintion add"]
+stdout = '''
+{
+  "error": "unknown subcommand 'defintion'; did you mean 'definition'?",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice query definition \"main.cpp:4:5 kind:variable\""]
+stdout = '''
+{
+  "error": "symbol not found",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query symbol-search \"add kind:Fnction\""]
+stdout = '''
+{
+  "error": "unknown symbol kind 'Fnction'",
+  "stale": []
+}
+'''
+exit = 1

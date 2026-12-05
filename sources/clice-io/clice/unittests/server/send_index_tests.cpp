@@ -1,0 +1,55 @@
+module clice;
+
+import :support.text;
+import :unittests.utils.temp_dir;
+import :unittests.utils;
+import :worker.common;
+
+namespace clice::testing {
+
+namespace {
+
+struct Reply {
+    std::vector<std::byte> tu_index_data;
+    bool index_in_file = false;
+};
+
+ZEST_SUITE(SendIndex) {
+
+ZEST_CASE(SmallIndexInline) {
+    Reply reply;
+    ZEXPECT(!send_index(copy_bytes("rows"), "", reply));
+    ZEXPECT(as_chars(reply.tu_index_data) == "rows");
+    ZEXPECT(!reply.index_in_file);
+}
+
+ZEST_CASE(LargeIndexToFile) {
+    TempDir tmp;
+    auto path = tmp.path("index.transfer");
+    std::vector<std::byte> blob(max_index_bytes() + 1, std::byte{'x'});
+    Reply reply;
+    ZEXPECT(!send_index(blob, path, reply));
+    ZEXPECT(reply.index_in_file);
+    ZEXPECT(reply.tu_index_data.empty());
+    auto written = read_file(path);
+    ZASSERT(written);
+    ZEXPECT(*written == as_chars(blob));
+}
+
+ZEST_CASE(FailedWriteReported) {
+    TempDir tmp;
+    tmp.touch("file");
+    Reply reply;
+    auto error = send_index(std::vector<std::byte>(max_index_bytes() + 1, std::byte{'x'}),
+                            tmp.path("file/index"),
+                            reply);
+    ZASSERT(error);
+    ZEXPECT(error->starts_with("writing the index to"));
+    ZEXPECT(!reply.index_in_file);
+}
+
+};  // ZEST_SUITE(SendIndex)
+
+}  // namespace
+
+}  // namespace clice::testing

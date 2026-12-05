@@ -1,0 +1,246 @@
+[test."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 2 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice refactor rename compute int"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "int",
+        "edits": 0,
+        "conflicts": [
+          "`int` is a keyword"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename compute restrict --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "restrict",
+        "edits": 0,
+        "conflicts": [
+          "`restrict` is a keyword"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename compute 1abc --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "1abc",
+        "edits": 0,
+        "conflicts": [
+          "`1abc` is not an identifier"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename compute a-b --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "a-b",
+        "edits": 0,
+        "conflicts": [
+          "`a-b` is not an identifier"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename compute \"\" --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "",
+        "edits": 0,
+        "conflicts": [
+          "`` is not an identifier"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice refactor rename compute _Compute --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "_Compute",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [
+          "`_Compute` is reserved for the implementation"
+        ],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 5,
+            "name": "compute",
+            "newName": "_Compute"
+          },
+          {
+            "line": 2,
+            "column": 20,
+            "name": "compute",
+            "newName": "_Compute"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename compute compute"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "compute",
+        "edits": 0,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0

@@ -1,0 +1,70 @@
+["nested projects load on open".generated]
+inactive = ["⟦int generated_for = 2;⟧"]
+contexts = [
+    { label = "-DP1", description = "${WS}/group-a/p1", host = "group-a/shared/generated.cpp" },
+    { label = "-DP2", description = "${WS}/group-a/p2", host = "group-a/shared/generated.cpp" },
+]
+
+["nested projects load on open".indexed]
+workspace_symbols = [
+    { name = "p1_main()", kind = "Function", at = "group-a/p1/main.cpp │ int ⟦p1_main⟧() {" },
+    { name = "p2_main()", kind = "Function", at = "group-a/p2/main.cpp │ int ⟦p2_main⟧() {" },
+]
+
+["inspect loads the databases above its inputs"."$ clice inspect hover group-a/p1/main.cpp"]
+stdout = '''
+{
+  "feature": "hover",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": null,
+      "error": "no_markers",
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+["inspect loads the databases above its inputs"."$ clice inspect hover group-a/p2/main.cpp"]
+stdout = '''
+{
+  "feature": "hover",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": null,
+      "error": "no_markers",
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+["batch indexing names nested projects"."$ clice index --jobs 2"]
+stderr = 'error: Nothing to index: no compile_commands.json found in ${WS} or its direct subdirectories. Deeper ones load only when clice.toml names them (the editor also loads one when it opens a file below it); to use those found, give clice.toml a [[rules]] table with compile_commands = ["group-a/p1", "group-a/p2"].'
+exit = 2
+
+["batch indexing names nested projects"."$ clice index --jobs 2 --json"]
+stdout = '''
+{
+  "exitCode": 2,
+  "interrupted": false,
+  "completed": false,
+  "error": "Nothing to index: no compile_commands.json found in ${WS} or its direct subdirectories. Deeper ones load only when clice.toml names them (the editor also loads one when it opens a file below it); to use those found, give clice.toml a [[rules]] table with compile_commands = [\"group-a/p1\", \"group-a/p2\"].",
+  "indexedTus": 0,
+  "shardCount": 0,
+  "shardBytes": "#",
+  "symbolCount": 0,
+  "failed": [],
+  "tooBig": [],
+  "compiledWithErrors": [],
+  "sessionDir": "",
+  "unsaved": false,
+  "damaged": false,
+  "seconds": "#"
+}
+'''
+exit = 2

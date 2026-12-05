@@ -1,0 +1,76 @@
+[[index.cls.code_actions]]
+kind = "refactor.rewrite.define.missing"
+title = "Define missing members of 'Widget'"
+compiles = true
+
+[index.cls.code_actions.edits]
+"widget.h" = '''
+     void c();
+ };
++
++inline void Widget::c() {
++}
+'''
+
+[[index.cls.code_actions]]
+kind = "refactor.rewrite.define.missing"
+title = "Define missing members of 'Widget' in main.cpp"
+compiles = true
+
+[index.cls.code_actions.edits]
+"main.cpp" = '''
+
+ void Widget::a() {}
++
++void Widget::c() {
++}
+'''
+
+[index.defined_elsewhere]
+code_actions = []
+
+["host compiles"."widget.h"]
+diagnostics = []
+
+["host compiles"."main.cpp"]
+errors = []
+
+[["no index".defined_elsewhere.code_actions]]
+kind = "refactor.rewrite.define.inline"
+title = "Define 'b' inline"
+
+["no index".defined_elsewhere.code_actions.edits]
+"widget.h" = '''
+ struct Widget {
+     void a();
+-    void b();
++    void b() {}
+     void c();
+ };
+'''
+
+[["no index".defined_elsewhere.code_actions]]
+kind = "refactor.rewrite.define.outOfLine"
+title = "Define 'Widget::b' out of line"
+
+["no index".defined_elsewhere.code_actions.edits]
+"widget.h" = '''
+     void c();
+ };
++
++inline void Widget::b() {
++}
+'''
+
+[["no index".defined_elsewhere.code_actions]]
+kind = "refactor.rewrite.define.outOfLine"
+title = "Define 'Widget::b' in main.cpp"
+
+["no index".defined_elsewhere.code_actions.edits]
+"main.cpp" = '''
+
+ void Widget::a() {}
++
++void Widget::b() {
++}
+'''

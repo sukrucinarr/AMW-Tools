@@ -1,0 +1,73 @@
+[test."$ clice index --configuration release"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 2 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search release_only --configuration release"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "release_only",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#e1dd23dc1f48db0f"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search debug_only"]
+stdout = '''
+{
+  "error": "No index cache at ${WS}/.clice/cache/v15/index/debug~50f0a9a717df05f7; run `clice index` first",
+  "stale": []
+}
+'''
+exit = 2
+
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 2 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search debug_only #2"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "debug_only",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 4,
+        "container": null,
+        "symbol": "#bb54b5924f948513"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search debug_only --configuration nope"]
+stdout = '''
+{
+  "error": "--configuration nope names no rule's configuration (debug, release)",
+  "stale": []
+}
+'''
+exit = 2

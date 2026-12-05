@@ -1,0 +1,43 @@
+["the module reports its errors"."bad.cppm"]
+errors = [
+    {
+        at = "return ⟦UNDEFINED_SYMBOL⟧ + good();",
+        severity = "error",
+        message = "use of undeclared identifier 'UNDEFINED_SYMBOL'",
+        source = "clang",
+        code = "err_undeclared_var_use",
+    },
+]
+
+["the importer reports the import"."main.cpp"]
+errors = [
+    {
+        at = "import ⟦Bad;⟧",
+        severity = "error",
+        message = "module 'Bad' does not build: use of undeclared identifier 'UNDEFINED_SYMBOL'",
+        source = "clice",
+        code = "module-not-built",
+        related = [
+            {
+                at = "bad.cppm │ return ⟦⟧UNDEFINED_SYMBOL + good();",
+                message = "the error the module's build failed on",
+            },
+        ],
+    },
+]
+
+["the importer reports the import"."after an edit"]
+errors = [
+    {
+        at = "import ⟦Bad;⟧",
+        severity = "error",
+        message = "module 'Bad' does not build: use of undeclared identifier 'UNDEFINED_SYMBOL'",
+        source = "clice",
+        code = "module-not-built",
+    },
+]
+
+["the importer still completes".completion.completion]
+items = [
+    { label = "local", kind = "Variable", detail = "int" },
+]

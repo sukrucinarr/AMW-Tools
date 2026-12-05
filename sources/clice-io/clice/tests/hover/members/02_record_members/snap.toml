@@ -1,0 +1,276 @@
+[answers.class_sections.hover]
+markdown = '''
+**class** `Widget` · namespace `access_sections`
+
+```cpp
+class Widget : public Base {
+  int id;
+
+public:
+  using Size = unsigned long;
+  template <typename T> using Pointer = T*;
+  static constexpr int limit = 4;
+  enum class Kind : int;
+  struct Node;
+  struct Forward;
+  template <typename T> struct Nested;
+
+private:
+  static int instances;
+  mutable int cache = 0;
+  unsigned int flags : 3;
+}
+```
+**Size:** 16 bytes (29 bits padding)
+**Alignment:** 4 bytes
+'''
+range = "⟦Widget⟧ widget;"
+
+[answers.nested_type.hover]
+markdown = '''
+**struct** `Node` · class `access_sections::Widget`
+
+```cpp
+struct Node {
+  int hidden;
+}
+```
+**Size:** 4 bytes
+**Alignment:** 4 bytes
+'''
+range = "Widget::⟦Node⟧ node;"
+
+[answers.functions_only.hover]
+markdown = '''
+**struct** `Service` · namespace `functions_only`
+
+```cpp
+struct Service {}
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "⟦Service⟧ service;"
+
+[answers.unnamed_members.hover]
+markdown = '''
+**struct** `Value` · namespace `unnamed_members`
+
+```cpp
+struct Value {
+  enum { inline_capacity = 16 };
+  int kind;
+  union {
+    long integer;
+    double decimal;
+  };
+  struct {
+    int x;
+    int y;
+  } position, *previous;
+  struct Named named;
+  alignas(8) union {
+    int bits;
+    float real;
+  } aligned[2];
+  typedef struct {
+    int first;
+    int second;
+  } Pair;
+  static struct {
+    int count;
+  } shared;
+}
+```
+**Size:** 48 bytes (8 bytes padding)
+**Alignment:** 8 bytes
+'''
+range = "⟦Value⟧ current;"
+
+[answers.primary_declaration.hover]
+markdown = '''
+**struct** `Box` · namespace `templates`
+
+```cpp
+template <typename T> struct Box {
+  using value_type = T;
+  T value;
+  static constexpr int limit = 4;
+  template <typename U> static constexpr bool holds = false;
+  template <typename U> struct Rebind;
+  struct Inner;
+}
+```
+'''
+range = "template <typename T> struct ⟦Box⟧;"
+
+[answers.primary_use.hover]
+markdown = '''
+**struct** `Box` · namespace `templates`
+
+```cpp
+template <typename T> struct Box {
+  using value_type = T;
+  T value;
+  static constexpr int limit = 4;
+  template <typename U> static constexpr bool holds = false;
+  template <typename U> struct Rebind;
+  struct Inner;
+}
+```
+'''
+range = "template <typename T> void take(⟦Box⟧<T> box);"
+
+[answers.implicit_instantiation.hover]
+markdown = '''
+**struct** `Box<…>` · namespace `templates`
+
+```cpp
+template <typename T> struct Box {
+  using value_type = T;
+  T value;
+  static constexpr int limit = 4;
+  template <typename U> static constexpr bool holds = false;
+  template <typename U> struct Rebind;
+  struct Inner;
+}
+```
+**Template arguments:**
+```cpp
+T = int
+```
+**Size:** 4 bytes
+**Alignment:** 4 bytes
+'''
+range = "⟦Box⟧<int> integer;"
+
+[answers.partial_specialization.hover]
+markdown = '''
+**struct** `Box<…>` · namespace `templates`
+
+```cpp
+template <typename T> struct Box<T*> {
+  T* pointer;
+}
+```
+**Template arguments:**
+```cpp
+T = int
+```
+**Size:** 8 bytes
+**Alignment:** 8 bytes
+'''
+range = "⟦Box⟧<int*> pointer;"
+
+[answers.explicit_specialization.hover]
+markdown = '''
+**struct** `Box<bool>` · namespace `templates`
+
+```cpp
+template <> struct Box<bool> {
+  unsigned char bits;
+}
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "⟦Box⟧<bool> flag;"
+
+[answers.instantiated_unnamed.hover]
+markdown = '''
+**struct** `Expected<…>` · namespace `instantiated_unnamed`
+
+```cpp
+template <typename T> struct Expected {
+  union {
+    T value;
+    int error;
+  };
+  struct {
+    T low;
+    T high;
+  } range, *last;
+  enum { capacity = sizeof(T) };
+  struct {
+    T* next;
+  }* lazy;
+  bool has_error : 1;
+}
+```
+**Template arguments:**
+```cpp
+T = long
+```
+**Size:** 48 bytes (63 bits padding)
+**Alignment:** 8 bytes
+'''
+range = "⟦Expected⟧<long> expected;"
+
+[answers.declarator_specifiers.hover]
+markdown = '''
+**struct** `Device` · namespace `declarator_specifiers`
+
+```cpp
+struct Device {
+  volatile struct {
+    unsigned int control;
+    unsigned int status;
+  } registers;
+  mutable struct {
+    int hits;
+  } cache;
+  const struct Limits limits{0, 1};
+  typedef struct Handle* HandlePtr;
+  struct {
+    int id;
+  } queue[8], *head;
+}
+```
+**Size:** 64 bytes (4 bytes padding)
+**Alignment:** 8 bytes
+'''
+range = "⟦Device⟧ device;"
+
+[answers.before_definition.hover]
+markdown = '''
+**struct** `Later` · namespace `forward_declared`
+
+```cpp
+struct Later {
+  int value;
+}
+```
+**Size:** 4 bytes
+**Alignment:** 4 bytes
+'''
+range = "⟦Later⟧* later;"
+
+[answers.redeclared_nested.hover]
+markdown = '''
+**class** `Tree` · namespace `redeclared_nested`
+
+```cpp
+class Tree {
+  struct Node;
+  template <typename T> struct Visitor;
+  Node* root;
+}
+```
+**Size:** 8 bytes
+**Alignment:** 8 bytes
+'''
+range = "⟦Tree⟧ tree;"
+
+[answers.derived.hover]
+markdown = '''
+**struct** `Square` · namespace `derived_members`
+
+```cpp
+struct Square final : Shape {
+  int length;
+}
+```
+**Size:** 8 bytes
+**Alignment:** 4 bytes
+'''
+range = "⟦Square⟧ square;"

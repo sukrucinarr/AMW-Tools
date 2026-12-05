@@ -1,0 +1,330 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 2 file shards (# KB), 6 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search add"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "add",
+        "signature": "(int a, int b)",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#5a9f3eb9a242c3a6"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#5a9f3eb9a242c3a6\""]
+stdout = '''
+{
+  "result": {
+    "name": "add",
+    "kind": "Function",
+    "symbol": "#5a9f3eb9a242c3a6",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "int add(int a, int b) { return a + b; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition main.cpp:4"]
+stdout = '''
+{
+  "result": {
+    "name": "compute",
+    "kind": "Function",
+    "symbol": "#dedd7a0cf92bcd53",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 4,
+      "endLine": 4,
+      "text": "int compute() { return add(1, 2); }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query read-symbol compute"]
+stdout = '''
+{
+  "result": {
+    "name": "compute",
+    "kind": "Function",
+    "file": "${WS}/main.cpp",
+    "startLine": 4,
+    "endLine": 4,
+    "documentation": null,
+    "text": "int compute() { return add(1, 2); }",
+    "symbol": "#dedd7a0cf92bcd53"
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query references add --include-declaration"]
+stdout = '''
+{
+  "result": {
+    "name": "add",
+    "kind": "Function",
+    "symbol": "#5a9f3eb9a242c3a6",
+    "references": [
+      {
+        "file": "${WS}/a.h",
+        "line": 2,
+        "context": "int add(int a, int b);",
+        "function": null
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "context": "int add(int a, int b) { return a + b; }",
+        "function": null
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 4,
+        "context": "int compute() { return add(1, 2); }",
+        "function": "compute"
+      }
+    ],
+    "total": 3
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query call-graph add --direction callers"]
+stdout = '''
+{
+  "result": {
+    "root": {
+      "name": "add",
+      "signature": "(int a, int b)",
+      "kind": "Function",
+      "file": "${WS}/main.cpp",
+      "line": 2,
+      "symbol": "#5a9f3eb9a242c3a6"
+    },
+    "callers": [
+      {
+        "name": "compute",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 4,
+        "symbol": "#dedd7a0cf92bcd53"
+      }
+    ],
+    "callees": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query type-hierarchy Dog --direction supertypes"]
+stdout = '''
+{
+  "result": {
+    "root": {
+      "name": "Dog",
+      "signature": null,
+      "kind": "Struct",
+      "file": "${WS}/main.cpp",
+      "line": 3,
+      "symbol": "#3998c7a49c4b0c7b"
+    },
+    "supertypes": [
+      {
+        "name": "Animal",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/a.h",
+        "line": 3,
+        "symbol": "#f606d498f8e65200"
+      }
+    ],
+    "subtypes": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query implementation Animal"]
+stdout = '''
+{
+  "result": {
+    "root": {
+      "name": "Animal",
+      "signature": null,
+      "kind": "Struct",
+      "file": "${WS}/a.h",
+      "line": 3,
+      "symbol": "#f606d498f8e65200"
+    },
+    "implementations": [
+      {
+        "name": "Dog",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/main.cpp",
+        "line": 3,
+        "symbol": "#3998c7a49c4b0c7b"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query implementation add"]
+stdout = '''
+{
+  "result": {
+    "root": {
+      "name": "add",
+      "signature": "(int a, int b)",
+      "kind": "Function",
+      "file": "${WS}/main.cpp",
+      "line": 2,
+      "symbol": "#5a9f3eb9a242c3a6"
+    },
+    "implementations": [
+      {
+        "name": "add",
+        "signature": "(int a, int b)",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "symbol": "#5a9f3eb9a242c3a6"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query document-symbols main.cpp"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "add",
+        "kind": "Function",
+        "startLine": 2,
+        "endLine": 2,
+        "symbol": "#5a9f3eb9a242c3a6"
+      },
+      {
+        "name": "Dog",
+        "kind": "Struct",
+        "startLine": 3,
+        "endLine": 3,
+        "symbol": "#3998c7a49c4b0c7b"
+      },
+      {
+        "name": "compute",
+        "kind": "Function",
+        "startLine": 4,
+        "endLine": 4,
+        "symbol": "#dedd7a0cf92bcd53"
+      },
+      {
+        "name": "main",
+        "kind": "Function",
+        "startLine": 5,
+        "endLine": 5,
+        "symbol": "#cdc4c7fbee52833b"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search kind:Struct,Function --limit 10"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "Animal",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/a.h",
+        "line": 3,
+        "container": null,
+        "symbol": "#f606d498f8e65200"
+      },
+      {
+        "name": "add",
+        "signature": "(int a, int b)",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#5a9f3eb9a242c3a6"
+      },
+      {
+        "name": "Dog",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/main.cpp",
+        "line": 3,
+        "container": null,
+        "symbol": "#3998c7a49c4b0c7b"
+      },
+      {
+        "name": "compute",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 4,
+        "container": null,
+        "symbol": "#dedd7a0cf92bcd53"
+      },
+      {
+        "name": "main",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/main.cpp",
+        "line": 5,
+        "container": null,
+        "symbol": "#cdc4c7fbee52833b"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0

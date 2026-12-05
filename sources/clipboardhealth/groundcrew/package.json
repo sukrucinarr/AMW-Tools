@@ -1,0 +1,108 @@
+{
+  "name": "@clipboard-health/groundcrew",
+  "version": "4.53.6",
+  "description": "Linear-driven orchestrator that launches AI coding agents in git worktrees, with workspace lifecycle and usage tracking.",
+  "keywords": [
+    "agent",
+    "ai",
+    "claude",
+    "codex",
+    "linear",
+    "orchestrator",
+    "worktree"
+  ],
+  "bugs": "https://github.com/ClipboardHealth/groundcrew/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ClipboardHealth/groundcrew.git"
+  },
+  "bin": {
+    "crew": "./bin/run.js",
+    "crew-clearance-ensure": "./bin/crewClearanceEnsure.js"
+  },
+  "files": [
+    "README.md",
+    "bin",
+    "clearance-allow-hosts",
+    "crew.config.example.ts",
+    "dist",
+    "docs",
+    "static",
+    "task-sources"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typings": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "architecture:check": "depcruise --config config/dependencyCruiser.cjs src bin crew.config.example.ts vitest.config.ts",
+    "build": "tsgo --build --force tsconfig.lib.json",
+    "build:dev": "tsgo --build tsconfig.lib.json",
+    "cpd": "jscpd --config config/jscpd.json .",
+    "crew": "node --run build:dev && node ./bin/run.js",
+    "crew:op": "node --run build:dev && op run --env-file \"${XDG_CONFIG_HOME:-$HOME/.config}/groundcrew/op.env\" -- node ./bin/run.js",
+    "format": "oxfmt --config config/oxfmt.json",
+    "format:check": "oxfmt --config config/oxfmt.json --check",
+    "hook:pre-commit": "lint-staged --config config/lintStaged.config.js",
+    "hook:pre-push": "node --run verify",
+    "knip": "knip --config config/knip.json",
+    "lint": "oxlint --config config/oxlint.config.ts --deny-warnings",
+    "markdown:lint": "markdownlint-cli2 --config config/markdownlint-cli2.jsonc",
+    "prepack": "node --run build",
+    "prepare": "husky && node --run sync-ai-rules",
+    "sync-ai-rules": "npm exec --yes --package=@clipboard-health/engineering-practices@latest -- engineering-practices-sync common || true",
+    "syncpack:lint": "syncpack lint --config config/syncpack.config.ts",
+    "test": "vitest run --coverage",
+    "verify": "node scripts/verifyAll.mts"
+  },
+  "dependencies": {
+    "@clipboard-health/clearance": "1.8.3",
+    "@linear/sdk": "101.1.0",
+    "agent-trust": "1.0.0",
+    "cosmiconfig": "10.0.1",
+    "tslib": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@clipboard-health/oxlint-config": "5.1.8",
+    "@nx/js": "23.1.0",
+    "@tsconfig/node24": "24.0.6",
+    "@tsconfig/strictest": "2.0.9",
+    "@types/node": "26.6.5",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "dependency-cruiser": "18.9.0",
+    "husky": "9.1.7",
+    "jscpd": "5.4.3",
+    "knip": "6.48.0",
+    "lint-staged": "17.6.2",
+    "markdownlint-cli2": "0.24.2",
+    "nx": "23.2.1",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.93.0",
+    "syncpack": "15.3.4",
+    "tsrs": "0.21.0-ts7.1.0-beta",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "24.23.0",
+    "npm": "~11.21.3"
+  },
+  "nx": {
+    "name": "groundcrew"
+  }
+}

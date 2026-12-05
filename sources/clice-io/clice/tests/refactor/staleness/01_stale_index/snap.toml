@@ -1,0 +1,420 @@
+["a changed file"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 8 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["a changed file"."$ clice refactor rename compute evaluate"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "evaluate",
+        "edits": 3,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/lib.h",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 7,
+            "column": 20,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [
+      {
+        "file": "${WS}/lib.h",
+        "line": 10,
+        "column": 14,
+        "name": "compute",
+        "reason": "inside a #define body, which names something else in another expansion",
+        "text": "#define CALL compute(1)"
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 7,
+        "column": 33,
+        "name": "compute",
+        "reason": "the name is written here as `CALL`",
+        "text": "int use() { return compute(2) + CALL; }"
+      }
+    ],
+    "conflicts": [],
+    "stale": [
+      "${WS}/other.cpp"
+    ]
+  },
+  "stale": [
+    "${WS}/other.cpp"
+  ]
+}
+'''
+exit = 1
+
+["a changed file"."$ clice refactor rename compute evaluate --fresh --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "evaluate",
+        "edits": 5,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/lib.h",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 7,
+            "column": 20,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/other.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 22,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 4,
+            "column": 21,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [
+      {
+        "file": "${WS}/lib.h",
+        "line": 10,
+        "column": 14,
+        "name": "compute",
+        "reason": "inside a #define body, which names something else in another expansion",
+        "text": "#define CALL compute(1)"
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 7,
+        "column": 33,
+        "name": "compute",
+        "reason": "the name is written here as `CALL`",
+        "text": "int use() { return compute(2) + CALL; }"
+      }
+    ],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+stderr = '''
+indexing 0/1 units, 0 failed
+indexing 1/1 units, 0 failed
+'''
+exit = 0
+
+["a unit never indexed"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 8 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["a unit never indexed"."$ clice refactor rename compute evaluate --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "evaluate",
+        "edits": 4,
+        "conflicts": [],
+        "warnings": [
+          "some units of the build are not indexed yet: what they name is not renamed"
+        ],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/lib.h",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 7,
+            "column": 20,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/other.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 22,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [
+      {
+        "file": "${WS}/lib.h",
+        "line": 10,
+        "column": 14,
+        "name": "compute",
+        "reason": "inside a #define body, which names something else in another expansion",
+        "text": "#define CALL compute(1)"
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 7,
+        "column": 33,
+        "name": "compute",
+        "reason": "the name is written here as `CALL`",
+        "text": "int use() { return compute(2) + CALL; }"
+      }
+    ],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["a unit never indexed"."$ clice refactor rename compute evaluate --fresh --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "evaluate",
+        "edits": 5,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/late.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 22,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/lib.h",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 7,
+            "column": 20,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/other.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 22,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [
+      {
+        "file": "${WS}/lib.h",
+        "line": 10,
+        "column": 14,
+        "name": "compute",
+        "reason": "inside a #define body, which names something else in another expansion",
+        "text": "#define CALL compute(1)"
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "line": 7,
+        "column": 33,
+        "name": "compute",
+        "reason": "the name is written here as `CALL`",
+        "text": "int use() { return compute(2) + CALL; }"
+      }
+    ],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+stderr = '''
+indexing 0/1 units, 0 failed
+indexing 1/1 units, 0 failed
+'''
+exit = 0
+
+["a file outside the build"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 8 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["a file outside the build"."$ clice refactor rename new.cpp:1:5 evaluate"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "new.cpp:1:5",
+        "name": "",
+        "kind": "",
+        "symbol": "",
+        "newName": "evaluate",
+        "edits": 0,
+        "conflicts": [],
+        "warnings": [],
+        "error": "symbol not found; 1 file not in the index: run `clice index`",
+        "candidates": null
+      }
+    ],
+    "files": [],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": [
+    "${WS}/new.cpp"
+  ]
+}
+'''
+exit = 1

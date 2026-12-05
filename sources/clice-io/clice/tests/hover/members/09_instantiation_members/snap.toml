@@ -1,0 +1,164 @@
+[answers.instantiation.hover]
+markdown = '''
+**struct** `Cache<…>` · namespace `instantiation_members`
+
+```cpp
+template <typename T, int Size> struct alignas(64) Cache final : Base {
+  struct Node;
+  enum Kind : int;
+  enum class State : int;
+  using value_type = T;
+  [[no_unique_address]] Empty tag;
+  alignas(32) T slots[Size];
+  value_type* cursor;
+  State state = State::Idle;
+}
+```
+**Template arguments:**
+```cpp
+T = long
+Size = 4
+```
+**Size:** 128 bytes (80 bytes padding)
+**Alignment:** 64 bytes
+'''
+range = "⟦Cache⟧<long, 4> cache;"
+
+[answers.reserved_members.hover]
+markdown = '''
+**struct** `Hidden<…>` · namespace `instantiation_members`
+
+```cpp
+template <typename T> struct Hidden {
+  // ...
+}
+```
+**Template arguments:**
+```cpp
+T = int
+```
+**Size:** 8 bytes
+**Alignment:** 4 bytes
+'''
+range = "⟦Hidden⟧<int> hidden;"
+
+[answers.nested_types.hover]
+markdown = '''
+**struct** `Wrapper<…>` · namespace `instantiation_members::inner`
+
+```cpp
+template <typename T> struct Wrapper {
+  struct Item;
+  Item item;
+  Item* next;
+}
+```
+**Template arguments:**
+```cpp
+T = char
+```
+**Size:** 16 bytes (7 bytes padding)
+**Alignment:** 8 bytes
+'''
+range = "inner::⟦Wrapper⟧<char> wrapper;"
+
+[answers.member_class.hover]
+markdown = '''
+**struct** `Item` · struct `instantiation_members::inner::Wrapper<char>`
+
+```cpp
+struct Item {
+  char value;
+}
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "inner::Wrapper<char>::⟦Item⟧ item;"
+
+[answers.parameter_value.hover]
+markdown = '''
+**struct** `Constant<…>` · namespace `instantiation_members`
+
+```cpp
+template <typename T, T Value> struct Constant {
+  static constexpr T value = Value;
+  using size_type = unsigned long;
+  size_type count = 0;
+}
+```
+**Template arguments:**
+```cpp
+T = int
+Value = 7
+```
+**Size:** 8 bytes
+**Alignment:** 8 bytes
+'''
+range = "⟦Constant⟧<int, 7> seven;"
+
+[answers.static_member.hover]
+markdown = '''
+**variable** `value` · struct `instantiation_members::Constant<int, 7>`
+
+```cpp
+static constexpr int value = 7
+```
+**Value:** `7`
+'''
+range = "int copied = Constant<int, 7>::⟦value⟧;"
+
+[answers.pack_size.hover]
+markdown = '''
+**struct** `Pack<…>` · namespace `instantiation_members`
+
+```cpp
+template <typename... Ts> struct Pack {
+  using Table = Slots<sizeof...(Ts)>;
+}
+```
+**Template arguments:**
+```cpp
+Ts = int, long, char
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "⟦Pack⟧<int, long, char> pack;"
+
+[answers.outer_parameter.hover]
+markdown = '''
+**struct** `Nested<…>` · struct `instantiation_members::Level<…>`
+
+```cpp
+template <int Inner> struct Nested {
+  static constexpr int outer = Outer;
+}
+```
+**Template arguments:**
+```cpp
+Outer = 1
+Inner = 2
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "Level<1>::⟦Nested⟧<2> nested;"
+
+[answers.dependent_initializer.hover]
+markdown = '''
+**struct** `Doubled<…>` · namespace `instantiation_members`
+
+```cpp
+template <int Size> struct Doubled {
+  static constexpr int capacity = Size * 2;
+}
+```
+**Template arguments:**
+```cpp
+Size = 4
+```
+**Size:** 1 byte
+**Alignment:** 1 byte
+'''
+range = "⟦Doubled⟧<4> doubled;"

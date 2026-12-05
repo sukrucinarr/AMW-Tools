@@ -1,0 +1,115 @@
+[[answers.alias.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'decltype(make_pointer())' with 'int*'"
+compiles = true
+
+[answers.alias.code_actions.edits]
+"main.cpp" = '''
+ int* make_pointer();
+ int* _Nonnull make_nonnull();
+-using Pointer = decltype(make_pointer());
++using Pointer = int*;
+
+ void f(int* pointer, int** table) {
+'''
+
+[[answers.pointer.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const auto' with 'int* const'"
+compiles = true
+
+[answers.pointer.code_actions.edits]
+"main.cpp" = '''
+
+ void f(int* pointer, int** table) {
+-    const auto p = pointer;
++    int* const p = pointer;
+     static_assert(__is_same(decltype(p), int* const));
+     const auto* row = table;
+'''
+
+[[answers.pointee.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const auto' with 'int* const'"
+compiles = true
+
+[answers.pointee.code_actions.edits]
+"main.cpp" = '''
+     const auto p = pointer;
+     static_assert(__is_same(decltype(p), int* const));
+-    const auto* row = table;
++    int* const* row = table;
+     static_assert(__is_same(decltype(row), int* const*));
+     static const auto s = pointer;
+'''
+
+[[answers.specifiers.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const auto' with 'int* const'"
+compiles = true
+
+[answers.specifiers.code_actions.edits]
+"main.cpp" = '''
+     const auto* row = table;
+     static_assert(__is_same(decltype(row), int* const*));
+-    static const auto s = pointer;
++    static int* const s = pointer;
+     static_assert(__is_same(decltype(s), int* const));
+     const static auto t = pointer;
+'''
+
+[answers.parted]
+code_actions = []
+
+[answers.macro]
+code_actions = []
+
+[answers.comment]
+code_actions = []
+
+[answers.hidden]
+code_actions = []
+
+[[answers.nullability.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const auto' with 'int* _Nonnull const'"
+compiles = true
+
+[answers.nullability.code_actions.edits]
+"main.cpp" = '''
+     const /* owned */ auto c = pointer;
+     const STORAGE auto h = pointer;
+-    const auto n = make_nonnull();
++    int* _Nonnull const n = make_nonnull();
+     static_assert(__is_same(decltype(n), int* const));
+     int* const fixed = pointer;
+'''
+
+[[answers.decltype_const.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const decltype(fixed)' with 'int* const'"
+compiles = true
+
+[answers.decltype_const.code_actions.edits]
+"main.cpp" = '''
+     static_assert(__is_same(decltype(n), int* const));
+     int* const fixed = pointer;
+-    const decltype(fixed) d = fixed;
++    int* const d = fixed;
+     static_assert(__is_same(decltype(d), int* const));
+ }
+'''
+
+[[answers.auto_source.code_actions]]
+kind = "refactor.rewrite.expandDeducedType"
+title = "Replace 'const auto' with 'int* const'"
+compiles = true
+
+[answers.auto_source.code_actions.edits]
+"main.cpp" = '''
+
+ auto copied = make_pointer();
+-const auto copy = copied;
++int* const copy = copied;
+ static_assert(__is_same(decltype(copy), int* const));
+'''

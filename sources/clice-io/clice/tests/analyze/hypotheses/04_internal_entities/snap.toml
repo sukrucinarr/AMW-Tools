@@ -1,0 +1,56 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice analyze modules edge app core"]
+stdout = '''
+{
+  "from": "app",
+  "to": "core",
+  "entities": [
+    {
+      "id": "#369944dff0ce14dc path:core/str.h",
+      "entity": "helper",
+      "owner": "core/str.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    },
+    {
+      "id": "#a4a42208cf996f09",
+      "entity": "uses_helper",
+      "owner": "core/str.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    }
+  ]
+}
+'''
+exit = 0
+
+[test."$ clice analyze modules edge core app --move-entity \"#369944dff0ce14dc path:core/str.h=app/helper.h\""]
+stdout = '''
+{
+  "from": "core",
+  "to": "app",
+  "entities": [
+    {
+      "id": "#369944dff0ce14dc path:core/str.h",
+      "entity": "helper",
+      "owner": "app/helper.h",
+      "users": [
+        "core/str.cpp:4",
+        "core/str.h:14"
+      ],
+      "interface": true
+    }
+  ]
+}
+'''
+exit = 0

@@ -1,0 +1,82 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice analyze modules edge app core"]
+stdout = '''
+{
+  "from": "app",
+  "to": "core",
+  "entities": [
+    {
+      "id": "#37678d02f01af111",
+      "entity": "Vec",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    },
+    {
+      "id": "#40f49ce51856d364",
+      "entity": "Vec::x",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    },
+    {
+      "id": "#8551d63cc27a9a18",
+      "entity": "operator+",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    },
+    {
+      "id": "#abb59c9d7198af9f",
+      "entity": "operator+",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    }
+  ]
+}
+'''
+exit = 0
+
+[test."$ clice analyze modules edge app core --move-entity operator+=app/ops.h"]
+stdout = '''
+{
+  "from": "app",
+  "to": "core",
+  "entities": [
+    {
+      "id": "#37678d02f01af111",
+      "entity": "Vec",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    },
+    {
+      "id": "#40f49ce51856d364",
+      "entity": "Vec::x",
+      "owner": "core/vec.h",
+      "users": [
+        "app/main.cpp:4"
+      ],
+      "interface": false
+    }
+  ]
+}
+'''
+exit = 0

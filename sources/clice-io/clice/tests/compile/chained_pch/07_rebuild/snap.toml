@@ -1,0 +1,28 @@
+["a header of the base changes".edited]
+wrong = "the errors inside the headers' function bodies are missing: with background indexing off, the editor reads the headers without their function bodies"
+errors = [
+    {
+        at = "return ⟦area⟧(3) + twice_area(2);",
+        severity = "error",
+        message = "no matching function for call to 'area'",
+        source = "clang",
+        code = "err_ovl_no_viable_function_in_call",
+    },
+]
+
+["two edits in a row".definition]
+definition = ["include/base.h │ inline int ⟦area⟧(long side) {"]
+
+["the base fails to build".broken]
+diagnostics = [
+    {
+        at = '⟦⟧#include "extra.h"',
+        severity = "error",
+        message = "In included file: unknown type name 'missing'",
+        source = "clang",
+        code = "err_unknown_typename",
+    },
+]
+
+["the base is gone while the server runs".definition]
+definition = ["include/base.h │ inline int ⟦area⟧(int side) {"]

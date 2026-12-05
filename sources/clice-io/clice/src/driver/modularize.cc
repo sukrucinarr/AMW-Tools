@@ -1,0 +1,305 @@
+module clice;
+
+import :analysis.facts;
+import :analysis.interface;
+import :analysis.partition;
+import :analysis.rewriting;
+import :analysis.wrapping;
+import :driver.driver;
+import :driver.run;
+import :vfs.file_system;
+import :vfs.path;
+
+namespace clice::driver {
+
+namespace {
+
+/// What the build needs: the wrapped modules, and the program modules the
+/// partition rewrites.
+struct Plan {
+    analysis::Wrapping::Plan wrapping;
+    analysis::Rewriting::Plan rewriting;
+};
+
+/// Where a run writes, and whether it writes mirrors.
+struct OutputOptions {
+    KANNOTATE(
+        &out,
+        description = "Directory to write the modules, macro headers, mirrors and prelude into")
+    std::optional<std::string> out;
+
+    KANNOTATE(&no_mirrors,
+              description =
+                  "Write no mirrors: what still includes a wrapped header parses it "
+                  "beside the import")
+    bool no_mirrors = false;
+};
+
+KANNOTATE_TYPE(struct Merge, description = "Merge the wrappings of several build configurations");
+struct Merge {
+    KANNOTATE(&file,
+              cli::positional = true,
+              cli::meta_var = "<FILE>",
+              description =
+                  "JSON file listing the build configurations to merge, each a name, "
+                  "the preprocessor condition holding in its compilations alone and the "
+                  "--out directory a run for it wrote")
+    std::string file;
+
+    OutputOptions output;
+};
+
+KANNOTATE_TYPE(struct Modularize,
+               description =
+                   "Wrap a partition's libraries as modules over their headers, rewrite "
+                   "its program modules into module units, or merge the wrappings of "
+                   "several build configurations");
+struct Modularize {
+    KANNOTATE(&partition,
+              description =
+                  "JSON file assigning modules by globs, first match wins; a module is wrapped, "
+                  R"("textual": true stays headers, "external": true is std, "provides": )"
+                  R"("std.compat" names who exports its names, "rewrite": true rewrites a )"
+                  R"(program module into module units, its primary interface at "primary")")
+    std::optional<std::string> partition;
+
+    KANNOTATE(&scope,
+              description =
+                  "A glob over paths relative to the project root, absolute ones "
+                  "outside it: the files the partition and the program span")
+    std::vector<std::string> scope;
+
+    KANNOTATE(&std,
+              description =
+                  "libc++'s module sources (share/libc++/v1): the partition's std "
+                  "module is imported as std.compat")
+    std::string std;
+
+    OutputOptions output;
+    ProjectOptions where;
+    KANNOTATE(&operation, cli::meta_var = "<operation>")
+    std::optional<std::variant<Merge>> operation;
+};
+
+struct MergeFile {
+    struct Configuration {
+        std::string name;
+        std::string condition;
+        /// Relative to the merge file unless absolute.
+        std::string out;
+    };
+
+    std::vector<Configuration> configurations;
+};
+
+std::string join_path(llvm::StringRef base, llvm::StringRef relative) {
+    std::string joined(base);
+    path::push(joined, relative, path::Style::Posix);
+    return joined;
+}
+
+/// The paths a run's manifest lists. A hand-edited one reaches nothing
+/// outside its directory.
+llvm::SmallVector<llvm::StringRef> manifest_paths(llvm::StringRef manifest) {
+    llvm::SmallVector<llvm::StringRef> paths;
+    manifest.split(paths, '\n', -1, false);
+    paths.erase(ranges::remove_if(paths,
+                                  [](llvm::StringRef path) {
+                                      return path.starts_with("/") || path.contains("..");
+                                  })
+                    .begin(),
+                paths.end());
+    return paths;
+}
+
+/// Write the files whose content changed, so a regeneration rebuilds only
+/// what it touched, and remove the files the previous run wrote that this
+/// one no longer produces: a stale empty header in a mirror would hide the
+/// real one. The manifest `.modularize` lists what a run wrote; nothing else
+/// under `out` is touched.
+std::expected<void, std::string> write_files(llvm::StringRef out,
+                                             llvm::ArrayRef<analysis::Wrapping::File> files) {
+    auto at = [&](llvm::StringRef relative) {
+        return join_path(out, relative);
+    };
+    llvm::StringSet<> written;
+    std::string manifest;
+    for(auto& file: files) {
+        written.insert(file.path);
+        manifest += file.path + "\n";
+        auto path = at(file.path);
+        if(auto existing = vfs::read_text(path); existing && *existing == file.content) {
+            continue;
+        }
+        if(auto made = vfs::create_directories(path::parent(path)); !made) {
+            return std::unexpected(std::format("{}", made.error()));
+        }
+        if(auto written = vfs::write_file(path, file.content); !written) {
+            return std::unexpected(std::format("{}", written.error()));
+        }
+    }
+    if(auto previous = vfs::read_text(at(".modularize"))) {
+        for(auto relative: manifest_paths(*previous)) {
+            if(written.contains(relative)) {
+                continue;
+            }
+            if(auto removed = vfs::remove(at(relative)); !removed) {
+                return std::unexpected(std::format("{}", removed.error()));
+            }
+        }
+    }
+    if(auto written = vfs::write_file(at(".modularize"), manifest); !written) {
+        return std::unexpected(std::format("{}", written.error()));
+    }
+    return {};
+}
+
+std::expected<std::vector<analysis::Configuration>, std::string>
+    read_configurations(llvm::StringRef path) {
+    auto text = vfs::read_text(path);
+    if(!text) {
+        return std::unexpected(std::format("{}", text.error()));
+    }
+    MergeFile file;
+    if(auto result = json::from_string(*text, file); !result) {
+        return std::unexpected(
+            std::format("{} is not a merge file: {}", path.str(), result.error().message));
+    }
+    std::vector<analysis::Configuration> configurations;
+    for(auto& entry: file.configurations) {
+        auto out = path::join(path::parent(path), entry.out);
+        auto manifest = vfs::read_text(join_path(out, ".modularize"));
+        if(!manifest) {
+            return std::unexpected(
+                std::format("configuration {}: {} holds no modularize output", entry.name, out));
+        }
+        auto& configuration = configurations.emplace_back(analysis::Configuration{
+            .name = std::move(entry.name),
+            .condition = std::move(entry.condition),
+        });
+        for(auto relative: manifest_paths(*manifest)) {
+            auto content = vfs::read_text(join_path(out, relative));
+            if(!content) {
+                return std::unexpected(std::format("{}", content.error()));
+            }
+            configuration.files.push_back({relative.str(), std::move(*content)});
+        }
+    }
+    return configurations;
+}
+
+int run(Merge& opts) {
+    if(!opts.output.out) {
+        return fail("modularize merge needs --out");
+    }
+    auto configurations = read_configurations(opts.file);
+    if(!configurations) {
+        return fail(configurations.error());
+    }
+    auto merged = analysis::merge(*configurations, !opts.output.no_mirrors);
+    if(!merged) {
+        return fail(merged.error());
+    }
+    if(auto written = write_files(Spelling(*opts.output.out, Spelling::cwd()).str(), merged->files);
+       !written) {
+        return fail(written.error());
+    }
+    print_json(Plan{.wrapping = std::move(merged->plan)});
+    return 0;
+}
+
+int run(Modularize& opts) {
+    if(!opts.partition || !opts.output.out) {
+        print_json(Failure{.error = "modularize needs --partition and --out"});
+        return 2;
+    }
+    auto libcxx = analysis::read_std_modules(opts.std);
+    if(!libcxx) {
+        return fail(libcxx.error());
+    }
+    auto spec = analysis::read_partition({}, *opts.partition, *libcxx);
+    if(!spec) {
+        return fail(spec.error());
+    }
+    auto opened = open_for_analysis(opts.where);
+    if(!opened) {
+        return fail(std::move(opened.error()));
+    }
+    auto loaded = analysis::load_facts((*opened)->project, opts.scope);
+    if(!loaded) {
+        print_json(Failure{.error = std::move(loaded.error().message),
+                           .stale = std::move(loaded.error().dropped)});
+        return (*opened)->project.index.damaged() ? 2 : 1;
+    }
+    auto partition = analysis::partition(loaded->facts, *spec);
+    if(!partition) {
+        return fail(partition.error());
+    }
+    auto interfaces = analysis::interfaces(loaded->facts, *partition);
+    auto wrapping =
+        analysis::wrap(*partition, interfaces, *libcxx, loaded->root, !opts.output.no_mirrors);
+    if(!wrapping) {
+        return fail(wrapping.error());
+    }
+
+    Spelling out_spelling(*opts.output.out, Spelling::cwd());
+    llvm::StringRef out = out_spelling;
+    std::optional<analysis::Rewriting> rewriting;
+    if(ranges::any_of(partition->primaries, [](auto& primary) { return !primary.empty(); })) {
+        // The wrapping's headers by their paths from the project root,
+        // which the rewritten files' include path holds.
+        CanonicalPath canonical_out(out_spelling);
+        llvm::StringRef wrapping_dir = canonical_out;
+        auto inside = wrapping_dir.consume_front(loaded->root) && wrapping_dir.consume_front("/");
+        if(!inside) {
+            wrapping_dir = out;
+        }
+        analysis::WrappedModules wrapped{
+            .macros = join_path(wrapping_dir, wrapping->plan.macros),
+            .prelude = join_path(wrapping_dir, wrapping->plan.prelude),
+        };
+        if(!wrapping->plan.std_sources.empty()) {
+            wrapped.imports.push_back("std.compat");
+        }
+        for(auto& module: wrapping->plan.modules) {
+            wrapped.imports.push_back(module.name);
+        }
+        auto rewritten =
+            analysis::rewrite(loaded->facts, *partition, interfaces, wrapped, loaded->root);
+        if(!rewritten) {
+            return fail(rewritten.error());
+        }
+        rewriting = std::move(*rewritten);
+    }
+
+    if(auto written = write_files(out, wrapping->files); !written) {
+        return fail(written.error());
+    }
+    Plan plan{.wrapping = std::move(wrapping->plan)};
+    if(rewriting) {
+        for(auto& file: rewriting->files) {
+            auto path = join_path(loaded->root, file.path);
+            if(auto made = vfs::create_directories(path::parent(path)); !made) {
+                return fail(std::format("{}", made.error()));
+            }
+            if(auto written = vfs::write_text(path, file.content, file.bom); !written) {
+                return fail(std::format("{}", written.error()));
+            }
+        }
+        for(auto& removed: rewriting->plan.removed) {
+            auto path = join_path(loaded->root, removed);
+            if(auto gone = vfs::remove(path); !gone) {
+                return fail(std::format("{}", gone.error()));
+            }
+        }
+        plan.rewriting = std::move(rewriting->plan);
+    }
+    print_json(plan);
+    return 0;
+}
+
+[[maybe_unused]] const bool added = cli::add_command<Subcommands>(dispatch<Modularize>);
+
+}  // namespace
+
+}  // namespace clice::driver

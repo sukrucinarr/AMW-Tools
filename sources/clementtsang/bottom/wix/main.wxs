@@ -1,0 +1,275 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+  Copyright (C) 2017 Christopher R. Field.
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
+<!--
+  The release workflow provides the following variables at installer build time:
+
+  CargoTargetBinDir = The complete path to the directory containing the
+                      binaries to include.
+  CargoTargetDir    = The path to the directory for the build artifacts, i.e.
+                      "target".
+  Version           = The version of the Rust package.
+-->
+
+<Wix
+    xmlns='http://wixtoolset.org/schemas/v4/wxs'
+    xmlns:ui='http://wixtoolset.org/schemas/v4/wxs/ui'>
+
+    <!--
+      Scope='perUserOrMachine' makes this a dual-purpose package: it can install
+      per-machine (elevated, into Program Files) or per-user (non-elevated, into
+      %LocalAppData%).
+      
+      Note that winget's user scope drives the per-user path silently via MSIINSTALLPERUSER=1
+    -->
+    <Package
+        Name='bottom'
+        UpgradeCode='3C90C27D-8372-4C82-B03C-020393CB983D'
+        Manufacturer='Clement Tsang'
+        Language='1033'
+        Codepage='1252'
+        Version='$(var.Version)'
+        InstallerVersion='500'
+        Compressed='yes'
+        Scope='perUserOrMachine'>
+
+        <SummaryInformation
+            Keywords='Installer'
+            Description='A customizable cross-platform graphical process/system monitor for the terminal. Supports Linux, macOS, and Windows.'
+            Manufacturer='Clement Tsang'
+            />
+
+        <MajorUpgrade
+            Schedule='afterInstallInitialize'
+            AllowSameVersionUpgrades='yes'
+            DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
+
+        <Media Id='1' Cabinet='media1.cab' EmbedCab='yes' DiskPrompt='CD-ROM #1'/>
+        <Property Id='DiskPrompt' Value='bottom Installation'/>
+
+        <!--
+          Default install location is Program Files (used for per-machine
+          installs). For per-user installs the SetProperty below overrides
+          APPLICATIONFOLDER to point at %LocalAppData%\Programs\bottom before
+          costing, so a non-elevated user can write to it.
+        -->
+        <StandardDirectory Id='ProgramFiles6432Folder'>
+            <Directory Id='APPLICATIONFOLDER' Name='bottom'>
+                <!--
+                  Disabling the license sidecar file in the installer is a two step process:
+
+                  1. Comment out or remove the `Component` tag along with its contents.
+                  2. Comment out or remove the `ComponentRef` tag with the "License" Id
+                     attribute value further down in this file.
+                -->
+                <Component Id='License' Guid='*'>
+                    <File Id='LicenseFile'
+                        DiskId='1'
+                        Source='wix\License.rtf'
+                        KeyPath='yes'/>
+                </Component>
+
+                <Directory Id='Completions' Name='completions'>
+                  <Component Id='btmPowershell' Guid='*'>
+                    <File
+                        Id='btmPs1'
+                        Name='_btm.ps1'
+                        DiskId='1'
+                        Source='$(var.CargoTargetDir)\tmp\bottom\completion\_btm.ps1'
+                        KeyPath='yes'/>
+                  </Component>
+
+                  <Component Id='btmNu' Guid='*'>
+                    <File
+                        Id='btmNu'
+                        Name='btm.nu'
+                        DiskId='1'
+                        Source='$(var.CargoTargetDir)\tmp\bottom\completion\btm.nu'
+                        KeyPath='yes'/>
+                  </Component>
+
+                  <Component Id='btmFish' Guid='*'>
+                    <File
+                        Id='btmFish'
+                        Name='btm.fish'
+                        DiskId='1'
+                        Source='$(var.CargoTargetDir)\tmp\bottom\completion\btm.fish'
+                        KeyPath='yes'/>
+                  </Component>
+
+                  <Component Id='btmBash' Guid='*'>
+                    <File
+                        Id='btmBash'
+                        Name='btm.bash'
+                        DiskId='1'
+                        Source='$(var.CargoTargetDir)\tmp\bottom\completion\btm.bash'
+                        KeyPath='yes'/>
+                  </Component>
+
+                  <Component Id='btmZsh' Guid='*'>
+                    <File
+                        Id='btmZsh'
+                        Name='_btm'
+                        DiskId='1'
+                        Source='$(var.CargoTargetDir)\tmp\bottom\completion\_btm'
+                        KeyPath='yes'/>
+                  </Component>
+                </Directory>
+
+                <Directory Id='Bin' Name='bin'>
+                    <!--
+                      Two PATH components, gated on scope:
+                      - Path (per-machine): writes the system PATH; requires elevation.
+                      - UserPath (per-user): writes the user PATH; no elevation needed.
+                      ALLUSERS resolves to 1 for per-machine installs and empty for
+                      per-user installs, so exactly one of these is installed.
+                    -->
+                    <Component Id='Path' Guid='15D841CF-0363-4DBB-BF55-ECCB43B9EB03' KeyPath='yes' Condition='ALLUSERS'>
+                        <Environment
+                            Id='PATH'
+                            Name='PATH'
+                            Value='[Bin]'
+                            Permanent='no'
+                            Part='last'
+                            Action='set'
+                            System='yes'/>
+                    </Component>
+                    <Component Id='UserPath' Guid='9A690C7B-4694-4DBF-9846-676943D0D166' KeyPath='yes' Condition='NOT ALLUSERS'>
+                        <Environment
+                            Id='UserPATH'
+                            Name='PATH'
+                            Value='[Bin]'
+                            Permanent='no'
+                            Part='last'
+                            Action='set'
+                            System='no'/>
+                    </Component>
+                    <Component Id='binary0' Guid='*'>
+                        <File
+                            Id='exe0'
+                            Name='btm.exe'
+                            DiskId='1'
+                            Source='$(var.CargoTargetBinDir)\btm.exe'
+                            KeyPath='yes'/>
+                    </Component>
+                </Directory>
+            </Directory>
+        </StandardDirectory>
+
+        <Feature
+            Id='Binaries'
+            Title='Application'
+            Description='Installs all binaries and the license.'
+            Level='1'
+            ConfigurableDirectory='APPLICATIONFOLDER'
+            AllowAdvertise='no'
+            Display='expand'
+            AllowAbsent='no'>
+            <!--
+              Comment out or remove the following `ComponentRef` tag to remove
+              the license sidecar file from the installer.
+            -->
+            <ComponentRef Id='License'/>
+
+            <ComponentRef Id='btmPowershell'/>
+            <ComponentRef Id='btmNu'/>
+            <ComponentRef Id='btmFish'/>
+            <ComponentRef Id='btmBash'/>
+            <ComponentRef Id='btmZsh'/>
+
+            <ComponentRef Id='binary0'/>
+
+            <Feature
+                Id='Environment'
+                Title='PATH Environment Variable'
+                Description='Add the install location of the [ProductName] executable to the PATH environment variable. This allows the [ProductName] executable to be called from any location.'
+                Level='1'
+                AllowAbsent='yes'>
+                <ComponentRef Id='Path'/>
+                <ComponentRef Id='UserPath'/>
+            </Feature>
+        </Feature>
+
+        <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
+
+
+        <!--
+          Uncomment the following `Icon` and `Property` tags to change the product icon.
+
+          The product icon is the graphic that appears in the Add/Remove
+          Programs control panel for the application.
+        -->
+        <!--<Icon Id='ProductICO' SourceFile='wix\Product.ico'/>-->
+        <!--<Property Id='ARPPRODUCTICON' Value='ProductICO' />-->
+
+        <Property Id='ARPHELPLINK' Value='https://bottom.pages.dev/stable'/>
+        <Property Id='ApplicationFolderName' Value='bottom'/>
+        <Property Id='WixAppFolder' Value='WixPerMachineFolder'/>
+  
+        <CustomAction Id='OverridePerMachineFolder'
+            Property='WixPerMachineFolder'
+            Value='[ProgramFiles64Folder][ApplicationFolderName]'
+            Execute='immediate'/>
+        <InstallUISequence>
+            <Custom Action='OverridePerMachineFolder' After='WixSetDefaultPerMachineFolder'/>
+        </InstallUISequence>
+        <InstallExecuteSequence>
+            <Custom Action='OverridePerMachineFolder' After='WixSetDefaultPerMachineFolder'/>
+        </InstallExecuteSequence>
+
+        <ui:WixUI Id='WixUI_Advanced'/>
+        <!--
+          Disabling the EULA dialog in the installer is a two step process:
+
+             1. Uncomment the following two `Publish` tags
+             2. Comment out or remove the `<WiXVariable Id='WixUILicenseRtf'...` tag further down
+
+        -->
+        <!--<Publish Dialog='WelcomeDlg' Control='Next' Event='NewDialog' Value='CustomizeDlg' Order='99'>1</Publish>-->
+        <!--<Publish Dialog='CustomizeDlg' Control='Back' Event='NewDialog' Value='WelcomeDlg' Order='99'>1</Publish>-->
+
+        <!--
+          Disabling the EULA dialog in the installer requires commenting out
+          or removing the following `WixVariable` tag
+        -->
+        <WixVariable Id='WixUILicenseRtf' Value='wix\License.rtf'/>
+
+
+        <!--
+          Uncomment the next `WixVariable` tag to customize the installer's
+          Graphical User Interface (GUI) and add a custom banner image across
+          the top of each screen. See the WiX Toolset documentation for details
+          about customization.
+
+          The banner BMP dimensions are 493 x 58 pixels.
+        -->
+        <!--<WixVariable Id='WixUIBannerBmp' Value='wix\Banner.bmp'/>-->
+
+
+        <!--
+          Uncomment the next `WixVariable` tag to customize the installer's
+          Graphical User Interface (GUI) and add a custom image to the first
+          dialog, or screen. See the WiX Toolset documentation for details about
+          customization.
+
+          The dialog BMP dimensions are 493 x 312 pixels.
+        -->
+        <!--<WixVariable Id='WixUIDialogBmp' Value='wix\Dialog.bmp'/>-->
+
+    </Package>
+
+</Wix>

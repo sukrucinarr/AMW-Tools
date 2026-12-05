@@ -1,0 +1,29 @@
+import { test } from "@clice/tools/testing";
+
+test("a wrong type is an error", async (t) => {
+    const s = await t.start();
+    await t.show("clice.toml", s.pushes("clice.toml"));
+    await t.show("main.cpp", s.diagnostics("main.cpp"));
+});
+
+// The next server publishes an empty list for the fixed file, which clears
+// what an editor still shows from the last session.
+test("the fix clears it", async (t) => {
+    const s = await t.start();
+    await t.show("broken", s.pushes("clice.toml"));
+    await s.offline(() => {
+        t.disk.write("clice.toml", "poll_seconds = 30\n");
+    });
+    await t.show("fixed", s.pushes("clice.toml"));
+});
+
+// Saving the fix restarts the server, which serves the project.
+test("saving the fix serves", async (t) => {
+    const s = await t.start();
+    s.open("main.cpp");
+    await t.show("broken", s.documentSymbols("main.cpp"));
+    t.disk.write("clice.toml", "poll_seconds = 30\n");
+    await s.poll("workspace");
+    await t.show("asked", await s.restarted());
+    await t.show("fixed", s.documentSymbols("main.cpp"));
+});

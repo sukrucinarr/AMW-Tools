@@ -1,0 +1,335 @@
+["renames the set"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["renames the set"."$ clice refactor rename scale resize --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "scale",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#4dec092aa59fa14a",
+        "newName": "resize",
+        "edits": 4,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 5,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 2,
+            "column": 8,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 3,
+            "column": 45,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 5,
+            "column": 20,
+            "name": "scale",
+            "newName": "resize"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["renames one overload"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["renames one overload"."$ clice query definition main.cpp:2:8"]
+stdout = '''
+{
+  "result": {
+    "name": "scale",
+    "kind": "Function",
+    "symbol": "#3333d979512f6c74",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "double scale(double x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["renames one overload"."$ clice refactor rename \"#3333d979512f6c74\" resize --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "#3333d979512f6c74",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#3333d979512f6c74",
+        "newName": "resize",
+        "edits": 1,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 2,
+            "column": 8,
+            "name": "scale",
+            "newName": "resize"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [
+      {
+        "file": "${WS}/main.cpp",
+        "line": 3,
+        "column": 45,
+        "name": "scale",
+        "reason": "the name here also refers to `scale`, another candidate of a dependent call",
+        "text": "template <typename T> T twice(T v) { return scale(v) * 2; }"
+      }
+    ],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["lists both overloads"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 5 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["lists both overloads"."$ clice query definition main.cpp:1:5"]
+stdout = '''
+{
+  "result": {
+    "name": "scale",
+    "kind": "Function",
+    "symbol": "#4dec092aa59fa14a",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 1,
+      "endLine": 1,
+      "text": "int scale(int x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["lists both overloads"."$ clice query definition main.cpp:2:8"]
+stdout = '''
+{
+  "result": {
+    "name": "scale",
+    "kind": "Function",
+    "symbol": "#3333d979512f6c74",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/main.cpp",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "double scale(double x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["lists both overloads"."$ clice refactor rename --spec same.txt --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": 1,
+        "locator": "#4dec092aa59fa14a",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#4dec092aa59fa14a",
+        "newName": "resize",
+        "edits": 3,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      },
+      {
+        "line": 2,
+        "locator": "#3333d979512f6c74",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#3333d979512f6c74",
+        "newName": "resize",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 5,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 2,
+            "column": 8,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 3,
+            "column": 45,
+            "name": "scale",
+            "newName": "resize"
+          },
+          {
+            "line": 5,
+            "column": 20,
+            "name": "scale",
+            "newName": "resize"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["lists both overloads"."$ clice refactor rename --spec apart.txt --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": 1,
+        "locator": "#4dec092aa59fa14a",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#4dec092aa59fa14a",
+        "newName": "grow",
+        "edits": 2,
+        "conflicts": [
+          "the name at ${WS}/main.cpp:3 also refers to `scale`, which another rename makes `shrink`"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      },
+      {
+        "line": 2,
+        "locator": "#3333d979512f6c74",
+        "name": "scale",
+        "kind": "Function",
+        "symbol": "#3333d979512f6c74",
+        "newName": "shrink",
+        "edits": 1,
+        "conflicts": [
+          "the name at ${WS}/main.cpp:3 also refers to `scale`, which another rename makes `grow`"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 5,
+            "name": "scale",
+            "newName": "grow"
+          },
+          {
+            "line": 2,
+            "column": 8,
+            "name": "scale",
+            "newName": "shrink"
+          },
+          {
+            "line": 5,
+            "column": 20,
+            "name": "scale",
+            "newName": "grow"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1

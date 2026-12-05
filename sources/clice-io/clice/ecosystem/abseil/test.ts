@@ -1,0 +1,96 @@
+import { perf, regression, type PerfFile } from "@clice/tools/ecosystem";
+
+regression({
+    known: [
+        {
+            issue: "10-24#7",
+            why: "in templates and macro arguments the open file's highlights hold more than the unit's own",
+            kind: "disagree",
+            request: "highlights",
+            // Every line the server adds, and inspect's empty answer.
+            detail: /^(?:\+.*|-highlights = \[\])$/m,
+        },
+        {
+            issue: "10-21#17",
+            why: "the macro naming an #include's header in the preamble gets no macro token from the server",
+            kind: "disagree",
+            request: "semanticTokens",
+            file: "absl/debugging/stacktrace.cc",
+            detail: /^-\s+\{ at = "#include ⟦ABSL_STACKTRACE_INL_HEADER⟧", type = "macro" \},$/m,
+        },
+    ],
+});
+
+/// A 5,000-line test, heavy with templates.
+const rawHashSet: PerfFile = {
+    file: "absl/container/internal/raw_hash_set_test.cc",
+    symbol: {
+        after: "TEST(GrowthInfoViewTest, GetGrowthLeft) {",
+        at: "growth_info->⟦InitGrowthLeftNoDeleted⟧(/*growth_left=*/5, kCapacity);",
+    },
+    call: {
+        after: "TEST(GrowthInfoViewTest, GetGrowthLeft) {",
+        at: "growth_info->InitGrowthLeftNoDeleted(⟦⟧/*growth_left=*/5, kCapacity);",
+    },
+    member: {
+        after: "TEST(GrowthInfoViewTest, GetGrowthLeft) {",
+        at: "EXPECT_EQ(growth_info->⟦⟧GetGrowthLeftLowerBound(), 5);",
+    },
+    unqualified: {
+        after: "TEST(GrowthInfoViewTest, GetGrowthLeft) {",
+        at: "Gro⟦⟧wthInfoAllocator growth_info(kCapacity);",
+    },
+    template: "return c.⟦⟧common().TombstonesCount();",
+};
+
+perf("editing", { configuration: "clang" }, async (p) => {
+    await p.coldStart(rawHashSet, { runs: 5 });
+    await p.index(rawHashSet);
+    await p.warmStart(rawHashSet, { runs: 5 });
+    await p.editLoop(rawHashSet, { edits: 20 });
+    await p.warmRequests(rawHashSet, { repeats: 30 });
+});
+
+perf("sessions", { configuration: "clang" }, async (p) => {
+    const files = await p.pick({ sources: 20, headers: 10 });
+    await p.index(rawHashSet);
+    await p.session([...files.slice(0, 10), ...files.slice(20, 25)]);
+    await p.sample(files);
+    await p.references(
+        "absl/strings/str_cat.h",
+        "[[nodiscard]] std::string ⟦StrCat⟧(const AlphaNum& a, const AlphaNum& b);",
+    );
+    await p.references("absl/status/status.h", "ABSL_MUST_USE_RESULT bool ⟦ok⟧() const;");
+});
+
+perf("endurance", { configuration: "clang" }, async (p) => {
+    const files = await p.pick({ sources: 20, headers: 10 });
+    await p.index(rawHashSet);
+    await p.soak(rawHashSet, { edits: 300 });
+    await p.idle(rawHashSet, { edits: 15 });
+    await p.long([...files.slice(0, 10), ...files.slice(20, 25)], { minutes: 45 });
+});
+
+perf("index-load", { configuration: "clang" }, async (p) => {
+    await p.duringIndex(rawHashSet, { minutes: 30 });
+    await p.index(rawHashSet, { hold: 180 });
+});
+
+perf(
+    "limited",
+    {
+        configuration: "clang",
+        platforms: ["linux"],
+    },
+    async (p) => {
+        await p.limitedIndex(rawHashSet, { mb: 1500 });
+        await p.limitedIndex(rawHashSet, { mb: 1000 });
+    },
+);
+
+perf("msvc", { configuration: "msvc" }, async (p) => {
+    const files = await p.pick({ sources: 10, headers: 5 });
+    await p.index(rawHashSet);
+    await p.session(files);
+    await p.sample(files);
+});

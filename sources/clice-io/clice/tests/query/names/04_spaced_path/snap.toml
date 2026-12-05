@@ -1,0 +1,45 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 2 file shards (# KB), 1 symbol.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query document-symbols \"my dir/util.h\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "kind": "Function",
+        "startLine": 2,
+        "endLine": 2,
+        "symbol": "#cd4d14946966529c path:\"${WS}/my dir/util.h\""
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#cd4d14946966529c path:\\\"${WS}/my dir/util.h\\\"\""]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#cd4d14946966529c path:\"${WS}/my dir/util.h\"",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/my dir/util.h",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "static int helper(int x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0

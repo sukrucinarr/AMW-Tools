@@ -1,0 +1,741 @@
+/**
+ * End-to-end test of the built-in archive: setup without Paperless-ngx, upload, the document page,
+ * trash. Runs against its own demo server (playwright.builtin.config.ts).
+ */
+import { expect, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
+import { makePdf } from '../test/helpers/pdf.js';
+import { makeBarcodePdf } from '../test/helpers/barcodes.js';
+import { de as germanTexts } from '../src/web/i18n/de/index.js';
+
+/** Requests as the pages of the app send them: with the header the server wants for changes (CSRF, app.ts). */
+function appRequest(page: Page) {
+  const headers = { 'X-Requested-With': 'Paperless-AI' };
+  type Options = Parameters<Page['request']['post']>[1];
+  const withHeader = (o: Options = {}) => ({ ...o, headers: { ...headers, ...(o?.headers ?? {}) } });
+  return {
+    post: (url: string, o?: Options) => page.request.post(url, withHeader(o)),
+    put: (url: string, o?: Options) => page.request.put(url, withHeader(o)),
+    patch: (url: string, o?: Options) => page.request.patch(url, withHeader(o)),
+    delete: (url: string, o?: Options) => page.request.delete(url, withHeader(o)),
+  };
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(() => localStorage.setItem('pai-support-snoozed-until', String(Date.now() + 86_400_000)));
+});
+
+const USER = 'owner';
+const PASSWORD = 'e2e-password-123';
+
+async function login(page: Page) {
+  const home = page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening|night)/ });
+  await page.goto('/login');
+  // Every test signs in: the sign-in rate limit can answer "retry in N seconds" – then wait and retry.
+  for (let attempt = 0; attempt < 3 && page.url().endsWith('/login'); attempt++) {
+    await page.fill('#username', USER);
+    await page.fill('#password', PASSWORD);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    const limited = page.getByRole('alert').filter({ hasText: /Rate limit exceeded/ });
+    await expect(home.or(limited)).toBeVisible();
+    if (await home.isVisible()) return;
+    const seconds = Number(/retry in (\d+)/.exec((await limited.textContent()) ?? '')?.[1] ?? 30);
+    await page.waitForTimeout((seconds + 1) * 1000);
+  }
+  await expect(home).toBeVisible();
+}
+
+test('setup wizard sets up the built-in archive', async ({ page, request }) => {
+  const info = (await (await request.get('/__demo/info')).json()) as { llmUrl: string };
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/setup$/);
+  // A fresh installation can also be restored from a backup (#1076); here it is set up anew.
+  await page.getByRole('button', { name: 'Restore from a backup instead' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Restore from a backup' })).toBeVisible();
+  await expect(page.getByText('No backups in this folder.')).toBeVisible();
+  await page.getByRole('button', { name: 'Set up anew instead' }).click();
+  await page.getByLabel('Username').fill(USER);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Confirm password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  await page.getByRole('radio', { name: /Built-in archive/ }).click();
+  await page.getByLabel('Name of the first library').fill('Familie');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // No Paperless-ngx step.
+  await page.getByRole('radio', { name: /OpenAI-compatible/ }).click();
+  await page.getByPlaceholder('https://api.example.com/v1').fill(info.llmUrl);
+  await page.getByPlaceholder('deepseek-chat').fill('mock-gpt');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  // The first prompt: whose archive it is, the language and the titles (#1083).
+  await expect(page.getByRole('heading', { name: 'How should the AI write?' })).toBeVisible();
+  const owners = page.getByPlaceholder('e.g. Max Mustermann, Mustermann GmbH');
+  await owners.fill('Familie Muster');
+  await owners.press('Enter');
+  await page.getByRole('radio', { name: /Always one language/ }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText(/Built-in · library “Familie”/)).toBeVisible();
+  await expect(page.getByText('Always in German')).toBeVisible();
+  await page.getByRole('button', { name: 'Finish setup' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening|night)/ })).toBeVisible();
+  // The prompt of the wizard is the system prompt now.
+  const settings = (await (await page.request.get('/api/settings')).json()) as {
+    config: { processing: { systemPrompt: string; promptWizard: { used: boolean; owners: string[]; language: string } } };
+  };
+  expect(settings.config.processing.promptWizard).toMatchObject({ used: true, owners: ['Familie Muster'], language: 'fixed' });
+  expect(settings.config.processing.systemPrompt).toContain('Familie Muster');
+  expect(settings.config.processing.systemPrompt).toContain('in German');
+});
+
+test('uploads a document, which is stored, read and analysed', async ({ page }) => {
+  await login(page);
+  await page.goto('/inbox');
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'stromrechnung.pdf',
+    mimeType: 'application/pdf',
+    buffer: makePdf([['Stadtwerke München GmbH', 'Stromrechnung Nr. SR-2024-0315', 'Gesamtbetrag: 84,20 EUR']]),
+  });
+  // The upload of this session: sent, stored in the background, then linked.
+  const open = page.getByRole('link', { name: 'Open', exact: true });
+  await expect(open).toBeVisible();
+  await expect(page.getByText('1 of 1 stored')).toBeVisible();
+  await open.click();
+  await expect(page).toHaveURL(/\/documents\/\d+$/);
+  await page.getByRole('tab', { name: 'Text' }).click();
+  await expect(page.getByRole('textbox', { name: 'Text of the document' })).toHaveValue(/Stromrechnung Nr\. SR-2024-0315/);
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await expect(page.getByText('Added to the archive')).toBeVisible();
+});
+
+test('deletes to the trash and restores', async ({ page }) => {
+  await login(page);
+  await page.goto('/documents');
+  await page
+    .getByRole('link')
+    .filter({ hasText: /SR-2024-0315|stromrechnung/i })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/\/documents$/);
+  await page.goto('/trash');
+  await expect(page.getByText(/deleted/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Restore', exact: true }).first().click();
+  await expect(page.getByText('The trash is empty')).toBeVisible();
+});
+
+test('adds a version, compares the texts, switches back with undo', async ({ page }) => {
+  await login(page);
+  await page.goto('/documents');
+  await page
+    .getByRole('link')
+    .filter({ hasText: /SR-2024-0315|stromrechnung/i })
+    .first()
+    .click();
+  await page.getByRole('tab', { name: /^Versions/ }).click();
+  await page.getByLabel('File of the new version').setInputFiles({
+    name: 'stromrechnung-korrigiert.pdf',
+    mimeType: 'application/pdf',
+    buffer: makePdf([['Stadtwerke München GmbH', 'Stromrechnung Nr. SR-2024-0315 (Korrektur)', 'Gesamtbetrag: 79,90 EUR']]),
+  });
+  await page.getByLabel('Comment (optional)').fill('korrigierte Rechnung');
+  await page.getByRole('button', { name: 'Add version' }).click();
+  await expect(page.getByText('korrigierte Rechnung')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Versions (2)' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Compare' }).click();
+  const diff = page.getByLabel('Text differences');
+  await expect(diff).toContainText('79,90 EUR');
+  await expect(diff).toContainText('84,20 EUR');
+
+  // The new version is undone from the activity: version 1 is current again.
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  const added = page.getByRole('listitem').filter({ hasText: 'New version' });
+  await added.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Undo' }).click();
+  await expect(added.getByText('undone')).toBeVisible();
+  await page.getByRole('tab', { name: 'Text' }).click();
+  await expect(page.getByRole('textbox', { name: 'Text of the document' })).toHaveValue(/84,20 EUR/);
+});
+
+test('creates a library and adds a member with a role', async ({ page }) => {
+  await login(page);
+  // A second account to add as a member.
+  expect(
+    (await appRequest(page).post('/api/users', { data: { username: 'kim', password: 'kim-password-123', role: 'member' } })).ok(),
+  ).toBe(true);
+  await page.goto('/libraries');
+  await expect(page.getByText('Familie')).toBeVisible();
+  await page.getByRole('button', { name: 'New library' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Verein');
+  await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('dialog', { name: 'Verein' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Members' }).click();
+  await page.getByLabel('Add').selectOption({ label: 'kim' });
+  await page.getByLabel('Role', { exact: true }).selectOption('editor');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Save members' }).click();
+  await expect(page.getByText('Members saved')).toBeVisible();
+  await expect(page.getByLabel('Role of kim')).toHaveValue('editor');
+});
+
+test('sets the default library for uploads and limits an API key to a library', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=account');
+  await page.getByLabel('Default library').selectOption({ label: 'Verein' });
+  await expect(page.getByText('Default library saved')).toBeVisible();
+  await page.goto('/inbox');
+  await expect(page.getByLabel('Library').locator('option').first()).toHaveText('Default (Verein)');
+
+  await page.goto('/settings?tab=keys');
+  await page.getByRole('button', { name: 'New key' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Scanner');
+  await dialog.getByLabel('Upload documents').check();
+  await dialog.getByLabel('Familie').check();
+  await dialog.getByRole('button', { name: 'Create key' }).click();
+  await expect(dialog.getByText('Copy the key now')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  const row = page.getByRole('listitem').filter({ hasText: 'Scanner' });
+  await expect(row.getByText('Familie')).toBeVisible();
+  // Back to the oldest library, so the following tests upload where they expect.
+  await page.goto('/settings?tab=account');
+  await page.getByLabel('Default library').selectOption({ index: 0 });
+  await expect(page.getByText('Default library saved')).toBeVisible();
+});
+
+test('builds a workflow, tests it and runs it on a document', async ({ page }) => {
+  await login(page);
+  await page.goto('/workflows/new');
+  await page.getByLabel('Name', { exact: true }).fill('Strom markieren');
+  await page.getByLabel('Trigger', { exact: true }).selectOption('manual');
+  await page.getByLabel('Condition to add').selectOption('text');
+  await page.getByRole('button', { name: 'Add condition' }).click();
+  await page.getByLabel('Text contains').fill('Stadtwerke');
+  await page.getByLabel('Action to add').selectOption('add_tags');
+  await page.getByRole('button', { name: 'Add action' }).click();
+  await page.getByRole('region', { name: 'Then' }).getByRole('combobox', { name: 'Add…' }).fill('Energie');
+  await page.getByRole('region', { name: 'Then' }).getByRole('combobox', { name: 'Add…' }).press('Enter');
+
+  // Dry run: nothing is written, the planned change is shown.
+  await page.getByRole('button', { name: 'Test with a document' }).click();
+  await page
+    .getByRole('dialog')
+    .getByText(/SR-2024-0315|stromrechnung/i)
+    .first()
+    .click();
+  await expect(page.getByText('The workflow applies')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Add tags Energie')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'Save workflow' }).click();
+  await expect(page.getByText('Workflow saved')).toBeVisible();
+  await page.goto('/workflows');
+  await expect(page.getByRole('link', { name: /Strom markieren/ })).toBeVisible();
+
+  // Run it from the document page.
+  await page.goto('/documents');
+  await page
+    .getByRole('link')
+    .filter({ hasText: /SR-2024-0315|stromrechnung/i })
+    .first()
+    .click();
+  await page.getByRole('button', { name: 'Workflow', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('listitem')
+    .filter({ hasText: 'Strom markieren' })
+    .getByRole('button', { name: 'Run' })
+    .click();
+  await expect(page.getByText(/started for 1 document/)).toBeVisible();
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await expect(page.getByText('Workflow “Strom markieren” ran')).toBeVisible({ timeout: 15_000 });
+});
+
+test('the dashboard follows new documents without a reload', async ({ page }) => {
+  await login(page);
+  const tile = page.getByText(/^\d+ of \d+ documents$/);
+  await expect(tile).toBeVisible();
+  const before = Number(/of (\d+)/.exec((await tile.textContent()) ?? '')?.[1]);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: {
+        name: 'wasserrechnung.pdf',
+        mimeType: 'application/pdf',
+        buffer: makePdf([['Stadtwerke Wasserrechnung 2024', 'Betrag: 31,50 EUR']]),
+      },
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  // The tiles used to be reloaded only every minute while the processing card counted live.
+  await expect(tile).toHaveText(new RegExp(`^${before + 1} of ${before + 1} documents$`), { timeout: 15_000 });
+});
+
+test('shows a correspondent the AI created after the lists were loaded', async ({ page }) => {
+  await login(page);
+  // Open a document: the app loads (and caches) the lists of tags and correspondents.
+  const list = (await (await page.request.get('/api/documents?pageSize=1')).json()) as { results: { id: number }[] };
+  await page.goto(`/documents/${list.results[0].id}`);
+  await expect(page.getByLabel('Correspondent')).toBeVisible();
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: {
+        name: 'bfj.pdf',
+        mimeType: 'application/pdf',
+        buffer: makePdf([['Bundesamt für Justiz', 'Zahlungsbestätigung über 13,00 EUR']]),
+      },
+    },
+  });
+  const id = ((await res.json()) as { results: { documentId: number }[] }).results[0].documentId;
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(`/api/documents/${id}`)).json()) as { correspondent: number | null }).correspondent,
+      { timeout: 15_000 },
+    )
+    .not.toBeNull();
+  // Within the app (no reload): the cached lists do not know the new correspondent yet.
+  await page.evaluate(`history.pushState(null, '', '/documents/${id}'); dispatchEvent(new PopStateEvent('popstate'));`);
+  await expect(page.getByLabel('Correspondent')).toHaveValue('Bundesamt für Justiz');
+});
+
+test('finds duplicate correspondents and merges them under one name', async ({ page }) => {
+  await login(page);
+  for (const name of ['ADAC Versicherung', 'ADAC Versicherung AG', 'Stadtwerke Bonn', 'Stadtwerke Essen']) {
+    const res = await appRequest(page).post('/api/correspondents', { data: { name } });
+    expect(res.ok(), `${name}: ${await res.text()}`).toBe(true);
+  }
+  await page.goto('/metadata?kind=correspondents');
+  await page.getByRole('button', { name: 'Find duplicates' }).click();
+  await expect(page.getByText('ADAC Versicherung AG · 0')).toBeVisible();
+  await expect(page.getByLabel('Name for ADAC Versicherung, ADAC Versicherung AG')).toHaveValue('ADAC Versicherung');
+  // Different Stadtwerke are no duplicates.
+  await expect(page.getByText(/Stadtwerke Bonn · /)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Merge', exact: true }).click();
+  await expect(page.getByText(/Merged into “ADAC Versicherung”/)).toBeVisible();
+  await expect(page.getByText('No duplicates found')).toBeVisible();
+  await expect(page.locator('li').filter({ hasText: /^ADAC Versicherung AG/ })).toHaveCount(0);
+});
+
+test('searches with tag:, title: … and completes names', async ({ page }) => {
+  await login(page);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: { name: 'urlaub.pdf', mimeType: 'application/pdf', buffer: makePdf([['Buchungsbestätigung Ferienhaus Ostsee']]) },
+      tags: 'Urlaubsreise',
+      skipAnalysis: 'true',
+      title: 'Ferienhaus Ostsee',
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  await page.goto('/documents');
+  const box = page.getByRole('combobox', { name: 'Search documents' });
+  // A key is offered while typing it …
+  await box.fill('corr');
+  await expect(page.getByRole('option', { name: /correspondent:/ })).toBeVisible();
+  // … and names after it.
+  await box.fill('tag:urlaub');
+  await page.getByRole('option', { name: /Urlaubsreise/ }).click();
+  await expect(box).toHaveValue('tag:Urlaubsreise ');
+  await expect(page.getByLabel('Search understood as')).toContainText('tag:Urlaubsreise');
+  await expect(page.getByText('Ferienhaus Ostsee').first()).toBeVisible();
+  await expect(page.getByText('Stromrechnung')).toHaveCount(0);
+  // A name that does not exist says so.
+  await box.fill('tag:gibtesnicht');
+  await expect(page.getByLabel('Search understood as')).toContainText('No tag “gibtesnicht”');
+});
+
+test('shows a monetary field as amount and currency and saves it in the stored form', async ({ page }) => {
+  await login(page);
+  const list = (await (await page.request.get('/api/documents?limit=1')).json()) as {
+    results: { id: number; library_id: number }[];
+  };
+  const doc = list.results[0];
+  expect(
+    (
+      await appRequest(page).post('/api/custom-fields', {
+        data: { name: 'Rechnungssumme', dataType: 'monetary', currency: 'EUR', libraryId: doc.library_id },
+      })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (
+      await appRequest(page).patch(`/api/documents/${doc.id}`, {
+        data: { customFields: [{ field_name: 'Rechnungssumme', value: 'EUR134.89' }] },
+      })
+    ).ok(),
+  ).toBe(true);
+
+  await page.goto(`/documents/${doc.id}`);
+  const amount = page.getByLabel('Rechnungssumme', { exact: true });
+  await expect(amount).toHaveValue('134.89'); // the browser's notation (en-US here), not "EUR134.89"
+  await expect(page.getByLabel('Currency of Rechnungssumme')).toHaveValue('EUR');
+  await amount.fill('150,5'); // German notation is understood as well
+  await page.getByLabel('Currency of Rechnungssumme').selectOption('USD');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  const saved = (await (await page.request.get(`/api/documents/${doc.id}`)).json()) as { custom_fields: { value: unknown }[] };
+  expect(saved.custom_fields.map((f) => f.value)).toContain('USD150.50');
+  await page.reload();
+  await expect(page.getByLabel('Rechnungssumme', { exact: true })).toHaveValue('150.50');
+  await expect(page.getByLabel('Currency of Rechnungssumme')).toHaveValue('USD');
+});
+
+test('sorts tags by name and by number of documents', async ({ page }) => {
+  await login(page);
+  for (const [name, text] of [
+    ['mmm-sort', 'Sortiertest eins'],
+    ['mmm-sort,zzz-sort', 'Sortiertest zwei'],
+  ]) {
+    const res = await appRequest(page).post('/api/documents/upload', {
+      multipart: {
+        file: { name: `${text}.pdf`, mimeType: 'application/pdf', buffer: makePdf([[text]]) },
+        tags: name,
+        skipAnalysis: 'true',
+      },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+  }
+  expect((await appRequest(page).post('/api/tags', { data: { name: 'aaa-sort' } })).ok()).toBe(true);
+  await page.goto('/metadata?kind=tags');
+  await page.getByLabel('Find').fill('-sort');
+  const order = async () =>
+    await page
+      .getByRole('checkbox', { name: /^Select .*-sort$/ })
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')!.replace('Select ', '')));
+  await expect.poll(order).toEqual(['aaa-sort', 'mmm-sort', 'zzz-sort']);
+  await page.getByRole('button', { name: /^Sort by name/ }).click();
+  await expect.poll(order).toEqual(['zzz-sort', 'mmm-sort', 'aaa-sort']);
+  await page.getByRole('button', { name: /^Sort by number of documents/ }).click();
+  await expect.poll(order).toEqual(['mmm-sort', 'zzz-sort', 'aaa-sort']); // most used first
+  await page.getByRole('button', { name: /^Sort by number of documents/ }).click();
+  await expect.poll(order).toEqual(['aaa-sort', 'zzz-sort', 'mmm-sort']);
+  // kept after a reload
+  await page.reload();
+  await page.getByLabel('Find').fill('-sort');
+  await expect.poll(order).toEqual(['aaa-sort', 'zzz-sort', 'mmm-sort']);
+  // select all shown
+  await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+  await expect(page.getByRole('button', { name: 'Merge 3' })).toBeVisible();
+});
+
+test('names the libraries in the filter of the document list', async ({ page }) => {
+  await login(page);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: { name: 'verein.pdf', mimeType: 'application/pdf', buffer: makePdf([['Protokoll der Mitgliederversammlung']]) },
+      library: 'Verein',
+      skipAnalysis: 'true',
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  await page.goto('/documents');
+  const filter = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Library' }) });
+  await expect(filter.getByText('Verein', { exact: true })).toBeVisible();
+  await expect(filter.getByText('Familie', { exact: true })).toBeVisible();
+  await expect(filter.getByText(/^Library \d+$/)).toHaveCount(0);
+});
+
+test('sets a profile picture that shows in the account menu and removes it', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=account');
+  // A photo-sized PNG – the server makes a 256×256 WebP of it.
+  const png = await sharp({ create: { width: 640, height: 480, channels: 3, background: '#2f6fd6' } })
+    .png()
+    .toBuffer();
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/account/avatar') && r.request().method() === 'PUT');
+  await page.getByLabel('Choose a profile picture').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: png });
+  const res = await answer;
+  expect(res.status(), await res.text()).toBe(200);
+  await expect(page.getByText('Profile picture saved')).toBeVisible();
+  const menu = page.getByRole('button', { name: /Account & appearance/ });
+  await expect(menu.locator('img')).toHaveAttribute('src', /^\/api\/users\/\d+\/avatar\?v=[0-9a-f]{12}$/);
+  await expect
+    .poll(async () => menu.locator('img').evaluate((img) => (img as unknown as { naturalWidth: number }).naturalWidth))
+    .toBe(256);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Profile picture removed')).toBeVisible();
+  await expect(menu.locator('img')).toHaveCount(0);
+});
+
+test('sets the own display name under Account', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=account');
+  await page.getByLabel('Display name').fill('Erika Muster');
+  await page.getByLabel('E-mail').fill('erika@example.com');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Profile saved')).toBeVisible();
+  // The account menu and the greeting use it at once.
+  await expect(page.getByRole('button', { name: /Account & appearance/ })).toContainText('Erika Muster');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: /, Erika Muster$/ })).toBeVisible();
+  // Empty again: the user name is shown.
+  await page.goto('/settings?tab=account');
+  await page.getByLabel('Display name').fill('');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('button', { name: /Account & appearance/ })).toContainText(USER);
+});
+
+test('downloads the selected documents as one ZIP file', async ({ page }) => {
+  await login(page);
+  await page.goto('/documents?view=list');
+  const select = page.getByRole('button', { name: 'Select', exact: true });
+  await expect(select.first()).toBeVisible();
+  await select.nth(0).click();
+  await select.nth(1).click();
+  await expect(page.getByText('2 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Download 2 documents' });
+  await dialog.getByLabel('Files').selectOption('original');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Download ZIP' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^documents-\d{4}-\d{2}-\d{2}\.zip$/);
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+  const zip = Buffer.concat(chunks);
+  // Two entries in the central directory (end record: number of entries at offset 10).
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  expect(zip.readUInt16LE(end + 10)).toBe(2);
+});
+
+test('keeps a folder view of the archive with a template', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=archive');
+  await page.getByRole('switch', { name: 'Keep a folder view' }).click();
+  await page.getByLabel('Template').fill('{{ library }}/{{ created_year }}/{{ title }}');
+  // The preview shows where the newest documents go.
+  await expect(page.getByText('Example – the newest documents')).toBeVisible();
+  await expect(page.locator('li', { hasText: /^Familie\/\d{4}\/.+\.pdf$/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  // Built in the background right after saving.
+  await expect
+    .poll(async () => (await (await page.request.get('/api/archive/folder-view')).json()).files, { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  expect((await (await page.request.get('/api/archive/folder-view')).json()).problem).toBeNull();
+  await expect(page.getByText(/[1-9]\d* file\(s\)/)).toBeVisible({ timeout: 15_000 });
+});
+
+test('turns a page of a PDF as a new version', async ({ page }) => {
+  await login(page);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: {
+        name: 'zwei-seiten.pdf',
+        mimeType: 'application/pdf',
+        buffer: makePdf([['Erste Seite des Antrags'], ['Zweite Seite des Antrags']]),
+      },
+      skipAnalysis: 'true',
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const id = (await res.json()).results[0].documentId as number;
+  await page.goto(`/documents/${id}`);
+  await page.getByRole('button', { name: 'Edit pages' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit pages' });
+  await expect(dialog.getByRole('img', { name: 'Page 2' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Turn page 2 right' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved as a new version: 1 page(s) turned')).toBeVisible();
+  const versions = await (await page.request.get(`/api/documents/${id}/versions`)).json();
+  expect(versions[0]).toMatchObject({ version: 2, comment: '1 page(s) turned' });
+});
+
+test('adds a note to a document', async ({ page }) => {
+  await login(page);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: { name: 'notiz.pdf', mimeType: 'application/pdf', buffer: makePdf([['Rechnung mit Notiz']]) },
+      skipAnalysis: 'true',
+    },
+  });
+  const id = (await res.json()).results[0].documentId as number;
+  await page.goto(`/documents/${id}`);
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await page.getByLabel('New note').fill('Bezahlt am 2. April');
+  await page.getByRole('button', { name: 'Add note' }).click();
+  await expect(page.getByText('Bezahlt am 2. April')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Notes (1)' })).toBeVisible();
+});
+
+test('connects an e-mail account with the sign-in at Microsoft', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=archive');
+  const card = page.getByRole('region', { name: 'Microsoft' });
+  await card.getByLabel('Application (client) ID').fill('e2e-client-id');
+  await expect(page.getByLabel('E-mail redirect URI')).toHaveText(/\/api\/intake\/mail\/oauth\/callback$/);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(async () => (await (await page.request.get('/api/intake/mail/oauth')).json()).microsoft).toBe(true);
+
+  await page.goto('/libraries');
+  // The provider's sign-in page (not reached in the test): answers that the user cancelled.
+  const origin = new URL(page.url()).origin;
+  let authorize: URL | null = null;
+  await page.route('https://login.microsoftonline.com/**', async (route) => {
+    authorize = new URL(route.request().url());
+    await route.fulfill({
+      status: 302,
+      headers: {
+        location: `${origin}/api/intake/mail/oauth/callback?error=access_denied&state=${authorize.searchParams.get('state')}`,
+      },
+    });
+  });
+  await page
+    .getByRole('button', { name: /Familie/ })
+    .first()
+    .click();
+  await page.getByRole('tab', { name: 'E-mail' }).click();
+  await page.getByRole('button', { name: 'Add an e-mail account' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Outlook');
+  await page.getByLabel('Sign-in').selectOption('microsoft');
+  await expect(page.getByLabel('IMAP server')).toHaveValue('outlook.office365.com');
+  await page.getByRole('button', { name: 'Sign in with Microsoft' }).click();
+
+  // Back on the e-mail accounts of the library, with what happened.
+  await expect(page.getByText('The sign-in was cancelled or denied')).toBeVisible();
+  expect(authorize!.searchParams.get('client_id')).toBe('e2e-client-id');
+  expect(authorize!.searchParams.get('code_challenge_method')).toBe('S256');
+  await expect(page.getByRole('tab', { name: 'E-mail', selected: true })).toBeVisible();
+  await expect(page.getByText(/Microsoft sign-in \(not connected\)/)).toBeVisible();
+});
+
+test('shares a document with a link that works without an account', async ({ page, browser }) => {
+  await login(page);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: {
+      file: { name: 'teilen.pdf', mimeType: 'application/pdf', buffer: makePdf([['Einladung zum Sommerfest']]) },
+      skipAnalysis: 'true',
+    },
+  });
+  const id = (await res.json()).results[0].documentId as number;
+  await page.goto(`/documents/${id}`);
+  await page.getByRole('button', { name: 'Share' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share' });
+  await dialog.getByLabel('Valid for').selectOption('30');
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  const link = dialog.getByRole('list', { name: 'Share links' }).getByRole('textbox', { name: 'Link' });
+  await expect(link).toHaveValue(/\/share\/[A-Za-z0-9_-]{43}$/);
+  const url = await link.inputValue();
+
+  // Someone without an account opens it.
+  const stranger = await browser.newContext();
+  const file = await stranger.request.get(url);
+  expect(file.status()).toBe(200);
+  expect(file.headers()['content-type']).toBe('application/pdf');
+
+  await dialog.getByRole('button', { name: 'Revoke link' }).click();
+  await page.getByRole('dialog', { name: 'Revoke this link?' }).getByRole('button', { name: 'Revoke' }).click();
+  await expect(dialog.getByText('Not shared')).toBeVisible();
+  expect((await stranger.request.get(url)).status()).toBe(404);
+  await stranger.close();
+});
+
+test('lists the shared documents in the menu under the inbox and revokes a link there', async ({ page }) => {
+  await login(page);
+  const api = appRequest(page);
+  const upload = await api.post('/api/documents/upload', {
+    multipart: {
+      file: { name: 'flyer.pdf', mimeType: 'application/pdf', buffer: makePdf([['Flyer Tag der offenen Tür']]) },
+      skipAnalysis: 'true',
+      title: 'Flyer Tag der offenen Tür',
+    },
+  });
+  const id = (await upload.json()).results[0].documentId as number;
+  expect((await api.post(`/api/documents/${id}/share-links`, { data: { expiresInDays: 7 } })).status()).toBe(200);
+
+  await page.goto('/');
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  const entries = await menu.getByRole('link').allInnerTexts();
+  expect(entries.indexOf('Share links')).toBe(entries.indexOf('Inbox') + 1);
+  await menu.getByRole('link', { name: 'Share links' }).click();
+  await expect(page).toHaveURL(/\/share-links$/);
+  const list = page.getByRole('list', { name: 'Share links' });
+  const row = list.getByRole('listitem').filter({ hasText: 'Flyer Tag der offenen Tür' });
+  await expect(row.getByRole('textbox', { name: 'Link' })).toHaveValue(/\/share\/[A-Za-z0-9_-]{43}$/);
+
+  await row.getByRole('button', { name: 'Revoke link' }).click();
+  await page.getByRole('dialog', { name: 'Revoke this link?' }).getByRole('button', { name: 'Revoke' }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText('No share links')).toBeVisible();
+  await page.getByLabel('Show').selectOption('ended');
+  await expect(page.getByText('No share links')).toBeVisible();
+});
+
+test('splits a scanned stack at separator pages', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=archive');
+  await page.getByRole('switch', { name: 'Split at separator pages' }).click();
+  await expect(page.getByLabel('Text of the separator barcode')).toHaveValue('PATCHT');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect
+    .poll(async () => (await (await page.request.get('/api/settings')).json()).config.archive.builtin.barcodes.split)
+    .toBe(true);
+
+  const stack = await makeBarcodePdf([
+    { text: 'Erster Brief vom Amt' },
+    { barcode: 'PATCHT' },
+    { text: 'Zweiter Brief vom Amt' },
+  ]);
+  const res = await appRequest(page).post('/api/documents/upload', {
+    multipart: { file: { name: 'stapel.pdf', mimeType: 'application/pdf', buffer: stack }, skipAnalysis: 'true' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const [result] = (await res.json()).results;
+  expect(result.documentIds).toHaveLength(2);
+  await page.goto(`/documents/${result.documentIds[1]}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'stapel_2' })).toBeVisible();
+});
+
+test('makes a backup now and lists it under Settings → Backup', async ({ page }) => {
+  await login(page);
+  await page.goto('/settings?tab=backup');
+  // No password set: the page says what that means.
+  await expect(page.getByText(/^Without a password, anyone who has a backup file/)).toBeVisible();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  const files = page.getByRole('list', { name: 'Backup files' });
+  await expect(files.getByText(/^paperless-ai-backup-\d{8}-\d{6}\.tar$/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/: [1-9]\d* documents, /)).toBeVisible();
+  const status = await (await page.request.get('/api/backup')).json();
+  expect(status.lastSuccess).toMatchObject({ missing: 0, encrypted: false });
+  expect(status.lastSuccess.files).toBeGreaterThan(0);
+});
+
+test('speaks German to a German browser and switches the language in the account menu', async ({ browser }) => {
+  const de = (text: string) => germanTexts[text] ?? text;
+  const greeting = (texts: string[]) => new RegExp(`^(${texts.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+  const context = await browser.newContext({ locale: 'de-DE' });
+  await context.addInitScript(() => localStorage.setItem('pai-support-snoozed-until', String(Date.now() + 86_400_000)));
+  const page = await context.newPage();
+  await page.goto('/login');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await page.fill('#username', USER);
+  await page.fill('#password', PASSWORD);
+  await page.getByRole('button', { name: de('Sign in'), exact: true }).click();
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: greeting(['Good night', 'Good morning', 'Good afternoon', 'Good evening'].map(de)),
+    }),
+  ).toBeVisible();
+  expect(de('Sign in')).not.toBe('Sign in');
+  await expect(
+    page
+      .getByRole('navigation', { name: de('Main') })
+      .getByRole('link', { name: new RegExp(de('Documents')) })
+      .first(),
+  ).toBeVisible();
+
+  // The account menu switches to English – kept in this browser.
+  await page.getByRole('button', { name: new RegExp(de('Account & appearance')) }).click();
+  await page.getByRole('radio', { name: 'English' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening|night)/ })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening|night)/ })).toBeVisible();
+  await context.close();
+});

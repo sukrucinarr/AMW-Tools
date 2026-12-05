@@ -1,0 +1,1398 @@
+{
+  "name": "clice",
+  "displayName": "clice vscode",
+  "description": "C, C++ and CUDA language support by clice: template-aware completion, compilation contexts for headers, build configurations, and C++20 modules",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/clice-io/clice"
+  },
+  "version": "1.0.0",
+  "publisher": "clice-io",
+  "icon": "clice.png",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "C",
+    "C++",
+    "cuda",
+    "OpenCL",
+    "HIP",
+    "clang"
+  ],
+  "activationEvents": [
+    "onLanguage:c",
+    "onLanguage:cpp",
+    "onLanguage:cuda-cpp",
+    "onLanguage:objective-c",
+    "onLanguage:objective-cpp",
+    "onLanguage:opencl",
+    "onLanguage:hip"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "clice compiles and indexes workspace code with Clang, which is not safe to run on untrusted code."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "cpp",
+        "firstLine": "^.*-\\*- C\\+\\+ -\\*-|^// \\S+ (standard|internal) header"
+      },
+      {
+        "id": "opencl",
+        "aliases": [
+          "OpenCL"
+        ],
+        "extensions": [
+          ".cl",
+          ".clcpp"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "hip",
+        "aliases": [
+          "HIP"
+        ],
+        "extensions": [
+          ".hip"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "opencl",
+        "scopeName": "source.opencl",
+        "path": "./syntaxes/opencl.tmLanguage.json"
+      },
+      {
+        "language": "hip",
+        "scopeName": "source.hip",
+        "path": "./syntaxes/hip.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "files.watcherExclude": {
+        "**/.clice/**": true
+      }
+    },
+    "configuration": {
+      "type": "object",
+      "title": "clice",
+      "properties": {
+        "clice.enable": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Whether clice runs in this window. With `false` the extension starts no server, and its commands say clice is disabled. Set it to `false` in a workspace's settings to leave that workspace to another C/C++ extension, or in the user settings and to `true` in the workspaces clice serves. A change applies at once. One server serves the whole window: a multi-root workspace takes the value of its `.code-workspace` file, not of a folder's settings."
+        },
+        "clice.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path of the clice executable; a relative path resolves against the first workspace folder. Leave empty to use the bundled server."
+        },
+        "clice.mode": {
+          "type": "string",
+          "default": "pipe",
+          "enum": [
+            "pipe",
+            "socket"
+          ],
+          "scope": "machine-overridable",
+          "description": "How to talk to clice: pipe starts the server itself; socket connects to a server already running at clice.host:clice.port, for debugging the server."
+        },
+        "clice.host": {
+          "type": "string",
+          "default": "127.0.0.1",
+          "scope": "machine-overridable",
+          "description": "The host to connect to in socket mode."
+        },
+        "clice.port": {
+          "type": "integer",
+          "default": 50051,
+          "minimum": 1,
+          "maximum": 65535,
+          "scope": "machine-overridable",
+          "description": "The port to connect to in socket mode."
+        },
+        "clice.serverEnv": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "scope": "machine-overridable",
+          "markdownDescription": "Environment variables for the clice server and the compilers it asks how they compile, on top of VS Code's own. A value names VS Code's variables as `${env:NAME}`, as `terminal.integrated.env.*` does. A Cygwin or MSYS2 compiler needs its runtime's `bin` directory on `PATH`: `{ \"PATH\": \"C:\\\\cygwin64\\\\bin;${env:PATH}\" }`."
+        },
+        "clice.initializationOptions": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "Configuration sent to the server as `initializationOptions`, in the shape of `clice.toml`: `{ \"diagnostics\": { \"clang_tidy\": false } }`. A setting given here takes the place of the same setting in the configuration files — the user's, the project's `clice.toml` and its `.clice/clice.local.toml` — and rules given here replace theirs (see the [configuration guide](https://docs.clice.io/clice/guide/configuration)); it applies when the server restarts."
+        },
+        "clice.trace.server": {
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "description": "Log the LSP traffic between VS Code and clice to the 'clice (LSP trace)' output channel."
+        },
+        "clice.inactiveRegions.opacity": {
+          "type": "number",
+          "default": 0.45,
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Opacity of the code in preprocessor branches not taken (#if 0 and the like): 1 leaves it as is."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "clice.restart",
+        "title": "Restart Language Server",
+        "category": "clice"
+      },
+      {
+        "command": "clice.switchConfiguration",
+        "title": "Switch Build Configuration",
+        "category": "clice"
+      },
+      {
+        "command": "clice.switchContext",
+        "title": "Switch Compilation Context",
+        "category": "clice"
+      },
+      {
+        "command": "clice.resetContext",
+        "title": "Use Automatic Compilation Context",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refreshContexts",
+        "title": "Refresh Compilation Contexts",
+        "icon": "$(refresh)",
+        "category": "clice"
+      },
+      {
+        "command": "clice.applyContext",
+        "title": "Apply Compilation Context",
+        "category": "clice"
+      },
+      {
+        "command": "clice.loadMoreContexts",
+        "title": "Load More Compilation Contexts",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.define.inline",
+        "title": "Define Inline",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.define.outOfLine",
+        "title": "Define Out of Line",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.define.missing",
+        "title": "Define Missing Members",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.declare",
+        "title": "Declare in Module Interface",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.implementPureVirtuals",
+        "title": "Implement Pure Virtual Methods",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.generateMemberwiseConstructor",
+        "title": "Generate Memberwise Constructor",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.memberFromParameter",
+        "title": "Initialize Member from Constructor Parameter",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.declareSpecialMembers",
+        "title": "Declare Special Members",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.populateSwitch",
+        "title": "Add Missing Enum Cases to Switch",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.scopifyEnum",
+        "title": "Convert to Scoped Enum",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.expandDeducedType",
+        "title": "Expand Deduced Type",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.designatedInitializers",
+        "title": "Use Designated Initializers",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.argumentComments",
+        "title": "Add Argument Name Comments",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.reorderDefinitions",
+        "title": "Reorder Definitions by Declaration Order",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.changeSignature",
+        "title": "Apply New Signature Everywhere",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.removeFunction",
+        "title": "Remove Unused Function",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.usingDeclarations",
+        "title": "Replace Using-Directive with Using-Declarations",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.removeUsingNamespace",
+        "title": "Remove Using-Directive and Qualify Names",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.addUsing",
+        "title": "Add Using-Declaration",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.dropQualifiers",
+        "title": "Drop Redundant Qualifiers",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.extract.variable",
+        "title": "Extract Variable",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.inline.variable",
+        "title": "Inline Variable",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.extract.function",
+        "title": "Extract Function",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.removeBraces",
+        "title": "Remove Braces",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.swapIfBranches",
+        "title": "Swap If and Else Branches",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.swapOperands",
+        "title": "Swap Operands",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.rewrite.toggleRawString",
+        "title": "Toggle Raw String Literal",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.inline.macro",
+        "title": "Expand Macro",
+        "category": "clice"
+      },
+      {
+        "command": "clice.refactor.inline.macroOneLevel",
+        "title": "Expand Macro One Level",
+        "category": "clice"
+      },
+      {
+        "command": "clice.switchSourceHeader",
+        "title": "Switch Header and Source (Module Interface and Implementation)",
+        "category": "clice"
+      },
+      {
+        "command": "clice.showCompileCommand",
+        "title": "Show Compile Command",
+        "category": "clice"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "clice.switchSourceHeader",
+        "key": "alt+o",
+        "when": "editorTextFocus && editorLangId in clice.languages && config.clice.enable"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "character",
+        "description": "C/C++ character literal (e.g., 'a')",
+        "superType": "string"
+      },
+      {
+        "id": "escape",
+        "description": "Escape sequence inside a string or character literal (e.g., \\n)",
+        "superType": "string"
+      },
+      {
+        "id": "formatSpecifier",
+        "description": "Placeholder of a format string (e.g., {} in std::format, %d in printf)",
+        "superType": "string"
+      },
+      {
+        "id": "primitive",
+        "description": "Built-in type (e.g., int, bool)",
+        "superType": "keyword"
+      },
+      {
+        "id": "bracket",
+        "description": "The < and > of a template argument or parameter list"
+      },
+      {
+        "id": "directive",
+        "description": "Preprocessor directive (e.g., #include)",
+        "superType": "keyword"
+      },
+      {
+        "id": "header",
+        "description": "Header name (e.g., <iostream>)",
+        "superType": "string"
+      },
+      {
+        "id": "module",
+        "description": "C++20 module name",
+        "superType": "namespace"
+      },
+      {
+        "id": "union",
+        "description": "Union type",
+        "superType": "struct"
+      },
+      {
+        "id": "typeAlias",
+        "description": "Typedef or using alias",
+        "superType": "type"
+      },
+      {
+        "id": "templateParameter",
+        "description": "Non-type template parameter",
+        "superType": "parameter"
+      },
+      {
+        "id": "concept",
+        "description": "C++20 concept",
+        "superType": "type"
+      },
+      {
+        "id": "field",
+        "description": "Data member",
+        "superType": "property"
+      },
+      {
+        "id": "label",
+        "description": "Label (for goto)"
+      },
+      {
+        "id": "macroParameter",
+        "description": "Macro parameter",
+        "superType": "parameter"
+      },
+      {
+        "id": "attribute",
+        "description": "Attribute name (e.g., nodiscard)",
+        "superType": "decorator"
+      },
+      {
+        "id": "unknown",
+        "description": "Dependent name only an instantiation resolves"
+      },
+      {
+        "id": "conflict",
+        "description": "Name meaning entities of different kinds at once"
+      },
+      {
+        "id": "plain",
+        "description": "Token without a kind of its own inside an inactive preprocessor region; unstyled, so the editor's syntax coloring shows through"
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "definition",
+        "description": "The definition of a symbol"
+      },
+      {
+        "id": "defaultLibrary",
+        "description": "Declared in a system header or built into the compiler"
+      },
+      {
+        "id": "local",
+        "description": "Visible inside a function"
+      },
+      {
+        "id": "member",
+        "description": "Visible inside a class"
+      },
+      {
+        "id": "internal",
+        "description": "Visible in its own translation unit only"
+      },
+      {
+        "id": "global",
+        "description": "Visible from other translation units"
+      },
+      {
+        "id": "template",
+        "description": "A template, or a specialization of one"
+      },
+      {
+        "id": "dependent",
+        "description": "A name depending on a template parameter"
+      },
+      {
+        "id": "virtual",
+        "description": "A virtual function; a class with virtual functions"
+      },
+      {
+        "id": "constexpr",
+        "description": "Constant-evaluated: a constexpr or consteval function, a constexpr or constinit variable, a non-type template parameter"
+      },
+      {
+        "id": "constructor",
+        "description": "A constructor"
+      },
+      {
+        "id": "destructor",
+        "description": "A destructor"
+      },
+      {
+        "id": "callable",
+        "description": "A function-like macro; a variable of a callable type"
+      },
+      {
+        "id": "controlFlow",
+        "description": "A keyword transferring control; a function that never returns; a macro that returns, breaks, continues, jumps or throws"
+      },
+      {
+        "id": "userDefined",
+        "description": "An operator calling an overloaded operator; the suffix of a user-defined literal"
+      },
+      {
+        "id": "declarator",
+        "description": "The *, & or && of a declarator"
+      },
+      {
+        "id": "literal",
+        "description": "The keywords true, false and nullptr"
+      },
+      {
+        "id": "affix",
+        "description": "The encoding prefix or the suffix of a literal"
+      },
+      {
+        "id": "empty",
+        "description": "A macro expanding to nothing"
+      },
+      {
+        "id": "inactive",
+        "description": "Inside an inactive preprocessor region, or an argument a macro drops. The clice extension dims these regions; other clients can style the modifier directly."
+      },
+      {
+        "id": "operator",
+        "description": "A keyword that is an operator (e.g., sizeof, new, static_cast, and)"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "c",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "cpp",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "cuda-cpp",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "objective-c",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "objective-cpp",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "opencl",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      },
+      {
+        "language": "hip",
+        "scopes": {
+          "keyword": [
+            "keyword.other"
+          ],
+          "struct.global": [
+            "entity.name.type.struct"
+          ],
+          "struct.member": [
+            "entity.name.type.struct"
+          ],
+          "struct.local": [
+            "entity.name.type.struct"
+          ],
+          "struct.internal": [
+            "entity.name.type.struct"
+          ],
+          "keyword.controlFlow": [
+            "keyword.control"
+          ],
+          "keyword.operator": [
+            "keyword.operator.wordlike"
+          ],
+          "keyword.literal": [
+            "constant.language"
+          ],
+          "keyword.documentation": [
+            "storage.type.class.doxygen"
+          ],
+          "primitive": [
+            "storage.type.built-in.primitive"
+          ],
+          "operator.userDefined": [
+            "entity.name.function.operator"
+          ],
+          "operator.declarator": [
+            "storage.modifier"
+          ],
+          "escape": [
+            "constant.character.escape"
+          ],
+          "formatSpecifier": [
+            "constant.other.placeholder"
+          ],
+          "number.affix": [
+            "keyword.other.unit.suffix"
+          ],
+          "number.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "string.affix": [
+            "storage.type.string"
+          ],
+          "string.affix.userDefined": [
+            "keyword.other.unit.user-defined"
+          ],
+          "character.affix": [
+            "storage.type.string"
+          ],
+          "directive": [
+            "keyword.control.directive"
+          ],
+          "header": [
+            "string.quoted.other.lt-gt.include"
+          ],
+          "bracket": [
+            "punctuation.section.angle-brackets"
+          ],
+          "comment.documentation": [
+            "comment.block.documentation"
+          ],
+          "parameter.documentation": [
+            "variable.parameter"
+          ],
+          "templateParameter": [
+            "variable.other.constant"
+          ],
+          "label": [
+            "entity.name.label"
+          ],
+          "attribute": [
+            "entity.other.attribute"
+          ],
+          "variable.constexpr": [
+            "variable.other.constant"
+          ]
+        }
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "clice.contexts",
+          "name": "Compilation Contexts",
+          "when": "clice.contextChoices"
+        }
+      ]
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "clice.applyContext",
+          "when": "false"
+        },
+        {
+          "command": "clice.loadMoreContexts",
+          "when": "false"
+        },
+        {
+          "command": "clice.refreshContexts",
+          "when": "false"
+        },
+        {
+          "command": "clice.switchContext",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.resetContext",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.define.inline",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.define.outOfLine",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.define.missing",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.declare",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.implementPureVirtuals",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.generateMemberwiseConstructor",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.memberFromParameter",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.declareSpecialMembers",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.populateSwitch",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.scopifyEnum",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.expandDeducedType",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.designatedInitializers",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.argumentComments",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.reorderDefinitions",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.changeSignature",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.removeFunction",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.usingDeclarations",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.removeUsingNamespace",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.addUsing",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.dropQualifiers",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.extract.variable",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.inline.variable",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.extract.function",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.removeBraces",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.swapIfBranches",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.swapOperands",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.rewrite.toggleRawString",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.inline.macro",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.refactor.inline.macroOneLevel",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.switchSourceHeader",
+          "when": "editorLangId in clice.languages"
+        },
+        {
+          "command": "clice.showCompileCommand",
+          "when": "editorLangId in clice.languages"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "clice.switchSourceHeader",
+          "when": "editorLangId in clice.languages && config.clice.enable",
+          "group": "0_clice@1"
+        },
+        {
+          "command": "clice.switchContext",
+          "when": "editorLangId in clice.languages && config.clice.enable && clice.contextChoices",
+          "group": "0_clice@2"
+        },
+        {
+          "command": "clice.switchConfiguration",
+          "when": "editorLangId in clice.languages && config.clice.enable && clice.configurations",
+          "group": "0_clice@3"
+        },
+        {
+          "command": "clice.showCompileCommand",
+          "when": "editorLangId in clice.languages && config.clice.enable",
+          "group": "0_clice@4"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "clice.refreshContexts",
+          "when": "view == clice.contexts",
+          "group": "navigation"
+        }
+      ]
+    },
+    "tomlValidation": [
+      {
+        "fileMatch": [
+          "clice.toml",
+          "clice.local.toml"
+        ],
+        "url": "https://docs.clice.io/clice-config.schema.json"
+      }
+    ]
+  },
+  "main": "./dist/extension.js",
+  "scripts": {
+    "compile": "webpack",
+    "watch": "webpack --watch",
+    "vscode:prepublish": "webpack --mode production --devtool hidden-source-map",
+    "package": "vsce package --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/clice-io/clice/main/",
+    "publish": "vsce publish --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/clice-io/clice/main/",
+    "publish:ovsx": "ovsx publish --no-dependencies --baseImagesUrl https://raw.githubusercontent.com/clice-io/clice/main/",
+    "compile-tests": "tsc -p . --outDir out",
+    "typecheck": "tsc -p . --noEmit",
+    "lint": "eslint .",
+    "check": "npm run typecheck && npm run lint",
+    "pretest": "npm run compile && npm run compile-tests",
+    "test": "vscode-test",
+    "release:patch": "npm version patch --no-git-tag-version && npm run release:tag",
+    "release:minor": "npm version minor --no-git-tag-version && npm run release:tag",
+    "release:tag": "VERSION=$(node -p \"require('./package.json').version\") && git commit -m \"release: v$VERSION\" package.json ../../package-lock.json && git tag \"v$VERSION\" && git push --follow-tags"
+  },
+  "devDependencies": {
+    "@clice/tools": "*",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "~25.0.3",
+    "@types/vscode": "~1.91.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.0.0",
+    "eslint": "^10.8.0",
+    "ovsx": "^1.2.0",
+    "ts-loader": "^9.5.4",
+    "typescript": "~5.5.4",
+    "typescript-eslint": "^8.65.0",
+    "webpack": "^5.104.1",
+    "webpack-cli": "^6.0.1"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^10.1.2"
+  }
+}

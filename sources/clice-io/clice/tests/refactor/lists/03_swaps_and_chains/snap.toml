@@ -1,0 +1,107 @@
+[test."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 3 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice refactor rename --spec renames.txt"]
+stdout = '''
+{
+  "result": {
+    "applied": true,
+    "renames": [
+      {
+        "line": 1,
+        "locator": "alpha",
+        "name": "alpha",
+        "kind": "Variable",
+        "symbol": "#472b81284a1093d4",
+        "newName": "beta",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      },
+      {
+        "line": 2,
+        "locator": "beta",
+        "name": "beta",
+        "kind": "Variable",
+        "symbol": "#848bec1d16515d6a",
+        "newName": "gamma",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      },
+      {
+        "line": 3,
+        "locator": "gamma",
+        "name": "gamma",
+        "kind": "Function",
+        "symbol": "#78da8e162f3c935d",
+        "newName": "alpha",
+        "edits": 1,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 1,
+            "column": 5,
+            "name": "alpha",
+            "newName": "beta"
+          },
+          {
+            "line": 2,
+            "column": 5,
+            "name": "beta",
+            "newName": "gamma"
+          },
+          {
+            "line": 3,
+            "column": 5,
+            "name": "gamma",
+            "newName": "alpha"
+          },
+          {
+            "line": 3,
+            "column": 22,
+            "name": "alpha",
+            "newName": "beta"
+          },
+          {
+            "line": 3,
+            "column": 30,
+            "name": "beta",
+            "newName": "gamma"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename --spec renames.txt".files]
+"main.cpp" = '''
+-int alpha;
+ int beta;
+-int gamma() { return alpha + beta; }
++int gamma;
++int alpha() { return beta + gamma; }
+'''

@@ -1,0 +1,279 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 2 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query references util.h:2:12 --include-declaration"]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#9446c5dbefd0eafb path:${WS}/util.h",
+    "references": [
+      {
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "context": "int a() { return helper(1); }",
+        "function": "a"
+      },
+      {
+        "file": "${WS}/b.cpp",
+        "line": 2,
+        "context": "int b() { int local = 2; return helper(local) + local; }",
+        "function": "b"
+      },
+      {
+        "file": "${WS}/util.h",
+        "line": 2,
+        "context": "static int helper(int x) { return x; }",
+        "function": null
+      }
+    ],
+    "total": 3
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query references a.cpp:2:18 --include-declaration"]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#9446c5dbefd0eafb path:${WS}/util.h",
+    "references": [
+      {
+        "file": "${WS}/a.cpp",
+        "line": 2,
+        "context": "int a() { return helper(1); }",
+        "function": "a"
+      },
+      {
+        "file": "${WS}/b.cpp",
+        "line": 2,
+        "context": "int b() { int local = 2; return helper(local) + local; }",
+        "function": "b"
+      },
+      {
+        "file": "${WS}/util.h",
+        "line": 2,
+        "context": "static int helper(int x) { return x; }",
+        "function": null
+      }
+    ],
+    "total": 3
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query references b.cpp:2:15 --include-declaration"]
+stdout = '''
+{
+  "result": {
+    "name": "local",
+    "kind": "Variable",
+    "symbol": "#7265f35943e5ffe1 path:${WS}/b.cpp",
+    "references": [
+      {
+        "file": "${WS}/b.cpp",
+        "line": 2,
+        "context": "int b() { int local = 2; return helper(local) + local; }",
+        "function": "b"
+      },
+      {
+        "file": "${WS}/b.cpp",
+        "line": 2,
+        "context": "int b() { int local = 2; return helper(local) + local; }",
+        "function": "b"
+      },
+      {
+        "file": "${WS}/b.cpp",
+        "line": 2,
+        "context": "int b() { int local = 2; return helper(local) + local; }",
+        "function": "b"
+      }
+    ],
+    "total": 3
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query document-symbols util.h"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "kind": "Function",
+        "startLine": 2,
+        "endLine": 2,
+        "symbol": "#9446c5dbefd0eafb path:${WS}/util.h"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query document-symbols b.cpp"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "b",
+        "kind": "Function",
+        "startLine": 2,
+        "endLine": 2,
+        "symbol": "#ced39bcb233c03d8"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#9446c5dbefd0eafb path:${WS}/util.h\""]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#9446c5dbefd0eafb path:${WS}/util.h",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/util.h",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "static int helper(int x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#9446c5dbefd0eafb path:util.h\""]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#9446c5dbefd0eafb path:${WS}/util.h",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/util.h",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "static int helper(int x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#9446c5dbefd0eafb path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "name": "helper",
+    "kind": "Function",
+    "symbol": "#9446c5dbefd0eafb path:${WS}/util.h",
+    "documentation": null,
+    "definition": {
+      "file": "${WS}/util.h",
+      "startLine": 2,
+      "endLine": 2,
+      "text": "static int helper(int x) { return x; }"
+    }
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"#9446c5dbefd0eafb path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "(int x)",
+        "kind": "Function",
+        "file": "${WS}/util.h",
+        "line": 2,
+        "container": null,
+        "symbol": "#9446c5dbefd0eafb path:${WS}/util.h"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query definition \"#9446c5dbefd0eafb path:gone.cpp\""]
+stdout = '''
+{
+  "error": "no such file: ${WS}/gone.cpp",
+  "stale": []
+}
+'''
+exit = 1
+
+[test."$ clice query definition \"#9446c5dbefd0eafb path:new.cpp\""]
+stdout = '''
+{
+  "error": "symbol not found; 1 file not in the index: run `clice index`",
+  "stale": [
+    "${WS}/new.cpp"
+  ]
+}
+'''
+exit = 1
+
+[test."$ clice query symbol-search \"\\\"helper\\\" path:util.h\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "(int x)",
+        "kind": "Function",
+        "file": "${WS}/util.h",
+        "line": 2,
+        "container": null,
+        "symbol": "#9446c5dbefd0eafb path:${WS}/util.h"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"\\\"helper\\\" path:a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": []
+  },
+  "stale": []
+}
+'''
+exit = 0

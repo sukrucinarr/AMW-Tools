@@ -1,0 +1,222 @@
+["index serves unedited reads".tokens]
+semantic_tokens = [
+    { at = '⟦#include⟧ "header.h"', type = "directive" },
+    { at = '#include ⟦"header.h"⟧', type = "header" },
+    { at = "⟦/// Doubles a value.⟧", type = "comment", modifiers = ["documentation"] },
+    { at = "⟦int⟧ twice(int x) {", type = "primitive" },
+    { at = "int ⟦twice⟧(int x) {", type = "function", modifiers = ["definition", "global"] },
+    { at = "int twice(⟦int⟧ x) {", type = "primitive" },
+    { at = "int twice(int ⟦x⟧) {", type = "parameter", modifiers = ["definition", "local"] },
+    { at = "⟦return⟧ add(x, x);", type = "keyword", modifiers = ["controlFlow"] },
+    { at = "return ⟦add⟧(x, x);", type = "function", modifiers = ["global"] },
+    { at = "return add(⟦x⟧, x);", type = "parameter", modifiers = ["local"] },
+    { at = "return add(x, ⟦x⟧);", type = "parameter", modifiers = ["local"] },
+    { at = "⟦int⟧ main() { return twice(2); }", type = "primitive" },
+    { at = "int ⟦main⟧() { return twice(2); }", type = "function", modifiers = ["definition", "global"] },
+    { at = "int main() { ⟦return⟧ twice(2); }", type = "keyword", modifiers = ["controlFlow"] },
+    { at = "int main() { return ⟦twice⟧(2); }", type = "function", modifiers = ["global"] },
+    { at = "int main() { return twice(⟦2⟧); }", type = "number" },
+]
+
+["index serves unedited reads".outline]
+document_symbols = [
+    { name = "twice", kind = "Function", at = "int ⟦twice⟧(int x) {" },
+    { name = "main", kind = "Function", at = "int ⟦main⟧() { return twice(2); }" },
+]
+
+["index serves unedited reads".folds]
+folding_ranges = [
+    { kind = "functionBody", at = "int twice(int x) ⟦{ … }⟧ (3 lines)", collapsed = "{...}" },
+]
+
+["index serves unedited reads".links]
+document_links = [
+    { at = '#include ⟦"header.h"⟧', target = "header.h" },
+]
+
+["index serves unedited reads".add.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "return ⟦add⟧(x, x);"
+
+["index serves unedited reads"."add definition"]
+definition = ["header.h │ int ⟦add⟧(int a, int b);"]
+
+["index serves unedited reads".twice.hover]
+markdown = '''
+**function** `twice`
+
+Doubles a value.
+
+```cpp
+int twice(int x)
+```
+'''
+range = "int main() { return ⟦twice⟧(2); }"
+
+["index serves unedited reads".x]
+highlights = [
+    { at = "int twice(int ⟦x⟧) {", kind = "text" },
+    { at = "return add(⟦x⟧, x);", kind = "read" },
+    { at = "return add(x, ⟦x⟧);", kind = "read" },
+]
+selection_ranges = [
+    "return add(⟦x⟧, x);",
+    "return add(⟦x, x⟧);",
+    "return add⟦(x, x)⟧;",
+    "⟦return add(x, x);⟧",
+    "int twice(int x) ⟦{ … }⟧ (3 lines)",
+]
+
+["index serves unedited reads".hints]
+inlay_hints = []
+
+["index serves unedited reads".pushes]
+pushes = []
+
+["cold outline awaits the boost".cold]
+outline = [
+    { name = "twice", kind = "Function", at = "int ⟦twice⟧(int x) {" },
+    { name = "main", kind = "Function", at = "int ⟦main⟧() { return twice(2); }" },
+]
+links = [
+    { at = '#include ⟦"header.h"⟧', target = "header.h" },
+]
+
+["edit starts compiling".edited]
+pushes = []
+
+["edit starts compiling".read.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "return ⟦add⟧(x, x);"
+
+["edit starts compiling".pushed]
+pushes = [[]]
+
+["diverged open buffer compiles".restored]
+document_symbols = [
+    { name = "twice", kind = "Function", at = "int ⟦twice⟧(int x) {" },
+    { name = "main", kind = "Function", at = "int ⟦main⟧() { return twice(2); }" },
+]
+
+["diverged open buffer compiles".pushed]
+pushes = [[]]
+
+["readonly on builds no pch".completion.completion]
+items = [
+    { label = "twice(int x)", kind = "Function", detail = "int" },
+]
+
+["readonly on builds no pch".pushes]
+pushes = []
+
+["readonly on pull builds nothing".pulled]
+diagnostics = []
+
+["compiling upgrades inlay hints".read-only]
+inlay_hints = []
+
+["compiling upgrades inlay hints".edited]
+inlay_hints = [
+    { line = "return add(⟨a:⟩x, ⟨b:⟩x);" },
+]
+
+["diverged buffer serves no links".diverged]
+links = []
+definition = []
+
+["off compiles on demand".opened]
+pushes = []
+
+["off compiles on demand".read.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "return ⟦add⟧(x, x);"
+
+["off compiles on demand".pushed]
+pushes = [[]]
+
+["index answers while pull compile runs".outline]
+document_symbols = [
+    { name = "twice", kind = "Function", at = "int ⟦twice⟧(int x) {" },
+    { name = "main", kind = "Function", at = "int ⟦main⟧() { return twice(2); }" },
+]
+
+["index answers while pull compile runs".pushed]
+pushes = [[]]
+
+["completion starts compiling".completion.completion]
+items = [
+    { label = "twice(int x)", kind = "Function", detail = "int" },
+]
+
+["completion starts compiling".completed]
+pushes = []
+
+["completion starts compiling".read.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "return ⟦add⟧(x, x);"
+
+["completion starts compiling".pushed]
+pushes = [[]]
+
+["header served read-only".header]
+outline = [
+    { name = "add", kind = "Function", at = "int ⟦add⟧(int a, int b);" },
+]
+references = ["int ⟦add⟧(int a, int b);", "main.cpp │ return ⟦add⟧(x, x);"]
+
+["header served read-only".header.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "int ⟦add⟧(int a, int b);"
+
+["header served read-only".pushed]
+pushes = []
+
+["unindexed header compiles".hover.hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "int ⟦add⟧(int a, int b);"
+
+["per file"."own add".hover]
+markdown = '''
+**function** `add`
+
+```cpp
+int add(int a, int b)
+```
+'''
+range = "return ⟦add⟧(x, x);"

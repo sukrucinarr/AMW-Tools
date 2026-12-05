@@ -1,0 +1,381 @@
+module clice;
+
+import :compile.compilation;
+import :feature.code_actions.action;
+import :semantic.semantics;
+import :syntax.lexical_scan;
+
+namespace clice::feature::action {
+
+namespace {
+
+/// One definition's lines in the focus file: the comment block directly
+/// above it through the end of its last line.
+struct Slot {
+    LocalSourceRange range;
+    /// Its position in declaration order.
+    std::uint32_t rank;
+    /// The namespace block it is written in: definitions only move
+    /// within their block, whose scope their names are spelled for.
+    const clang::DeclContext* block;
+    /// The innermost conditional branch enclosing it (the offset of its
+    /// `#if`, `#elif` or `#else`; none at top level): definitions only
+    /// move within their branch, or a symbol would come and go with a
+    /// macro it never depended on.
+    std::optional<std::uint32_t> branch;
+};
+
+/// The innermost conditional branch open at `offset` of the focus file.
+/// The lexical block directives rather than the directive table: the
+/// preamble's conditionals are compiled into the PCH and never reach it.
+std::optional<std::uint32_t> enclosing_branch(CompilationUnit& unit, std::uint32_t offset) {
+    llvm::SmallVector<std::uint32_t, 4> open;
+    for(const auto& directive: unit.focus_file().lexical().directives) {
+        auto at = directive.range.begin;
+        if(at >= offset) {
+            break;
+        }
+        using enum LexicalInfo::Directive::Kind;
+        switch(directive.kind) {
+            case If: open.push_back(at); break;
+            case Else:
+                if(!open.empty()) {
+                    open.back() = at;
+                }
+                break;
+            case EndIf:
+                if(!open.empty()) {
+                    open.pop_back();
+                }
+                break;
+            default: break;
+        }
+    }
+    if(open.empty()) {
+        return std::nullopt;
+    }
+    return open.back();
+}
+
+/// The lines the definition owns in the focus file (declaration_lines);
+/// nullopt when a conditional directive splits them, whose text is no block
+/// to move.
+std::optional<LocalSourceRange> definition_lines(CompilationUnit& unit,
+                                                 const clang::FunctionDecl* definition) {
+    auto focus = unit.focus_file();
+    auto lines = declaration_lines(unit, written_declaration(definition));
+    if(!lines || lines->file != focus.file() || splits_conditional(focus.lexical(), lines->range)) {
+        return std::nullopt;
+    }
+    return lines->range;
+}
+
+/// An order the text relies on, between two offsets of the focus file: a
+/// name's declaration and its use, a macro's definition and its
+/// expansion, an expansion and the macro's `#undef`, a using-declaration
+/// and the definitions after it, an include and the definitions around
+/// it.
+struct Dependency {
+    std::uint32_t before;
+    std::uint32_t after;
+};
+
+/// The orders the text between the first and the last slot relies on.
+std::vector<Dependency> dependencies(CompilationUnit& unit, llvm::ArrayRef<Slot> slots) {
+    auto focus = unit.focus_file();
+    LocalSourceRange region{slots.front().range.begin, slots.back().range.end};
+    auto offset_of = [&](clang::SourceLocation location) -> std::optional<std::uint32_t> {
+        if(location.isInvalid()) {
+            return std::nullopt;
+        }
+        auto [file, offset] = unit.produced_at(location);
+        if(!focus.contains(file) || !region.contains(offset)) {
+            return std::nullopt;
+        }
+        return offset;
+    };
+    std::vector<Dependency> out;
+    auto depend = [&](clang::SourceLocation before, clang::SourceLocation after) {
+        auto first = offset_of(before);
+        auto second = offset_of(after);
+        if(first && second && *first < *second) {
+            out.push_back({*first, *second});
+        }
+    };
+
+    const auto& semantics = unit.get<Semantics>();
+    auto entries = semantics.node_entries();
+    for(std::uint32_t i = 0; i < entries.size() && entries[i].node.is_ast();) {
+        if(const auto* decl = entries[i].node.get<clang::Decl>()) {
+            auto range = editable_range(unit, decl->getSourceRange());
+            if(range && (range->end <= region.begin || range->begin >= region.end)) {
+                i = entries[i].subtree_end;
+                continue;
+            }
+            // Lookup after a using-declaration or -directive may find
+            // what it brings in.
+            if(llvm::isa<clang::UsingDecl, clang::UsingDirectiveDecl, clang::UsingEnumDecl>(decl) &&
+               at_file_scope(decl->getDeclContext())) {
+                if(auto at = offset_of(decl->getLocation())) {
+                    for(const auto& slot: slots) {
+                        if(slot.range.begin > *at) {
+                            out.push_back({*at, slot.range.begin});
+                        }
+                    }
+                }
+            }
+        }
+        for(const auto& occurrence: resolve_occurrences(semantics, i)) {
+            if(occurrence.kind.declares()) {
+                continue;
+            }
+            for(const auto* required: requirements(unit.context(), occurrence.decl)) {
+                depend(required->getLocation(), occurrence.location);
+            }
+        }
+        i += 1;
+    }
+
+    // An included file may rely on the definitions above it and provide
+    // for those below: no definition crosses it. One inside a definition
+    // moves with it.
+    for(const auto& directive: unit.focus_file().lexical().directives) {
+        if(directive.kind != LexicalInfo::Directive::Kind::Include) {
+            continue;
+        }
+        auto include = directive.range;
+        if(include.begin <= region.begin || include.begin >= region.end ||
+           ranges::any_of(slots,
+                          [&](const Slot& slot) { return slot.range.contains(include.begin); })) {
+            continue;
+        }
+        for(const auto& slot: slots) {
+            if(slot.range.begin < include.begin) {
+                out.push_back({slot.range.begin, include.begin});
+            } else {
+                out.push_back({include.begin, slot.range.begin});
+            }
+        }
+    }
+
+    if(auto it = unit.directives().find(focus.file()); it != unit.directives().end()) {
+        llvm::DenseMap<const clang::MacroInfo*, llvm::SmallVector<clang::SourceLocation, 1>> undefs;
+        for(const auto& macro: it->second.macros) {
+            if(macro.kind == MacroRef::Undef) {
+                undefs[macro.macro].push_back(macro.loc);
+            }
+        }
+        for(const auto& macro: it->second.macros) {
+            if(macro.kind != MacroRef::Ref) {
+                continue;
+            }
+            depend(macro.macro->getDefinitionLoc(), macro.loc);
+            if(auto undef = undefs.find(macro.macro); undef != undefs.end()) {
+                for(auto location: undef->second) {
+                    depend(macro.loc, location);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/// The edits permuting the slots of each block and branch into rank
+/// order; empty when they already are, or when two definitions share a
+/// line and their slots overlap. A definition whose move would break an
+/// order the text relies on stays where it is, the others ordered around
+/// it.
+std::vector<TextReplacement> permutation(CompilationUnit& unit, std::vector<Slot> slots) {
+    ranges::sort(slots, {}, [](const Slot& slot) { return slot.range.begin; });
+    for(auto [previous, slot]: views::zip(slots, views::drop(slots, 1))) {
+        if(slot.range.begin < previous.range.end) {
+            return {};
+        }
+    }
+    llvm::MapVector<std::pair<const clang::DeclContext*, std::optional<std::uint32_t>>,
+                    llvm::SmallVector<std::size_t>>
+        blocks;
+    for(auto [index, slot]: views::enumerate(slots)) {
+        blocks[{slot.block, slot.branch}].push_back(static_cast<std::size_t>(index));
+    }
+
+    // The slot whose text moves into each slot, and where each slot's text
+    // moves.
+    std::vector<std::size_t> source(slots.size());
+    std::vector<std::size_t> target(slots.size());
+    std::vector<bool> pinned(slots.size(), false);
+    // Orders each block's unpinned slots by rank; whether any text moves.
+    auto assign = [&] {
+        for(const auto& members: views::values(blocks)) {
+            llvm::SmallVector<std::size_t> movable;
+            for(auto index: members) {
+                if(pinned[index]) {
+                    source[index] = index;
+                } else {
+                    movable.push_back(index);
+                }
+            }
+            auto ordered = movable;
+            ranges::sort(ordered, {}, [&](std::size_t index) { return slots[index].rank; });
+            for(auto [position, text]: views::zip(movable, ordered)) {
+                source[position] = text;
+            }
+        }
+        bool moves = false;
+        for(auto [position, text]: views::enumerate(source)) {
+            target[text] = static_cast<std::size_t>(position);
+            moves |= static_cast<std::size_t>(position) != text;
+        }
+        return moves;
+    };
+    auto slot_of = [&](std::uint32_t offset) -> std::optional<std::size_t> {
+        auto it = ranges::upper_bound(slots, offset, {}, [](const Slot& slot) {
+            return slot.range.begin;
+        });
+        if(it == slots.begin() || offset >= std::prev(it)->range.end) {
+            return std::nullopt;
+        }
+        return static_cast<std::size_t>(std::prev(it) - slots.begin());
+    };
+    // The order of an offset's text after the permutation.
+    auto destination = [&](std::uint32_t offset) -> std::pair<std::uint32_t, std::uint32_t> {
+        if(auto slot = slot_of(offset)) {
+            return std::pair(slots[target[*slot]].range.begin, offset - slots[*slot].range.begin);
+        }
+        return {offset, 0};
+    };
+
+    if(!assign()) {
+        return {};
+    }
+    auto orders = dependencies(unit, slots);
+    // A broken order has an end in a moved slot: pinning it terminates.
+    while(true) {
+        bool broken = false;
+        for(const auto& order: orders) {
+            if(destination(order.before) > destination(order.after)) {
+                for(auto offset: {order.before, order.after}) {
+                    if(auto slot = slot_of(offset)) {
+                        pinned[*slot] = true;
+                    }
+                }
+                broken = true;
+            }
+        }
+        if(!broken) {
+            break;
+        }
+        assign();
+    }
+
+    auto content = unit.focus_file().content();
+    std::vector<TextReplacement> edits;
+    for(auto [position, text]: views::enumerate(source)) {
+        if(static_cast<std::size_t>(position) == text) {
+            continue;
+        }
+        auto range = slots[text].range;
+        auto moved = content.substr(range.begin, range.length()).str();
+        // The file's last line may lack its newline: text moved off it
+        // must not run into the next definition.
+        if(!moved.ends_with('\n')) {
+            moved += '\n';
+        }
+        edits.push_back({slots[position].range, std::move(moved)});
+    }
+    return edits;
+}
+
+}  // namespace
+
+void reorder_definitions(const Context& ctx, std::vector<CodeAction>& out) {
+    auto& unit = ctx.unit;
+    const auto* record = ctx.node.get<clang::CXXRecordDecl>();
+    const clang::FunctionDecl* anchor = nullptr;
+    if(!record) {
+        anchor = ctx.node.get<clang::FunctionDecl>();
+        if(!anchor || !anchor->isThisDeclarationADefinition() ||
+           !at_file_scope(anchor->getLexicalDeclContext())) {
+            return;
+        }
+        if(auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(anchor)) {
+            if(!method->isOutOfLine()) {
+                return;
+            }
+            record = method->getParent();
+        }
+    }
+
+    std::vector<Slot> slots;
+    std::string title;
+    if(record) {
+        record = record->getDefinition();
+        if(!record) {
+            return;
+        }
+        llvm::DenseMap<const clang::Decl*, std::uint32_t> ranks;
+        for(const auto* member: record->decls()) {
+            if(const auto* function = member->getAsFunction()) {
+                ranks.try_emplace(function->getCanonicalDecl(), ranks.size());
+            }
+        }
+        for(const auto* definition: out_of_line_definitions(unit, record)) {
+            auto rank = ranks.find(definition->getCanonicalDecl());
+            if(rank == ranks.end()) {
+                continue;
+            }
+            auto lines = definition_lines(unit, definition);
+            if(!lines) {
+                return;
+            }
+            slots.push_back({*lines,
+                             rank->second,
+                             definition->getLexicalDeclContext(),
+                             enclosing_branch(unit, lines->begin)});
+        }
+        title = std::format("Reorder definitions of '{}' by declaration order", record->getName());
+    } else {
+        // Free functions: the definitions in this file of functions
+        // declared in the file the anchor's first declaration lives in,
+        // ordered as that file declares them.
+        const auto* first = anchor->getCanonicalDecl();
+        if(first == anchor || !first->getLocation().isFileID()) {
+            return;
+        }
+        auto declaring = unit.file_id(first->getLocation());
+        for_each_file_scope_decl(unit, [&](const clang::Decl* decl) {
+            const auto* function = decl->getAsFunction();
+            if(!function || !function->isThisDeclarationADefinition() ||
+               llvm::isa<clang::CXXMethodDecl>(function)) {
+                return;
+            }
+            const auto* canonical = function->getCanonicalDecl();
+            if(canonical == function || !canonical->getLocation().isFileID() ||
+               unit.file_id(canonical->getLocation()) != declaring) {
+                return;
+            }
+            if(auto lines = definition_lines(unit, function)) {
+                slots.push_back({*lines,
+                                 unit.seen_at(canonical->getLocation()).offset,
+                                 function->getLexicalDeclContext(),
+                                 enclosing_branch(unit, lines->begin)});
+            }
+        });
+        title = "Reorder definitions by declaration order";
+    }
+
+    if(slots.size() < 2) {
+        return;
+    }
+    auto edits = permutation(unit, std::move(slots));
+    if(edits.empty()) {
+        return;
+    }
+    out.push_back(CodeAction{
+        .title = std::move(title),
+        .kind = action_kind::reorder_definitions,
+        .edits = std::move(edits),
+    });
+}
+
+}  // namespace clice::feature::action

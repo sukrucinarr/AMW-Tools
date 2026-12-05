@@ -1,0 +1,482 @@
+["class members"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# KB), 14 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["class members"."$ clice refactor rename Base::size capacity --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Base::size",
+        "name": "size",
+        "kind": "Field",
+        "symbol": "#c350322930f81f68",
+        "newName": "capacity",
+        "edits": 2,
+        "conflicts": [
+          "`capacity` is a member of Derived (${WS}/main.cpp:17), which the renamed member would hide or be hidden by"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 12,
+            "column": 9,
+            "name": "size",
+            "newName": "capacity"
+          },
+          {
+            "line": 20,
+            "column": 31,
+            "name": "size",
+            "newName": "capacity"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["class members"."$ clice refactor rename Derived::capacity size --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Derived::capacity",
+        "name": "capacity",
+        "kind": "Field",
+        "symbol": "#80e37e8e82dc5f4e",
+        "newName": "size",
+        "edits": 2,
+        "conflicts": [
+          "`size` is a member of Base (${WS}/main.cpp:12), which the renamed member would hide or be hidden by"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 17,
+            "column": 9,
+            "name": "capacity",
+            "newName": "size"
+          },
+          {
+            "line": 34,
+            "column": 39,
+            "name": "capacity",
+            "newName": "size"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["class members"."$ clice refactor rename Base::grow Base --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Base::grow",
+        "name": "grow",
+        "kind": "Method",
+        "symbol": "#306112250c16db1a",
+        "newName": "Base",
+        "edits": 3,
+        "conflicts": [
+          "`Base` names the class the member belongs to"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 13,
+            "column": 10,
+            "name": "grow",
+            "newName": "Base"
+          },
+          {
+            "line": 20,
+            "column": 12,
+            "name": "grow",
+            "newName": "Base"
+          },
+          {
+            "line": 33,
+            "column": 7,
+            "name": "grow",
+            "newName": "Base"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["class members"."$ clice refactor rename Derived capacity --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "Derived",
+        "name": "Derived",
+        "kind": "Struct",
+        "symbol": "#e323c1345836abf9",
+        "newName": "capacity",
+        "edits": 2,
+        "conflicts": [
+          "`capacity` is a member of the renamed class (${WS}/main.cpp:17), which may not share its name"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 16,
+            "column": 8,
+            "name": "Derived",
+            "newName": "capacity"
+          },
+          {
+            "line": 32,
+            "column": 5,
+            "name": "Derived",
+            "newName": "capacity"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["one scope"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# KB), 14 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["one scope"."$ clice refactor rename alpha beta --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "alpha",
+        "name": "alpha",
+        "kind": "Namespace",
+        "symbol": "#2c3adf01f3a0a33b",
+        "newName": "beta",
+        "edits": 2,
+        "conflicts": [
+          "a namespace `beta` already exists in the same scope (${WS}/main.cpp:7); merging namespaces is not supported"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 11,
+            "name": "alpha",
+            "newName": "beta"
+          },
+          {
+            "line": 34,
+            "column": 12,
+            "name": "alpha",
+            "newName": "beta"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["one scope"."$ clice refactor rename volume LIMIT --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "volume",
+        "name": "volume",
+        "kind": "Function",
+        "symbol": "#270889d45f5b78cb",
+        "newName": "LIMIT",
+        "edits": 2,
+        "conflicts": [
+          "`LIMIT` is a macro (${WS}/main.cpp:1): it would expand in place of the new name"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 23,
+            "column": 5,
+            "name": "volume",
+            "newName": "LIMIT"
+          },
+          {
+            "line": 24,
+            "column": 30,
+            "name": "volume",
+            "newName": "LIMIT"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["one scope"."$ clice refactor rename area volume --dry-run"]
+wrong = "not supported: `volume` takes the same parameters as `area`, so the rename makes a redefinition, which does not compile; it is not refused, only warned of"
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "area",
+        "name": "area",
+        "kind": "Function",
+        "symbol": "#d0d2146b227072ef",
+        "newName": "volume",
+        "edits": 3,
+        "conflicts": [],
+        "warnings": [
+          "`volume` already names a function in the same scope (${WS}/main.cpp:23): the renamed function overloads it, which fails to build in C or when their parameters are the same"
+        ],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 22,
+            "column": 5,
+            "name": "area",
+            "newName": "volume"
+          },
+          {
+            "line": 24,
+            "column": 5,
+            "name": "area",
+            "newName": "volume"
+          },
+          {
+            "line": 34,
+            "column": 50,
+            "name": "area",
+            "newName": "volume"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+["one function"."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# KB), 14 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["one function"."$ clice refactor rename \"factor path:main.cpp\" length --dry-run"]
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "factor path:main.cpp",
+        "name": "factor",
+        "kind": "Parameter",
+        "symbol": "#44305b53c0734c1e path:${WS}/main.cpp",
+        "newName": "length",
+        "edits": 2,
+        "conflicts": [
+          "`length` already names a parameter of the same function (${WS}/main.cpp:26)"
+        ],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 26,
+            "column": 34,
+            "name": "factor",
+            "newName": "length"
+          },
+          {
+            "line": 27,
+            "column": 30,
+            "name": "factor",
+            "newName": "length"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 1
+
+["one function"."$ clice refactor rename \"result path:main.cpp\" length --dry-run"]
+wrong = "`length` is a parameter of the same function: the renamed local would redeclare it in the function's outermost block, which does not compile, yet no conflict is reported"
+stdout = '''
+{
+  "result": {
+    "applied": false,
+    "renames": [
+      {
+        "line": null,
+        "locator": "result path:main.cpp",
+        "name": "result",
+        "kind": "Variable",
+        "symbol": "#a9415c8170499f5b path:${WS}/main.cpp",
+        "newName": "length",
+        "edits": 2,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 27,
+            "column": 12,
+            "name": "result",
+            "newName": "length"
+          },
+          {
+            "line": 28,
+            "column": 12,
+            "name": "result",
+            "newName": "length"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0

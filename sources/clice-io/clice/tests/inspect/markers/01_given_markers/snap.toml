@@ -1,0 +1,264 @@
+[test."$ clice inspect hover main.cpp --markers=markers.json"]
+stdout = '''
+{
+  "feature": "hover",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": {
+        "call": {
+          "range": {
+            "begin": 59,
+            "end": 62
+          },
+          "kind": "markdown",
+          "contents": "**function** `add`  \n\n```cpp\nint add(int a, int b)\n```"
+        }
+      },
+      "error": null,
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+[test."$ clice inspect inlay-hint main.cpp --markers=markers.json"]
+stdout = '''
+{
+  "feature": "inlay-hint",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": {
+        "use": [
+          {
+            "offset": 63,
+            "kind": "Parameter",
+            "label": [
+              {
+                "value": "a",
+                "location": {
+                  "path": "${WS}/main.cpp",
+                  "range": {
+                    "start": {
+                      "line": 0,
+                      "character": 12
+                    },
+                    "end": {
+                      "line": 0,
+                      "character": 13
+                    }
+                  }
+                }
+              },
+              {
+                "value": ":",
+                "location": null
+              }
+            ],
+            "padding_left": false,
+            "padding_right": true
+          },
+          {
+            "offset": 66,
+            "kind": "Parameter",
+            "label": [
+              {
+                "value": "b",
+                "location": {
+                  "path": "${WS}/main.cpp",
+                  "range": {
+                    "start": {
+                      "line": 0,
+                      "character": 19
+                    },
+                    "end": {
+                      "line": 0,
+                      "character": 20
+                    }
+                  }
+                }
+              },
+              {
+                "value": ":",
+                "location": null
+              }
+            ],
+            "padding_left": false,
+            "padding_right": true
+          }
+        ]
+      },
+      "error": null,
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+[test."$ clice inspect inlay-hint main.cpp"]
+stdout = '''
+{
+  "feature": "inlay-hint",
+  "files": {
+    "main.cpp": {
+      "result": [
+        {
+          "offset": 63,
+          "kind": "Parameter",
+          "label": [
+            {
+              "value": "a",
+              "location": {
+                "path": "${WS}/main.cpp",
+                "range": {
+                  "start": {
+                    "line": 0,
+                    "character": 12
+                  },
+                  "end": {
+                    "line": 0,
+                    "character": 13
+                  }
+                }
+              }
+            },
+            {
+              "value": ":",
+              "location": null
+            }
+          ],
+          "padding_left": false,
+          "padding_right": true
+        },
+        {
+          "offset": 66,
+          "kind": "Parameter",
+          "label": [
+            {
+              "value": "b",
+              "location": {
+                "path": "${WS}/main.cpp",
+                "range": {
+                  "start": {
+                    "line": 0,
+                    "character": 19
+                  },
+                  "end": {
+                    "line": 0,
+                    "character": 20
+                  }
+                }
+              }
+            },
+            {
+              "value": ":",
+              "location": null
+            }
+          ],
+          "padding_left": false,
+          "padding_right": true
+        }
+      ],
+      "markers": null,
+      "error": null,
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+[test."$ clice inspect code-action main.cpp --markers=markers.json"]
+stdout = '''
+{
+  "feature": "code-action",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": {
+        "call": [
+          {
+            "title": "Add argument name comments",
+            "kind": "refactor.rewrite.argumentComments",
+            "edits": [
+              {
+                "range": {
+                  "begin": 63,
+                  "end": 63
+                },
+                "text": "/*a=*/"
+              },
+              {
+                "range": {
+                  "begin": 66,
+                  "end": 66
+                },
+                "text": "/*b=*/"
+              }
+            ],
+            "files": null,
+            "unplaced": null,
+            "disabled": null
+          }
+        ],
+        "use": [
+          {
+            "title": "Remove 'use'",
+            "kind": "refactor.rewrite.removeFunction",
+            "edits": [
+              {
+                "range": {
+                  "begin": 40,
+                  "end": 72
+                },
+                "text": ""
+              }
+            ],
+            "files": null,
+            "unplaced": null,
+            "disabled": null
+          }
+        ]
+      },
+      "error": null,
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+[test."$ clice inspect code-action main.cpp"]
+stdout = '''
+{
+  "feature": "code-action",
+  "files": {
+    "main.cpp": {
+      "result": null,
+      "markers": null,
+      "error": "no_markers",
+      "diagnostics": null
+    }
+  }
+}
+'''
+exit = 0
+
+[test."$ clice inspect hover main.cpp --markers=markers.json #2"]
+stderr = "error: --markers puts a marker outside the text of main.cpp"
+exit = 1
+
+[test."$ clice inspect inlay-hint main.cpp --markers=markers.json #2"]
+stderr = "error: --markers puts a marker outside the text of main.cpp"
+exit = 1
+
+[test."$ clice inspect hover main.cpp --markers=markers.json #3"]
+stderr = "error: --markers names a point and a range use"
+exit = 1
+
+[test."$ clice inspect hover . --markers=markers.json"]
+stderr = "error: ${WS} is a directory, not a source file"
+exit = 1

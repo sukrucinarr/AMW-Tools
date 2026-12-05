@@ -1,0 +1,434 @@
+module clice;
+
+import :feature.hover;
+import :support.json;
+import :syntax.source_text;
+import :unittests.worker.helpers;
+import :unittests.utils;
+import :worker.protocol;
+
+namespace clice::testing {
+
+namespace {
+
+ZEST_SUITE(StatefulWorker) {
+
+ZEST_CASE(CompileRequest) {
+    TempDir tmp;
+    tmp.touch("compile_test.cpp", "int main() { return 0; }\n");
+    auto src = tmp.path("compile_test.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        worker::CompileParams params;
+        params.path = src;
+        params.version = 1;
+        params.bytes = "int main() { return 0; }\n";
+        params.directory = "/tmp";
+        params.arguments = {"clang++", "-resource-dir", std::string(resource_dir()), src};
+
+        w.peer->send_notification(worker::NextRequestParams{7});
+        auto result = co_await w.peer->send_request(params);
+        ZASSERT(result);
+        ZEXPECT(result.value().version == 1);
+        ZEXPECT(result.value().status == worker::CompileStatus::Done);
+        ZEXPECT(result.value().diagnostics.empty());
+        // The worker said when the compile's work began, ahead of the reply,
+        // by the id the master gave it.
+        ZEXPECT(w.started == std::vector<std::uint64_t>{7});
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+ZEST_CASE(CancelledCompileFreesStrand) {
+    TempDir tmp;
+    tmp.touch("cancel_test.cpp", "");
+    auto src = tmp.path("cancel_test.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = "int v0;\n";
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+        cp.pch = {"", 0};
+        cp.pcms = {};
+
+        async::cancellation_source source;
+        ipc::request_options opts;
+        opts.token = source.token();
+
+        bool first_failed = false;
+        async::task_group<> group;
+        auto sender = [&]() -> async::task<> {
+            auto result = co_await w.peer->send_request(cp, opts);
+            first_failed = !result.has_value();
+        };
+        // The compile is under way, holding the strand, when the cancel
+        // arrives.
+        auto gate = w.gate(cp);
+        group.spawn(sender());
+        co_await w.parked(gate);
+        source.cancel();
+        w.release(gate);
+        co_await group.join();
+        ZEXPECT(first_failed);
+
+        // The strand must be free again: a second compile of the same
+        // document completes instead of hanging behind the cancelled one's
+        // never-released lock (the guard releases it when the cancelled
+        // handler's frame unwinds).
+        cp.version = 2;
+        cp.bytes = "int done;\n";
+        ipc::request_options retry_opts;
+        // Hang detection: a strand still held fails the retry here,
+        // attributably, rather than the whole run at its timeout.
+        retry_opts.timeout = chrono::milliseconds(30'000);
+        auto retry = co_await w.peer->send_request(cp, retry_opts);
+        ZASSERT(retry);
+        ZEXPECT(retry.value().version == 2);
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+ZEST_CASE(IPCCancelInterruptsCompile) {
+    TempDir tmp;
+    tmp.touch("interrupt.cpp", "");
+    tmp.touch("turn.cpp", "");
+    auto src = tmp.path("interrupt.cpp");
+    auto turn = tmp.path("turn.cpp");
+
+    WorkerHandle w;
+    // The query below runs beside the parked compile.
+    w.env = {
+        {.name = "UV_THREADPOOL_SIZE", .value = "2"}
+    };
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = "int v0;\nint v1;\n";
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+        cp.pch = {"", 0};
+        cp.pcms = {};
+
+        // A document of its own, whose query below is answered once the
+        // worker's loop has come round.
+        auto turn_compile = cp;
+        turn_compile.path = turn;
+        turn_compile.arguments = make_args(turn);
+        ZASSERT(co_await w.peer->send_request(turn_compile));
+
+        // The cancel reaches the request while its work is parked and flips
+        // the stop flag the parse polls; the request still waits for the
+        // worker's answer.
+        // An interrupted parse leaves the document without an AST, which
+        // the next query reports — the content, not the clock, is the
+        // assertion.
+        async::cancellation_source source;
+        bool cancelled = false;
+        async::task_group<> group;
+        auto sender = [&]() -> async::task<> {
+            // Hang detection: a reply that never comes fails here, before
+            // the watchdog.
+            auto result = co_await w.peer->send_request(
+                cp,
+                {.token = source.token(), .timeout = chrono::seconds(30)});
+            cancelled =
+                !result.has_value() && result.error().code == worker::dispatch_errc::cancelled;
+        };
+        auto gate = w.gate(cp);
+        group.spawn(sender());
+        co_await w.parked(gate);
+        source.cancel();
+        // The cancel reaches the work once the worker's loop comes round
+        // after reading it: a release read with it would let the parse run
+        // to its end first.
+        worker::DocumentSymbolParams turn_query;
+        turn_query.path = turn;
+        ZASSERT(co_await w.peer->send_request(turn_query));
+        w.release(gate);
+        co_await group.join();
+        ZASSERT(cancelled);
+
+        worker::DocumentSymbolParams qp;
+        qp.path = src;
+        auto symbols = co_await w.peer->send_request(qp);
+        ZASSERT(symbols);
+        ZEXPECT(!symbols.value().has_value());
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+#ifndef _WIN32
+ZEST_CASE(UnstartedCompileWakesQueries) {
+    TempDir tmp;
+    tmp.touch("unstarted.cpp", "");
+    auto src = tmp.path("unstarted.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = "int x;\n";
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+        cp.pch = {"", 0};
+        cp.pcms = {};
+
+        // Stopped, the worker reads the request and its cancel in one read
+        // once it resumes, so the compile's task never starts.
+        ZASSERT(!w.proc.kill(SIGSTOP));
+        async::cancellation_source source;
+        bool cancelled = false;
+        async::task_group<> group;
+        auto sender = [&]() -> async::task<> {
+            // Hang detection: a reply that never comes fails here, before
+            // the watchdog.
+            auto result = co_await w.peer->send_request(
+                cp,
+                {.token = source.token(), .timeout = chrono::seconds(30)});
+            cancelled =
+                !result.has_value() && result.error().code == worker::dispatch_errc::cancelled;
+        };
+        group.spawn(sender());
+        // No event: the request's write into the stopped worker's pipe
+        // ends unannounced.
+        co_await async::sleep(50, w.loop);
+        source.cancel();
+        // No event: so does the cancel's.
+        co_await async::sleep(50, w.loop);
+        ZASSERT(!w.proc.kill(SIGCONT));
+        co_await group.join();
+        ZASSERT(cancelled);
+
+        worker::DocumentSymbolParams qp;
+        qp.path = src;
+        // Hang detection: a reply that never comes fails here, before the
+        // watchdog.
+        auto symbols = co_await w.peer->send_request(qp, {.timeout = chrono::seconds(30)});
+        ZASSERT(symbols);
+        ZEXPECT(!symbols.value().has_value());
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+#endif
+
+ZEST_CASE(CancelledQueryFreesStrand) {
+    TempDir tmp;
+    tmp.touch("query_cancel.cpp", "");
+    auto src = tmp.path("query_cancel.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = "int value() { return 42; }\n";
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+        cp.pch = {"", 0};
+        cp.pcms = {};
+        auto compiled = co_await w.peer->send_request(cp);
+        ZASSERT(compiled);
+
+        // Queries take the strand through with_ast_or: a cancelled query
+        // must release it on unwind like a cancelled compile does.
+        worker::SemanticTokensParams qp;
+        qp.path = src;
+
+        async::cancellation_source source;
+        ipc::request_options opts;
+        opts.token = source.token();
+
+        async::task_group<> group;
+        auto sender = [&]() -> async::task<> {
+            [[maybe_unused]] auto result = co_await w.peer->send_request(qp, opts);
+        };
+        group.spawn(sender());
+        source.cancel();
+        co_await group.join();
+
+        ipc::request_options retry_opts;
+        // Hang detection: a strand still held fails the retry here.
+        retry_opts.timeout = chrono::milliseconds(30'000);
+        auto retry = co_await w.peer->send_request(qp, retry_opts);
+        ZASSERT(retry);
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+ZEST_CASE(CompileThenHover) {
+    std::string text = "int foo() { return 42; }\nint main() { return foo(); }\n";
+    TempDir tmp;
+    tmp.touch("hover_test.cpp", text);
+    auto src = tmp.path("hover_test.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+
+    w.run([&]() -> async::task<> {
+        // First compile
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = text;
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+
+        auto compile_result = co_await w.peer->send_request(cp);
+        ZASSERT(compile_result);
+
+        // After successful compilation, hover should return info.
+        // "int foo() { return 42; }\n" is 25 chars, then char 22 on line 1 = offset 47
+        worker::HoverParams hp;
+        hp.path = src;
+        hp.offset = 47;  // position of 'foo' in 'return foo();'
+
+        auto hover_result = co_await w.peer->send_request(hp);
+        ZASSERT(hover_result);
+        // Should return the card of 'foo'.
+        ZASSERT(hover_result.value().has_value());
+        ZEXPECT(hover_result.value()->name == "foo");
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+ZEST_CASE(InvalidUTF8Replaced) {
+    std::string text = "/// caf\xe9\nint foo();\nint x = foo();\n";
+    TempDir tmp;
+    tmp.touch("latin1.cpp", text);
+    auto src = tmp.path("latin1.cpp");
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    std::string hover;
+    w.run([&]() -> async::task<> {
+        worker::CompileParams cp;
+        cp.path = src;
+        cp.version = 1;
+        cp.bytes = text;
+        cp.directory = "/tmp";
+        cp.arguments = make_args(src);
+        ZASSERT(co_await w.peer->send_request(cp));
+
+        worker::HoverParams hp;
+        hp.path = src;
+        hp.offset = static_cast<std::uint32_t>(text.find("foo()"));
+        auto result = co_await w.peer->send_request(hp);
+        ZASSERT(result);
+        ZASSERT(result.value().has_value());
+        // The card crosses to the master as it is; its JSON for the client
+        // replaces what is not UTF-8.
+        SourceText source(text);
+        hover = to_raw(feature::to_protocol(*result.value(),
+                                            protocol::MarkupKind::Markdown,
+                                            source.positions(),
+                                            PositionEncoding::UTF16))
+                    .data;
+    });
+
+    ZEXPECT(
+        hover.contains("caf"
+                       "\xef\xbf\xbd"));
+}
+
+ZEST_CASE(EvictsOnlyWhenTold) {
+    // The worker keeps every document the master's pool sends it until it
+    // is told to evict one; an evicted document compiles again.
+    TempDir tmp;
+    std::vector<std::string> paths;
+    for(int i = 0; i < 20; i += 1) {
+        auto name = std::format("kept_{}.cpp", i);
+        tmp.touch(name, std::format("int var_{} = {};\n", i, i));
+        paths.push_back(tmp.path(name));
+    }
+
+    WorkerHandle w;
+    ZASSERT(w.spawn(true));
+
+    bool test_done = false;
+    w.run([&]() -> async::task<> {
+        auto compile = [&](std::size_t i) -> async::task<bool> {
+            worker::CompileParams cp;
+            cp.path = paths[i];
+            cp.version = 1;
+            cp.bytes = std::format("int var_{} = {};\n", i, i);
+            cp.directory = "/tmp";
+            cp.arguments = make_args(paths[i]);
+            auto result = co_await w.peer->send_request(cp);
+            co_return result.has_value() && result->status == worker::CompileStatus::Done;
+        };
+        auto hover = [&](std::size_t i) -> async::task<bool> {
+            worker::HoverParams hp;
+            hp.path = paths[i];
+            hp.offset = 4;  // 'var_N'
+            auto result = co_await w.peer->send_request(hp);
+            co_return result.has_value() && result->has_value();
+        };
+        for(std::size_t i = 0; i < paths.size(); i += 1) {
+            ZEXPECT(co_await compile(i));
+        }
+        for(std::size_t i = 0; i < paths.size(); i += 1) {
+            ZEXPECT(co_await hover(i));
+        }
+
+        w.peer->send_notification(worker::EvictParams{paths[0]});
+        ZEXPECT(co_await compile(0));
+        ZEXPECT(co_await hover(0));
+
+        test_done = true;
+    });
+
+    ZASSERT(test_done);
+}
+
+};  // ZEST_SUITE(StatefulWorker)
+
+}  // namespace
+
+}  // namespace clice::testing

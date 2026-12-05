@@ -1,0 +1,24 @@
+["a missing file argument"."$ clice format missing.cpp"]
+stderr = "${WS}/missing.cpp: no such file"
+exit = 2
+
+["a non-source file argument"."$ clice format notes.md"]
+stderr = "${WS}/notes.md: not a C-family source file"
+exit = 2
+
+["an invalid job count"."$ clice format --jobs many"]
+stderr = '''
+at argv[2]:
+  format --jobs many
+                ^~~~
+  invalid integer value: many
+'''
+exit = 2
+
+["a workspace that does not exist"."$ clice format --check --workspace missing"]
+stderr = "error: ${WS}/missing: not a directory"
+exit = 2
+
+["an unknown configuration"."$ clice format --configuration nope"]
+stderr = "error: --configuration nope names no configuration: no rule declares one"
+exit = 2

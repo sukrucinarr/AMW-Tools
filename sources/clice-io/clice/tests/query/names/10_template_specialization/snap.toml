@@ -1,0 +1,80 @@
+[test."$ clice index"]
+stdout = '''
+Indexed 1 translation unit in #s: 1 file shard (# B), 6 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query references Holder"]
+stdout = '''
+{
+  "result": {
+    "name": "Holder",
+    "kind": "Struct",
+    "symbol": "#23edebfb714be1f1",
+    "references": [
+      {
+        "file": "${WS}/main.cpp",
+        "line": 11,
+        "context": "Holder<int> numbers;",
+        "function": null
+      }
+    ],
+    "total": 1
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query references \"Holder<bool>\""]
+stdout = '''
+{
+  "result": {
+    "name": "Holder<bool>",
+    "kind": "Struct",
+    "symbol": "#b67e031abdbe98ac",
+    "references": [
+      {
+        "file": "${WS}/main.cpp",
+        "line": 12,
+        "context": "Holder<bool> flags;",
+        "function": null
+      }
+    ],
+    "total": 1
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search Holder"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "Holder",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/main.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#23edebfb714be1f1"
+      },
+      {
+        "name": "Holder<bool>",
+        "signature": null,
+        "kind": "Struct",
+        "file": "${WS}/main.cpp",
+        "line": 7,
+        "container": null,
+        "symbol": "#b67e031abdbe98ac"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0

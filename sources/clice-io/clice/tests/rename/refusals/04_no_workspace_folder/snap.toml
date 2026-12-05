@@ -1,0 +1,31 @@
+["no project".prepare.prepare_rename]
+at = "int ⟦compute⟧();"
+placeholder = "compute"
+
+["no project".rename.rename.edits]
+"main.cpp" = '''
+-int compute();
+-int use() { return compute(); }
++int evaluate();
++int use() { return evaluate(); }
+'''
+
+["a declaration beside the file".prepare.prepare_rename]
+error = "cannot rename `scale`: it would change ${WS}/lone/scale.h, and an edit made from a file outside every workspace folder changes that file alone"
+
+["a declaration beside the file".rename.rename]
+error = "cannot rename `scale`: it would change ${WS}/lone/scale.h, and an edit made from a file outside every workspace folder changes that file alone"
+
+["a project found for the file".rename.rename.edits]
+"main.cpp" = '''
+-int compute();
+-int use() { return compute(); }
++int evaluate();
++int use() { return evaluate(); }
+'''
+
+["a declaration outside the project".rename.rename]
+error = "cannot rename `compute`: it would change ${WS}/vendor/lib.h, which is not a source of the project (a system header, a dependency or a generated file)"
+
+["a declaration outside the project, not indexed".rename.rename]
+error = "cannot rename `compute`: it would change ${WS}/vendor/lib.h, which is not a source of the project (a system header, a dependency or a generated file)"

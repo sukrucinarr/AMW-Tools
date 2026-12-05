@@ -1,0 +1,107 @@
+[records."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 3 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[records."$ clice index symbol geo::area"]
+stdout = '''
+symbol #235b3ffe05b9a45c  kind=Function  name=area  args=  qualified=geo::area  flags=HasDefinition,Completable  form=Identifier
+  parent #343ba92e720a5600  kind=Namespace  name=geo
+  scope=External  file=${WS}/geo.cpp  reference files=3
+  ${WS}/geo.cpp: definitions=1 declarations=0 references=0
+  ${WS}/geo.h: definitions=0 declarations=1 references=0
+  ${WS}/main.cpp: definitions=0 declarations=0 references=1
+'''
+exit = 0
+
+[records."$ clice index symbol \"#235b3ffe05b9a45c\""]
+stdout = '''
+symbol #235b3ffe05b9a45c  kind=Function  name=area  args=  qualified=geo::area  flags=HasDefinition,Completable  form=Identifier
+  parent #343ba92e720a5600  kind=Namespace  name=geo
+  scope=External  file=${WS}/geo.cpp  reference files=3
+  ${WS}/geo.cpp: definitions=1 declarations=0 references=0
+  ${WS}/geo.h: definitions=0 declarations=1 references=0
+  ${WS}/main.cpp: definitions=0 declarations=0 references=1
+'''
+exit = 0
+
+[records."$ clice index symbol area"]
+stdout = '''
+symbol #235b3ffe05b9a45c  kind=Function  name=area  args=  qualified=geo::area  flags=HasDefinition,Completable  form=Identifier
+  parent #343ba92e720a5600  kind=Namespace  name=geo
+  scope=External  file=${WS}/geo.cpp  reference files=3
+  ${WS}/geo.cpp: definitions=1 declarations=0 references=0
+  ${WS}/geo.h: definitions=0 declarations=1 references=0
+  ${WS}/main.cpp: definitions=0 declarations=0 references=1
+'''
+exit = 0
+
+[records."$ clice index symbol geo.h:4:5"]
+stdout = '''
+symbol #235b3ffe05b9a45c  kind=Function  name=area  args=  qualified=geo::area  flags=HasDefinition,Completable  form=Identifier
+  parent #343ba92e720a5600  kind=Namespace  name=geo
+  scope=External  file=${WS}/geo.cpp  reference files=3
+  ${WS}/geo.cpp: definitions=1 declarations=0 references=0
+  ${WS}/geo.h: definitions=0 declarations=1 references=0
+  ${WS}/main.cpp: definitions=0 declarations=0 references=1
+'''
+exit = 0
+
+[records."$ clice index symbol geo.cpp:4:14"]
+stdout = '''
+symbol #35502da87c59fbf0  kind=Parameter  name=width  args=  qualified=geo::area::width  flags=HasDefinition  form=Identifier
+  parent #235b3ffe05b9a45c  kind=Function  name=area
+  parent #343ba92e720a5600  kind=Namespace  name=geo
+  scope=local (no symbol record)
+  ${WS}/geo.cpp: definitions=1 declarations=0 references=1
+'''
+exit = 0
+
+[records."$ clice index file geo.h"]
+stdout = '''
+file ${WS}/geo.h
+  blob=# B  content size=65  content hash=#9dd4e54be8a63a99
+  variants=1
+    #e7e01be9a8d34aaf  contributed by 2 units
+      ${WS}/geo.cpp
+      ${WS}/main.cpp
+  symbols=4  local symbols=2  occurrences=4  relations=4
+    Declaration=1
+    Definition=3
+    local #4b1cba1fa8fe7ebd  kind=Parameter  name=height
+    local #e75c189be72c1e01  kind=Parameter  name=width
+'''
+exit = 0
+
+[records."$ clice index unit main.cpp"]
+stdout = '''
+translation unit ${WS}/main.cpp
+  built at #time  content hash=#f296566f561e8eb5
+  contributions=2
+    #e7e01be9a8d34aaf  ${WS}/geo.h
+    #d9230dd7424e50ed  ${WS}/main.cpp
+  include tree (1 node):
+    ${WS}/geo.h  included at ${WS}/main.cpp:1
+'''
+exit = 0
+
+["names nothing recorded"."$ clice index"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 3 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+["names nothing recorded"."$ clice index symbol nowhere"]
+stdout = "nowhere: symbol not found"
+exit = 1
+
+["names nothing recorded"."$ clice index file gone.h"]
+stdout = "No entries for ${WS}/gone.h in the index."
+exit = 1
+
+["names nothing recorded"."$ clice index unit geo.h"]
+stdout = "No manifest for ${WS}/geo.h in the index."
+exit = 1

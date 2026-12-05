@@ -1,0 +1,79 @@
+["each entry"."$ clice command convert compile_commands.json"]
+stdout = '''
+[
+  {
+    "directory": "${WS}",
+    "file": "start.S",
+    "command": "${WS}/missing-cc -c start.S"
+  },
+  {
+    "directory": "${WS}",
+    "file": "main.cpp",
+    "arguments": [
+      "${WS}/missing-cc",
+      "--no-default-config",
+      "-fno-delayed-template-parsing",
+      "-resource-dir",
+      "${RESOURCE}",
+      "-std=c++20",
+      "-D",
+      "FROM_RULE",
+      "${WS}/main.cpp"
+    ],
+    "output": "main.o"
+  },
+  {
+    "directory": "${WS}",
+    "file": "util.cpp",
+    "arguments": [
+      "${WS}/missing-cc",
+      "--no-default-config",
+      "-fno-delayed-template-parsing",
+      "-resource-dir",
+      "${RESOURCE}",
+      "-std=c++20",
+      "-O2",
+      "-D",
+      "FROM_RULE",
+      "${WS}/util.cpp"
+    ]
+  }
+]
+'''
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-cc does not exist or cannot run; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+warning: Cannot ask the compiler for its default settings: the compiler missing-cc does not exist or cannot run; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: 2 of the entries stay driver commands: the warnings above say why
+'''
+exit = 1
+
+["a relative directory"."$ clice command convert build/compile_commands.json"]
+stdout = '''
+[
+  {
+    "directory": "${WS}/build",
+    "file": "../main.cpp",
+    "arguments": [
+      "missing-cc",
+      "--no-default-config",
+      "-fno-delayed-template-parsing",
+      "-resource-dir",
+      "${RESOURCE}",
+      "-I",
+      "${WS}/build/include",
+      "-D",
+      "FROM_RULE",
+      "${WS}/build/../main.cpp"
+    ]
+  }
+]
+'''
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-cc is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: 1 of the entries stay driver commands: the warnings above say why
+'''
+exit = 1
+
+["not a database"."$ clice command convert broken.json"]
+stderr = "error: broken.json holds no array of entries: INCORRECT_TYPE: The JSON element does not have the requested type."
+exit = 2

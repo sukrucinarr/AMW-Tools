@@ -1,0 +1,82 @@
+[test."$ clice index --jobs 2"]
+stdout = '''
+Indexed 1 translation unit in #s: 2 file shards (# KB), 2 symbols.
+Session log: ${WS}/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice refactor rename compute evaluate"]
+stdout = '''
+{
+  "result": {
+    "applied": true,
+    "renames": [
+      {
+        "line": null,
+        "locator": "compute",
+        "name": "compute",
+        "kind": "Function",
+        "symbol": "#5ed96e37759646ef",
+        "newName": "evaluate",
+        "edits": 3,
+        "conflicts": [],
+        "warnings": [],
+        "error": null,
+        "candidates": null
+      }
+    ],
+    "files": [
+      {
+        "file": "${WS}/lib.h",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      },
+      {
+        "file": "${WS}/main.cpp",
+        "edits": [
+          {
+            "line": 3,
+            "column": 5,
+            "name": "compute",
+            "newName": "evaluate"
+          },
+          {
+            "line": 5,
+            "column": 21,
+            "name": "compute",
+            "newName": "evaluate"
+          }
+        ]
+      }
+    ],
+    "unconfirmed": [],
+    "conflicts": [],
+    "stale": []
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice refactor rename compute evaluate".files]
+"lib.h" = '''
+ ﻿#pragma once␍
+ ␍
+-int compute(int x);␍
++int evaluate(int x);␍
+'''
+"main.cpp" = '''
+ #include "lib.h"␍
+ ␍
+-int compute(int x) { return x; }␍
++int evaluate(int x) { return x; }␍
+ ␍
+-int main() { return compute(1); }␍
++int main() { return evaluate(1); }␍
+'''

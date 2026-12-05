@@ -1,0 +1,139 @@
+[test."$ clice index --workspace before"]
+stdout = '''
+Indexed 2 translation units in #s: 3 file shards (# KB), 3 symbols.
+Session log: ${WS}/before/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search UTIL_LIMIT"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "UTIL_LIMIT",
+        "signature": null,
+        "kind": "Macro",
+        "file": "${WS}/before/inc/util.h",
+        "line": 2,
+        "container": null,
+        "symbol": "#494ac6c303a42068"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search src/a.cpp:2"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/before/src/a.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#28c786f7ff5fbeb4 path:${WS}/before/src/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"helper path:src/a.cpp\""]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/before/src/a.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#28c786f7ff5fbeb4 path:${WS}/before/src/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice index --workspace after"]
+stdout = '''
+Indexed 0 translation units in #s: 3 file shards (# KB), 3 symbols.
+Session log: ${WS}/after/.clice/logs/${SESSION}
+'''
+exit = 0
+
+[test."$ clice query symbol-search UTIL_LIMIT #2"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "UTIL_LIMIT",
+        "signature": null,
+        "kind": "Macro",
+        "file": "${WS}/after/inc/util.h",
+        "line": 2,
+        "container": null,
+        "symbol": "#494ac6c303a42068"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search src/a.cpp:2 #2"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/after/src/a.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#28c786f7ff5fbeb4 path:${WS}/after/src/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0
+
+[test."$ clice query symbol-search \"helper path:src/a.cpp\" #2"]
+stdout = '''
+{
+  "result": {
+    "symbols": [
+      {
+        "name": "helper",
+        "signature": "()",
+        "kind": "Function",
+        "file": "${WS}/after/src/a.cpp",
+        "line": 2,
+        "container": null,
+        "symbol": "#28c786f7ff5fbeb4 path:${WS}/after/src/a.cpp"
+      }
+    ]
+  },
+  "stale": []
+}
+'''
+exit = 0

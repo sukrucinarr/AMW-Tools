@@ -1,0 +1,47 @@
+[expanded."$ clice command convert -- missing-clang++ @flags.rsp main.cpp"]
+stdout = "missing-clang++ -fno-delayed-template-parsing -resource-dir ${RESOURCE} -std=c++23 -D FROM_RSP=1 ${WS}/main.cpp"
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: The command stays a driver command: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine
+'''
+exit = 1
+
+[expanded."$ clice command convert -- missing-clang++ @mode.rsp main.cpp"]
+stdout = "missing-clang++ --driver-mode=cl -fno-delayed-template-parsing -resource-dir ${RESOURCE} --driver-mode=cl /TP ${WS}/main.cpp"
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: The command stays a driver command: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine
+'''
+exit = 1
+
+[expanded."$ clice command convert -- missing-clang++ @bom.rsp main.cpp"]
+stdout = "missing-clang++ -fno-delayed-template-parsing -resource-dir ${RESOURCE} -std=c++23 -D FROM_BOM=1 ${WS}/main.cpp"
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: The command stays a driver command: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine
+'''
+exit = 1
+
+[expanded."$ clice command convert --json -- missing-clang++ @quoted.rsp main.cpp"]
+stdout = '''
+{
+  "directory": "${WS}",
+  "file": "${WS}/main.cpp",
+  "arguments": [
+    "missing-clang++",
+    "-fno-delayed-template-parsing",
+    "-resource-dir",
+    "${RESOURCE}",
+    "-D",
+    "NAME='ok'",
+    "-I",
+    "${WS}/include",
+    "${WS}/main.cpp"
+  ]
+}
+'''
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: The command stays a driver command: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine
+'''
+exit = 1

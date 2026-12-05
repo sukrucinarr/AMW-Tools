@@ -1,0 +1,23 @@
+[test."$ clice command convert compile_commands.json"]
+stdout = '''
+[
+  {
+    "directory": "${WS}",
+    "file": "a.cpp",
+    "arguments": [
+      "missing-clang++",
+      "-fno-delayed-template-parsing",
+      "-resource-dir",
+      "${RESOURCE}",
+      "-D",
+      "TAB=1\u000b-DFEED=2\f-DEND=3",
+      "${WS}/a.cpp"
+    ]
+  }
+]
+'''
+stderr = '''
+warning: Cannot ask the compiler for its default settings: the compiler missing-clang++ is not on clice's PATH; install it, or regenerate compile_commands.json if it was written on another machine; clang's own driver reads its commands
+error: 1 of the entries stay driver commands: the warnings above say why
+'''
+exit = 1
