@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Continuity illusion | Web Audio API in browser and Node</title>
+  <meta name="description" content="Punch gaps in a steady tone and fill them with louder noise bursts so the tone sounds unbroken. Preview with native browser Web Audio or run the graph with web-audio-api in Node.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://audiojs.dev/web-audio-api/examples/continuity/">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://audiojs.dev/web-audio-api/examples/continuity/">
+  <meta property="og:title" content="Continuity illusion | web-audio-api">
+  <meta property="og:description" content="Punch gaps in a steady tone and fill them with louder noise bursts so the tone sounds unbroken.">
+  <meta property="og:image" content="https://audiojs.dev/web-audio-api/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Web Audio API without browser: the graph hero.js connects, rendered by web-audio-api in Node">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f4f3f2">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%22-1.75%20-1.75%2046%2046%22%3E%3Ccircle%20cx=%2221.25%22%20cy=%2221.25%22%20r=%2223%22%20fill=%22%2316171b%22/%3E%3Cg%20fill=%22none%22%20stroke=%22%23f2f4f8%22%20stroke-width=%222%22%3E%3Cpath%20d=%22M21.25%2041.75C32.5718%2041.75%2041.75%2032.5718%2041.75%2021.25C41.75%209.92816%2032.5718%200.75%2021.25%200.75C9.92816%200.75%200.75%209.92816%200.75%2021.25C0.75%2032.5718%209.92816%2041.75%2021.25%2041.75Z%22/%3E%3Cpath%20d=%22M2.16229%2021.2494C7.55139%2021.2494%208.42104%2021.1308%2011.1673%2015.1026C14.7113%207.32332%2017.3523%206.50429%2021.25%2021.2494%22/%3E%3Cpath%20d=%22M40.3377%2021.2506C34.9486%2021.2506%2034.079%2021.3692%2031.3327%2027.3974C27.7887%2035.1767%2025.1477%2035.9957%2021.25%2021.2506%22/%3E%3Cpath%20d=%22M0.774017%2021.25L41.726%2021.25%22/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="preload" href="../../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin="">
+  <link rel="preload" href="../../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin="">
+  <link rel="stylesheet" href="../../assets/tokens.css">
+  <link rel="stylesheet" href="../../assets/site.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Continuity illusion: web-audio-api example","description":"Punch gaps in a steady tone and fill them with louder noise bursts so the tone sounds unbroken.","url":"https://audiojs.dev/web-audio-api/examples/continuity/","codeRepository":"https://github.com/audiojs/web-audio-api/blob/master/examples/graphs/continuity.js","programmingLanguage":"JavaScript","runtimePlatform":"Browser, Node.js","license":"https://opensource.org/licenses/MIT"}</script>
+</head>
+<body data-example="continuity">
+  <a class="skip-link" href="#demo-form">Skip to demo</a>
+  <header class="corner-action">
+    <canvas class="header-strips" aria-hidden="true"></canvas>
+    <div class="header-inner">
+    <a class="brand" href="../../" aria-label="Web Audio API home">
+      <svg viewBox="-1.75 -1.75 46 46" aria-hidden="true"><circle cx="21.25" cy="21.25" r="23" fill="currentColor" /><g fill="none" stroke="var(--color-paper)" stroke-width="1.5"><path d="M21.25 41.75C32.5718 41.75 41.75 32.5718 41.75 21.25C41.75 9.92816 32.5718 0.75 21.25 0.75C9.92816 0.75 0.75 9.92816 0.75 21.25C0.75 32.5718 9.92816 41.75 21.25 41.75Z" /><path d="M2.16229 21.2494C7.55139 21.2494 8.42104 21.1308 11.1673 15.1026C14.7113 7.32332 17.3523 6.50429 21.25 21.2494" /><path d="M40.3377 21.2506C34.9486 21.2506 34.079 21.3692 31.3327 27.3974C27.7887 35.1767 25.1477 35.9957 21.25 21.2506" /><path d="M0.774017 21.25L41.726 21.25" /></g></svg>
+    </a>
+    <nav aria-label="Primary">
+      <a href="../../examples/">Examples</a>
+      <a href="../../#faq">FAQ</a>
+    </nav>
+    <div class="corner-links">
+      <a class="version-link" href="https://www.npmjs.com/package/web-audio-api"><span data-version="">v1.6.0</span></a>
+      <a class="icon-button" href="https://github.com/audiojs/web-audio-api" aria-label="Open web-audio-api on GitHub">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.71 5.39-5.29 5.68.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .7Z" /></svg>
+      </a>
+    </div>
+    </div>
+  </header>
+  <main class="example-detail">
+    <header class="detail-head"><nav class="detail-crumbs" aria-label="Breadcrumb"><a href="../">Examples</a><span>/</span><a href="../#illusions">Illusions</a></nav><h1>Continuity illusion</h1><p>Punch gaps in a steady tone and fill them with louder noise bursts so the tone sounds unbroken.</p></header>
+    <div class="detail-grid">
+
+        <section class="demo-panel" aria-label="Browser demo">
+          <div class="demo-stage">
+            <div class="demo-canvas-wrap"><canvas class="demo-canvas" id="demo-canvas" width="720" height="220" role="img" aria-label="Audio waveform"></canvas></div>
+            <div class="demo-spectrogram-wrap"><canvas class="demo-spectrogram" id="demo-spectrogram" width="720" height="180" role="img" aria-label="Audio spectrogram"></canvas><select id="demo-frequency-scale" aria-label="Spectrogram frequency scale"><option value="log">Log</option><option value="mel">Mel</option><option value="linear">Linear</option></select></div>
+          </div>
+          <div class="demo-results" id="demo-result"></div>
+          <form class="demo-form" id="demo-form">
+            <div class="demo-controls" id="demo-controls"><div class="demo-fields" id="demo-fields"></div><div class="demo-extras" id="demo-actions"></div></div>
+
+          </form>
+        </section>
+        <section class="dialog-code code-stage" aria-label="Graph source">
+          <div class="code-tabs" role="group" aria-label="Source view">
+            <button class="code-tab" type="button" data-pane="graph" aria-pressed="true">Graph</button>
+            <button class="code-tab" type="button" data-pane="cli" aria-pressed="false">CLI</button>
+            <button class="code-tab" type="button" data-pane="code" aria-pressed="false">Code</button>
+          </div>
+          <div class="code-pane cli-pane" id="cli-pane">
+            <div class="cli-command">
+              <button class="icon-button copy-icon" type="button" data-copy="#cli-command" aria-label="Copy command">
+                <svg class="copy-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h11v11H8zM5 16H4V4h12v1" /></svg>
+                <svg class="check-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+              </button>
+              <pre><code class="language-shell" id="cli-command">npx web-audio-api continuity 440 0.6 on 15s</code></pre>
+            </div>
+            <dl class="cli-options" id="cli-options"><div><dt><code>freq=&lt;hz|note&gt;</code></dt><dd>frequency or note name in the CLI (default: 440)</dd></div><div><dt><code>gaprate=&lt;hz&gt;</code></dt><dd>gaps per second</dd></div><div><dt><code>noise=&lt;on|off&gt;</code></dt><dd>fill gaps with masking noise or leave them silent</dd></div><div><dt><code>-d, --duration &lt;time&gt;</code></dt><dd>run time (CLI accepts s/m/h suffixes; default: 15s)</dd></div></dl>
+          </div>
+          <pre class="code-output" id="code-pane" hidden><code class="language-javascript" id="example-code">Loading source…</code></pre>
+          <div class="graph-pane dots" id="graph-pane" hidden></div>
+        </section>
+        <footer class="dialog-foot">
+          <div class="demo-meter"><div class="demo-meter-track"><div class="demo-meter-fill" id="demo-meter-fill"></div></div><span id="demo-meter-value">ready</span></div>
+          <p class="demo-help" id="demo-status" role="status" aria-live="polite"></p>
+          <div class="demo-runbar"><button class="demo-action demo-run" id="demo-run" type="button" aria-pressed="false"><svg class="play-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg><svg class="pause-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13M16 5.5v13" /></svg><span>Run demo</span></button><input class="demo-volume" type="range" id="demo-volume" min="0" max="100" value="25" aria-label="Output volume"></div>
+        </footer>
+      
+    </div>
+
+    <section class="detail-related" aria-label="Related examples"><h2>Other examples</h2><div class="example-grid">
+      <a class="example-entry" href="../shepard/"><span class="example-number">11</span><span class="example-heading"><strong>Shepard tone</strong></span><svg class="example-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg><span class="example-description">Layer octave-spaced voices to create a pitch that appears to rise or fall forever.</span><small class="example-tag">Explore</small><svg class="example-thumb thumb-roll" viewBox="0 0 96 96" aria-hidden="true"><path d="M2 72L4 72M2 24L4 24M8 66L10 66M8 18L10 18M14 66L16 66M14 12L16 12M20 60L22 60M20 6L22 6M26 54L28 54M32 48L34 48M38 42L40 42M44 90L46 90M44 36L46 36M50 36L52 36M50 84L52 84M56 30L58 30M56 84L58 84M62 78L64 78M62 24L64 24M68 72L70 72M68 18L70 18M74 66L76 66M74 12L76 12M80 66L82 66M80 12L82 12M86 6L88 6M86 54L88 54M92 54L94 54" /></svg></a>
+      <a class="example-entry" href="../risset-rhythm/"><span class="example-number">12</span><span class="example-heading"><strong>Risset rhythm</strong></span><svg class="example-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg><span class="example-description">Layer tempo cycles to create a beat that appears to accelerate or decelerate forever.</span><small class="example-tag">Explore</small><svg class="example-thumb thumb-raster" viewBox="0 0 96 96" aria-hidden="true"><path d="M15 6h.01M45 6h.01M69 6h.01M93 6h.01M27 12h.01M45 12h.01M69 12h.01M93 12h.01M15 18h.01M39 18h.01M57 18h.01M75 18h.01M21 24h.01M57 24h.01M87 24h.01M21 30h.01M57 30h.01M87 30h.01M15 36h.01M45 36h.01M69 36h.01M93 36h.01M21 42h.01M45 42h.01M69 42h.01M93 42h.01M15 48h.01M39 48h.01M57 48h.01M75 48h.01M93 48h.01M15 54h.01M51 54h.01M87 54h.01M21 60h.01M51 60h.01M81 60h.01M15 66h.01M45 66h.01M69 66h.01M93 66h.01M21 72h.01M45 72h.01M69 72h.01M93 72h.01M15 78h.01M39 78h.01M57 78h.01M75 78h.01M15 84h.01M51 84h.01M87 84h.01M21 90h.01M51 90h.01M81 90h.01" /></svg></a>
+      <a class="example-entry" href="../binaural-beats/"><span class="example-number">13</span><span class="example-heading"><strong>Binaural beats</strong></span><svg class="example-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg><span class="example-description">Send nearby frequencies to opposite ears and hear their difference.</span><small class="example-tag">Explore</small><svg class="example-thumb thumb-shape" viewBox="0 0 96 96" aria-hidden="true"><path d="M3 48L3 72M9 48L9 42M15 48L15 18M21 48L21 12M27 48L27 30M33 48L33 66M39 48L39 84M45 48L45 84M51 48L51 60M57 48L57 24M63 48L63 6M69 48L69 18M75 48h.01M81 48L81 78M87 48L87 90M93 48L93 72" /></svg></a>
+      <a class="example-entry" href="../missing-fundamental/"><span class="example-number">14</span><span class="example-heading"><strong>Missing fundamental</strong></span><svg class="example-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg><span class="example-description">Play harmonics 2–6 while omitting the pitch the listener still perceives.</span><small class="example-tag">Explore</small><svg class="example-thumb thumb-shape" viewBox="0 0 96 96" aria-hidden="true"><path d="M3 48h.01M9 48L9 6M15 48L15 36M21 48h.01M27 48L27 54M33 48L33 60M39 48L39 54M45 48L45 54M51 48L51 42M57 48L57 42M63 48L63 36M69 48L69 36M75 48h.01M81 48L81 54M87 48L87 84M93 48L93 72" /></svg></a>
+    </div></section>
+    <div class="detail-seo"><p>This demonstrates the auditory continuity illusion: gaps are punched into a steady tone and filled with louder noise bursts, and the ear perceives the tone as continuing unbroken underneath the noise. Try it in the browser, or render the gapped signal from the Node CLI to inspect exactly where the tone and the noise sit.</p></div>
+  </main>
+  <canvas class="footer-strips" aria-hidden="true"></canvas>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p class="footer-left">
+        <a class="footer-brand" href="https://audiojs.dev/"><svg viewBox="0 0 80 90" aria-hidden="true"><g fill="currentColor" stroke="currentColor"><path d="M28.6572 0L45 45H0L15.8672 0H28.6572Z" /><path d="M51.3428 89.9999L35 44.9999H80L64.1328 89.9999H51.3428Z" /></g></svg>audiojs</a>
+      </p>
+      <p class="footer-specs">
+        <span>since 2013 by <a href="https://github.com/sebpiq">sebpiq</a>, <a href="https://github.com/dy">dy</a></span>
+        <span class="footer-license"><a href="https://github.com/audiojs/web-audio-api/blob/master/LICENSE">MIT</a><a href="https://github.com/krishnized/license" aria-label="Omkara — personal dedication">ॐ</a></span>
+      </p>
+    </div>
+  </footer>
+  <script type="module" src="../browser.js"></script>
+</body>
+</html>
