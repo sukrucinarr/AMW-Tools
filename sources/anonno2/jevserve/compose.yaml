@@ -1,0 +1,27 @@
+name: jevserve
+services:
+  jevserve:
+    build: .
+    image: ${JEVSERVE_IMAGE:-jevserve:dev}
+    command: ["serve", "--allow-uncertified", "--model", "${JEVSERVE_MODEL:-ZefanCai/Open-Jev-2B}", "--gpu-memory-utilization", "${JEVSERVE_GPU_MEMORY_UTILIZATION:-0.5}"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - jevserve-cache:/cache
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    shm_size: 1gb
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 65s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+    restart: "no"
+volumes:
+  jevserve-cache:

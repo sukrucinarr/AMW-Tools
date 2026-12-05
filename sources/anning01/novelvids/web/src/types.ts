@@ -1,0 +1,669 @@
+export enum AssetTypeEnum { PERSON = 1, SCENE = 2, ITEM = 3, PRODUCT = 4, STYLE = 5 }
+export enum TaskStatusEnum { PENDING = 1, PROCESSING = 2, COMPLETED = 3, FAILED = 4, CANCELLED = 5, QUEUED = 6 }
+export interface AutoEnhancement { config_version?: string | null; model_config_id: number; resolution: '720p' | '1080p' | '2k' | '4k' }
+export interface VideoDefaults { model_config_id: number; resolution: string; aspect_ratio: string; return_last_frame: boolean; auto_enhancement: AutoEnhancement | null }
+
+export type ProjectVideoDefaults = Omit<VideoDefaults, 'model_config_id'> & { model_config_id?: number | null }
+
+export interface WorkbenchCapabilities {
+  upload_media: boolean
+  generate_asset: boolean
+  generate_video: boolean
+  apply_watermark: boolean
+  compose_video: boolean
+  prompt_editors?: Array<{
+    editor_key: string
+    node_kind: 'asset' | 'shot'
+    field_key: string
+    label: string
+    placeholder: string
+    hint: string
+    allowed_asset_types: string[] | null
+    excluded_asset_types: string[] | null
+    reference_limits: { image: number; video: number; audio: number }
+    allow_prompt_injection: boolean
+  }>
+  refresh_policy?: {
+    poll_interval_ms: number
+    poll_max_interval_ms: number
+  }
+}
+
+export interface NovelMeta {
+  active_cover_task_id?: string | null
+  episodes_managed?: boolean
+  shot_duration_max?: number; audiovisual_guidance?: string | null
+  storyboard_enabled?: boolean
+  video_generation_defaults?: ProjectVideoDefaults | null
+  id: number
+  name: string
+  author?: string
+  description?: string
+  cover?: string
+  cover_thumbnail?: string | null
+  cover_preview?: string | null
+  total_chapters?: number
+  tags?: string[] | null
+  style_key?: string | null
+  workflow_kind?: 'script' | 'remake'
+  aspect_ratio?: string | null
+  resolution?: string | null
+  custom_style_prompt?: string | null
+  video_model_config_id?: number | null
+  narrator_audio_reference_id?: number | null
+  storyboard_strategy?: string | null
+  storyboard_setting?: string | null
+  content_length: number
+  created_at: string
+  updated_at: string
+}
+export interface StoryboardStrategy { key: string; name: string; description: string; is_default: boolean }
+export interface Novel {
+  episodes_managed?: boolean; shot_duration_max?: number; audiovisual_guidance?: string | null; storyboard_enabled?: boolean; video_generation_defaults?: ProjectVideoDefaults | null; id: number; name: string; author?: string; style_key?: string | null; workflow_kind?: 'script' | 'remake'; aspect_ratio?: string | null; resolution?: string | null; custom_style_prompt?: string | null; video_model_config_id?: number | null; narrator_audio_reference_id?: number | null; description?: string; cover?: string; cover_thumbnail?: string | null; cover_preview?: string | null; total_chapters?: number; content?: string; tags?: string[] | null; story_outline?: string | null; project_type?: string | null; project_setting?: string | null; storyboard_strategy?: string | null; storyboard_setting?: string | null; created_at: string; updated_at: string }
+export interface ProjectProduction {
+  chapter_count: number
+  storyboard_chapter_count: number
+  completed_episode_count: number
+  pending_composition_count?: number
+  finished_seconds?: number
+  unknown_finished_duration_count?: number
+  completed_shot_count: number
+  shot_count: number
+  asset_count: number
+  video_seconds: number
+  unknown_duration_count: number
+  latest_episode_number: number | null
+  latest_activity_at: string
+  state: 'not_started' | 'in_progress' | 'ready'
+}
+export interface ProjectOverviewItem extends Novel {
+  remake?: { source_count: number; analyzed_count: number } | null
+  production: ProjectProduction
+  clip?: { kind?: 'image' | 'gif' | 'video' | null; resolution?: string | null; preview?: string | null; thumbnail?: string | null } | null
+}
+export interface ProjectOverviewSummary {
+  finished_seconds?: number
+  unknown_finished_duration_count?: number
+  project_count: number
+  chapter_count: number
+  asset_count: number
+  video_seconds: number
+  unknown_duration_count: number
+}
+export interface ProjectOverview { items: ProjectOverviewItem[]; summary: ProjectOverviewSummary }
+export interface EpisodePacing {
+  preset: 'compact' | 'fast' | 'smart' | 'slow' | 'detailed'
+  max_seconds?: number | null
+}
+
+export interface Chapter { episode_pacing?: EpisodePacing | null; id: number; novel_id: number; number: number; name: string; content?: string; screenplay?: string | null; status?: TaskStatusEnum; workflow_status?: number; created_at: string; updated_at: string }
+export interface AssetVariant { id: number; asset_id: number; name: string; description?: string; base_traits?: string; chapter_numbers?: number[]; images: string[]; image_thumbnails?: Array<string | null>; image_previews?: Array<string | null>; metadata?: Record<string, unknown>; created_at: string; updated_at: string }
+export interface AssetVariantDraft { id: number | null; name: string; description: string; chapter_numbers: number[]; is_new: boolean }
+export interface Asset { id: number; novel_id: number; asset_type: AssetTypeEnum; canonical_name: string; aliases?: string[]; description?: string; base_traits?: string; main_image?: string; main_image_thumbnail?: string | null; main_image_preview?: string | null; angle_image_1?: string; angle_image_1_thumbnail?: string | null; angle_image_1_preview?: string | null; angle_image_2?: string; angle_image_2_thumbnail?: string | null; angle_image_2_preview?: string | null; image_source?: number; metadata?: Record<string, unknown>; is_global?: boolean; source_chapters?: number[]; last_updated_chapter?: number; variants?: AssetVariant[]; created_at: string; updated_at: string }
+export interface AssetGenerationRecord { id: string; status: TaskStatusEnum; is_current?: boolean; images: string[]; image_thumbnails?: Array<string | null>; image_previews?: Array<string | null>; error_message?: string; model?: string; clarity?: string; aspect_ratio?: string; output_format?: string; created_at: string; finished_at?: string }
+export interface AssetActiveGeneration { asset_id: number; variant_id?: number | null; task_id: string; status: TaskStatusEnum }
+export interface AssetReferencePromptPreview { prompt: string; prompt_language: 'zh' | 'en' }
+export interface AssetMergeResult { asset: Asset; removed_asset_id: number; data_source_asset_id: number; image_source_asset_id?: number; summary: string[] }
+export interface Scene { blocking_reference?: (VideoReferenceMedia & {rules: Record<string, {line: string; headings: string[]}>}) | null; storyboard_binding_rules?: Record<string, {line: string; headings: string[]}> | null; id: number; chapter_id?: number; sequence: number; description?: string; prompt?: string; prompt_params?: Record<string, unknown>; metadata?: Record<string, unknown>; duration?: number; status?: TaskStatusEnum; asset_ids?: number[]; assets?: Asset[]; created_at: string; updated_at: string }
+export interface Video { id: number; scene_id: number; model_type: number; url?: string; external_task_id?: string; status: TaskStatusEnum; progress?: number; metadata?: Record<string, unknown>; created_at: string; updated_at: string }
+export interface VideoMergeResult { chapter_id: number; merged_url: string; poster_url?: string | null; poster_thumbnail_url?: string | null; video_count: number; total_duration: number }
+export interface WorkbenchProjectConfig {
+  storyboard_enabled?: boolean
+  workflow_kind: 'script' | 'remake'
+  aspect_ratio?: string | null
+  resolution?: string | null
+  style_key?: string | null
+  custom_style_prompt?: string | null
+}
+export interface WorkbenchRemakeTask {
+  id: string
+  status: TaskStatusEnum
+  stage?: string | null
+  progress: number
+  error_message?: string | null
+  created_at: string
+  updated_at: string
+}
+export interface WorkbenchRemakeSource {
+  id: number
+  episode_number: number
+  source_kind: 'upload' | 'history'
+  media_url: string
+  original_filename: string
+  mime_type?: string | null
+  size_bytes: number
+  duration_seconds: number
+  width: number
+  height: number
+  media_status: 'ready' | 'processing' | 'completed' | 'failed'
+  analysis_task?: WorkbenchRemakeTask | null
+}
+export interface WorkbenchBootstrap {
+  canvas_layout?: Record<string, unknown> | null
+  chapter: Chapter
+  project_config?: WorkbenchProjectConfig
+  remake_source?: WorkbenchRemakeSource | null
+  assets: Asset[]
+  scenes: Scene[]
+  videos: Record<number, Video[]>
+}
+export interface AiTask {
+  id: string
+  task_type: number
+  status: TaskStatusEnum
+  request_params?: Record<string, unknown>
+  response_data?: Record<string, unknown>
+  error_message?: string
+  stage?: string | null
+  progress?: number
+  started_at?: string
+  finished_at?: string
+  created_at: string
+  updated_at?: string
+}
+export type ImageApiProtocol = 'novelvids' | 'openai_compatible' | 'openrouter_compatible' | 'volcengine_ark' | 'minimax' | 'autodl' | 'guangying' | 'dashscope' | 'volcengine_mediakit' | 'volcengine_openspeech' | 'mimo_voice_design'
+export type ImageModelType = 'seedream_5_5' | 'seedream_5_lite' | 'seedream_5_pro' | 'seedream_5_flash' | 'gpt_image_2' | 'gpt_image_2_5' | 'gpt_image_2_6' | 'gpt_image_2_6_sunburst' | 'gpt_image_2_6_flare'
+export interface ImageGenerationCapabilities { sizes?: Record<string, string[]>; clarities: string[]; aspect_ratios: string[]; output_formats: string[]; generation_counts: number[]; default_clarity: string; default_aspect_ratio: string; default_output_format: string; default_generation_count: number; frame_counts?: number[]; default_frame_count?: number; frame_duration_ms_min?: number; frame_duration_ms_max?: number; frame_duration_ms_step?: number; default_frame_duration_ms?: number; clarities_by_format?: Record<string, string[]> }
+export interface ImageGenerationModel { config_id: number; name: string; model: string; model_type: ImageModelType; concurrency: number; pricing?: ModelPricing | null; capabilities: ImageGenerationCapabilities }
+export type VideoGenerationModelType = 'seedance_2' | 'seedance_2_fast' | 'seedance_2_mini' | 'seedance_2_5' | 'seedance_2_5_flash' | 'minimax_h3' | 'minimax_h3_autodl' | 'guangying_100' | 'wan_3'
+export interface VideoGenerationOptions {
+  auto_enhancement?: AutoEnhancement | null
+  generation_mode?: 'reference' | 'keyframes'
+  first_frame_url?: string
+  last_frame_url?: string
+  resolution?: string
+  aspect_ratio?: string
+  duration?: number
+  output_format?: string
+  generate_audio?: boolean
+  return_last_frame?: boolean
+  reference_media?: VideoReferenceMedia[]
+}
+export interface VideoReferenceMedia { library_resource_id?: number | null; mention_name?: string | null; type: 'image' | 'video'; url: string; mention_url?: string; name?: string; content_type?: string; size_bytes?: number; width?: number; height?: number; duration?: number; fps?: number; codec?: string }
+export interface VideoInputImageReference {
+  number: number
+  url: string
+  label: string
+  source: 'asset' | 'upload'
+  assetId?: number
+  mediaIndex?: number
+  assetImageIndex?: number
+}
+export interface VideoGenerationCapabilities {
+  resolutions: string[]
+  aspect_ratios: string[]
+  aspect_ratios_by_mode: Record<string, string[]>
+  output_formats: string[]
+  generation_modes: string[]
+  duration_choices?: number[]
+  duration_min: number
+  duration_max: number
+  supports_auto_duration: boolean
+  supports_audio: boolean
+  supports_return_last_frame: boolean
+  max_reference_images: number
+  max_reference_videos: number
+  max_reference_audios: number
+  reference_audio_without_output_toggle?: boolean
+  reference_video_duration_max: number
+  reference_video_total_duration_max: number
+  reference_audio_duration_max: number
+  reference_audio_total_duration_max: number
+  reference_audio_duration_min?: number
+  max_request_size_mb?: number | null
+  supports_audio_data_uri?: boolean
+  supports_temporary_file_upload?: boolean
+  input_output_video_duration_max?: number | null
+  reference_video_side_min?: number | null
+  reference_video_side_max?: number | null
+  reference_image_formats: string[]
+  reference_video_formats: string[]
+  reference_video_codecs: string[]
+  reference_video_audio_codecs: string[]
+  reference_video_resolutions: string[]
+  reference_image_max_size_mb: number
+  reference_video_max_size_mb: number
+  reference_media_duration_min: number
+  reference_media_ratio_min: number
+  reference_media_ratio_max: number
+  reference_media_side_min: number
+  reference_media_side_max: number
+  reference_video_pixels_min: number
+  reference_video_pixels_max: number
+  reference_video_fps_min: number
+  reference_video_fps_max: number
+  default_resolution: string
+  default_aspect_ratio: string
+  default_output_format: string
+  default_generate_audio: boolean
+}
+export interface VideoGenerationModel { config_id: number; name: string; model: string; model_type: string; concurrency: number; pricing?: ModelPricing | null; capabilities: VideoGenerationCapabilities }
+export interface ModelPricing {
+  type: 'text' | 'image' | 'video' | 'media_processing' | 'asr' | 'voice_design'
+  currency: string
+  input_price_per_1m?: number
+  cache_input_price_per_1m?: number
+  output_price_per_1m?: number
+  price_per_minute?: number
+  price_per_second?: number
+  prices?: Record<string, number>
+  input_image?: { first_free: number; price_per_image: number }
+  video_reference_prices?: Record<string, number>
+  reference_video_rounding?: 'nearest_second'
+  billing_unit?: 'pixel_tier' | 'token' | 'second' | 'per_video' | 'minute'
+  tiers?: Array<{ short_side_max: number; fps_max: number; price: number }>
+  discount?: number
+  discount_description?: string
+}
+export interface GenerationCapabilities {
+  text_pricing?: Record<string, ModelPricing>
+  audio_recognition?: { base_url: string; model: string; api_protocol: ImageApiProtocol; pricing: ModelPricing }
+  media_processing?: { base_url: string; model: string; api_protocol: ImageApiProtocol; processing_options: Record<string, unknown>; pricing: ModelPricing; resolutions?: Array<{ value: string; short_side: number }> }
+  image: Record<string, string[]>
+  image_protocols?: Partial<Record<ImageModelType, ImageApiProtocol[]>>
+  video: Record<string, string[]>
+  video_protocols?: Partial<Record<VideoGenerationModelType, Array<{ value: ImageApiProtocol; label: string; resolutions: string[] }>>>
+  video_pricing?: Partial<Record<VideoGenerationModelType, ModelPricing>>
+}
+export interface AiModelConfig { id: number; task_type: number; task_types?: number[]; name: string; base_url?: string; api_key?: string; model?: string; api_protocol: string; image_model_type?: ImageModelType | null; video_model_type?: string | null; is_active: boolean; concurrency: number; supports_json_output: boolean; supports_tool_calls?: boolean; supports_strict_output?: boolean; schema_in_prompt?: boolean; text_api?: 'chat_completions' | 'responses'; max_context_characters?: number | null; thinking?: string | null; reasoning_effort?: string | null; max_tokens?: number | null; pricing?: ModelPricing | null; processing_options?: Record<string, unknown> | null; scope?: 'official' | 'team' | 'studio_platform'; team_id?: number | null; created_at: string; updated_at: string }
+export interface GeneralConfig { id: number; prompt_language: 'zh' | 'en'; created_at: string; updated_at: string }
+export interface AudioReference { id: number; nickname: string; gender: string; audio_url: string; avatar_url: string; asset_id: string; source?: 'system' | 'upload'; duration?: number | null; team_id?: number | null; is_active: boolean; created_at: string; updated_at: string }
+export interface DigitalHuman { id: number; country: string; age: number; gender: string; occupation: string; asset_id: string; image_url: string; is_active: boolean; created_at: string; updated_at: string }
+export interface EnumItem { value: number; label: string }
+export interface ConfigEnumItem { value: string | number; label: string; name?: string }
+export interface AllEnums {
+  task_status: EnumItem[]
+  asset_type: EnumItem[]
+  image_source: EnumItem[]
+  workflow_status: EnumItem[]
+  ai_task_type: EnumItem[]
+  video_model_type: ConfigEnumItem[]
+  image_model_type: ConfigEnumItem[]
+  [key: string]: ConfigEnumItem[]
+}
+export interface PaginationResponse<T> {
+  code: number
+  message: string
+  data: {
+    items: T[]
+    pagination: { total: number; page: number; page_size: number; pages: number }
+    member_limit?: number | null
+  }
+}
+export interface SingleResponse<T> { code: number; message: string; data: T }
+
+export interface RemakeCapabilities {
+  shot_duration?: { default: number; minimum: number; maximum: number }
+  analysis_models: Array<{ id: number; name: string }>
+  media: { extensions: string[]; max_bytes: number; max_duration_seconds: number }
+  aspect_ratios: string[]
+  resolutions: string[]
+  styles: VisualStyleItem[]
+  episode_patterns?: string[]
+  source_modes: Record<'single_upload' | 'folder_upload' | 'history', boolean>
+}
+export interface RemakeUpload {
+  upload_token: string
+  storage_provider: 'local' | 'aliyun'
+  object_key: string
+  original_filename: string
+  mime_type?: string | null
+  size_bytes: number
+  duration_seconds: number
+  width: number
+  height: number
+  container_format: string
+  checksum: string
+  status: 'uploading' | 'validating' | 'ready' | 'failed' | 'expired' | 'committed'
+  expires_at: string
+}
+export interface RemakeProjectCreate {
+  shot_duration_max?: number
+  model_config_id?: number
+  name: string
+  source_mode: 'single_upload' | 'folder_upload' | 'history'
+  aspect_ratio: string
+  resolution: string
+  style_key: string | null
+  custom_style_prompt: string | null
+  idempotency_key: string
+  sources: Array<{ episode_number?: number; upload_token?: string; source_chapter_id?: number }>
+}
+export interface RemakeHistoryProject {
+  id: number
+  name: string
+  cover?: string | null
+  available_episode_count: number
+}
+export interface RemakeHistoryEpisode {
+  chapter_id: number
+  episode_number: number
+  name: string
+  duration_seconds: number
+  size_bytes: number
+  scene_count: number
+  available: boolean
+  unavailable_reason?: string | null
+}
+export interface RemakeProjectCreateResult {
+  novel_id: number
+  workflow_kind: 'remake'
+  entry_path: string
+  sources: Array<{
+    source_id: number
+    chapter_id: number
+    episode_number: number
+    task_id: string
+    status: string
+  }>
+  warnings?: Array<{ code: string; missing_episode_numbers?: number[] }>
+}
+export type RemakeAggregateStatus = 'queued' | 'processing' | 'completed' | 'failed' | 'partial_failed'
+export interface RemakeProgressTask {
+  failed_stage?: string | null
+  shot_states?: Record<number, string>
+  completed_clips?: number
+  total_clips?: number | null
+  retryable_clips?: number
+  awaiting_platform_result?: boolean
+  id: string
+  status: TaskStatusEnum
+  stage: string
+  progress: number
+  error_message?: string | null
+  updated_at: string
+}
+export interface RemakeProgressSource {
+  saved_scene_count?: number | null
+  source_id: number
+  chapter_id: number
+  episode_number: number
+  original_filename: string
+  media_status: 'ready' | 'processing' | 'completed' | 'failed'
+  task?: RemakeProgressTask | null
+}
+export interface RemakeProgressSnapshot {
+  novel_id: number
+  name: string
+  aggregate_status: RemakeAggregateStatus
+  terminal: boolean
+  overall_progress: number
+  source_summary: { total: number; queued: number; processing: number; completed: number; failed: number }
+  sources: RemakeProgressSource[]
+  entry_path: string
+  updated_at: string
+}
+
+// ---- 登录与团队（AUTH_ENABLED=true 时生效） ----
+
+export type TeamRole = 'admin' | 'creator' | 'viewer'
+
+export interface AuthUser {
+  id: number
+  username: string
+  nickname: string
+  avatar_url: string
+  is_super_admin: boolean
+  created_at?: string
+}
+
+export interface Membership {
+  team_id: number
+  team_name: string
+  role: TeamRole
+  status?: number
+  team_status?: number
+  is_owner?: boolean
+  total_cost?: number | string
+  cost_limit?: number | string | null
+  team_balance?: number | string | null
+  joined_at?: string
+  member_limit?: number | null
+}
+
+export interface AuthMe {
+  user: AuthUser
+  memberships: Membership[]
+  is_super_admin: boolean
+  total_cost?: number | string
+  qiling_bound?: boolean
+  owns_team?: boolean
+}
+
+export interface AuthStatus {
+  deployment_role?: 'studio' | 'platform'
+  enabled: boolean
+  provider?: 'password' | 'qiling'
+  qiling_enabled?: boolean
+  legal_ready?: boolean
+  legal_missing?: string[]
+  registration_enabled?: boolean
+}
+export interface RegisterInput { username: string; password: string; nickname?: string; invite_token?: string }
+export interface LoginResult { token: string; user: AuthUser }
+export interface QilingAttempt { attempt: string; authorization_url: string; expires_in: number }
+export type QilingPoll = { status: 'completed'; session: LoginResult } | { status: 'pending' | 'expired' | 'failed' | 'bound' }
+
+export interface TeamItem {
+  id: number
+  name: string
+  balance: number
+  model_config_source: 'official' | 'custom'
+  status: number
+  member_limit?: number | null
+  owner_user_id?: number | null
+  owner_username?: string
+  member_count: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface UserItem {
+  id: number
+  username: string
+  nickname: string
+  is_super_admin: boolean
+  status: number
+  created_at?: string
+  total_cost?: number | string
+  team_count?: number
+  owned_teams?: { id: number; name: string; balance: string }[]
+}
+
+export interface VisualStyleItem { key: string; label: string }
+
+export interface UploadPolicy {
+  direct: boolean
+  provider?: string
+  key?: string
+  upload_url?: string
+  fields?: Record<string, string>
+  public_url?: string
+  filename?: string
+}
+export interface UploadResult {
+  filename: string
+  original_filename: string
+  content_type: string
+  file_path: string
+  url?: string
+  key?: string
+  message?: string
+  text_content?: string
+  chapter_validation?: { valid: boolean; chapter_count: number; text_length: number; message: string } | null
+}
+export interface OssFinalizeResult {
+  filename: string
+  url: string
+  key: string
+  text_content?: string
+  chapter_validation?: { valid: boolean; chapter_count: number; text_length: number; message: string } | null
+}
+
+export interface UserStats {
+  user_count: number
+  user_total_cost: number
+  team_count: number
+  team_balance_total: number
+}
+
+export interface MemberItem {
+  user_id: number
+  username: string
+  nickname: string
+  role: TeamRole
+  status: number
+  total_cost: number | string
+  cost_limit?: number | string | null
+}
+
+export interface InviteItem {
+  token: string
+  team_id: number
+  team_name: string
+  role: TeamRole
+  expires_at: string
+}
+export interface BillingRecord {
+  id: number
+  novel_id: number
+  task_type: number
+  billing_type: 'text' | 'image' | 'video' | 'media_processing' | 'asr'
+  ai_task_id?: string | null
+  video_id?: number | null
+  model_config_id?: number | null
+  model_name?: string | null
+  model: string
+  model_type?: string | null
+  pricing_snapshot?: Record<string, unknown> | null
+  usage: Record<string, unknown>
+  cost: number
+  platform_cost?: string | null
+  local_charge?: string | null
+  settlement_status?: 'legacy' | 'pending' | 'settled' | 'review'
+  currency: string
+  status: number
+  duration_seconds?: number | null
+  cost_source?: 'balance' | 'team_key' | string
+  team_id?: number | null
+  user_id?: number | null
+  created_at: string
+  updated_at: string
+  record_kind?: 'call' | 'agent_conversation'
+  conversation_id?: number | null
+  record_count?: number
+  turn_count?: number
+  statuses?: number[]
+}
+export interface BillingSummary {
+  total_cost: number
+  total_records: number
+  platform_cost?: string
+  local_charge?: string
+  pending_records?: number
+  by_billing_type: Array<{ billing_type: string; cost: number }>
+  by_task_type: Array<{ task_type: number; cost: number }>
+  by_model: Array<{ model: string; cost: number; record_count?: number }>
+  daily_trend: Array<{ date: string; cost: number }>
+}
+export interface BillingProject { novel_id: number; novel_name: string; total_cost: number; record_count: number; pending_records?: number }
+export interface BillingStatementFilters {
+  team_id?: number
+  user_id?: number
+  start_date?: string
+  end_date?: string
+  snapshot_id?: number
+}
+export interface BillingStatementRow {
+  id: number
+  created_at: string
+  team_id: number
+  team_name: string
+  user_id: number | null
+  user_name: string | null
+  novel_id: number | null
+  novel_name: string | null
+  usage_record_id: number | null
+  billing_type: string | null
+  task_type: number | null
+  task_status: number | null
+  video_id: number | null
+  usage: Record<string, unknown>
+  cost: string
+  balance_after: string
+}
+export interface BillingStatement {
+  items: BillingStatementRow[]
+  pagination: { total: number; page: number; page_size: number; pages: number }
+  summary: { total_cost: string; total_transactions: number; team_balance: string | null }
+  snapshot_id: number
+}
+export interface BillingStatementParties {
+  teams: Array<{ id: number; name: string }>
+  users: Array<{ id: number; name: string }>
+}
+export interface BillingProjectDetail {
+  novel_id: number
+  novel_name: string
+  total_cost: number
+  record_count: number
+  by_task_type: Array<{ task_type: number; cost: number }>
+}
+
+export interface RechargeOrder {
+  id: number
+  out_trade_no: string
+  team_id: number
+  amount: number | string
+  status: 'pending' | 'paid' | 'expired' | 'closed' | 'failed'
+  payment_method: string
+  code_url?: string | null
+  created_at: string
+  expires_at?: string | null
+}
+
+export interface RechargeOrderDetail extends RechargeOrder {
+  transaction_id?: string | null
+  paid_at?: string | null
+  balance_after?: number | string | null
+}
+
+export interface RechargeOrderItem {
+  id: number
+  out_trade_no: string
+  team_id: number
+  team_name: string
+  user_id: number
+  username: string
+  nickname: string
+  amount: number | string
+  status: 'pending' | 'paid' | 'expired' | 'closed' | 'failed' | 'refunded'
+  payment_method: string
+  code_url?: string | null
+  transaction_id?: string | null
+  paid_at?: string | null
+  expires_at?: string | null
+  note?: string
+  refund_id?: string | null
+  refunded_at?: string | null
+  refund_reason?: string | null
+  created_at: string
+  updated_at?: string | null
+}
+
+export interface ShowcaseWork {
+  cover_width?: number | null
+  cover_height?: number | null
+  id: string
+  title: string
+  cover: string
+  video_url: string
+  episodes_count: number
+  duration: string
+  category: string
+  tags: string[]
+  heat: string
+  description: string
+  author: string
+  novel_id?: number | null
+}

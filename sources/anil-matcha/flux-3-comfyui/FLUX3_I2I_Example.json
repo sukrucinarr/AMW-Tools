@@ -1,0 +1,91 @@
+{
+  "last_node_id": 5,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [40, 100],
+      "size": {"0": 300, "1": 130},
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "outputs": [
+        {"name": "IMAGE", "type": "IMAGE", "links": [1], "slot_index": 0},
+        {"name": "MASK", "type": "MASK", "links": null, "slot_index": 1}
+      ],
+      "properties": {"Node name for S&R": "LoadImage"},
+      "widgets_values": ["source_image.png", "image"]
+    },
+    {
+      "id": 2,
+      "type": "Flux3ApiKey",
+      "pos": [40, 330],
+      "size": {"0": 300, "1": 80},
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "outputs": [{"name": "api_key", "type": "STRING", "links": [2], "slot_index": 0}],
+      "properties": {"Node name for S&R": "Flux3ApiKey"},
+      "widgets_values": [""]
+    },
+    {
+      "id": 3,
+      "type": "Flux3ImageToImage",
+      "pos": [440, 80],
+      "size": {"0": 500, "1": 430},
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {"name": "api_key", "type": "STRING", "link": 2, "slot_index": 0},
+        {"name": "image_1", "type": "IMAGE", "link": 1, "slot_index": 1}
+      ],
+      "outputs": [
+        {"name": "image", "type": "IMAGE", "links": [3], "slot_index": 0},
+        {"name": "image_url", "type": "STRING", "links": [4], "slot_index": 1},
+        {"name": "request_id", "type": "STRING", "links": null, "slot_index": 2}
+      ],
+      "properties": {"Node name for S&R": "Flux3ImageToImage"},
+      "widgets_values": [
+        "Replace the background with a neon-lit city street at night while preserving the subject's identity and pose",
+        "1:1",
+        "2k"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "Flux3ImageSaver",
+      "pos": [1030, 100],
+      "size": {"0": 360, "1": 150},
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [{"name": "image_url", "type": "STRING", "link": 4, "slot_index": 0}],
+      "outputs": [{"name": "image", "type": "IMAGE", "links": null, "slot_index": 0}],
+      "properties": {"Node name for S&R": "Flux3ImageSaver"},
+      "widgets_values": ["flux_3_i2i", "flux_3_i2i"]
+    },
+    {
+      "id": 5,
+      "type": "PreviewImage",
+      "pos": [1030, 330],
+      "size": {"0": 360, "1": 270},
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [{"name": "images", "type": "IMAGE", "link": 3, "slot_index": 0}],
+      "properties": {"Node name for S&R": "PreviewImage"}
+    }
+  ],
+  "links": [
+    [1, 1, 0, 3, 1, "IMAGE"],
+    [2, 2, 0, 3, 0, "STRING"],
+    [3, 3, 0, 5, 0, "IMAGE"],
+    [4, 3, 1, 4, 0, "STRING"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {"ds": {"scale": 0.75, "offset": [0, 0]}},
+  "version": 0.4
+}

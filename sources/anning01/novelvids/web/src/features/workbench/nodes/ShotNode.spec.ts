@@ -1,0 +1,217 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import { expect, it, vi } from 'vitest'
+import { api } from '@/api'
+import type { Scene, VideoGenerationModel } from '@/types'
+import { useWorkbenchStore } from '../store/workbenchStore'
+import WorkbenchPromptEditorPanel from '../components/WorkbenchPromptEditorPanel.vue'
+import { TaskStatusEnum } from '@/types'
+import { createWorkbenchPromptActionRegistry, workbenchPromptActionRegistryKey } from '../prompt/promptActionRegistry'
+import ShotNode from './ShotNode.vue'
+
+const frameStub = {
+  props: ['data'],
+  template: '<article :data-kind="data.kind" :data-borderless="String(data.borderless_media)" :data-draggable="String(data.body_draggable)"><header><slot name="meta" /></header><div class="toolbar-actions"><slot name="toolbar-actions" /></div><slot /></article>',
+}
+
+const videoStub = {
+  props: ['src', 'title', 'ratio'],
+  emits: ['metadata'],
+  template: '<button data-video-media :data-src="src" :data-title="title" :data-ratio="ratio" @click="$emit(\'metadata\', { width: 864, height: 496 })" />',
+}
+
+it('passes saved first-frame references to the canvas editor without requiring an asset edge', () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const syntax = '@{参考图片:uploads%2F1%2Flast-frame.png}'
+  const wrapper = mount(ShotNode, {
+    props: { id: 'shot-8', type: 'shot', selected: false, connectable: true,
+      position: { x: 0, y: 0 }, dimensions: { width: 400, height: 300 }, dragging: false,
+      resizing: false, zIndex: 0, events: {}, data: {
+      scene: { id: 8, chapter_id: 1, sequence: 2, duration: 5, prompt: `首帧参考：${syntax}`,
+        metadata: { video_reference_media: [{ type: 'image', name: '分镜1生成尾帧.png',
+          url: 'https://cdn.example.com/last-frame.png', mention_url: 'uploads/1/last-frame.png' }] } },
+      videos: [], videoModelOptions: [], prompt_editor_open: true,
+      prompt_editor: { editorKey: 'shot_prompt', nodeKind: 'shot', fieldKey: 'prompt', label: '视频 Prompt', referenceLimits: {} },
+    } } as never,
+    global: { plugins: [pinia], stubs: { WorkbenchNodeFrame: frameStub,
+      WorkbenchVideoMedia: videoStub, WorkbenchPromptEditorPanel: true } },
+  })
+  expect(wrapper.getComponent(WorkbenchPromptEditorPanel).props('mentions')).toEqual([
+    expect.objectContaining({ name: '分镜1生成尾帧.png', mode: 'reference_image', syntax,
+      previewUrl: 'https://cdn.example.com/last-frame.png' }),
+  ])
+  expect(wrapper.get('header').text()).toContain('图片 1/9')
+})
+
+it('presents a shot as a ratio-aware video card with media and asset metadata in the header', async () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const actionRegistry = createWorkbenchPromptActionRegistry()
+  const wrapper = mount(ShotNode, {
+    props: {
+      id: 'scene-8',
+      type: 'shot',
+      selected: false,
+      connectable: true,
+      data: {
+        scene: {
+          id: 8,
+          sequence: 1,
+          duration: 5,
+          metadata: {},
+          created_at: '2026-08-15T00:00:00.000Z',
+          updated_at: '2026-08-15T00:00:00.000Z',
+        },
+        videos: [{
+          id: 21,
+          scene_id: 8,
+          model_type: 1,
+          url: '/media/scene-8.mp4',
+          status: TaskStatusEnum.COMPLETED,
+          metadata: { duration: 5, aspect_ratio: '16:9', resolution: '720p' },
+          created_at: '2026-08-15T00:00:00.000Z',
+          updated_at: '2026-08-15T00:00:00.000Z',
+        }],
+        videoModelOptions: [],
+        project_defaults: { aspectRatio: '16:9', resolution: '720p' },
+        generate_capability: false,
+      },
+    } as never,
+    global: {
+      plugins: [pinia],
+      provide: {
+        [workbenchPromptActionRegistryKey as symbol]: actionRegistry,
+      },
+      stubs: {
+        WorkbenchNodeFrame: frameStub,
+        WorkbenchVideoMedia: videoStub,
+        WorkbenchPromptEditorPanel: true,
+      },
+    },
+  })
+
+  expect(wrapper.get('article').attributes()).toMatchObject({
+    'data-kind': 'shot',
+    'data-borderless': 'true',
+    'data-draggable': 'true',
+  })
+  expect(wrapper.get('[data-video-media]').attributes()).toMatchObject({
+    'data-src': '/media/scene-8.mp4',
+    'data-title': '视频 01',
+    'data-ratio': '16:9',
+  })
+  expect(wrapper.get('.workbench-video-production').classes()).toContain('workbench-media-node')
+  expect(wrapper.find('.workbench-video-enhancement').exists()).toBe(false)
+  expect(wrapper.get('header').text()).toContain('720p · 16:9')
+  expect(wrapper.get('header').text()).toContain('资产输入0 个')
+
+  await wrapper.get('[data-video-media]').trigger('click')
+
+  expect(wrapper.get('[data-video-media]').attributes('data-ratio')).toBe('864:496')
+  expect(wrapper.get('header').text()).toContain('864 × 496')
+  expect(wrapper.find('fieldset').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('生成参数')
+  expect(wrapper.text()).not.toContain('视频版本')
+  expect(actionRegistry.actions.get('scene-8')?.[0]?.controls?.map(control => control.id)).toEqual([
+    'shot-video-generation-model',
+    'shot-video-generation-parameters',
+  ])
+
+  const libraryButton = wrapper.get('.toolbar-actions button[aria-label="从资源库选择视频"]')
+  expect(libraryButton.attributes('title')).toBe('从资源库选择视频')
+  expect(libraryButton.text()).toBe('')
+  expect(libraryButton.find('svg').exists()).toBe(true)
+})
+
+it.each(['light', 'dark'])('switches the editable prompt and binds a generated sheet on the shot canvas in %s', async theme => {
+  document.documentElement.dataset.appTheme = theme
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const store = useWorkbenchStore()
+  store.projectConfig.storyboard_enabled = true
+  const optimize = vi.spyOn(api, 'optimizeScenePrompt').mockResolvedValue({data: {status: 3,
+    response_data: {scene_id: 4, model_type: 'seedance_2_5', prompt: '模型稿'}}} as never)
+  const generateVideo = vi.spyOn(store, 'generateVideo')
+  const source: Scene = { id: 4, sequence: 4, created_at: '', updated_at: '', prompt: '通用稿', metadata: {} }
+  const data = {scene: source, videos: [], videoModelOptions: [{config_id: 2, model_type: 'seedance_2_5',
+    name: 'Seedance', capabilities: {generation_modes: ['reference'], resolutions: ['720p'], aspect_ratios: ['16:9'],
+      aspect_ratios_by_mode: {}, duration_min: 4, duration_max: 15, output_formats: ['mp4']}}],
+    project_defaults: {aspectRatio: '16:9', resolution: '720p'}, prompt_editor_open: true,
+    prompt_editor: {editorKey:'shot_prompt',nodeKind:'shot',fieldKey:'prompt',label:'视频 Prompt',referenceLimits:{}}}
+  const wrapper = mount(ShotNode, {props: {id:'scene-4', type:'shot', data} as never,
+    global: {plugins:[pinia], provide:{[workbenchPromptActionRegistryKey as symbol]:createWorkbenchPromptActionRegistry()},
+      stubs: {WorkbenchNodeFrame: frameStub, WorkbenchVideoMedia: videoStub, Teleport: true,
+        WorkbenchPromptEditorPanel: {props:['modelValue'],emits:['update:modelValue'],
+          template:'<div><header><slot name="header-actions"/></header><output>{{modelValue}}</output><footer><slot name="footer-actions"/></footer></div>'}
+      }}})
+  let saved = source
+  const persist = vi.spyOn(store, 'saveScene').mockImplementation(async (_, patch) => {
+    saved = {...saved, ...patch}; await wrapper.setProps({data:{...data,scene:saved}} as never)
+  })
+  try {
+    const toggle = wrapper.get('footer button')
+    expect(wrapper.get('header button[aria-label="生成故事版"]').text()).toContain('生成故事版')
+    await toggle.trigger('click'); await flushPromises()
+    expect(toggle.text()).toContain('使用通用 Prompt')
+    expect(wrapper.get('output').text()).toBe('模型稿')
+    await toggle.trigger('click'); await flushPromises()
+    expect(wrapper.get('output').text()).toBe('通用稿')
+    expect(toggle.text()).toBe('使用优化稿')
+    let finishSave!: () => Promise<void>
+    persist.mockImplementationOnce((_, patch) => new Promise<void>(resolve => {
+      finishSave = async () => {
+        saved = {...saved, ...patch}
+        await wrapper.setProps({data:{...data,scene:saved}} as never)
+        resolve()
+      }
+    }))
+    await toggle.trigger('click')
+    expect(toggle.text()).toBe('切换中')
+    expect(toggle.attributes('aria-busy')).toBe('true')
+    await finishSave(); await flushPromises()
+    expect(optimize).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('output').text()).toBe('模型稿')
+    const sheet = {...saved, metadata:{...saved.metadata, storyboard_sheet:{image_url:'/media/board.png'}},
+      storyboard_binding_rules:{general:{line:'{image} 分镜构图',headings:[]}}}
+    wrapper.getComponent({name:'StoryboardSheetCard'}).vm.$emit('updated', sheet)
+    await flushPromises()
+    expect(persist.mock.lastCall?.[1].metadata?.video_reference_media).toEqual([
+      expect.objectContaining({name:'逐镜线稿故事版', url:'/media/board.png'})])
+    expect(wrapper.get('output').text()).toContain('novelvids%3Astoryboard-sheet')
+    expect(generateVideo).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount(); vi.restoreAllMocks(); delete document.documentElement.dataset.appTheme
+  }
+})
+
+
+it('creates the next shot with the selected model, model-specific resolution, ratio and duration after reload', async () => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const registry = createWorkbenchPromptActionRegistry()
+  const scene: Scene = { id: 40, chapter_id: 1, sequence: 1, duration: 5, prompt: '上一张卡的提示词',
+    created_at: '', updated_at: '', metadata: { workbench: { firstFrameUrl: '/frame.png' } } }
+  const caps = { resolutions: ['768P', '2K'], default_resolution: '768P', aspect_ratios: ['1:1', '9:16'],
+    aspect_ratios_by_mode: {}, default_aspect_ratio: '9:16', generation_modes: ['reference'],
+    duration_min: 4, duration_max: 12, output_formats: ['mp4'], default_output_format: 'mp4' }
+  const models = [7, 8].map(config_id => ({ config_id, name: '视频模型', capabilities: caps })) as VideoGenerationModel[]
+  const wrapper = mount(ShotNode, { props: { id: 'shot-40', type: 'shot', data: { scene, videoModelOptions: models } } as never,
+    global: { plugins: [pinia], provide: { [workbenchPromptActionRegistryKey as symbol]: registry },
+      stubs: { WorkbenchNodeFrame: frameStub, WorkbenchVideoMedia: videoStub } } })
+  const [model, params] = registry.actions.get('shot-40')![0]!.controls!
+  model!.updateModelValue(8)
+  params!.events!['update:duration']!(9)
+  params!.events!['update:aspectRatio']!('1:1')
+  params!.events!['update:resolution']!('2K')
+  wrapper.unmount()
+  const fresh = useWorkbenchStore(createPinia())
+  fresh.videoModelOptions = models
+  const create = vi.spyOn(api, 'createScene').mockResolvedValue({ code: 0, message: '', data: scene })
+  await fresh.addShot()
+  const draft = create.mock.lastCall![0]
+  expect(draft).toMatchObject({ prompt: '', duration: 9, metadata: {
+    workbench: { modelType: 8, aspectRatio: '1:1', resolution: '2K' },
+  } })
+  expect(draft.metadata?.workbench).not.toHaveProperty('firstFrameUrl')
+})

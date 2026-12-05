@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { tr } from '@/i18n'
+
+import { computed } from 'vue'
+import { BadgePercent } from 'lucide-vue-next'
+import { pricingDiscount, pricingDiscountDescription } from '@/shared/modelPricing'
+import type { ModelPricing } from '@/types'
+
+const props = withDefaults(defineProps<{
+  cost: number
+  pricing?: ModelPricing | null
+  prefix?: string
+  compact?: boolean
+  showEstimateState?: boolean
+}>(), {
+  get prefix() { return tr('约') },
+})
+
+const discount = computed(() => pricingDiscount(props.pricing))
+const final = computed(() => props.cost * discount.value)
+const isDiscounted = computed(() => discount.value > 0 && discount.value < 1)
+const description = computed(() => pricingDiscountDescription(props.pricing))
+</script>
+
+<template>
+  <span v-if="Number.isFinite(cost) && (cost > 0 || (showEstimateState && cost === 0))" class="billing-price-tag" :title="isDiscounted ? `¥${cost.toFixed(2)} → ¥${final.toFixed(2)}` : undefined">
+    {{ prefix }}
+    <s v-if="isDiscounted && !compact" class="billing-price-tag__original">¥{{ cost.toFixed(2) }}</s>
+    <span class="billing-price-tag__final">¥{{ final.toFixed(2) }}</span>
+    <span v-if="isDiscounted" class="billing-price-tag__badge" :title="description || undefined" :aria-label="tr('优惠')"><BadgePercent :size="14" /></span>
+  </span>
+  <span v-else-if="showEstimateState" class="billing-price-tag">{{ tr('暂未报价') }}</span>
+</template>
+
+<style scoped>
+.billing-price-tag {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.billing-price-tag__original {
+  color: var(--app-text-muted, #9398a8);
+  text-decoration: line-through;
+  font-weight: 500;
+}
+.billing-price-tag__final {
+  font-weight: 600;
+}
+.billing-price-tag__badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  flex: 0 0 auto;
+  color: #ef4444;
+}
+</style>

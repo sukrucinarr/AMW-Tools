@@ -1,0 +1,555 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { api, ApiRequestError, exportDiagnostics } from '@/api'
+import { setLocale } from '@/i18n'
+import { useAuthStore } from '@/features/auth/authStore'
+import { appConfirm } from '@/shared/confirmDialog'
+import { notice } from '@/shared/notice'
+import type { ProjectOverview, ProjectOverviewItem } from '@/types'
+import DashboardPage from './DashboardPage.vue'
+
+vi.mock('@/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/api')>()
+  return { ...original, exportDiagnostics: vi.fn(), api: { ...original.api, projectOverview: vi.fn(), billingProjects: vi.fn(), deleteNovel: vi.fn() } }
+})
+vi.mock('@/shared/confirmDialog', () => ({ appConfirm: vi.fn() }))
+vi.mock('@/shared/notice', () => ({ notice: { error: vi.fn(), success:vi.fn() } }))
+
+function project(id: number, name: string, state: ProjectOverviewItem['production']['state'] = 'not_started'): ProjectOverviewItem {
+  return { id, name, author: 'Agent 创建', tags: ['科幻'], created_at: '2026-10-20 10:00:00', updated_at: '2026-10-25 10:00:00', production: {
+    chapter_count: 5, storyboard_chapter_count: 2, completed_episode_count: state === 'ready' ? 1 : 0,
+    completed_shot_count: state === 'ready' ? 3 : 0, shot_count: state === 'not_started' ? 0 : 3,
+    asset_count: 8, finished_seconds: state === 'ready' ? 125 : 0, unknown_finished_duration_count: 0, video_seconds: state === 'ready' ? 125 : 0, unknown_duration_count: 0,
+    latest_episode_number: state === 'ready' ? 1 : null, latest_activity_at: `2026-10-${20 + id} 10:00:00`, state,
+  } }
+}
+
+function response(items: ProjectOverviewItem[]): { code: number; message: string; data: ProjectOverview } {
+  return { code: 0, message: 'ok', data: { items, summary: {
+    finished_seconds: items.reduce((n,p)=>n+(p.production.finished_seconds ?? 0),0), unknown_finished_duration_count: 0,
+    project_count: items.length, chapter_count: items.reduce((n, p) => n + p.production.chapter_count, 0),
+    asset_count: items.reduce((n, p) => n + p.production.asset_count, 0),
+    video_seconds: items.reduce((n, p) => n + p.production.video_seconds, 0), unknown_duration_count: 0,
+  } } }
+}
+
+function render() {
+  return mount(DashboardPage, { attachTo: document.body, global: { stubs: {
+    RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : \'#project\'"><slot /></a>' },
+    AppSelect: {
+      props: ['modelValue', 'options', 'ariaLabel'], emits: ['update:modelValue'],
+      template: '<select :aria-label="ariaLabel" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option></select>',
+    },
+  } } })
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+  sessionStorage.clear()
+  setActivePinia(createPinia())
+  useAuthStore().enabled = false
+  setLocale('zh')
+  vi.clearAllMocks()
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(1, '星河来信', 'ready'), project(2, '未开始的故事')]))
+  vi.mocked(api.billingProjects).mockResolvedValue({ code: 0, message: 'ok', data: {
+    items: [{ novel_id: 1, novel_name: '星河来信', total_cost: 12.345678, record_count: 5 }],
+    pagination: { total: 1, page: 1, page_size: 100, pages: 1 },
+  } })
+})
+
+it('shows a creation link, real totals and video episode counts without invented percentages', async () => {
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('a[href="/create/short-drama"]').text()).toContain('新建项目')
+  expect(wrapper.find('form').exists()).toBe(false)
+  expect(wrapper.findAll('.projects-summary__item')).toHaveLength(5)
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(2)
+  expect(wrapper.text()).toContain('已完成 1 集')
+  expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toContain('%')
+  expect(wrapper.get('.projects-summary__item.is-chapters p').text()).toBe('10')
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('¥12.35')
+  const costs = wrapper.findAll('.project-overview-card__cost')
+  expect(costs.map(node => node.text())).toEqual(['已花费¥0', '已花费¥12.35'])
+  wrapper.unmount()
+})
+
+it('filters by name, type and state without changing all-project totals', async () => {
+  const manual = { ...project(3, '另一封信', 'in_progress'), author: '人工创建' }
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(1, '星河来信', 'ready'), manual]))
+  const wrapper = render()
+  await flushPromises()
+  await wrapper.get('select[aria-label="项目类型"]').setValue('manual')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(1)
+  expect(wrapper.text()).toContain('另一封信')
+  expect(wrapper.get('.projects-summary__item.is-projects p').text()).toBe('2')
+  await wrapper.get('input[type="search"]').setValue('不存在')
+  expect(wrapper.text()).toContain('没有找到匹配的项目')
+  await wrapper.get('.projects-page__empty button').trigger('click')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(2)
+  await wrapper.get('select[aria-label="创作状态"]').setValue('ready')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(1)
+  expect(wrapper.get('.project-overview-card h2').text()).toBe('星河来信')
+  wrapper.unmount()
+})
+
+it('sorts by recent production activity by default and supports name sorting', async () => {
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.findAll('.project-overview-card h2')[0]?.text()).toBe('未开始的故事')
+  await wrapper.get('select[aria-label="项目排序"]').setValue('name')
+  expect(wrapper.findAll('.project-overview-card h2').map(node => node.text())).toEqual(['星河来信', '未开始的故事'].sort((a, b) => a.localeCompare(b)))
+  wrapper.unmount()
+})
+
+it('orders the full filtered list by posted cost after billing loads, keeping pending amounts last', async () => {
+  const items = Array.from({ length: 14 }, (_, i) => project(i + 1, `项目 ${i + 1}`))
+  vi.mocked(api.projectOverview).mockResolvedValue(response(items))
+  let finish!: (v: Awaited<ReturnType<typeof api.billingProjects>>) => void
+  vi.mocked(api.billingProjects).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const wrapper = render()
+  await flushPromises()
+  const select = wrapper.get('select[aria-label="项目排序"]')
+  const titles = () => wrapper.findAll('.project-overview-card h2').map(node => node.text())
+  await select.setValue('cost_desc')
+  finish({ code: 0, message: 'ok', data: {
+    items: [
+      { novel_id: 1, novel_name: '项目 1', total_cost: 90, record_count: 1 },
+      { novel_id: 2, novel_name: '项目 2', total_cost: 8, record_count: 1 },
+      { novel_id: 14, novel_name: '项目 14', total_cost: 120, record_count: 1, pending_records: 1 },
+    ],
+    pagination: { total: 3, page: 1, page_size: 100, pages: 1 },
+  } })
+  await flushPromises()
+  expect(titles().slice(0, 2)).toEqual(['项目 1', '项目 2'])
+  expect(titles()).toHaveLength(12)
+  await wrapper.get('input[type="search"]').setValue('项目 1')
+  expect(titles().at(-1)).toBe('项目 14')
+  await select.setValue('cost_asc')
+  expect(titles()).toEqual(['项目 13', '项目 12', '项目 11', '项目 10', '项目 1', '项目 14'])
+  expect(api.billingProjects).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})
+
+it('isolates delete from navigation, requires confirmation and refreshes totals after success', async () => {
+  vi.mocked(appConfirm).mockResolvedValue(true)
+  vi.mocked(api.deleteNovel).mockResolvedValue({ code: 0, message: 'ok', data: null })
+  const wrapper = render()
+  await flushPromises()
+  const card = wrapper.findAll('.project-overview-card')[0]!
+  expect(card.find('[role="menuitem"]').exists()).toBe(false)
+  await card.get('[aria-haspopup="menu"]').trigger('click')
+  expect(card.get('.project-overview-card__link').find('[role="menuitem"]').exists()).toBe(false)
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(1, '星河来信', 'ready')]))
+  await card.get('.remove-project').trigger('click')
+  await flushPromises()
+  expect(appConfirm).toHaveBeenCalledOnce()
+  const confirmation = vi.mocked(appConfirm).mock.calls[0]![0]
+  expect(confirmation.message).toContain('未提交的后续步骤')
+  expect(confirmation.message).toContain('已发生费用不会退款')
+  expect(confirmation.message).toContain('账单会保留')
+  expect(confirmation.message).toContain('模型调用记录也会单独保留')
+  expect(confirmation.message).toContain('不影响删除')
+  expect(api.deleteNovel).toHaveBeenCalledWith(2)
+  expect(wrapper.get('.projects-summary__item.is-projects p').text()).toBe('1')
+  wrapper.unmount()
+})
+
+it('supports Escape and cancelled confirmation without deleting', async () => {
+  vi.mocked(appConfirm).mockResolvedValue(false)
+  const wrapper = render()
+  await flushPromises()
+  const card = wrapper.findAll('.project-overview-card')[0]!
+  await card.get('[aria-haspopup="menu"]').trigger('click')
+  await card.get('[role="menuitem"]').trigger('keydown', { key: 'Escape' })
+  expect(card.find('[role="menuitem"]').exists()).toBe(false)
+  await card.get('[aria-haspopup="menu"]').trigger('click')
+  await card.get('.remove-project').trigger('click')
+  await flushPromises()
+  expect(api.deleteNovel).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('shows real zeros and the existing creation route for an empty library', async () => {
+  vi.mocked(api.projectOverview).mockResolvedValue(response([]))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).toContain('暂无项目')
+  expect(wrapper.get('.projects-summary__item.is-runtime p').text()).toBe('0分钟')
+  expect(wrapper.get('.projects-page__empty a').attributes('href')).toBe('/create/short-drama')
+  wrapper.unmount()
+})
+
+it('distinguishes failed loading from an empty library and can retry', async () => {
+  vi.mocked(api.projectOverview).mockRejectedValueOnce(new Error('Offline'))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[role="alert"]').text()).toContain('Offline')
+  expect(wrapper.text()).not.toContain('暂无项目')
+  await wrapper.get('[role="alert"] button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(2)
+  wrapper.unmount()
+})
+
+it('does not expose create or delete controls to a viewer', async () => {
+  const auth = useAuthStore()
+  auth.enabled = true
+  auth.memberships = [{ team_id: 1, role: 'viewer' } as typeof auth.memberships[number]]
+  auth.activeTeamId = 1
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.find('a[href="/create/short-drama"]').exists()).toBe(false)
+  expect(wrapper.find('[aria-haspopup="menu"]').exists()).toBe(false)
+  expect(api.billingProjects).not.toHaveBeenCalled()
+  expect(wrapper.find('.projects-summary__item.is-cost').exists()).toBe(false)
+  expect(wrapper.find('.project-overview-card__cost').exists()).toBe(false)
+  expect(wrapper.find('option[value="cost_desc"]').exists()).toBe(false)
+  expect(wrapper.find('option[value="cost_asc"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('exposes full long titles, English labels and unknown actual runtime', async () => {
+  const value = project(1, 'A very long complete project title that must remain accessible', 'ready')
+  value.production.unknown_duration_count = 1
+  value.production.unknown_finished_duration_count = 1
+  value.production.finished_seconds = 0
+  value.production.video_seconds = 0
+  const result = response([value])
+  result.data.summary.unknown_duration_count = 1
+  result.data.summary.unknown_finished_duration_count = 1
+  vi.mocked(api.projectOverview).mockResolvedValue(result)
+  setLocale('en')
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.text()).toContain('My projects')
+  expect(wrapper.get('a[href="/create/short-drama"]').text()).toContain('New project')
+  expect(wrapper.get('.project-overview-card h2').attributes('title')).toBe(value.name)
+  expect(wrapper.text()).toContain('Unconfirmed')
+  expect(wrapper.text()).toContain('Actual runtime is unconfirmed')
+  expect(wrapper.text()).toContain('Spent')
+  expect(wrapper.text()).toContain('Total spent')
+  wrapper.unmount()
+})
+
+it('reads every cost page and totals only existing projects, independently of the search filter', async () => {
+  vi.mocked(api.billingProjects).mockResolvedValueOnce({ code: 0, message: 'ok', data: {
+    items: [{ novel_id: 999, novel_name: 'Deleted', total_cost: 999, record_count: 1 }],
+    pagination: { total: 2, page: 1, page_size: 100, pages: 2 },
+  } }).mockResolvedValueOnce({ code: 0, message: 'ok', data: {
+    items: [{ novel_id: 1, novel_name: '星河来信', total_cost: 0.001234, record_count: 1 }],
+    pagination: { total: 2, page: 2, page_size: 100, pages: 2 },
+  } })
+  const wrapper = render()
+  await flushPromises()
+  expect(api.billingProjects).toHaveBeenNthCalledWith(1, 1, 100)
+  expect(api.billingProjects).toHaveBeenNthCalledWith(2, 2, 100)
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('¥0.001234')
+  await wrapper.get('input[type="search"]').setValue('未开始')
+  expect(wrapper.get('.project-overview-card__cost dd').text()).toBe('¥0')
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('¥0.001234')
+  wrapper.unmount()
+})
+
+it('keeps projects usable while costs load and never presents failed costs as zero', async () => {
+  let rejectCosts: ((reason: Error) => void) | undefined
+  vi.mocked(api.billingProjects).mockImplementationOnce(() => new Promise((_, reject) => { rejectCosts = reject }))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(2)
+  expect(wrapper.get('.project-overview-card__cost dd').text()).toBe('正在读取…')
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('正在读取…')
+  rejectCosts?.(new Error('Cost service offline'))
+  await flushPromises()
+  expect(wrapper.get('.project-overview-card__cost dd').text()).toBe('读取失败')
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('读取失败')
+  expect(wrapper.get('.projects-page__cost-error').text()).toContain('Cost service offline')
+  await wrapper.get('.projects-page__cost-error button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('¥12.35')
+  expect(wrapper.find('.projects-page__cost-error').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('discards late cost responses from an old team', async () => {
+  let finishOld: ((result: Awaited<ReturnType<typeof api.billingProjects>>) => void) | undefined
+  vi.mocked(api.billingProjects).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+  const wrapper = render()
+  await flushPromises()
+  useAuthStore().activeTeamId = 2
+  await flushPromises()
+  finishOld?.({ code: 0, message: 'ok', data: {
+    items: [{ novel_id: 1, novel_name: '星河来信', total_cost: 999, record_count: 1 }],
+    pagination: { total: 1, page: 1, page_size: 100, pages: 1 },
+  } })
+  await flushPromises()
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('¥12.35')
+  expect(wrapper.text()).not.toContain('¥999')
+  wrapper.unmount()
+})
+
+it('uses the existing cost endpoint for creators and labels its personal scope', async () => {
+  const auth = useAuthStore()
+  auth.enabled = true
+  auth.memberships = [{ team_id: 1, role: 'creator' } as typeof auth.memberships[number]]
+  auth.activeTeamId = 1
+  const wrapper = render()
+  await flushPromises()
+  expect(api.billingProjects).toHaveBeenCalledWith(1, 100)
+  expect(wrapper.get('.projects-summary__item.is-cost').text()).toContain('仅本人已入账费用')
+  wrapper.unmount()
+})
+
+it('translates cost loading and failure states in English', async () => {
+  let rejectCosts: ((reason: Error) => void) | undefined
+  vi.mocked(api.billingProjects).mockImplementationOnce(() => new Promise((_, reject) => { rejectCosts = reject }))
+  setLocale('en')
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('.project-overview-card__cost dd').text()).toBe('Loading…')
+  rejectCosts?.(new Error('Offline'))
+  await flushPromises()
+  expect(wrapper.get('.project-overview-card__cost dd').text()).toBe('Could not load')
+  expect(wrapper.get('.projects-page__cost-error').text()).toContain('Could not load costs: Offline')
+  wrapper.unmount()
+})
+
+it('does not present a partial ledger when a later cost page fails', async () => {
+  vi.mocked(api.billingProjects).mockResolvedValueOnce({ code: 0, message: 'ok', data: {
+    items: [{ novel_id: 1, novel_name: '星河来信', total_cost: 999, record_count: 1 }],
+    pagination: { total: 2, page: 1, page_size: 100, pages: 2 },
+  } }).mockRejectedValueOnce(new Error('Second page failed'))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('.projects-summary__item.is-cost p').text()).toBe('读取失败')
+  expect(wrapper.text()).not.toContain('¥999')
+  wrapper.unmount()
+})
+
+it('paginates projects and resets the page when a filter changes', async () => {
+  vi.mocked(api.projectOverview).mockResolvedValue(response(Array.from({ length: 15 }, (_, i) => project(i + 1, `Project ${i + 1}`))))
+  const wrapper = render()
+  await flushPromises()
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(12)
+  await wrapper.get('.app-pagination__controls button:last-child').trigger('click')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(3)
+  await wrapper.get('input[type="search"]').setValue('Project 15')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(1)
+  expect(wrapper.get('.project-overview-card h2').text()).toBe('Project 15')
+  wrapper.unmount()
+})
+
+it('does not show an old team response after the active team changes', async () => {
+  let finishOld: ((result: ReturnType<typeof response>) => void) | undefined
+  vi.mocked(api.projectOverview).mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve }))
+  const wrapper = render()
+  useAuthStore().activeTeamId = 2
+  await flushPromises()
+  expect(wrapper.text()).toContain('星河来信')
+  finishOld?.(response([project(3, 'Old team project')]))
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('Old team project')
+  wrapper.unmount()
+})
+
+it('refreshes production stats on focus and removes its listener on unmount', async () => {
+  const wrapper = render()
+  await flushPromises()
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(3, '刚完成的视频', 'ready')]))
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(1)
+  expect(wrapper.text()).toContain('刚完成的视频')
+  wrapper.unmount()
+  const count = vi.mocked(api.projectOverview).mock.calls.length
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(api.projectOverview).toHaveBeenCalledTimes(count)
+})
+
+
+it('keeps the project visible and refreshes its status when deletion fails', async () => {
+  vi.mocked(appConfirm).mockResolvedValue(true)
+  vi.mocked(api.deleteNovel).mockRejectedValue(new ApiRequestError('项目正在更新，请稍后重试', 409, 200))
+  const wrapper = render()
+  await flushPromises()
+  const card = wrapper.findAll('.project-overview-card')[0]!
+  await card.get('[aria-haspopup="menu"]').trigger('click')
+  await card.get('.remove-project').trigger('click')
+  await flushPromises()
+  expect(api.projectOverview).toHaveBeenCalledTimes(2)
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(2)
+  wrapper.unmount()
+})
+
+it.each(['light','dark'])('offers export beside delete and imports through the list toolbar (%s)', async theme => {
+  document.documentElement.dataset.appTheme = theme
+  const transfer = await import('@/features/project-transfer/transfer')
+  const importing = vi.spyOn(transfer, 'importProject').mockResolvedValue({code:0,message:'',data:{id:77,name:'导入作品'}})
+  const exporting = vi.spyOn(transfer, 'exportProject').mockImplementation(() => new Promise(() => {}))
+  const click = vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(() => {})
+  const wrapper = render()
+  try {
+    await flushPromises()
+    const card = wrapper.get('.project-overview-card')
+    await card.get('[aria-haspopup="menu"]').trigger('click')
+    expect(card.find('.project-overview-card__export').exists()).toBe(false)
+    expect(card.findAll('[role="menuitem"]').map(b=>b.text())).toEqual(['导出作品','删除项目'])
+    await card.findAll('[role="menuitem"]')[0]!.trigger('click')
+    await flushPromises()
+    expect(exporting).toHaveBeenCalledOnce()
+    expect(card.find('.project-overview-card__export').exists()).toBe(false)
+    await card.get('[aria-haspopup="menu"]').trigger('click')
+    const cancel = card.findAll('[role="menuitem"]')[0]!
+    expect(cancel.text()).toBe('取消导出')
+    await cancel.trigger('click')
+    expect(exporting.mock.calls[0]![1].aborted).toBe(true)
+    expect(api.deleteNovel).not.toHaveBeenCalled()
+    const file = new File(['archive'],'本地作品.zip')
+    const input = wrapper.get('input[type="file"]')
+    Object.defineProperty(input.element,'files',{value:[file],configurable:true})
+    await input.trigger('change'); await flushPromises()
+    expect(importing).toHaveBeenCalledWith(file,expect.any(AbortSignal))
+    expect(api.projectOverview).toHaveBeenCalledTimes(2)
+  } finally {
+    wrapper.unmount(); importing.mockRestore(); exporting.mockRestore(); click.mockRestore()
+    delete document.documentElement.dataset.appTheme
+  }
+})
+
+it.each(['light','dark'])('lets users cancel, retry, and download an old platform work (%s)', async theme => {
+  document.documentElement.dataset.appTheme = theme
+  useAuthStore().deploymentRole = 'platform'
+  const transfer = await import('@/features/project-transfer/transfer')
+  let finishCancelled: (archive: Blob) => void = () => {}
+  const exportWork = vi.spyOn(transfer, 'exportProject')
+    .mockImplementationOnce(() => new Promise(resolve => { finishCancelled = resolve }))
+    .mockRejectedValueOnce(new Error('作品素材下载失败'))
+    .mockResolvedValueOnce(new Blob(['archive']))
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const wrapper = render()
+  try {
+    await flushPromises()
+    expect(wrapper.get('h1').text()).toBe('作品迁移')
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false)
+    const card = wrapper.get('.project-overview-card')
+    expect(card.find('[aria-haspopup="menu"]').exists()).toBe(false)
+    const button = card.get('.project-overview-card__export button')
+    expect(button.text()).toBe('导出作品')
+    await button.trigger('focus')
+    await button.trigger('click')
+    expect(card.get('[role="status"]').text()).toBe('正在导出')
+    expect(button.text()).toBe('取消导出')
+    const signal = exportWork.mock.calls[0]![1]
+    await button.trigger('click')
+    expect(signal.aborted).toBe(true)
+
+    await button.trigger('click')
+    await flushPromises()
+    expect(notice.error).toHaveBeenCalledWith('作品素材下载失败')
+    await button.trigger('click')
+    await flushPromises()
+    finishCancelled(new Blob(['discarded']))
+    await flushPromises()
+    expect(exportWork).toHaveBeenCalledTimes(3)
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(button.text()).toBe('导出作品')
+    expect(api.deleteNovel).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+    exportWork.mockRestore()
+    click.mockRestore()
+    delete document.documentElement.dataset.appTheme
+  }
+})
+
+it('keeps diagnostic export in the collapsed support disclosure even if project loading fails', async () => {
+  vi.mocked(api.projectOverview).mockRejectedValueOnce(new Error('offline'))
+  vi.mocked(exportDiagnostics).mockResolvedValue(true)
+  const wrapper = render()
+  await flushPromises()
+  const support = wrapper.get('details.projects-support')
+  expect(support.attributes('open')).toBeUndefined()
+  await support.get('summary').trigger('click')
+  await support.get('button').trigger('click')
+  await flushPromises()
+  expect(exportDiagnostics).toHaveBeenCalledOnce()
+  wrapper.unmount()
+})
+
+it('filters series and home creations before pagination, retaining the source when the user returns', async () => {
+  const clips = Array.from({ length: 13 }, (_, i) => ({ ...project(i + 2, '单次作品 ' + i), author: '片段创作' }))
+  const series = project(1, '一集的短剧')
+  series.production.chapter_count = 1
+  vi.mocked(api.projectOverview).mockResolvedValue(response([series, ...clips]))
+  let wrapper = render()
+  await flushPromises()
+  const choose = (label: string) => wrapper.get('[aria-label="作品来源"]').findAll('button').find(button => button.text() === label)!.trigger('click')
+  await choose('剧集项目')
+  expect(wrapper.findAll('.project-overview-card h2').map(card => card.text())).toEqual(['一集的短剧'])
+  expect(wrapper.get('.project-overview-card__source').text()).toBe('剧集项目')
+  await choose('首页单次创作')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(12)
+  expect(wrapper.get('.project-overview-card__source').text()).toBe('首页单次创作')
+  expect(wrapper.get('.project-overview-card').text()).not.toContain('已完成 0 集')
+  await wrapper.get('input[type="search"]').setValue('不存在')
+  expect(wrapper.text()).toContain('没有找到匹配的项目')
+  wrapper.unmount()
+  wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[aria-label="作品来源"] [aria-pressed="true"]').text()).toBe('首页单次创作')
+  await wrapper.get('input[type="search"]').setValue('一集的短剧')
+  await wrapper.get('.projects-page__empty button').trigger('click')
+  expect(wrapper.get('[aria-label="作品来源"] [aria-pressed="true"]').text()).toBe('全部')
+  wrapper.unmount()
+})
+
+it('gives clips a media preview, media filters and their own summary while keeping controls above statistics', async () => {
+  const clip = { ...project(2, '风中的树', 'ready'), author: '片段创作', clip: { kind: 'image' as const, resolution: '2K', preview: '/media/tree.png' } }
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(1, '故事'), clip]))
+  const wrapper = render()
+  await flushPromises()
+  const controls = wrapper.get('.projects-library__toolbar')
+  expect(controls.element.compareDocumentPosition(wrapper.get('.projects-summary').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  await controls.get('[aria-label="作品来源"]').findAll('button')[2]!.trigger('click')
+  const card = wrapper.get('.project-overview-card')
+  expect(card.get('img').attributes('src')).toContain('tree.png')
+  expect(card.text()).toContain('2K')
+  for (const label of ['章节数', '资产数', '成片时长']) expect(card.text()).not.toContain(label)
+  expect(wrapper.find('.projects-summary__item.is-chapters').exists()).toBe(false)
+  await controls.get('select[aria-label="创作类型"]').setValue('video')
+  expect(wrapper.text()).toContain('没有找到匹配的项目')
+  await controls.get('select[aria-label="创作类型"]').setValue('image')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(1)
+  wrapper.unmount()
+})
+
+it('separates remake projects, restores their selection and resets search, source, state and sort', async () => {
+  const remake = { ...project(3, '翻拍雨夜', 'in_progress'), workflow_kind: 'remake' as const, remake: { source_count: 3, analyzed_count: 2 } }
+  const clip = { ...project(2, '雨景'), author: '片段创作' }
+  vi.mocked(api.projectOverview).mockResolvedValue(response([project(1, '雨夜'), clip, remake]))
+  let wrapper = render()
+  await flushPromises()
+  const choose = (label: string) => wrapper.get('[aria-label="作品来源"]').findAll('button').find(b => b.text() === label)!.trigger('click')
+  await choose('剧集项目')
+  expect(wrapper.findAll('.project-overview-card h2').map(h => h.text())).toEqual(['雨夜'])
+  await choose('重制工坊')
+  const card = wrapper.get('.project-overview-card')
+  expect(card.get('h2').text()).toBe('翻拍雨夜')
+  expect(card.get('.remake-stages').text()).toContain('2 / 3')
+  expect(card.text()).not.toContain('章节数')
+  wrapper.unmount()
+  wrapper = render()
+  await flushPromises()
+  expect(wrapper.get('[aria-label="作品来源"] [aria-pressed="true"]').text()).toBe('重制工坊')
+  await wrapper.get('input[type="search"]').setValue('翻拍')
+  await wrapper.get('[aria-label="创作状态"]').setValue('in_progress')
+  await wrapper.get('[aria-label="项目排序"]').setValue('name')
+  await wrapper.get('.projects-library__reset').trigger('click')
+  expect(wrapper.findAll('.project-overview-card')).toHaveLength(3)
+  expect(wrapper.get<HTMLSelectElement>('[aria-label="项目排序"]').element.value).toBe('updated')
+  expect(wrapper.get('[aria-label="作品来源"] [aria-pressed="true"]').text()).toBe('全部')
+  wrapper.unmount()
+})

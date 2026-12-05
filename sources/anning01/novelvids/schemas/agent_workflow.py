@@ -1,0 +1,195 @@
+"""Structured production inputs; natural-language layout belongs to skills."""
+
+from math import isclose
+from typing import Literal
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
+from schemas.scene import BlockingMap, SceneLayout, SoraScenePromptConfig, ScenePromptSegment as BaseScenePromptSegment
+from schemas.video import VideoGenerationOptions
+from schemas.video_export import ExportEnhanceIn
+
+
+class CompletePrompt(BaseModel):
+    prompt: str = Field(min_length=1, max_length=100_000)
+
+
+class SkillShot(SoraScenePromptConfig):
+    prompt: str = Field(
+        min_length=1, max_length=100_000, description="独立完整、实际发送的视频提示词"
+    )
+
+
+class SkillStoryboard(BaseModel):
+    shots: list[SkillShot] = Field(min_length=1, max_length=200)
+
+
+class StructuredSkillShot(SoraScenePromptConfig):
+    prompt: None = None
+    reference_only_types: list[Literal["人物", "场景", "物品"]] = Field(
+        default_factory=lambda: ["人物", "场景", "物品"],
+        max_length=3,
+        description="参考图通过名称引用，不把生图版式写进视频内容",
+    )
+
+
+class StructuredSkillStoryboard(BaseModel):
+    shots: list[StructuredSkillShot] = Field(min_length=1, max_length=200)
+
+
+class ProductionIntent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["story", "assets", "image", "storyboard", "remake", "video", "compose", "prepare_export", "enhance_export"]
+    target_id: int = Field(gt=0)
+    media_model_config_id: int | None = Field(None, gt=0)
+    request_id: UUID
+    variant_id: int | None = Field(None, gt=0)
+    video_options: VideoGenerationOptions | None = None
+    replace_existing: bool = False
+    enhancement: ExportEnhanceIn | None = None
+
+    @model_validator(mode="after")
+    def validate_options(self):
+        if self.variant_id is not None and self.operation != "image":
+            raise ValueError("variant_id requires image")
+        if self.video_options is not None and self.operation != "video":
+            raise ValueError("video_options requires video")
+        if self.replace_existing and self.operation != "storyboard":
+            raise ValueError("replace_existing requires storyboard")
+        if self.enhancement is not None and self.operation != 'enhance_export':
+            raise ValueError('enhancement requires enhance_export')
+        return self
+
+
+class RemakeAsset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+    description: str = Field(min_length=1, max_length=100_000)
+    visual_fields: dict[str, str] = Field(description="补充视觉设计字段；无须补充时返回空字典")
+    label: Literal["人物", "动物", "群像"] = "人物"
+
+
+class RemakeAssets(BaseModel):
+    characters: list[RemakeAsset] = Field(max_length=100)
+    scenes: list[RemakeAsset] = Field(max_length=100)
+    objects: list[RemakeAsset] = Field(max_length=100)
+
+
+class CastAppearance(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def positive_span(self):
+        if self.end_seconds <= self.start_seconds:
+            raise ValueError("A cast appearance must have positive duration")
+        return self
+
+
+class TimedCharacter(RemakeAsset):
+    appearances: list[CastAppearance] = Field(min_length=1, description="Disjoint source-time ranges where this character appears or speaks")
+
+
+class RemakeCastAssets(RemakeAssets):
+    characters: list[TimedCharacter] = Field(max_length=100)
+
+
+class TimedVisualAsset(RemakeAsset):
+    appearances: list[CastAppearance] = Field(min_length=1, description="Disjoint source-time ranges where this setting or prop is visible")
+
+
+class RemakeTimedAssets(RemakeCastAssets):
+    scenes: list[TimedVisualAsset] = Field(max_length=100)
+    objects: list[TimedVisualAsset] = Field(max_length=100)
+
+    @field_validator("characters", "scenes", "objects", mode="before")
+    @classmethod
+    def unpack_named_fields(cls, value, info):
+        from schemas.remake_asset_format import unpack_asset_rows
+        item_type = TimedCharacter if info.field_name == "characters" else TimedVisualAsset
+        return unpack_asset_rows(value, item_type.model_fields)
+
+
+def remake_asset_schema(params):
+    if params.get("remake_asset_appearances"):
+        return RemakeTimedAssets
+    if params.get("remake_cast_appearances"):
+        return RemakeCastAssets
+    return RemakeAssets
+
+
+class RemakeReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_id: str = Field(min_length=1, max_length=100)
+    asset_name: str = Field(min_length=1, max_length=255)
+    asset_type: Literal["character", "scene", "object"]
+
+
+REMAKE_TIMELINE_ROUNDING_SECONDS = .005
+
+
+class RemakeLayout(SceneLayout):
+    # In the model-facing schema the direction is stated once, on the shot.
+    orientation: SkipJsonSchema[str] = ""
+
+
+class RemakeBlockingMap(BlockingMap):
+    layout: RemakeLayout | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def inherit_shot_orientation(cls, value):
+        if isinstance(value, dict) and isinstance(layout := value.get("layout"), dict):
+            return {**value, "layout": {**layout, "orientation": value.get("orientation")}}
+        return value
+
+
+class ScenePromptSegment(BaseScenePromptSegment):
+    """一次生成请求内的小镜头；编号和起止时间由渲染器产生。"""
+
+    def reject_model_owned_numbering_and_shorthand(self):
+        # Remake stores the source model's wording verbatim.
+        return self
+
+
+class RemakeShot(StructuredSkillShot):
+    segments: list[ScenePromptSegment] = Field(default_factory=list,
+        description=SoraScenePromptConfig.model_fields["segments"].description)
+    blocking_map: RemakeBlockingMap | None = None
+    model_config = ConfigDict(extra="forbid")
+    asset_refs: list[RemakeReference] = Field(max_length=30)
+    confidence: float | None = Field(None, ge=0, le=1)
+
+    @field_validator("duration")
+    @classmethod
+    def validate_duration(cls, value):
+        from math import isfinite
+        seconds = float(value.strip().lower().removesuffix("s"))
+        if not isfinite(seconds) or seconds <= 0:
+            raise ValueError("duration must be a positive number")
+        return f"{seconds:g}s"
+
+    @model_validator(mode="after")
+    def validate_segment_duration(self):
+        return self
+
+    @field_validator("blocking_map", mode="wrap")
+    @classmethod
+    def keep_drawable_map(cls, value, handler):
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
+
+
+class RequestedProduction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["story", "assets", "image", "storyboard", "remake", "video", "compose", "prepare_export", "enhance_export"]
+    target_id: int = Field(gt=0)
+    source_quote: str = Field(min_length=1, max_length=8000)
+    variant_id: int | None = Field(None, gt=0)
+
+
+class ProductionAuthorization(BaseModel):
+    intents: list[RequestedProduction] = Field(default_factory=list, max_length=100)
